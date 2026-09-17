@@ -87,8 +87,13 @@ New main module `src/main/agentSessions.ts`, owning
 `<userData>/agent-sessions.json`:
 
 ```ts
-Record<termId, { cliSessionId: string; cwd: string; command: string; updatedAt: number }>
+Record<termId, { cliSessionId: string; cwd: string; agentId: string; updatedAt: number }>
 ```
+
+`agentId` rather than the command: the resume command is rebuilt from the
+pane's *current* preset, so storing the old one would be dead weight, whereas
+the agent id lets a resume refuse a pane whose agent has since been changed to
+something else. `deps.liveSessions()` already carries it.
 
 Main owns it because main is where the fact is produced. `record()` is called
 from exactly one place: beside the `bind()` in `attention.ts`'s `session-env`
@@ -166,7 +171,9 @@ Matched on the **command, not the id** — the same reason `canResumePreset` doe
 
 Deliberately narrow, and the narrowness is the point:
 
-- Only fills an **empty** field. A user who set their own value keeps it.
+- Only fills an **absent** field. An empty string is a deliberate opt-out — a
+  user who cleared the field in Settings keeps it cleared, rather than having it
+  refilled on every load, which would be a setting that cannot be turned off.
 - Only matches commands DevDeck ships a template for. An unknown command is
   left alone rather than guessed at.
 - Runs at load and is persisted on the next save, like any other defaults merge
@@ -196,8 +203,12 @@ never invisible.
   truncated to 120 chars — and you pick one. Plus **Start fresh**. This is what
   turns "refuse when ambiguous" from a dead end into the resolution: DevDeck
   cannot know which pane owns which conversation, but you can.
-- **Id is gone** (an `exact` spawn failed verification): says the conversation
-  no longer exists, and offers `--continue` and **Start fresh**.
+- **Id is gone** (an `exact` spawn failed verification): this one lands on the
+  **dead bar**, not the card — the pane has already launched and printed the
+  CLI's own error, and `.dead-bar` exists precisely so that output stays
+  readable (`styles.css:2765`). Its text says the conversation no longer exists,
+  and its accent button becomes **Continue most recent** (`--continue`), never
+  the id that just failed.
 - **Nothing found**: "No previous conversation in this folder." **Start**.
 
 Preview text is plain, `--muted`, and never rendered as terminal output — a
