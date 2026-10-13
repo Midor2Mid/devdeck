@@ -8,7 +8,7 @@
 
 **Tech Stack:** Electron + electron-vite, React 18, TypeScript, zustand, xterm.js, vitest.
 
-**Spec:** `docs/superpowers/specs/2026-09-17-pane-conversation-continuity-design.md`
+**Spec:** `docs/superpowers/specs/2026-09-17-pane-conversation-continuity-design.md`, **including its 2026-10-13 Amendment** (A1 open-elsewhere rows jump instead of spawning, A2 written-since-launch blocks auto-resume, A3 title and branch in rows). Tasks 2, 7, 8, 9 and 11 below already carry the amendment, so build what they say.
 
 ## Global Constraints
 
@@ -165,6 +165,8 @@ A Claude transcript is JSON Lines. The rows this cares about look like:
 
 `content` is a string **or** an array of parts. A user row can also be a tool result rather than something a human typed, and rows can carry `isMeta`. Neither is a prompt.
 
+Two more record shapes matter (spec A3, verified against this machine's transcripts on 2026-10-13). Claude Code appends `{"type":"ai-title","aiTitle":"Resume conversation on devdeck open","sessionId":"…"}` and re-appends it near the end as the conversation grows, so the tail holds it. Ordinary rows carry `"gitBranch":"main"`. Neither is documented: a transcript without them must produce exactly the preview it would have produced before.
+
 **Files:**
 - Create: `src/main/transcripts.ts`
 - Modify: `src/preload/index.ts` (the two payload interfaces)
@@ -173,9 +175,10 @@ A Claude transcript is JSON Lines. The rows this cares about look like:
 **Interfaces:**
 - Consumes: `encodeProjectDir` (Task 1).
 - Produces:
-  - `TranscriptInfo { sessionId: string; mtimeMs: number; bytes: number }` — exported from `src/preload/index.ts`
-  - `ExchangePreview { sessionId: string; when: number; messageCount: number; lastPrompt: string }` — exported from `src/preload/index.ts`
-  - `listSessions(cwd: string): TranscriptInfo[]` — newest first
+  - `TranscriptInfo { sessionId: string; mtimeMs: number; bytes: number; writtenSinceLaunch: boolean }` — exported from `src/preload/index.ts`
+  - `ExchangePreview { sessionId: string; when: number; messageCount: number; lastPrompt: string; title: string; branch: string }` — exported from `src/preload/index.ts`
+  - `listSessions(cwd: string, startedAt?: number): TranscriptInfo[]` — newest first; `startedAt` defaults to `STARTED_AT`
+  - `STARTED_AT` — epoch ms captured when the module loads (main startup)
   - `lastExchange(cwd: string, sessionId: string): ExchangePreview | null`
   - `parseTail(sessionId: string, text: string): ExchangePreview` — exported for tests
   - `TAIL_BYTES = 65536`, `PROMPT_MAX = 120`
@@ -191,6 +194,14 @@ export interface TranscriptInfo {
     sessionId: string
     mtimeMs: number
     bytes: number
+    /**
+     * Modified after this DevDeck process started. At the moment a restored pane
+     * decides, none of DevDeck's restored panes has written anything, so an
+     * unclaimed transcript with this set is being written by something DevDeck
+     * did not start. An inference, never proof — it may only BLOCK an automatic
+     * resume, never cause one (spec A2).
+     */
+    writtenSinceLaunch: boolean
 }
 
 /** Enough of a conversation to tell it apart from another one. */
@@ -202,6 +213,10 @@ export interface ExchangePreview {
     messageCount: number
     /** The last thing a human typed, truncated to PROMPT_MAX. "" if the tail held none. */
     lastPrompt: string
+    /** Claude's own title for the conversation (last `ai-title` in the tail). "" if none — label with lastPrompt instead. */
+    title: string
+    /** The last non-empty `gitBranch` in the tail. "" if none — omit it from the row. */
+    branch: string
 }
 ```
 
@@ -210,8 +225,22 @@ export interface ExchangePreview {
 Create `tests/transcripts.test.ts`:
 
 ```ts
-import { describe, it, expect } from "vitest"
-import { parseTail, PROMPT_MAX } from "../src/main/transcripts"
+import { describe, it, expect, vi } from "vitest"
+import { mkdirSync, writeFileSync, utimesSync } from "fs"
+import { join } from "path"
+import { encodeProjectDir } from "../src/shared/paths"
+
+// listSessions reads ~/.claude; point it at a scratch home, never the real one.
+// vi.hoisted runs before imports, so it loads its own modules.
+const fakeHome = await vi.hoisted(async () => {
+    const fs = await import("fs")
+    const os = await import("os")
+    const path = await import("path")
+    return fs.mkdtempSync(path.join(os.tmpdir(), "devdeck-transcripts-"))
+})
+vi.mock("os", async (orig) => ({ ...(await orig<typeof import("os")>()), homedir: () => fakeHome }))
+
+import { parseTail, listSessions, PROMPT_MAX } from "../src/main/transcripts"
 
 const row = (o: Record<string, unknown>): string => JSON.stringify(o)
 
@@ -283,11 +312,63 @@ describe("parseTail", () => {
 
     it("survives a file of garbage without throwing", () => {
         const p = parseTail("abc", "not json\nalso not json\n")
-        expect(p).toEqual({ sessionId: "abc", when: 0, messageCount: 0, lastPrompt: "" })
+        expect(p).toEqual({ sessionId: "abc", when: 0, messageCount: 0, lastPrompt: "", title: "", branch: "" })
     })
 
     it("returns an empty preview for an empty file", () => {
-        expect(parseTail("abc", "")).toEqual({ sessionId: "abc", when: 0, messageCount: 0, lastPrompt: "" })
+        expect(parseTail("abc", "")).toEqual({ sessionId: "abc", when: 0, messageCount: 0, lastPrompt: "", title: "", branch: "" })
+    })
+
+    it("takes Claude's own title and the branch, newest of each", () => {
+        const text = [
+            "fragment",
+            row({ type: "ai-title", aiTitle: "Old title", sessionId: "abc" }),
+            row({ type: "user", gitBranch: "main", timestamp: "2026-09-16T02:00:00.000Z", message: { role: "user", content: "p" } }),
+            row({ type: "ai-title", aiTitle: "Fix PTY replay", sessionId: "abc" }),
+            row({ type: "assistant", gitBranch: "feat/resume", timestamp: "2026-09-16T02:00:05.000Z", message: { role: "assistant", content: [] } }),
+            row({ type: "system", gitBranch: "" })
+        ].join("\n")
+
+        const p = parseTail("abc", text)
+
+        expect(p.title).toBe("Fix PTY replay")
+        expect(p.branch).toBe("feat/resume") // an empty gitBranch does not erase a known one
+    })
+
+    it("degrades to today's preview when the undocumented records are absent", () => {
+        // ai-title is not a documented format. Losing it must cost the label,
+        // not the row.
+        const text = row({ type: "user", timestamp: "2026-09-16T02:00:00.000Z", message: { role: "user", content: "only a prompt" } })
+
+        const p = parseTail("abc", text)
+
+        expect(p.title).toBe("")
+        expect(p.branch).toBe("")
+        expect(p.lastPrompt).toBe("only a prompt")
+    })
+
+    it("does not count an ai-title record as a prompt", () => {
+        const text = row({ type: "ai-title", aiTitle: "T", sessionId: "abc" })
+        expect(parseTail("abc", text).messageCount).toBe(0)
+    })
+})
+
+describe("listSessions", () => {
+    it("marks a transcript modified after DevDeck started as written since launch", () => {
+        const cwd = "C:/scratch/repo"
+        const dir = join(fakeHome, ".claude", "projects", encodeProjectDir(cwd))
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, "old.jsonl"), "{}\n")
+        writeFileSync(join(dir, "new.jsonl"), "{}\n")
+        utimesSync(join(dir, "old.jsonl"), new Date(1_000_000), new Date(1_000_000))
+        utimesSync(join(dir, "new.jsonl"), new Date(3_000_000), new Date(3_000_000))
+
+        const got = listSessions(cwd, 2_000_000)
+
+        expect(got.map((t) => [t.sessionId, t.writtenSinceLaunch])).toEqual([
+            ["new", true],
+            ["old", false]
+        ])
     })
 })
 ```
@@ -325,6 +406,12 @@ import type { TranscriptInfo, ExchangePreview } from "../preload/index"
 export const TAIL_BYTES = 65_536
 /** How much of a prompt is shown in the card. */
 export const PROMPT_MAX = 120
+/**
+ * When this main process started. A transcript modified after this was written
+ * by something other than a restored DevDeck pane (spec A2). Captured at module
+ * load, which is main startup — index.ts imports this module eagerly.
+ */
+export const STARTED_AT = Date.now()
 
 function dirFor(cwd: string): string {
     return join(homedir(), ".claude", "projects", encodeProjectDir(cwd))
@@ -336,7 +423,7 @@ function dirFor(cwd: string): string {
  * The file's basename IS the CLI session id — that is what makes `--resume`
  * possible without parsing anything.
  */
-export function listSessions(cwd: string): TranscriptInfo[] {
+export function listSessions(cwd: string, startedAt: number = STARTED_AT): TranscriptInfo[] {
     if (!cwd) return []
     let names: string[]
     try {
@@ -348,7 +435,12 @@ export function listSessions(cwd: string): TranscriptInfo[] {
     for (const name of names) {
         try {
             const st = statSync(join(dirFor(cwd), name))
-            out.push({ sessionId: name.slice(0, -".jsonl".length), mtimeMs: st.mtimeMs, bytes: st.size })
+            out.push({
+                sessionId: name.slice(0, -".jsonl".length),
+                mtimeMs: st.mtimeMs,
+                bytes: st.size,
+                writtenSinceLaunch: st.mtimeMs > startedAt
+            })
         } catch {
             continue // vanished between readdir and stat
         }
@@ -407,7 +499,7 @@ function promptText(rec: Record<string, unknown>): string {
  * arrives as "".
  */
 export function parseTail(sessionId: string, text: string): ExchangePreview {
-    const empty: ExchangePreview = { sessionId, when: 0, messageCount: 0, lastPrompt: "" }
+    const empty: ExchangePreview = { sessionId, when: 0, messageCount: 0, lastPrompt: "", title: "", branch: "" }
     if (!text) return empty
 
     const lines = text.split("\n")
@@ -419,6 +511,10 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
     let when = 0
     let messageCount = 0
     let lastPrompt = ""
+    // Undocumented records (spec A3). Last one wins: Claude re-appends the title
+    // as the conversation grows, and a branch can change mid-conversation.
+    let title = ""
+    let branch = ""
 
     for (const line of lines) {
         const trimmed = line.trim()
@@ -431,6 +527,10 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
         }
         const ts = typeof rec.timestamp === "string" ? Date.parse(rec.timestamp) : NaN
         if (!Number.isNaN(ts) && ts > when) when = ts
+        if (rec.type === "ai-title" && typeof rec.aiTitle === "string" && rec.aiTitle.trim()) {
+            title = rec.aiTitle
+        }
+        if (typeof rec.gitBranch === "string" && rec.gitBranch) branch = rec.gitBranch
         const prompt = promptText(rec)
         if (prompt) {
             messageCount += 1
@@ -438,13 +538,11 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
         }
     }
 
-    const flat = lastPrompt.replace(/\s+/g, " ").trim()
-    return {
-        sessionId,
-        when,
-        messageCount,
-        lastPrompt: flat.length > PROMPT_MAX ? flat.slice(0, PROMPT_MAX) + "…" : flat
+    const clip = (s: string): string => {
+        const flat = s.replace(/\s+/g, " ").trim()
+        return flat.length > PROMPT_MAX ? flat.slice(0, PROMPT_MAX) + "…" : flat
     }
+    return { sessionId, when, messageCount, lastPrompt: clip(lastPrompt), title: clip(title), branch }
 }
 
 /** A one-exchange preview of one conversation, or null if it cannot be read. */
@@ -1318,8 +1416,11 @@ Pure. No IPC, no React, no filesystem. This is the rule set from the spec, and i
 - Consumes: nothing.
 - Produces:
   - `PaneFacts { termId: string; boundSessionId?: string }`
-  - `ResumePlan` — a discriminated union on `kind`: `"exact"`, `"sole-claimant"`, `"hold"`
-  - `planResume(args: { termId: string; canResumeById: boolean; panesInCwd: PaneFacts[]; transcripts: { sessionId: string }[] }): ResumePlan`
+  - `TranscriptFacts { sessionId: string; writtenSinceLaunch?: boolean }` — `TranscriptInfo` (Task 2) satisfies it
+  - `ClaimedConversation { sessionId: string; termId: string }`
+  - `HoldReason = "ambiguous" | "no-transcripts" | "no-support" | "in-use-elsewhere"`
+  - `ResumePlan` — a discriminated union on `kind`: `"exact"`, `"sole-claimant"`, `"hold"`; a hold carries `candidates: string[]` **and** `claimed: ClaimedConversation[]` (spec A1)
+  - `planResume(args: { termId: string; canResumeById: boolean; panesInCwd: PaneFacts[]; transcripts: TranscriptFacts[] }): ResumePlan`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -1329,7 +1430,13 @@ Create `tests/resumePlan.test.ts`:
 import { describe, it, expect } from "vitest"
 import { planResume } from "../src/renderer/src/resumePlan"
 
-const t = (...ids: string[]): { sessionId: string }[] => ids.map((sessionId) => ({ sessionId }))
+const t = (...ids: string[]): { sessionId: string; writtenSinceLaunch?: boolean }[] =>
+    ids.map((sessionId) => ({ sessionId }))
+/** A transcript something outside DevDeck has written to since launch (spec A2). */
+const busy = (sessionId: string): { sessionId: string; writtenSinceLaunch: boolean } => ({
+    sessionId,
+    writtenSinceLaunch: true
+})
 
 describe("planResume", () => {
     it("resumes the pane's own conversation when one was recorded", () => {
@@ -1374,7 +1481,23 @@ describe("planResume", () => {
             transcripts: t("s-a", "s-b")
         })
 
-        expect(plan).toEqual({ kind: "hold", reason: "ambiguous", candidates: ["s-a", "s-b"] })
+        expect(plan).toEqual({ kind: "hold", reason: "ambiguous", candidates: ["s-a", "s-b"], claimed: [] })
+    })
+
+    it("lists a conversation open in another pane as claimed, not as a candidate (A1)", () => {
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1" }, { termId: "p2" }, { termId: "p3", boundSessionId: "s-open" }],
+            transcripts: t("s-open", "s-a")
+        })
+
+        expect(plan).toEqual({
+            kind: "hold",
+            reason: "ambiguous",
+            candidates: ["s-a"],
+            claimed: [{ sessionId: "s-open", termId: "p3" }]
+        })
     })
 
     it("holds with nothing to offer when the directory has no transcripts", () => {
@@ -1385,10 +1508,10 @@ describe("planResume", () => {
             transcripts: []
         })
 
-        expect(plan).toEqual({ kind: "hold", reason: "no-transcripts", candidates: [] })
+        expect(plan).toEqual({ kind: "hold", reason: "no-transcripts", candidates: [], claimed: [] })
     })
 
-    it("holds when every transcript is already claimed by another pane", () => {
+    it("holds when every transcript is already claimed by another pane, and says where", () => {
         const plan = planResume({
             termId: "p1",
             canResumeById: true,
@@ -1396,7 +1519,12 @@ describe("planResume", () => {
             transcripts: t("s-only")
         })
 
-        expect(plan).toEqual({ kind: "hold", reason: "no-transcripts", candidates: [] })
+        expect(plan).toEqual({
+            kind: "hold",
+            reason: "no-transcripts",
+            candidates: [],
+            claimed: [{ sessionId: "s-only", termId: "p2" }]
+        })
     })
 
     it("holds when the preset cannot resume by id at all, even with a recorded id", () => {
@@ -1407,7 +1535,7 @@ describe("planResume", () => {
             transcripts: t("s-own")
         })
 
-        expect(plan).toEqual({ kind: "hold", reason: "no-support", candidates: [] })
+        expect(plan).toEqual({ kind: "hold", reason: "no-support", candidates: [], claimed: [] })
     })
 
     it("treats a pane missing from the list as unbound rather than throwing", () => {
@@ -1420,6 +1548,48 @@ describe("planResume", () => {
 
         // One unbound claimant (this one), one unclaimed transcript.
         expect(plan).toEqual({ kind: "sole-claimant", sessionId: "s-b" })
+    })
+
+    it("will not silently resume its own conversation if something else is writing it (A2)", () => {
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1", boundSessionId: "s-own" }],
+            transcripts: [busy("s-own")]
+        })
+
+        expect(plan).toEqual({ kind: "hold", reason: "in-use-elsewhere", candidates: ["s-own"], claimed: [] })
+    })
+
+    it("holds rather than inferring past a newest conversation that is in use elsewhere (A2)", () => {
+        // Falling through to s-older would make "the most recent conversation
+        // here" untrue, and the pane's own one may well be the busy one.
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1" }],
+            transcripts: [busy("s-newest"), { sessionId: "s-older" }]
+        })
+
+        expect(plan).toEqual({
+            kind: "hold",
+            reason: "in-use-elsewhere",
+            candidates: ["s-newest", "s-older"],
+            claimed: []
+        })
+    })
+
+    it("ignores the written-since-launch flag on a conversation another pane claims", () => {
+        // p2 resumed s-newest this run, so of course it has been written. It is
+        // claimed, not foreign, and the sole claimant takes the next one.
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1" }, { termId: "p2", boundSessionId: "s-newest" }],
+            transcripts: [busy("s-newest"), { sessionId: "s-older" }]
+        })
+
+        expect(plan).toEqual({ kind: "sole-claimant", sessionId: "s-older" })
     })
 })
 ```
@@ -1453,23 +1623,46 @@ Create `src/renderer/src/resumePlan.ts`:
  * resumed by id rather than by recency. Requiring a unique transcript instead
  * would be a rule that never fires; every real project accumulates dozens.
  *
+ * Something OUTSIDE DevDeck can hold a conversation too — a `claude --resume`
+ * in another terminal. A transcript written since launch that no pane claims
+ * is that trace (spec A2). It only ever turns an automatic resume into a
+ * question; it never causes one.
+ *
  * Pure: no IPC, no React, no filesystem. The caller gathers the facts.
  */
 
 /** One agent pane sharing this working directory. */
 export interface PaneFacts {
     termId: string
-    /** The conversation DevDeck recorded for it, if a hook ever matched exactly. */
+    /**
+     * The conversation this pane holds: the one DevDeck recorded from an exact
+     * hook match, or else the one it resumed earlier in this run.
+     */
     boundSessionId?: string
 }
+
+/** One transcript in this directory, as the decision needs it. */
+export interface TranscriptFacts {
+    sessionId: string
+    /** Modified after DevDeck started (main computes it). Absent = false. */
+    writtenSinceLaunch?: boolean
+}
+
+/** A conversation already open in another DevDeck pane — reached, never reopened (A1). */
+export interface ClaimedConversation {
+    sessionId: string
+    termId: string
+}
+
+export type HoldReason = "ambiguous" | "no-transcripts" | "no-support" | "in-use-elsewhere"
 
 export type ResumePlan =
     /** DevDeck knows this pane's conversation. Resume it silently. */
     | { kind: "exact"; sessionId: string }
     /** Nobody else can claim this directory, so this is the honest inference. Say so. */
     | { kind: "sole-claimant"; sessionId: string }
-    /** Cannot be proven. Ask. */
-    | { kind: "hold"; reason: "ambiguous" | "no-transcripts" | "no-support"; candidates: string[] }
+    /** Cannot be proven. Ask. `claimed` is what the card offers to go to instead. */
+    | { kind: "hold"; reason: HoldReason; candidates: string[]; claimed: ClaimedConversation[] }
 
 export function planResume(args: {
     termId: string
@@ -1478,30 +1671,49 @@ export function planResume(args: {
     /** Every AGENT pane whose cwd is this one, including this pane. */
     panesInCwd: PaneFacts[]
     /** The transcripts in this cwd, NEWEST FIRST. */
-    transcripts: { sessionId: string }[]
+    transcripts: TranscriptFacts[]
 }): ResumePlan {
     const { termId, canResumeById, panesInCwd, transcripts } = args
+    const hold = (reason: HoldReason, candidates: string[], claimed: ClaimedConversation[]): ResumePlan => ({
+        kind: "hold",
+        reason,
+        candidates,
+        claimed
+    })
 
     // A preset with no template cannot resume anything by id, and offering a
     // candidate list we could not act on would be a control for a thing that
     // does not exist.
-    if (!canResumeById) return { kind: "hold", reason: "no-support", candidates: [] }
+    if (!canResumeById) return hold("no-support", [], [])
+
+    const busy = new Set(transcripts.filter((t) => t.writtenSinceLaunch).map((t) => t.sessionId))
+    const claimed: ClaimedConversation[] = panesInCwd
+        .filter((p) => p.termId !== termId && p.boundSessionId)
+        .map((p) => ({ sessionId: p.boundSessionId as string, termId: p.termId }))
 
     const me = panesInCwd.find((p) => p.termId === termId)
-    if (me?.boundSessionId) return { kind: "exact", sessionId: me.boundSessionId }
+    if (me?.boundSessionId) {
+        // Known, but something else is writing it right now. Resuming would open
+        // one conversation in two places — the collision this feature exists to
+        // remove — so name it and ask.
+        if (busy.has(me.boundSessionId)) return hold("in-use-elsewhere", [me.boundSessionId], claimed)
+        return { kind: "exact", sessionId: me.boundSessionId }
+    }
 
-    const claimed = new Set(
-        panesInCwd.filter((p) => p.termId !== termId && p.boundSessionId).map((p) => p.boundSessionId)
-    )
-    const unclaimed = transcripts.map((t) => t.sessionId).filter((id) => !claimed.has(id))
-    if (unclaimed.length === 0) return { kind: "hold", reason: "no-transcripts", candidates: [] }
+    const claimedIds = new Set(claimed.map((c) => c.sessionId))
+    const unclaimed = transcripts.map((t) => t.sessionId).filter((id) => !claimedIds.has(id))
+    if (unclaimed.length === 0) return hold("no-transcripts", [], claimed)
 
     // This pane is unbound by definition (the `exact` branch returned). Count the
     // others, and include this pane whether or not the caller listed it.
     const otherUnbound = panesInCwd.filter((p) => p.termId !== termId && !p.boundSessionId).length
-    if (otherUnbound === 0) return { kind: "sole-claimant", sessionId: unclaimed[0] }
+    if (otherUnbound > 0) return hold("ambiguous", unclaimed, claimed)
 
-    return { kind: "hold", reason: "ambiguous", candidates: unclaimed }
+    // Sole claimant — unless the newest is busy. Do not fall through to the next
+    // one: "the most recent conversation here" would then be untrue, and this
+    // pane's own conversation is as likely as not the one now open elsewhere.
+    if (busy.has(unclaimed[0])) return hold("in-use-elsewhere", unclaimed, claimed)
+    return { kind: "sole-claimant", sessionId: unclaimed[0] }
 }
 ```
 
@@ -1559,6 +1771,9 @@ Near the other `useState` declarations at the top of `TerminalPane`:
     const [plan, setPlan] = useState<ResumePlan | null>(null)
     // Previews for the candidates a "hold" offers, keyed by session id.
     const [previews, setPreviews] = useState<Record<string, ExchangePreview>>({})
+    // Transcripts something outside DevDeck has written since launch (spec A2).
+    // Only consulted for rows on the card; the decision already used it.
+    const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
     // An exact resume was handed an id the CLI refused. Changes what the dead bar
     // says and what its Resume button runs.
     const [lostSession, setLostSession] = useState(false)
@@ -1612,18 +1827,27 @@ Above the attach effect, beside `resolveHold`:
             // An entry recorded against a different directory or a different
             // agent is not about this pane any more.
             const usable = entry && entry.cwd === p.cwd && entry.agentId === p.agentId
-            return { termId: p.termId, boundSessionId: usable ? entry.cliSessionId : undefined }
+            // Failing a persisted entry, a conversation this pane resumed earlier
+            // in THIS run still claims it — otherwise a pane that resumed by pick
+            // or inference (no hooks, so no entry) would look "unclaimed", and
+            // with A2 its own fresh writes would read as another terminal's.
+            return {
+                termId: p.termId,
+                boundSessionId: usable ? entry.cliSessionId : st.resumedThisRun[p.termId]
+            }
         })
 
         const decided = planResume({ termId, canResumeById, panesInCwd, transcripts: transcriptList })
         setPlan(decided)
+        setBusy(new Set(transcriptList.filter((t) => t.writtenSinceLaunch).map((t) => t.sessionId)))
 
         if (decided.kind === "hold") {
             // Previews, for the list the card is about to show. Best-effort and
             // parallel: a candidate we cannot read is simply listed without one.
-            const got = await Promise.all(
-                decided.candidates.slice(0, 5).map((id) => window.api.transcripts.preview(paneCwd, id))
-            )
+            // Claimed rows are previewed too: "Open in another pane" needs a title
+            // to say WHICH conversation is over there (spec A1).
+            const ids = [...decided.candidates.slice(0, 5), ...decided.claimed.map((c) => c.sessionId)]
+            const got = await Promise.all(ids.map((id) => window.api.transcripts.preview(paneCwd, id)))
             const byId: Record<string, ExchangePreview> = {}
             for (const p of got) if (p) byId[p.sessionId] = p
             setPreviews(byId)
@@ -1638,6 +1862,7 @@ Above the attach effect, beside `resolveHold`:
             return
         }
         if (decided.kind === "exact") exactResumeAt.current = Date.now()
+        useStore.getState().noteResumed(termId, decided.sessionId)
         spawn(cmd)
         releaseHold(termId)
     }
@@ -1722,6 +1947,13 @@ and in `src/renderer/src/styles.css`, beside `.term-starting`:
 ```ts
     /** Every AGENT pane whose working directory is `dir`, across all projects. */
     agentPanesInCwd: (dir: string) => { termId: string; cwd: string; agentId: string }[]
+    /**
+     * termId → the CLI session id that pane resumed by id during THIS run.
+     * In-memory only, never persisted: a pick or an inference is not a hook's
+     * exact match, and `agent-sessions.json` never upgrades a guess (spec A2).
+     */
+    resumedThisRun: Record<string, string>
+    noteResumed: (termId: string, sessionId: string) => void
 ```
 
 ```ts
@@ -1740,6 +1972,9 @@ and in `src/renderer/src/styles.css`, beside `.term-starting`:
             }
             return out
         },
+        resumedThisRun: {},
+        noteResumed: (termId, sessionId) =>
+            set((s) => ({ resumedThisRun: { ...s.resumedThisRun, [termId]: sessionId } })),
 ```
 
 using the shared `sameDir` from `src/shared/paths.ts` — import it if the file does not already. **Do not write a new path comparison**; `tests/signalSites.test.ts` pins that the normalising expression is spelled in exactly one place.
@@ -1774,10 +2009,10 @@ The existing card (`TerminalPane.tsx:532-568`) is a fork with no information on 
 - Modify: `src/renderer/src/styles.css`
 
 **Interfaces:**
-- Consumes: `plan`, `previews`, `lostSession` (Task 8).
+- Consumes: `plan`, `previews`, `busy`, `lostSession` (Task 8); `jumpToTerm` and `noteResumed` from the store.
 - Produces: nothing other tasks read.
 
-- [ ] **Step 1: Add a relative-time helper**
+- [ ] **Step 1: Add a relative-time helper and the two row components**
 
 At module scope in `TerminalPane.tsx`, above the component:
 
@@ -1791,7 +2026,56 @@ function ago(ms: number): string {
     if (hours < 48) return `${hours}h ago`
     return `${Math.round(hours / 24)}d ago`
 }
+
+/**
+ * One conversation, labelled so it can be told apart from another (spec A3):
+ * Claude's own title when the transcript has one, else the last prompt; then
+ * when, how much, and which branch. A conversation something outside DevDeck
+ * is writing carries the qualified-value marker — `~` and a dashed rule in
+ * --muted — because "in use elsewhere" is an inference (spec A2).
+ */
+function CandidateLabel({ preview, busy }: { preview?: ExchangePreview; busy: boolean }): JSX.Element {
+    const label = preview?.title || preview?.lastPrompt || "(no prompt in the last part of this transcript)"
+    const meta = [
+        preview ? ago(preview.when) : "unknown",
+        preview && preview.messageCount > 0 ? `${preview.messageCount}+ messages` : "",
+        preview?.branch ?? ""
+    ]
+        .filter(Boolean)
+        .join(" · ")
+    return (
+        <>
+            <span className="resume-candidate-prompt">{label}</span>
+            <span className="resume-candidate-when">{meta}</span>
+            {busy && (
+                <span className="resume-candidate-busy">
+                    <span aria-hidden="true">~</span> written to since DevDeck started — may be open in another
+                    terminal
+                </span>
+            )}
+        </>
+    )
+}
+
+/**
+ * A conversation already open in another DevDeck pane (spec A1). Its only
+ * action is to go there: spawning it here would open one conversation twice,
+ * which is the bug this whole feature removes.
+ */
+function ClaimedRow({ claim, preview }: { claim: ClaimedConversation; preview?: ExchangePreview }): JSX.Element {
+    const jumpToTerm = useStore((s) => s.jumpToTerm)
+    return (
+        <button className="resume-candidate resume-candidate-claimed" onClick={() => jumpToTerm(claim.termId)}>
+            <span className="resume-candidate-prompt">
+                {preview?.title || preview?.lastPrompt || "A conversation"}
+            </span>
+            <span className="resume-candidate-when">Open in another pane · Go to it</span>
+        </button>
+    )
+}
 ```
+
+and add `ClaimedConversation` to the `resumePlan` import from Task 8: `import { planResume, type ResumePlan, type ClaimedConversation } from "../resumePlan"`.
 
 - [ ] **Step 2: Replace the card body**
 
@@ -1801,35 +2085,54 @@ Replace the whole `{hold === "resume" && ( … )}` block with:
             {hold === "resume" && (
                 <div className="resume-overlay">
                     <div className="resume-card">
-                        {plan?.kind === "hold" && plan.reason === "ambiguous" ? (
+                        {plan?.kind === "hold" &&
+                        (plan.reason === "ambiguous" || plan.reason === "in-use-elsewhere") ? (
                             <>
-                                <div className="resume-title">Which conversation is this pane?</div>
+                                <div className="resume-title">
+                                    {plan.reason === "ambiguous"
+                                        ? "Which conversation is this pane?"
+                                        : "This conversation may be open somewhere else"}
+                                </div>
                                 <div className="resume-sub">
-                                    More than one agent is restored in this folder, so DevDeck
-                                    can&rsquo;t tell which conversation belongs to which pane.
+                                    {plan.reason === "ambiguous" ? (
+                                        <>
+                                            More than one agent is restored in this folder, so DevDeck
+                                            can&rsquo;t tell which conversation belongs to which pane.
+                                        </>
+                                    ) : (
+                                        <>
+                                            Something outside DevDeck has written to it since DevDeck
+                                            started. Continuing here could open it twice.
+                                        </>
+                                    )}
                                 </div>
                                 <ul className="resume-candidates">
-                                    {plan.candidates.slice(0, 5).map((id) => {
-                                        const p = previews[id]
-                                        return (
-                                            <li key={id}>
-                                                <button
-                                                    className="resume-candidate"
-                                                    onClick={() => resolveCandidate(id)}
-                                                >
+                                    {plan.candidates.slice(0, 5).map((id) => (
+                                        <li key={id}>
+                                            {confirming === id ? (
+                                                <div className="resume-candidate resume-confirm" role="group">
                                                     <span className="resume-candidate-when">
-                                                        {p ? ago(p.when) : "unknown"}
-                                                        {p && p.messageCount > 0
-                                                            ? ` · ${p.messageCount}+ messages`
-                                                            : ""}
+                                                        It may be open in another terminal. Continue here anyway?
                                                     </span>
-                                                    <span className="resume-candidate-prompt">
-                                                        {p?.lastPrompt || "(no prompt in the last part of this transcript)"}
+                                                    <span className="resume-confirm-actions">
+                                                        <button className="accent" onClick={() => launchCandidate(id)}>
+                                                            Continue anyway
+                                                        </button>
+                                                        <button onClick={() => setConfirming(null)}>Cancel</button>
                                                     </span>
+                                                </div>
+                                            ) : (
+                                                <button className="resume-candidate" onClick={() => resolveCandidate(id)}>
+                                                    <CandidateLabel preview={previews[id]} busy={busy.has(id)} />
                                                 </button>
-                                            </li>
-                                        )
-                                    })}
+                                            )}
+                                        </li>
+                                    ))}
+                                    {plan.claimed.map((c) => (
+                                        <li key={c.sessionId}>
+                                            <ClaimedRow claim={c} preview={previews[c.sessionId]} />
+                                        </li>
+                                    ))}
                                 </ul>
                                 <div className="resume-actions">
                                     <button onClick={() => resolveHold("fresh")}>Start fresh</button>
@@ -1839,8 +2142,19 @@ Replace the whole `{hold === "resume" && ( … )}` block with:
                             <>
                                 <div className="resume-title">Start this agent?</div>
                                 <div className="resume-sub">
-                                    No previous conversation in this folder.
+                                    {plan.claimed.length > 0
+                                        ? "Every conversation in this folder is already open in another pane."
+                                        : "No previous conversation in this folder."}
                                 </div>
+                                {plan.claimed.length > 0 && (
+                                    <ul className="resume-candidates">
+                                        {plan.claimed.map((c) => (
+                                            <li key={c.sessionId}>
+                                                <ClaimedRow claim={c} preview={previews[c.sessionId]} />
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
                                 <div className="resume-actions">
                                     <button className="accent" onClick={() => resolveHold("fresh")}>
                                         Start
@@ -1884,6 +2198,14 @@ Replace the whole `{hold === "resume" && ( … )}` block with:
 
 - [ ] **Step 3: Add the candidate resolver**
 
+With the other `useState` declarations:
+
+```ts
+    // The busy candidate awaiting "Continue anyway". One at a time; inline in
+    // its own row rather than a modal, so the alternatives stay visible.
+    const [confirming, setConfirming] = useState<string | null>(null)
+```
+
 Beside `resolveHold`:
 
 ```ts
@@ -1893,11 +2215,23 @@ Beside `resolveHold`:
      * an inference.
      */
     const resolveCandidate = (sessionId: string): void => {
+        // Continuing asks first (spec A2): a conversation something else is
+        // writing gets one explicit confirmation before it is opened here too.
+        if (busy.has(sessionId)) {
+            setConfirming(sessionId)
+            return
+        }
+        launchCandidate(sessionId)
+    }
+
+    const launchCandidate = (sessionId: string): void => {
+        setConfirming(null)
         const spawn = spawnRef.current
         if (!spawn) return
         const preset = useSettings.getState().agentById(useStore.getState().agentOf(termId))
         const cmd = preset ? resumeByIdCommand(preset, sessionId) : undefined
         if (!cmd) return
+        useStore.getState().noteResumed(termId, sessionId)
         spawn(cmd)
         releaseHold(termId)
         termRef.current?.focus()
@@ -1965,6 +2299,30 @@ In `src/renderer/src/styles.css`, after `.resume-cmd`:
 .resume-candidate-when {
     font-size: 11px;
     color: var(--faint);
+}
+/* "May be open in another terminal" - an inference, so it wears the
+   qualified-value marker (DESIGN.md "Attribution marker"): `~`, a 1px DASHED
+   rule, --muted. Never accent, never a status colour: it is not a state DevDeck
+   knows. */
+.resume-candidate-busy {
+    align-self: flex-start;
+    font-size: 11px;
+    color: var(--muted);
+    border-bottom: 1px dashed var(--muted);
+}
+/* Open in another pane: an exit, not a choice for THIS pane. Quieter than a
+   candidate so the eye lands on the rows that answer the question asked. */
+.resume-candidate-claimed {
+    background: transparent;
+    border-style: dashed;
+}
+.resume-confirm {
+    cursor: default;
+}
+.resume-confirm-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
 }
 .resume-candidate-prompt {
     font-size: 12px;
@@ -2103,6 +2461,22 @@ Per the `run-app-touches-real-state` memory, use a **scratch `userDataDir`** for
 
 Expected: the pane attempts the resume, the CLI exits, and the dead bar reads "That conversation no longer exists. It may have been deleted." with a **Continue most recent** button. Confirm the entry has been removed from `agent-sessions.json`.
 
+- [ ] **Step 5a: Rows say what the conversation was (A3)**
+
+During Step 4's ambiguous card, check each row's first line is Claude's own title (compare against the last `"aiTitle"` in that `.jsonl`), and the meta line ends with the branch. Then pick a transcript with no `ai-title` record (or strip it from a scratch copy) and confirm the row falls back to the last prompt rather than going blank.
+
+- [ ] **Step 5b: Open in another pane is reached, not reopened (A1)**
+
+Three Claude panes in one project. Leave one bound (hooks installed, entry present) and clear the other two entries, then relaunch. On either held pane's card, the bound pane's conversation appears **below** the candidates as `Open in another pane · Go to it`. Clicking it focuses the bound pane, and **no new pty is spawned**: the held pane stays held. Check that by counting `pty` processes before and after.
+
+- [ ] **Step 5c: In use elsewhere blocks, and asks (A2)**
+
+Use a scratch `userDataDir`. Put the bound pane's tab in the **background** so it doesn't mount at launch. Start DevDeck, then in a separate Windows Terminal run `claude --resume <that id>` and send one prompt. Now switch to the tab.
+
+Expected: the pane **does not** auto-resume. It holds with "This conversation may be open somewhere else", and the row carries `~ written to since DevDeck started` in muted text with a dashed rule. Clicking the row shows the inline "Continue here anyway?". **Cancel** leaves it held, and **Continue anyway** resumes it.
+
+Negative check, the reason the threshold is process start: with no external terminal, quit DevDeck within a few seconds of a pane's last output and relaunch. The pane must resume **exactly and silently**, not show the in-use card.
+
 - [ ] **Step 6: The setting**
 
 Turn off **Settings → Terminal → Resume agent conversations on launch**, relaunch.
@@ -2127,7 +2501,7 @@ git commit -m "fix(resume): <what the real app showed that the tests did not>
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 ```
 
-If steps 2-6 all passed with no fix needed, say so explicitly rather than committing an empty change.
+If steps 2-6 (including 5a-5c) all passed with no fix needed, say so explicitly rather than committing an empty change.
 
 ---
 
@@ -2135,4 +2509,6 @@ If steps 2-6 all passed with no fix needed, say so explicitly rather than commit
 
 - **The pane file is dense on purpose.** Every long comment in `TerminalPane.tsx` records a bug that was expensive to find (the `z-index: auto` note, the `bornDead` ref, the `startSettled` ref). Do not delete or "tidy" one to make room for your change.
 - **Never add a second path comparison.** `sameDir` / `encodeProjectDir` live in `src/shared/paths.ts` once, and `tests/signalSites.test.ts` fails if the expression is spelled again anywhere under `src/`.
+- **`ai-title` and `gitBranch` are undocumented Claude Code records** (spec A3, verified 2026-10-13). If a CLI update drops them, the row must degrade to the last prompt. Never make a row's existence depend on them.
+- **0.15.0 Part 4's Mission tile** titles a restored pane with "the conversation's own first prompt". Use `ExchangePreview.title`, falling back to `lastPrompt`, so the tile and the card name a conversation the same way.
 - **A guess must never be silent.** If you find yourself adding a fallback that launches something without saying it inferred, that is the bug this feature exists to remove.

@@ -1,6 +1,6 @@
 # A pane comes back to its own conversation
 
-**Status:** designed 2026-09-17
+**Status:** designed 2026-09-17, amended 2026-10-13 (see *Amendment* at the end)
 **Date:** 2026-09-17
 
 ## The problem
@@ -282,7 +282,133 @@ bound; and an `exact` spawn whose id has been deleted from disk. Per
   toggle
 - `src/renderer/src/styles.css` — candidate list inside `.resume-card`
 
+## Amendment — 2026-10-13
+
+Prompted by a competitor's "Resume AI Sessions" browser, which lists every
+transcript as a searchable row and treats a pane as just one place to open one.
+Three things from it fit the problem this spec already solves. They're
+folded in here instead of becoming a new feature.
+
+### A1. A conversation already open is reached, not reopened
+
+The ambiguous card currently drops every transcript another DevDeck pane has
+claimed from its list. That's correct for the decision, but it leaves the user
+wondering where conversation X went. Instead, the card lists claimed
+conversations **after** the candidates, each as a row reading
+`Open in another pane` whose action is **Go to it** (`jumpToTerm`). It never
+spawns. Opening one conversation in two panes is problem #1 of this spec, and
+this row is the UI refusing it.
+
+`planResume` therefore also returns `claimed: { sessionId, termId }[]` on a
+`hold`. The rules themselves are unchanged.
+
+### A2. A conversation being written elsewhere is never taken silently
+
+Problem #1 was framed as two *DevDeck* panes colliding. A `claude --resume` in
+Windows Terminal or VS Code against the same transcript is the same collision,
+and DevDeck can see a trace of it: **a transcript whose mtime is later than
+this DevDeck process's start, and which no DevDeck pane claims, is being
+written by something DevDeck didn't start.** None of DevDeck's restored panes
+has spawned yet, so none of them could have written it.
+
+The threshold is process start, not "the last 60 seconds". Quitting and
+relaunching DevDeck within a minute of a conversation would otherwise mark
+every pane's own transcript as foreign.
+
+The signal is a strong inference, not proof (e.g. a sync tool touching the
+file). So it is labelled as one, and it only ever **blocks** an automatic
+action. It never triggers one:
+
+- **Rule 1 (`exact`):** if the bound transcript is written-since-launch, hold
+  with reason `in-use-elsewhere`. The card names the conversation and says
+  `~ written to since DevDeck started — it may be open in another terminal`, with
+  **Continue anyway** (resume by id) and **Start fresh**.
+- **Rule 2 (`sole-claimant`):** if the newest unclaimed transcript is
+  written-since-launch, hold with reason `in-use-elsewhere` and list the
+  unclaimed transcripts. Do **not** fall through to the next-newest. The
+  notice would then say "most recent" about something that isn't, and the
+  pane's own conversation is as likely to be the one now open elsewhere.
+- **Card candidates:** such a row carries the same `~` marker. Choosing it
+  first asks `It may be open in another terminal. Continue here anyway?`, which
+  matches the competitor's "continuing asks first".
+
+Main computes it, as `TranscriptInfo.writtenSinceLaunch`, against a start time
+captured when `transcripts.ts` loads. The renderer never compares clocks.
+
+**"No DevDeck pane claims it" has to include this run's resumes.** Pane A
+might resume a conversation by inference or by the user's pick, with no hooks
+installed and so no persisted entry. Its transcript is then written-since-launch
+and unbound, and pane B would wrongly call it "another terminal". The renderer
+keeps an in-memory `resumedThisRun: Record<termId, sessionId>` in the store,
+set wherever a pane spawns a resume-by-id. When building `panesInCwd`, the
+claim for a pane is its persisted entry, or else its in-run resume. This is not
+written to `agent-sessions.json`: a pick or an inference is still not a hook's
+exact match, and the persisted store's "never upgrades a guess" rule stands.
+
+### A3. Rows say what the conversation was, not only how it ended
+
+Verified on this machine (2026-10-13): Claude Code appends an
+`{"type":"ai-title","aiTitle":"…"}` record and a `last-prompt` record to the
+transcript, and re-appends the title near the end as the conversation grows.
+In every large transcript checked, the last `ai-title` was within the final 30
+lines. Every record also carries `gitBranch`. Both are therefore inside the
+existing 64KB tail, and no head-read is needed.
+
+`ExchangePreview` gains `title` (the last `aiTitle` in the tail, `""` if none)
+and `branch` (the last non-empty `gitBranch`, `""` if none). A candidate row
+reads:
+
+```
+Resume conversation on devdeck open          ← title; lastPrompt when there is no title
+4m ago · 12+ messages · feat/resume           ← branch omitted when ""
+```
+
+`ai-title` is an undocumented record type. Its absence must degrade to
+today's row (last prompt as the label), never to an empty one. Ship a test for
+exactly that.
+
+The same title is what the 0.15.0 Mission tile calls "the conversation's own
+first prompt". Use `title` there with the same fallback.
+
+### Failure modes added
+
+| Condition | Behaviour |
+|---|---|
+| Bound transcript written since launch | Hold, `in-use-elsewhere`, named, `~`-marked; Continue anyway / Start fresh. |
+| Newest unclaimed transcript written since launch | Hold `in-use-elsewhere`, candidates listed with the marker on that row. |
+| Transcript has no `ai-title` record | Row labelled by `lastPrompt`, as before the amendment. |
+| Conversation open in another DevDeck pane | Listed after candidates as `Open in another pane` → Go to it. Never spawned. |
+
+### Testing and files added
+
+`resumePlan` tests gain the claimed list, a busy own conversation, a busy
+newest conversation, and a busy conversation that another pane claims (which
+should be ignored). `transcripts` tests gain title/branch extraction, the
+no-`ai-title` fallback, and `writtenSinceLaunch` against a scratch home.
+`run-app` gains three flows: titled rows, the claimed row jumping without
+spawning, and an external `claude --resume` blocking auto-resume. That last one
+includes the negative check that a quick quit and relaunch does **not** trip
+it. `src/renderer/src/store.ts` joins the changed files (`resumedThisRun`).
+
+### Considered and declined
+
+- **Combine N sessions into a new chat.** This is context synthesis with a
+  token budget, not resume. It's the everything-app drift the 0.15.0 "not in
+  this release" list guards against.
+- **Rows for Codex / Gemini / other CLIs.** Excluded because none has a
+  resume-by-id that works on this machine (see *The preset model*).
+- **Machine scope, agent-team grouping, live pid/host badges.** These need
+  data sources DevDeck doesn't have, and a pid badge would state as fact what
+  A2 can only infer.
+
 ## Deferred
+
+**A project-scoped "Resume a conversation…" entry in Ctrl+K.** It reuses the
+candidate-row component and `transcripts.list` / `preview` across the active
+project's cwds, with A1's "Go to it" for open ones. That gives the user the
+competitor's browser without a new panel. Do it once the card has shipped and
+proved the row is legible. `CommandPalette.tsx` already lists live sessions
+(`:290`), so this is an extra section rather than a new surface.
 
 **Workspace-level "where you left off"** — surfacing git position, branch and
 `HANDOFF.md` in the app on open. Different data, different surface, no overlap
