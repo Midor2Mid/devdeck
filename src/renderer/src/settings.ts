@@ -81,6 +81,15 @@ export interface AgentPreset {
     name: string
     command: string
     resumeArgs: string
+    /**
+     * Template for resuming ONE known conversation by id; `{id}` is the CLI's
+     * own session id. Distinct from `resumeArgs`, which is a continuation flag
+     * that takes no argument and therefore reattaches to whatever the CLI last
+     * recorded in the directory — the same conversation for every pane in a
+     * repo. Absent or blank means this CLI cannot be resumed by id, and the
+     * pane falls back to asking.
+     */
+    resumeIdArgs?: string
     badge: string
     /** Env var that, if set, makes this CLI bill pay-as-you-go instead of a subscription. */
     apiKeyEnv: string
@@ -179,8 +188,8 @@ export function missingRecommended(agents: AgentPreset[]): AgentPreset[] {
 }
 
 export const RECOMMENDED_COMMANDS: AgentPreset[] = [
-    { id: "claude", name: "Claude", command: "claude", resumeArgs: "--continue", badge: "CLAUDE", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✳", category: "AI Agents" },
-    { id: "claude-opus", name: "Claude Opus", command: "claude", resumeArgs: "--continue", badge: "OPUS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "claude-opus-4-8", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✦", category: "AI Agents" },
+    { id: "claude", name: "Claude", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "CLAUDE", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✳", category: "AI Agents" },
+    { id: "claude-opus", name: "Claude Opus", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "OPUS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "claude-opus-4-8", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✦", category: "AI Agents" },
     // Named for what it does, not for the mood of doing it: this preset runs
     // `--dangerously-skip-permissions`, so the agent edits and runs anything in
     // the project without asking. The name is the safety control here, and it
@@ -197,6 +206,65 @@ export const RECOMMENDED_COMMANDS: AgentPreset[] = [
     { id: "build", name: "Build", command: "npm run build", resumeArgs: "", badge: "", apiKeyEnv: "", model: "", modelEnv: "", runMode: "normal", icon: "⚒", category: "Build & Test" },
     { id: "test", name: "Test", command: "npm test", resumeArgs: "", badge: "", apiKeyEnv: "", model: "", modelEnv: "", runMode: "normal", icon: "✓", category: "Build & Test" }
 ]
+
+/**
+ * The `{id}` templates DevDeck ships, keyed by COMMAND rather than preset id —
+ * the same reason `canResumePreset` matches on the command: a renamed or
+ * duplicated Claude preset is still `claude`.
+ *
+ * Claude only. The Codex CLI installed on this machine has no `resume`
+ * subcommand (it offers `--history` and `-v/--view <rollout>`), so shipping
+ * `resume {id}` on the strength of the name would ship a command that fails on
+ * first use. A CLI is added here after its flag has been run, not before.
+ */
+const KNOWN_RESUME_ID: Record<string, string> = {
+    claude: "--resume {id}"
+}
+
+/** The shipped resume-by-id template for a command, or "" if there is none. */
+export function resumeIdArgsFor(command: string): string {
+    return KNOWN_RESUME_ID[command.trim().toLowerCase()] ?? ""
+}
+
+/** A session id is interpolated into a shell command line, so only a plain token passes. */
+const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/
+
+/**
+ * The command that resumes one specific conversation, or undefined for "this
+ * preset cannot".
+ *
+ * Undefined rather than a best effort, deliberately: every failure here
+ * (no template, no placeholder, no id, an id with shell metacharacters) would
+ * otherwise produce a command that launches and then does the wrong thing — a
+ * bare uuid appended to `claude` is a prompt, not a resume.
+ */
+export function resumeByIdCommand(
+    preset: { command: string; resumeIdArgs?: string },
+    sessionId: string
+): string | undefined {
+    const cmd = preset.command.trim()
+    const tpl = (preset.resumeIdArgs ?? "").trim()
+    const id = sessionId.trim()
+    if (!cmd || !tpl || !id || !tpl.includes("{id}")) return undefined
+    if (!SAFE_SESSION_ID.test(id)) return undefined
+    return `${cmd} ${tpl.replace("{id}", id)}`
+}
+
+/**
+ * Fill `resumeIdArgs` on presets written before the field existed.
+ *
+ * `??`, not `||`: an ABSENT field means "this settings.json predates the
+ * feature" and is filled; an EMPTY STRING means the user cleared it in Settings
+ * and is left alone. Collapsing the two would refill a field every time the
+ * user emptied it, which is a setting that cannot be turned off.
+ *
+ * Narrow on purpose — only commands in KNOWN_RESUME_ID, only an absent value.
+ */
+export function migrateResumeIdArgs<T extends { command: string; resumeIdArgs?: string }>(
+    agents: T[]
+): T[] {
+    return agents.map((a) => ({ ...a, resumeIdArgs: a.resumeIdArgs ?? resumeIdArgsFor(a.command) }))
+}
 
 /** Default API-key env var per built-in agent (for migrating older saved settings). */
 export const KNOWN_KEY_ENV: Record<string, string> = {
@@ -305,6 +373,8 @@ export interface AppSettings {
         customShellPath: string
         fontFamily: string
         fontSize: number
+        /** Restored agent panes relaunch into their own conversation without a click. */
+        autoResumeAgents: boolean
     }
     editor: {
         fontSize: number
@@ -438,7 +508,8 @@ const DEFAULTS: AppSettings = {
         shell: "powershell",
         customShellPath: "",
         fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
-        fontSize: 13
+        fontSize: 13,
+        autoResumeAgents: true
     },
     editor: {
         fontSize: 13,
@@ -824,16 +895,18 @@ export const useSettings = create<SettingsState>((set, get) => {
                 set({
                     terminal: { ...DEFAULTS.terminal, ...raw.terminal },
                     editor: { ...DEFAULTS.editor, ...raw.editor },
-                    agents: (raw.agents?.length ? raw.agents : DEFAULTS.agents).map((a) => ({
-                        ...a,
-                        apiKeyEnv: a.apiKeyEnv ?? KNOWN_KEY_ENV[a.id] ?? "",
-                        model: a.model ?? "",
-                        modelEnv: a.modelEnv ?? KNOWN_MODEL_ENV[a.id] ?? "",
-                        // Pre-existing presets are all AI agents; new fields default in.
-                        runMode: a.runMode ?? "agent",
-                        icon: a.icon ?? "",
-                        category: a.category ?? ""
-                    })),
+                    agents: migrateResumeIdArgs(
+                        (raw.agents?.length ? raw.agents : DEFAULTS.agents).map((a) => ({
+                            ...a,
+                            apiKeyEnv: a.apiKeyEnv ?? KNOWN_KEY_ENV[a.id] ?? "",
+                            model: a.model ?? "",
+                            modelEnv: a.modelEnv ?? KNOWN_MODEL_ENV[a.id] ?? "",
+                            // Pre-existing presets are all AI agents; new fields default in.
+                            runMode: a.runMode ?? "agent",
+                            icon: a.icon ?? "",
+                            category: a.category ?? ""
+                        }))
+                    ),
                     agentIdleMs: clampIdleMs(raw.agentIdleMs),
                     snippets: raw.snippets ?? DEFAULTS.snippets,
                     pipelines: raw.pipelines ?? DEFAULTS.pipelines,
