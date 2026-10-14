@@ -118,3 +118,19 @@ export function planResume(args: {
     if (busy.has(unclaimed[0])) return hold("in-use-elsewhere", unclaimed, claimed)
     return { kind: "sole-claimant", sessionId: unclaimed[0] }
 }
+
+/**
+ * The pane, other than `termId`, that resumed `sessionId` in this run (the
+ * store's `resumedThisRun`: termId -> sessionId), or undefined.
+ *
+ * A plan's candidates are frozen when it is made, so a conversation another
+ * card picks afterwards is visible only through this (spec A1). Pure, so the
+ * card and the click-time re-check share one answer.
+ */
+export function heldByOther(
+    resumedThisRun: Record<string, string>,
+    termId: string,
+    sessionId: string
+): string | undefined {
+    return Object.keys(resumedThisRun).find((t) => t !== termId && resumedThisRun[t] === sessionId)
+}

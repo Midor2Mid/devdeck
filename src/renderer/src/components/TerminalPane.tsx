@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
 import { paneRegistry } from "../paneRegistry"
 import { useSettings, startingLabel, resumeByIdCommand } from "../settings"
-import { planResume, type ResumePlan, type ClaimedConversation } from "../resumePlan"
+import { planResume, heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
 import { exitNotice } from "../termExit"
@@ -140,6 +140,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // a resume/fresh choice, a dead one for a restart.
     const hold = useStore((s) => s.paneHold[termId])
     const releaseHold = useStore((s) => s.releaseHold)
+    // The stable slice (the store's own object), never a derived array/object in
+    // the selector - a fresh value per call spins the render loop forever. The
+    // card derives "which candidate is held by another pane" from it below.
+    const resumedThisRun = useStore((s) => s.resumedThisRun)
     // The replay effect below is only correct for a pane that MOUNTED onto an
     // already-dead session (reached via another tab/project after the process
     // died). If this pane instance was mounted and watching when the process
@@ -271,6 +275,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         setConfirming(null)
         const spawn = spawnRef.current
         if (!spawn) return
+        // Re-checked at click time: the row may have been rendered before another
+        // pane picked this conversation. Opening it here would open it twice.
+        if (heldByOther(useStore.getState().resumedThisRun, termId, sessionId)) return
         const preset = useSettings.getState().agentById(useStore.getState().agentOf(termId))
         const cmd = preset ? resumeByIdCommand(preset, sessionId) : undefined
         if (!cmd) return
@@ -291,7 +298,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const autoResume = async (spawn: (cmd?: string) => void): Promise<void> => {
         const st = useStore.getState()
         const agentId0 = st.agentOf(termId)
-        const paneCwd = st.termCwd[termId] ?? cwd
+        // Same rule as everywhere else a session's directory is resolved, so an
+        // empty termCwd cannot read as "no conversations here".
+        const paneCwd = st.sessionCwd(termId)
         const preset = useSettings.getState().agentById(agentId0)
         const canResumeById = !!preset?.resumeIdArgs?.includes("{id}")
         // After every await: the user may have clicked Start fresh, the pane may
@@ -303,9 +312,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             useStore.getState().agentOf(termId) !== agentId0
 
         let bindings: Awaited<ReturnType<typeof window.api.agentSessions.all>>
-        let transcriptList: Awaited<ReturnType<typeof window.api.transcripts.list>>
+        let listed: Awaited<ReturnType<typeof window.api.transcripts.list>>
         try {
-            ;[bindings, transcriptList] = await Promise.all([
+            ;[bindings, listed] = await Promise.all([
                 window.api.agentSessions.all(),
                 canResumeById ? window.api.transcripts.list(paneCwd) : Promise.resolve([])
             ])
@@ -315,6 +324,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             return
         }
         if (stale()) return
+        // `null` = the folder could not be read (e.g. EPERM from an AV scan at
+        // startup), which is not "no conversations". Forgetting a binding on that
+        // evidence would lose it for good, so change nothing: the old card stays.
+        if (listed === null) {
+            console.warn("auto-resume: could not list transcripts for", paneCwd)
+            return
+        }
+        const transcriptList = listed
 
         // A recorded conversation only counts if its transcript is still on disk.
         // Without that a deleted conversation would keep claiming its id (and
@@ -328,7 +345,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // counting it would make an otherwise unambiguous case ambiguous, which
         // is the same refusal `attribute()` gets wrong-way-round if it counts
         // shells.
-        const panesInCwd = st.agentPanesInCwd(paneCwd).map((p) => {
+        // Read AFTER the awaits: other panes have been deciding in the meantime, and
+        // the snapshot taken before them does not know what they just resumed.
+        const now = useStore.getState()
+        const panesInCwd = now.agentPanesInCwd(paneCwd).map((p) => {
             const entry = bindings[p.termId]
             // An entry recorded against a different directory or a different
             // agent is not about this pane any more.
@@ -346,7 +366,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // with A2 its own fresh writes would read as another terminal's.
             return {
                 termId: p.termId,
-                boundSessionId: persisted ?? live(st.resumedThisRun[p.termId])
+                boundSessionId: persisted ?? live(now.resumedThisRun[p.termId])
             }
         })
 
@@ -818,7 +838,20 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                     )}
                                 </div>
                                 <ul className="resume-candidates">
-                                    {plan.candidates.slice(0, 5).map((id) => (
+                                    {plan.candidates.slice(0, 5).map((id) => {
+                                        // Picked on another card since this plan was made (A1).
+                                        const other = heldByOther(resumedThisRun, termId, id)
+                                        if (other) {
+                                            return (
+                                                <li key={id}>
+                                                    <ClaimedRow
+                                                        claim={{ sessionId: id, termId: other }}
+                                                        preview={previews[id]}
+                                                    />
+                                                </li>
+                                            )
+                                        }
+                                        return (
                                         <li key={id}>
                                             {confirming === id ? (
                                                 <div className="resume-candidate resume-confirm" role="group">
@@ -843,7 +876,8 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                                 </button>
                                             )}
                                         </li>
-                                    ))}
+                                        )
+                                    })}
                                     {plan.claimed.map((c) => (
                                         <li key={c.sessionId}>
                                             <ClaimedRow claim={c} preview={previews[c.sessionId]} />
@@ -929,7 +963,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             {hold === "restart" && (
                 <div ref={deadBarRef} className="dead-bar">
                     <span className="dead-bar-text">
-This process exited. Its output is above.
+                        This process exited. Its output is above.
                     </span>
                     <div className="dead-bar-actions">
                         {canResumeAgent ? (

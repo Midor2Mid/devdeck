@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { planResume } from "../src/renderer/src/resumePlan"
+import { planResume, heldByOther } from "../src/renderer/src/resumePlan"
 
 const t = (...ids: string[]): { sessionId: string; writtenSinceLaunch?: boolean }[] =>
     ids.map((sessionId) => ({ sessionId }))
@@ -218,5 +218,20 @@ describe("planResume", () => {
         })
 
         expect(plan).toEqual({ kind: "sole-claimant", sessionId: "s-newest" })
+    })
+})
+
+describe("heldByOther (a conversation picked on another card leaves this one)", () => {
+    it("names the other pane that resumed the conversation this run", () => {
+        expect(heldByOther({ "t-a": "s1", "t-b": "s2" }, "t-a", "s2")).toBe("t-b")
+    })
+
+    it("does not count this pane's own pick", () => {
+        expect(heldByOther({ "t-a": "s1" }, "t-a", "s1")).toBeUndefined()
+    })
+
+    it("is undefined for a conversation nobody resumed", () => {
+        expect(heldByOther({ "t-b": "s2" }, "t-a", "s1")).toBeUndefined()
+        expect(heldByOther({}, "t-a", "s1")).toBeUndefined()
     })
 })
