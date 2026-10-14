@@ -24,6 +24,9 @@ import { readMcp, writeMcp, registerDevdeck, unregisterDevdeck, type McpServer }
 import * as mcpserver from "./mcpserver"
 import * as attention from "./attention"
 import * as agentSessions from "./agentSessions"
+// Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
+// load, and that must be main startup, not the first resume.
+import * as transcripts from "./transcripts"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
 import * as skills from "./skills"
@@ -1030,6 +1033,18 @@ function registerIpc(): void {
 
     // --- Token usage + cost (parsed from Claude Code's local transcripts) ---
     ipcMain.handle("usage:tokens", (_e, sinceDays?: number) => usage.tokenUsage(sinceDays))
+    // --- Which conversation a restored pane belongs to ---
+    // Read-only from the renderer's side except `forget`, which is how a failed
+    // resume tells main the id it handed over is dead.
+    ipcMain.handle("agentSessions:get", (_e, termId: string) => agentSessions.get(termId) ?? null)
+    ipcMain.handle("agentSessions:all", () => agentSessions.all())
+    ipcMain.on("agentSessions:forget", (_e, termId: string) => agentSessions.forget(termId))
+    ipcMain.handle("transcripts:list", (_e, cwd: string) => transcripts.listSessions(cwd))
+    ipcMain.handle(
+        "transcripts:preview",
+        (_e, { cwd, sessionId }: { cwd: string; sessionId: string }) =>
+            transcripts.lastExchange(cwd, sessionId)
+    )
     ipcMain.handle(
         "usage:window",
         (_e, { projectPath, from, to }: { projectPath: string; from: number; to: number }) =>

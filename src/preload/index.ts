@@ -158,6 +158,19 @@ export interface UsageSummary {
     byProject: UsageBucket[]
     byDay: UsageBucket[]
 }
+/**
+ * Which CLI conversation a pane was having, as persisted in agent-sessions.json.
+ * Declared here with the other IPC payloads; main's agentSessions.ts imports it.
+ */
+export interface AgentSessionEntry {
+    /** The CLI's own session id — what `claude --resume` takes. */
+    cliSessionId: string
+    /** The directory the pane was running in, so a moved pane cannot match. */
+    cwd: string
+    /** The DevDeck agent preset id, so a repurposed pane cannot match. */
+    agentId: string
+    updatedAt: number
+}
 /** One Claude Code transcript in a directory, as far as resuming cares. */
 export interface TranscriptInfo {
     /** The CLI's own session id — the file's basename, and what `--resume` takes. */
@@ -697,6 +710,23 @@ const api = {
         /** What a project's agent work cost between two epoch-ms instants. */
         window: (projectPath: string, from: number, to: number): Promise<UsageBucket> =>
             ipcRenderer.invoke("usage:window", { projectPath, from, to })
+    },
+    /**
+     * Which CLI conversation a pane was last having, and what is on disk to
+     * resume. Read by a restored pane before it launches anything.
+     */
+    agentSessions: {
+        get: (termId: string): Promise<AgentSessionEntry | null> =>
+            ipcRenderer.invoke("agentSessions:get", termId),
+        all: (): Promise<Record<string, AgentSessionEntry>> =>
+            ipcRenderer.invoke("agentSessions:all"),
+        /** Fire-and-forget: the id was handed over and the CLI refused it. */
+        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId)
+    },
+    transcripts: {
+        list: (cwd: string): Promise<TranscriptInfo[]> => ipcRenderer.invoke("transcripts:list", cwd),
+        preview: (cwd: string, sessionId: string): Promise<ExchangePreview | null> =>
+            ipcRenderer.invoke("transcripts:preview", { cwd, sessionId })
     },
     ledger: {
         /**

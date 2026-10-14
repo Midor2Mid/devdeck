@@ -85,6 +85,8 @@ const ALLOWED_TYPE_EDGES: string[] = [
     // The transcript preview's payload types (TranscriptInfo, ExchangePreview),
     // defined beside the other IPC payloads in preload rather than in shared/.
     "main/transcripts.ts -> ../preload/index",
+    // The persisted pane→conversation record's payload type, likewise in preload.
+    "main/agentSessions.ts -> ../preload/index",
     // The preload types its bridge against main's handler signatures. Type-only
     // on purpose: `main/decisions.ts` imports `main/pty`, and a value import
     // here would drag node-pty into the preload bundle (see preload/index.ts:50).

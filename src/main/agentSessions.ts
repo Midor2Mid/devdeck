@@ -2,6 +2,11 @@ import { app } from "electron"
 import { join } from "path"
 import { readFileSync } from "fs"
 import { atomicWrite } from "./atomic"
+// The payload type lives beside the other IPC payloads in preload (see the note
+// on `AgentSessionEntry` there); re-exported so this module's callers and tests
+// keep one import path.
+import type { AgentSessionEntry } from "../preload/index"
+export type { AgentSessionEntry }
 
 /**
  * Which CLI conversation each pane was last having.
@@ -18,16 +23,6 @@ import { atomicWrite } from "./atomic"
  * construction. A cwd-matched hook is an addressing lookup, and writing it here
  * would turn "probably this pane" into a launch command.
  */
-
-export interface AgentSessionEntry {
-    /** The CLI's own session id — what `claude --resume` takes. */
-    cliSessionId: string
-    /** The directory the pane was running in, so a moved pane cannot match. */
-    cwd: string
-    /** The DevDeck agent preset id, so a repurposed pane cannot match. */
-    agentId: string
-    updatedAt: number
-}
 
 /** Entries kept, newest first. Same order of magnitude as attention's binding cap. */
 export const MAX_ENTRIES = 200
