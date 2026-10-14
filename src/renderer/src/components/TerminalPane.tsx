@@ -30,8 +30,6 @@ const START_SETTLE_MS = 250
  * distinguishes slow from stuck without claiming to know which.
  */
 const START_SLOW_MS = 5000
-/** How long after an exact resume an exit still counts as "that id is gone". */
-const RESUME_VERIFY_MS = 10_000
 
 /**
  * The exit notice, ANSI-dimmed the same way on both call sites: the live
@@ -44,8 +42,9 @@ function writeExitNotice(term: Terminal, exitCode: number): void {
 
 /** "4m ago" / "3h ago" / "2d ago" - enough to tell two conversations apart. */
 function ago(ms: number): string {
-    if (!ms) return "unknown"
+    if (!ms) return "time unknown"
     const mins = Math.max(0, Math.round((Date.now() - ms) / 60_000))
+    if (mins < 1) return "just now"
     if (mins < 60) return `${mins}m ago`
     const hours = Math.round(mins / 60)
     if (hours < 48) return `${hours}h ago`
@@ -61,17 +60,26 @@ function ago(ms: number): string {
  */
 function CandidateLabel({ preview, busy }: { preview?: ExchangePreview; busy: boolean }): JSX.Element {
     const label = preview?.title || preview?.lastPrompt || "(no prompt in the last part of this transcript)"
+    const count = preview?.messageCount ?? 0
     const meta = [
-        preview ? ago(preview.when) : "unknown",
-        preview && preview.messageCount > 0 ? `${preview.messageCount}+ messages` : "",
-        preview?.branch ?? ""
+        preview ? ago(preview.when) : "time unknown",
+        count === 1 ? "1 message" : count > 1 ? `${count}+ messages` : ""
     ]
         .filter(Boolean)
         .join(" · ")
+    const branch = preview?.branch
     return (
         <>
             <span className="resume-candidate-prompt">{label}</span>
-            <span className="resume-candidate-when">{meta}</span>
+            <span className="resume-candidate-when">
+                {meta}
+                {branch && (
+                    <>
+                        {" · "}
+                        <span className="resume-candidate-branch">{branch}</span>
+                    </>
+                )}
+            </span>
             {busy && (
                 <span className="resume-candidate-busy">
                     <span aria-hidden="true">~</span> written to since DevDeck started — may be open in another
@@ -94,7 +102,9 @@ function ClaimedRow({ claim, preview }: { claim: ClaimedConversation; preview?: 
             <span className="resume-candidate-prompt">
                 {preview?.title || preview?.lastPrompt || "A conversation"}
             </span>
-            <span className="resume-candidate-when">Open in another pane · Go to it</span>
+            <span className="resume-candidate-when">
+                Open in another pane · Go to it <span aria-hidden="true">→</span>
+            </span>
         </button>
     )
 }
@@ -156,16 +166,17 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // Transcripts something outside DevDeck has written since launch (spec A2).
     // Only consulted for rows on the card; the decision already used it.
     const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
-    // An exact resume was handed an id the CLI refused. Changes what the dead bar
-    // says and what its Resume button runs.
-    const [lostSession, setLostSession] = useState(false)
-    // When the exact resume was spawned, so a later, unrelated exit is not read
-    // as a rejected id.
-    const exactResumeAt = useRef<number | null>(null)
-    // A sole-claimant (inferred) resume has just spawned and has not produced
-    // output yet. Set after the spawn, cleared by `settleStarting` on the first
-    // byte (or exit) like any other start notice.
+    // A sole-claimant (inferred) resume was spawned. The label stays until the
+    // user types into this pane (cleared from the xterm input handler, NOT from
+    // output: the first byte is the shell prompt, before the agent has started).
+    // The ref keeps the keystroke hot path free of a setState per key.
     const [inferred, setInferred] = useState(false)
+    const inferredRef = useRef(false)
+    // The conversation this pane last had is no longer on disk (Ruling 9).
+    const [lastGone, setLastGone] = useState(false)
+    // False once the attach effect has cleaned up: an async decision that comes
+    // back after unmount must not spawn against a disposed terminal.
+    const alive = useRef(true)
     // The busy candidate awaiting "Continue anyway". One at a time; inline in
     // its own row rather than a modal, so the alternatives stay visible.
     const [confirming, setConfirming] = useState<string | null>(null)
@@ -209,7 +220,6 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         startSettled.current = true
         clearStartTimers()
         setStartNotice("")
-        setInferred(false)
     }
 
     const resumeAgentId = useStore.getState().agentOf(termId)
@@ -279,14 +289,38 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
      */
     const autoResume = async (spawn: (cmd?: string) => void): Promise<void> => {
         const st = useStore.getState()
+        const agentId0 = st.agentOf(termId)
         const paneCwd = st.termCwd[termId] ?? cwd
-        const preset = useSettings.getState().agentById(st.agentOf(termId))
+        const preset = useSettings.getState().agentById(agentId0)
         const canResumeById = !!preset?.resumeIdArgs?.includes("{id}")
+        // After every await: the user may have clicked Start fresh, the pane may
+        // have unmounted, or its agent may have changed. Any of those means this
+        // decision is about a pane that is no longer waiting for it.
+        const stale = (): boolean =>
+            !alive.current ||
+            useStore.getState().paneHold[termId] !== "resume" ||
+            useStore.getState().agentOf(termId) !== agentId0
 
-        const [bindings, transcriptList] = await Promise.all([
-            window.api.agentSessions.all(),
-            canResumeById ? window.api.transcripts.list(paneCwd) : Promise.resolve([])
-        ])
+        let bindings: Awaited<ReturnType<typeof window.api.agentSessions.all>>
+        let transcriptList: Awaited<ReturnType<typeof window.api.transcripts.list>>
+        try {
+            ;[bindings, transcriptList] = await Promise.all([
+                window.api.agentSessions.all(),
+                canResumeById ? window.api.transcripts.list(paneCwd) : Promise.resolve([])
+            ])
+        } catch (err) {
+            // Safe degrade: `plan` stays null and the old card stays up.
+            console.warn("auto-resume: could not read sessions", err)
+            return
+        }
+        if (stale()) return
+
+        // A recorded conversation only counts if its transcript is still on disk.
+        // Without that a deleted conversation would keep claiming its id (and
+        // resume would be handed an id the CLI refuses).
+        const onDisk = new Set(transcriptList.map((t) => t.sessionId))
+        const live = (id: string | undefined): string | undefined =>
+            !canResumeById || (id && onDisk.has(id)) ? id : undefined
 
         // Every AGENT pane whose directory is this one. A shell pane sharing the
         // repo is not a claimant for "which agent owns this conversation" -
@@ -298,13 +332,20 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // An entry recorded against a different directory or a different
             // agent is not about this pane any more.
             const usable = entry && entry.cwd === p.cwd && entry.agentId === p.agentId
+            const persisted = usable ? live(entry.cliSessionId) : undefined
+            if (usable && !persisted && p.termId === termId) {
+                // THIS pane's recorded conversation is gone. Forget the binding
+                // and plan the pane as unbound, so it falls to rule 2 or 3.
+                window.api.agentSessions.forget(termId)
+                setLastGone(true)
+            }
             // Failing a persisted entry, a conversation this pane resumed earlier
             // in THIS run still claims it - otherwise a pane that resumed by pick
             // or inference (no hooks, so no entry) would look "unclaimed", and
             // with A2 its own fresh writes would read as another terminal's.
             return {
                 termId: p.termId,
-                boundSessionId: usable ? entry.cliSessionId : st.resumedThisRun[p.termId]
+                boundSessionId: persisted ?? live(st.resumedThisRun[p.termId])
             }
         })
 
@@ -318,10 +359,15 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // Claimed rows are previewed too: "Open in another pane" needs a title
             // to say WHICH conversation is over there (spec A1).
             const ids = [...decided.candidates.slice(0, 5), ...decided.claimed.map((c) => c.sessionId)]
-            const got = await Promise.all(ids.map((id) => window.api.transcripts.preview(paneCwd, id)))
-            const byId: Record<string, ExchangePreview> = {}
-            for (const p of got) if (p) byId[p.sessionId] = p
-            setPreviews(byId)
+            try {
+                const got = await Promise.all(ids.map((id) => window.api.transcripts.preview(paneCwd, id)))
+                if (stale()) return
+                const byId: Record<string, ExchangePreview> = {}
+                for (const p of got) if (p) byId[p.sessionId] = p
+                setPreviews(byId)
+            } catch (err) {
+                console.warn("auto-resume: could not read previews", err)
+            }
             return
         }
 
@@ -332,18 +378,19 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             setPlan({ kind: "hold", reason: "no-support", candidates: [], claimed: [] })
             return
         }
-        if (decided.kind === "exact") exactResumeAt.current = Date.now()
         useStore.getState().noteResumed(termId, decided.sessionId)
         spawn(cmd)
-        // After the spawn: `spawn` re-arms the start notice, and the first pty
-        // byte settles both it and this one together.
-        if (decided.kind === "sole-claimant") setInferred(true)
+        if (decided.kind === "sole-claimant") {
+            inferredRef.current = true
+            setInferred(true)
+        }
         releaseHold(termId)
     }
 
     useEffect(() => {
         const container = containerRef.current
         if (!container) return
+        alive.current = true
 
         const term = new Terminal({
             fontFamily: useSettings.getState().terminal.fontFamily,
@@ -478,17 +525,6 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const offExit = window.api.pty.onExit(({ id, exitCode }) => {
             if (id !== termId) return
             settleStarting()
-            // An exact resume that dies this fast with a failure code was handed
-            // an id the CLI would not take - the conversation was deleted, or the
-            // transcript belongs to a directory this pane no longer runs in.
-            // Forget it, so the next launch infers instead of repeating a command
-            // that cannot work, and say so rather than cold-starting in silence.
-            const at = exactResumeAt.current
-            if (at !== null && exitCode !== 0 && Date.now() - at < RESUME_VERIFY_MS) {
-                window.api.agentSessions.forget(termId)
-                setLostSession(true)
-            }
-            exactResumeAt.current = null
             writeExitNotice(term, exitCode)
         })
         const inputSub = term.onData((data) => {
@@ -497,6 +533,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // only place the store can learn about the commonest act there is.
             // A Set write, no render: see `actedOn` in store.ts.
             useStore.getState().notePaneInput(termId)
+            if (inferredRef.current) {
+                inferredRef.current = false
+                setInferred(false)
+            }
             window.api.pty.input(termId, data)
         })
 
@@ -586,6 +626,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         ro.observe(container)
 
         return () => {
+            alive.current = false
             offData()
             offExit()
             inputSub.dispose()
@@ -736,9 +777,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     {startNotice === "slow" ? "Still starting" : "Starting"} {startName}…
                 </div>
             )}
-            {!hold && inferred && startNotice === "" && (
-                <div className="term-starting term-inferred" role="status">
-                    <span aria-hidden="true">~</span> resumed the most recent conversation here
+            {!hold && inferred && (
+                <div className="term-inferred" role="status">
+                    <span className="term-inferred-text">
+                        <span aria-hidden="true">~</span> resumed the most recent conversation here
+                    </span>
                 </div>
             )}
             {hold === "resume" && (
@@ -752,6 +795,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                         ? "Which conversation is this pane?"
                                         : "This conversation may be open somewhere else"}
                                 </div>
+                                {lastGone && (
+                                    <div className="resume-sub">
+                                        The conversation this pane last had is no longer in this folder.
+                                    </div>
+                                )}
                                 <div className="resume-sub">
                                     {plan.reason === "ambiguous" ? (
                                         <>
@@ -770,6 +818,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                         <li key={id}>
                                             {confirming === id ? (
                                                 <div className="resume-candidate resume-confirm" role="group">
+                                                    <span className="resume-candidate-prompt">
+                                                        {previews[id]?.title ||
+                                                            previews[id]?.lastPrompt ||
+                                                            "A conversation"}
+                                                    </span>
                                                     <span className="resume-candidate-when">
                                                         It may be open in another terminal. Continue here anyway?
                                                     </span>
@@ -800,6 +853,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                         ) : plan?.kind === "hold" && plan.reason === "no-transcripts" ? (
                             <>
                                 <div className="resume-title">Start this agent?</div>
+                                {lastGone && (
+                                    <div className="resume-sub">
+                                        The conversation this pane last had is no longer in this folder.
+                                    </div>
+                                )}
                                 <div className="resume-sub">
                                     {plan.claimed.length > 0
                                         ? "Every conversation in this folder is already open in another pane."
@@ -834,6 +892,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                 <div className="resume-title">
                                     {canResumeAgent ? "Resume this agent session?" : "Start this agent?"}
                                 </div>
+                                {lastGone && (
+                                    <div className="resume-sub">
+                                        The conversation this pane last had is no longer in this folder.
+                                    </div>
+                                )}
                                 <div className="resume-sub">
                                     {canResumeAgent
                                         ? "Restored from your last run — its conversation isn't live yet."
@@ -862,19 +925,13 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             {hold === "restart" && (
                 <div ref={deadBarRef} className="dead-bar">
                     <span className="dead-bar-text">
-                        {lostSession
-                            ? "That conversation no longer exists. It may have been deleted."
-                            : "This process exited. Its output is above."}
+This process exited. Its output is above.
                     </span>
                     <div className="dead-bar-actions">
                         {canResumeAgent ? (
                             <>
-                                <button
-                                    className="accent"
-                                    onClick={() => resolveHold("resume")}
-                                    data-tip={lostSession ? "Start from the most recent conversation here" : undefined}
-                                >
-                                    {lostSession ? "Continue most recent" : "Resume"}
+                                <button className="accent" onClick={() => resolveHold("resume")}>
+                                    Resume
                                 </button>
                                 <button onClick={() => resolveHold("fresh")}>Start fresh</button>
                             </>

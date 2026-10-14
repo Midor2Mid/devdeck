@@ -2719,14 +2719,25 @@ button .ic,
     font-size: var(--fs-sm);
     pointer-events: none;
 }
-/* An INFERRED resume, marked the way every other qualified value in this app is
-   marked (DESIGN.md "Attribution marker"): a leading `~` and a 1px DASHED rule,
-   in --muted, never accent. Dashed and 1px so it cannot be read as the 2px solid
-   accent underline that means "selected", and the form - not the colour - is
-   what survives a theme whose muted has drifted toward text. */
+/* An INFERRED resume: a small label on the pane's top edge, not a full-pane
+   overlay. Marked the way every qualified value is (DESIGN.md "Attribution
+   marker"): a leading `~` and a 1px DASHED rule in --muted, never accent. The
+   rule sits on the TEXT, not the box, so it reads as an underline of the claim.
+   Background is the terminal ground so it stays legible over output; it ignores
+   the pointer and sits below the card/dead-bar overlays. */
 .term-inferred {
-    border-bottom: 1px dashed var(--muted);
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    z-index: 1;
+    padding: 2px 6px;
+    background: var(--bg-3);
     color: var(--muted);
+    font-size: var(--fs-sm);
+    pointer-events: none;
+}
+.term-inferred-text {
+    border-bottom: 1px dashed var(--muted);
 }
 /* Overlay shown on a restored agent pane until you pick resume vs. fresh. */
 .resume-overlay {
@@ -2791,6 +2802,7 @@ button .ic,
     width: 100%;
     padding: 8px 10px;
     background: var(--bg-3);
+    min-width: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius, 7px);
     cursor: pointer;
@@ -2818,10 +2830,20 @@ button .ic,
    candidate so the eye lands on the rows that answer the question asked. */
 .resume-candidate-claimed {
     background: transparent;
-    border-style: dashed;
+}
+/* Muted, not faint: this is the exit, and must not be the faintest text. */
+.resume-candidate-claimed .resume-candidate-when {
+    color: var(--muted);
+}
+.resume-candidate-branch {
+    font-family: var(--font-mono);
 }
 .resume-confirm {
     cursor: default;
+}
+.resume-confirm:hover,
+.resume-confirm:focus-within {
+    border-color: var(--border);
 }
 .resume-confirm-actions {
     display: flex;
@@ -2832,6 +2854,7 @@ button .ic,
     font-size: 12px;
     color: var(--text);
     /* One line, clipped: a transcript excerpt is a label here, not content. */
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
