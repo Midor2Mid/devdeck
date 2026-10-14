@@ -76,10 +76,31 @@ one that is exact, and it is the only one that stays silent.
 
 ### Verification
 
-`claude --resume <uuid>` against an id that no longer exists fails fast. If the
-pty for an `exact` spawn exits **non-zero within 10s**, the entry is dropped and
-the pane falls back to the card, with copy saying the conversation is gone. A
-cold start is never substituted silently.
+**Revised 2026-10-14. The exit-based check below was never possible.** A pane's
+pty is a *shell*, and the agent command is typed into it (`main/pty.ts`,
+`initialCommand` written on the shell's first byte). A refused
+`claude --resume <id>` exits `claude`, not the pty, so no `pty:exit` ever
+arrives. The only exits inside a 10s window would have been shell deaths, such
+as the Avast fast-fail, and those would have wrongly forgotten a valid binding.
+
+Verification therefore happens **before** the spawn, against the transcript
+list the decision already reads. A recorded id whose `.jsonl` is not in
+`listSessions(cwd)` is gone. The pane forgets its entry and is planned as
+unbound: rule 2 or 3, never `exact`. That means it is either inferred, with
+the `~` notice, or asked about on the card. The card then adds
+`The conversation this pane last had is no longer in this folder.` A
+recorded id belonging to *another* pane is also ignored if its transcript is
+gone, so a vanished conversation is never offered as `Open in another pane`.
+A cold start is still never substituted silently.
+
+If the transcript is present but the CLI refuses it anyway (rare), the CLI's
+own error is printed in the pane's shell, where the user can read it. DevDeck
+does not try to classify that output.
+
+~~`claude --resume <uuid>` against an id that no longer exists fails fast. If the
+pty for an `exact` spawn exits non-zero within 10s, the entry is dropped and
+the pane falls back to the card.~~ The dead-bar "Id is gone" variant under
+*What you see* is withdrawn with it.
 
 ## Where the binding lives
 
@@ -189,12 +210,15 @@ resolved successfully is left alone.
 **Known** (rule 1) — resumes silently. No badge, no line, no card. The pane just
 has its conversation back.
 
-**Inferred** (rule 2) — resumes, and says so, in the existing `.term-starting`
-slot: `~ resumed the most recent conversation here`. Carries the tilde and the
-1px **dashed** rule that already mean *this value is qualified*, set in
+**Inferred** (rule 2) — resumes, and says so: `~ resumed the most recent
+conversation here`. Carries the tilde and the 1px **dashed** rule (under the
+text, not the pane) that already mean *this value is qualified*, set in
 `--muted`, never accent — the form survives a theme that flattens muted toward
-text. Clears on the pane's first byte like any other start notice. The guess is
-never invisible.
+text. *Revised 2026-10-14:* it is a small, non-blocking label pinned to the
+pane's top edge and stays **until the user's first keystroke into the pane**.
+Originally it lived in the `.term-starting` slot and cleared on the first byte.
+That byte is the shell's prompt, which arrives before the agent has even
+started, so the guess was effectively invisible. The guess is never invisible.
 
 **Unknown** (rule 3) — the card, in one of three variants:
 
