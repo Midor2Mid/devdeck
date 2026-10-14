@@ -227,12 +227,11 @@ started, so the guess was effectively invisible. The guess is never invisible.
   truncated to 120 chars — and you pick one. Plus **Start fresh**. This is what
   turns "refuse when ambiguous" from a dead end into the resolution: DevDeck
   cannot know which pane owns which conversation, but you can.
-- **Id is gone** (an `exact` spawn failed verification): this one lands on the
-  **dead bar**, not the card — the pane has already launched and printed the
-  CLI's own error, and `.dead-bar` exists precisely so that output stays
-  readable (`styles.css:2765`). Its text says the conversation no longer exists,
-  and its accent button becomes **Continue most recent** (`--continue`), never
-  the id that just failed.
+- **Last conversation gone** (*revised 2026-10-14*, replacing the withdrawn
+  dead-bar variant; see *Verification*): this pane's recorded transcript is
+  no longer on disk, so it is planned as unbound. Whichever card it then shows
+  begins with `The conversation this pane last had is no longer in this
+  folder.` If rule 2 resumes it instead, the `~` label says it was inferred.
 - **Nothing found**: "No previous conversation in this folder." **Start**.
 
 Preview text is plain, `--muted`, and never rendered as terminal output — a
