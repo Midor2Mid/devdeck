@@ -50,8 +50,12 @@ export function sameDir(a: string, b: string): boolean {
  * that drift by one character means the cost panel and the resume decision read
  * two different folders for one directory, and neither one fails.
  *
+ * Claude's rule is "every non-alphanumeric becomes -". That includes "." and "_",
+ * which matters for DevDeck's own worktrees: `<repo>.worktrees/feat_x` is
+ * `…-worktrees-feat-x`. Lowercased because the filesystem is case-insensitive.
+ *
  * This is Claude Code's naming scheme, not ours — do not "improve" it.
  */
 export function encodeProjectDir(p: string): string {
-    return p.replace(/[\\/: ]/g, "-").toLowerCase()
+    return p.replace(/[^A-Za-z0-9]/g, "-").toLowerCase()
 }

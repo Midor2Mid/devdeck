@@ -163,7 +163,14 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
     return { sessionId, when, messageCount, lastPrompt: clip(lastPrompt), title: clip(title), branch }
 }
 
-/** A one-exchange preview of one conversation, or null if it cannot be read. */
+/**
+ * A one-exchange preview of one conversation.
+ *
+ * `null` means "exists but cannot be previewed": the id is not a bare basename,
+ * the file is missing or unreadable, or the tail window holds no complete line
+ * (one record bigger than TAIL_BYTES). It does NOT mean "no conversation". A
+ * caller must not treat null as proof that the transcript is absent.
+ */
 export function lastExchange(cwd: string, sessionId: string): ExchangePreview | null {
     if (!cwd || !sessionId) return null
     // Basename-only: the id comes from a renderer message and is about to be

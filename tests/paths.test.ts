@@ -38,4 +38,8 @@ describe("encodeProjectDir", () => {
     it("is case-insensitive, like the filesystem it ships on", () => {
         expect(encodeProjectDir("C:/Repos/App")).toBe(encodeProjectDir("c:/repos/app"))
     })
+
+    it("maps every non-alphanumeric to a dash, including the dot and underscore of a worktree", () => {
+        expect(encodeProjectDir("D:\\Repos\\devdeck.worktrees\\feat_x")).toBe("d--repos-devdeck-worktrees-feat-x")
+    })
 })

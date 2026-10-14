@@ -13,7 +13,7 @@ const fakeHome = await vi.hoisted(async () => {
 })
 vi.mock("os", async (orig) => ({ ...(await orig<typeof import("os")>()), homedir: () => fakeHome }))
 
-import { parseTail, listSessions, PROMPT_MAX } from "../src/main/transcripts"
+import { parseTail, listSessions, lastExchange, PROMPT_MAX, TAIL_BYTES } from "../src/main/transcripts"
 
 const row = (o: Record<string, unknown>): string => JSON.stringify(o)
 
@@ -33,7 +33,7 @@ describe("parseTail", () => {
         expect(p.sessionId).toBe("abc")
     })
 
-    it("discards a leading partial line — the tail cuts mid-record", () => {
+    it("skips an unparseable line and reads the rest", () => {
         const text =
             '{"type":"user","message":{"role":"user","content":"TRUNCA' +
             "\n" +
@@ -142,5 +142,67 @@ describe("listSessions", () => {
             ["new", true],
             ["old", false]
         ])
+    })
+})
+
+describe("lastExchange", () => {
+    const cwd = "C:/scratch/exchange"
+    const dirOf = (): string => join(fakeHome, ".claude", "projects", encodeProjectDir(cwd))
+    const write = (name: string, text: string): void => {
+        mkdirSync(dirOf(), { recursive: true })
+        writeFileSync(join(dirOf(), name), text)
+    }
+    const ts = "2026-09-16T02:00:00.000Z"
+    const prompt = (content: string): string => row({ type: "user", timestamp: ts, message: { role: "user", content } })
+
+    it("counts the first line of a file that fits in one window (no drop from byte 0)", () => {
+        const text = [prompt("first line prompt"), prompt("second")].join("\n") + "\n"
+        expect(Buffer.byteLength(text)).toBeLessThan(TAIL_BYTES)
+        write("small.jsonl", text)
+
+        const p = lastExchange(cwd, "small")
+
+        expect(p).not.toBeNull()
+        expect(p!.messageCount).toBe(2)
+        expect(p!.lastPrompt).toBe("second")
+    })
+
+    it("drops the fragment when the window starts mid-record and reads the prompts after it", () => {
+        // Every row has the same length, so the window's start offset is known.
+        const lines = Array.from({ length: 200 }, (_, i) =>
+            prompt(`p${String(i).padStart(4, "0")} ` + "x".repeat(900))
+        )
+        const text = lines.join("\n") + "\n"
+        const size = Buffer.byteLength(text)
+        const rowBytes = Buffer.byteLength(lines[0]) + 1
+        const start = size - TAIL_BYTES
+        // Must start inside a record, or the case under test is not exercised.
+        expect(start % rowBytes).not.toBe(0)
+        const firstWhole = Math.ceil(start / rowBytes)
+        write("big.jsonl", text)
+
+        const p = lastExchange(cwd, "big")
+
+        expect(p).not.toBeNull()
+        expect(p!.lastPrompt.startsWith("p0199 ")).toBe(true)
+        expect(p!.messageCount).toBe(200 - firstWhole)
+    })
+
+    it("refuses an id that is not a bare basename, even when the target file exists", () => {
+        write("good.jsonl", prompt("reachable"))
+        mkdirSync(join(dirOf(), "a"), { recursive: true })
+        writeFileSync(join(dirOf(), "a", "b.jsonl"), prompt("nested"))
+        writeFileSync(join(dirOf(), "..", "x.jsonl"), prompt("outside"))
+
+        expect(lastExchange(cwd, "good")).not.toBeNull()
+        expect(lastExchange(cwd, "../x")).toBeNull()
+        expect(lastExchange(cwd, "a/b")).toBeNull()
+    })
+
+    it("returns null when one record is bigger than the window, since no complete line exists", () => {
+        // Exists and is readable, but nothing in the window is a whole line.
+        write("nonl.jsonl", row({ type: "user", timestamp: ts, message: { role: "user", content: "y".repeat(TAIL_BYTES + 1000) } }))
+
+        expect(lastExchange(cwd, "nonl")).toBeNull()
     })
 })
