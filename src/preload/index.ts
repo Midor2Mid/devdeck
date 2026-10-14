@@ -158,6 +158,35 @@ export interface UsageSummary {
     byProject: UsageBucket[]
     byDay: UsageBucket[]
 }
+/** One Claude Code transcript in a directory, as far as resuming cares. */
+export interface TranscriptInfo {
+    /** The CLI's own session id — the file's basename, and what `--resume` takes. */
+    sessionId: string
+    mtimeMs: number
+    bytes: number
+    /**
+     * Modified after this DevDeck process started. At the moment a restored pane
+     * decides, none of DevDeck's restored panes has written anything, so an
+     * unclaimed transcript with this set is being written by something DevDeck
+     * did not start. An inference, never proof — it may only BLOCK an automatic
+     * resume, never cause one (spec A2).
+     */
+    writtenSinceLaunch: boolean
+}
+/** Enough of a conversation to tell it apart from another one. */
+export interface ExchangePreview {
+    sessionId: string
+    /** Epoch ms of the newest record found in the tail; 0 if none had a timestamp. */
+    when: number
+    /** User prompts seen IN THE TAIL — a floor, not a total. Rendered as "N+". */
+    messageCount: number
+    /** The last thing a human typed, truncated to PROMPT_MAX. "" if the tail held none. */
+    lastPrompt: string
+    /** Claude's own title for the conversation (last `ai-title` in the tail). "" if none — label with lastPrompt instead. */
+    title: string
+    /** The last non-empty `gitBranch` in the tail. "" if none — omit it from the row. */
+    branch: string
+}
 export interface PtyCreateOpts {
     id: string
     cwd?: string

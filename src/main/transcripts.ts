@@ -1,0 +1,175 @@
+import { readdirSync, statSync, openSync, readSync, closeSync } from "fs"
+import { homedir } from "os"
+import { join } from "path"
+import { encodeProjectDir } from "../shared/paths"
+import type { TranscriptInfo, ExchangePreview } from "../preload/index"
+
+/**
+ * A read-only view of Claude Code's own transcripts, for deciding which
+ * conversation a restored pane belongs to.
+ *
+ * Separate from `usage.ts`, which reads the same files for cost: that runs on a
+ * panel the user opened and reads whole files; this runs on the launch path,
+ * where a long conversation's transcript can be tens of megabytes and the pane
+ * is waiting. Everything here reads the TAIL.
+ */
+
+/** How much of the end of a transcript is read for a preview. */
+export const TAIL_BYTES = 65_536
+/** How much of a prompt is shown in the card. */
+export const PROMPT_MAX = 120
+/**
+ * When this main process started. A transcript modified after this was written
+ * by something other than a restored DevDeck pane (spec A2). Captured at module
+ * load, which is main startup — index.ts imports this module eagerly.
+ */
+export const STARTED_AT = Date.now()
+
+function dirFor(cwd: string): string {
+    return join(homedir(), ".claude", "projects", encodeProjectDir(cwd))
+}
+
+/**
+ * The transcripts in a directory, newest first.
+ *
+ * The file's basename IS the CLI session id — that is what makes `--resume`
+ * possible without parsing anything.
+ */
+export function listSessions(cwd: string, startedAt: number = STARTED_AT): TranscriptInfo[] {
+    if (!cwd) return []
+    const dir = dirFor(cwd)
+    let names: string[]
+    try {
+        names = readdirSync(dir).filter((f) => f.endsWith(".jsonl"))
+    } catch {
+        return [] // no transcripts for this directory yet, or no ~/.claude at all
+    }
+    const out: TranscriptInfo[] = []
+    for (const name of names) {
+        try {
+            const st = statSync(join(dir, name))
+            out.push({
+                sessionId: name.slice(0, -".jsonl".length),
+                mtimeMs: st.mtimeMs,
+                bytes: st.size,
+                writtenSinceLaunch: st.mtimeMs > startedAt
+            })
+        } catch {
+            continue // vanished between readdir and stat
+        }
+    }
+    return out.sort((a, b) => b.mtimeMs - a.mtimeMs)
+}
+
+/** Read the last TAIL_BYTES of a file as utf8. "" on any failure. */
+function readTail(file: string): string {
+    let fd: number | null = null
+    try {
+        const size = statSync(file).size
+        const start = Math.max(0, size - TAIL_BYTES)
+        const len = size - start
+        if (len <= 0) return ""
+        const buf = Buffer.allocUnsafe(len)
+        fd = openSync(file, "r")
+        readSync(fd, buf, 0, len, start)
+        let text = buf.toString("utf8")
+        // A read that starts mid-file begins inside a record. Drop that fragment
+        // (the first line) so it is never half-parsed. A read from byte 0 is whole.
+        if (start > 0) {
+            const nl = text.indexOf("\n")
+            text = nl === -1 ? "" : text.slice(nl + 1)
+        }
+        return text
+    } catch {
+        return ""
+    } finally {
+        if (fd !== null) {
+            try {
+                closeSync(fd)
+            } catch {
+                /* ignore */
+            }
+        }
+    }
+}
+
+/** The text a human actually typed in one row, or "" if the row is not that. */
+function promptText(rec: Record<string, unknown>): string {
+    if (rec.type !== "user" || rec.isMeta === true) return ""
+    const msg = rec.message as { content?: unknown } | undefined
+    const content = msg?.content
+    if (typeof content === "string") return content
+    if (!Array.isArray(content)) return ""
+    // An array can hold tool_result parts, which are the machine talking back
+    // through the user role. Only text parts are something a person typed.
+    return content
+        .filter((p): p is { type: string; text: string } => {
+            const part = p as { type?: unknown; text?: unknown }
+            return part?.type === "text" && typeof part.text === "string"
+        })
+        .map((p) => p.text)
+        .join(" ")
+}
+
+/**
+ * Turn the tail of a transcript into one preview.
+ *
+ * Exported for tests, and pure — every filesystem failure is already handled by
+ * the time text arrives here, including "the file was unreadable", which
+ * arrives as "".
+ */
+export function parseTail(sessionId: string, text: string): ExchangePreview {
+    const empty: ExchangePreview = { sessionId, when: 0, messageCount: 0, lastPrompt: "", title: "", branch: "" }
+    if (!text) return empty
+
+    // Whole text in, every line counts. The partial first line of a tail read is
+    // dropped by readTail, which is the only place that knows the cut was mid-file.
+    const lines = text.split("\n")
+
+    let when = 0
+    let messageCount = 0
+    let lastPrompt = ""
+    // Undocumented records (spec A3). Last one wins: Claude re-appends the title
+    // as the conversation grows, and a branch can change mid-conversation.
+    let title = ""
+    let branch = ""
+
+    for (const line of lines) {
+        const trimmed = line.trim()
+        if (!trimmed) continue
+        let rec: Record<string, unknown>
+        try {
+            rec = JSON.parse(trimmed) as Record<string, unknown>
+        } catch {
+            continue // a truncated or corrupt row is not a reason to have no preview
+        }
+        const ts = typeof rec.timestamp === "string" ? Date.parse(rec.timestamp) : NaN
+        if (!Number.isNaN(ts) && ts > when) when = ts
+        if (rec.type === "ai-title" && typeof rec.aiTitle === "string" && rec.aiTitle.trim()) {
+            title = rec.aiTitle
+        }
+        if (typeof rec.gitBranch === "string" && rec.gitBranch) branch = rec.gitBranch
+        const prompt = promptText(rec)
+        if (prompt) {
+            messageCount += 1
+            lastPrompt = prompt
+        }
+    }
+
+    const clip = (s: string): string => {
+        const flat = s.replace(/\s+/g, " ").trim()
+        return flat.length > PROMPT_MAX ? flat.slice(0, PROMPT_MAX) + "…" : flat
+    }
+    return { sessionId, when, messageCount, lastPrompt: clip(lastPrompt), title: clip(title), branch }
+}
+
+/** A one-exchange preview of one conversation, or null if it cannot be read. */
+export function lastExchange(cwd: string, sessionId: string): ExchangePreview | null {
+    if (!cwd || !sessionId) return null
+    // Basename-only: the id comes from a renderer message and is about to be
+    // joined onto a path. A traversal here would read an arbitrary file.
+    if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return null
+    const text = readTail(join(dirFor(cwd), sessionId + ".jsonl"))
+    if (!text) return null
+    return parseTail(sessionId, text)
+}
