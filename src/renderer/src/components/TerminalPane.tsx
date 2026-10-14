@@ -3,12 +3,14 @@ import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
 import { paneRegistry } from "../paneRegistry"
-import { useSettings, startingLabel } from "../settings"
+import { useSettings, startingLabel, resumeByIdCommand } from "../settings"
+import { planResume, type ResumePlan } from "../resumePlan"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
 import { exitNotice } from "../termExit"
 import { toast } from "../toast"
 import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
+import type { ExchangePreview } from "../../../preload/index"
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
 
@@ -28,6 +30,8 @@ const START_SETTLE_MS = 250
  * distinguishes slow from stuck without claiming to know which.
  */
 const START_SLOW_MS = 5000
+/** How long after an exact resume an exit still counts as "that id is gone". */
+const RESUME_VERIFY_MS = 10_000
 
 /**
  * The exit notice, ANSI-dimmed the same way on both call sites: the live
@@ -86,6 +90,25 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // (the exit notice in the buffer, plus .dead-bar).
     const [startNotice, setStartNotice] = useState<"" | "starting" | "slow">("")
     const [startName, setStartName] = useState("")
+    // What the launch decision came to, once it has been made. `null` while the
+    // IPC round-trip is in flight - the pane shows its held card in the meantime,
+    // which is what it showed before this feature existed.
+    const [plan, setPlan] = useState<ResumePlan | null>(null)
+    // Previews for the candidates a "hold" offers, keyed by session id.
+    const [previews, setPreviews] = useState<Record<string, ExchangePreview>>({})
+    // Transcripts something outside DevDeck has written since launch (spec A2).
+    // Only consulted for rows on the card; the decision already used it.
+    const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+    // An exact resume was handed an id the CLI refused. Changes what the dead bar
+    // says and what its Resume button runs.
+    const [lostSession, setLostSession] = useState(false)
+    // When the exact resume was spawned, so a later, unrelated exit is not read
+    // as a rejected id.
+    const exactResumeAt = useRef<number | null>(null)
+    // A sole-claimant (inferred) resume has just spawned and has not produced
+    // output yet. Set after the spawn, cleared by `settleStarting` on the first
+    // byte (or exit) like any other start notice.
+    const [inferred, setInferred] = useState(false)
     const startTimers = useRef<ReturnType<typeof setTimeout>[]>([])
     // Starts settled: until `spawn` arms it, nothing is waiting to be told
     // about - which is exactly a pane that mounted onto a dead session and is
@@ -126,6 +149,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         startSettled.current = true
         clearStartTimers()
         setStartNotice("")
+        setInferred(false)
     }
 
     const resumeAgentId = useStore.getState().agentOf(termId)
@@ -155,6 +179,78 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
         releaseHold(termId)
         termRef.current?.focus()
+    }
+
+    /**
+     * Decide what a restored agent pane launches into, and launch it.
+     *
+     * Runs inside the attach effect's async tail, where `spawn` is known to
+     * exist. Everything it needs comes over IPC, so it is async and the pane
+     * keeps its card until it answers - a slow disk must not produce a pane that
+     * is blank and doing nothing.
+     */
+    const autoResume = async (spawn: (cmd?: string) => void): Promise<void> => {
+        const st = useStore.getState()
+        const paneCwd = st.termCwd[termId] ?? cwd
+        const preset = useSettings.getState().agentById(st.agentOf(termId))
+        const canResumeById = !!preset?.resumeIdArgs?.includes("{id}")
+
+        const [bindings, transcriptList] = await Promise.all([
+            window.api.agentSessions.all(),
+            canResumeById ? window.api.transcripts.list(paneCwd) : Promise.resolve([])
+        ])
+
+        // Every AGENT pane whose directory is this one. A shell pane sharing the
+        // repo is not a claimant for "which agent owns this conversation" -
+        // counting it would make an otherwise unambiguous case ambiguous, which
+        // is the same refusal `attribute()` gets wrong-way-round if it counts
+        // shells.
+        const panesInCwd = st.agentPanesInCwd(paneCwd).map((p) => {
+            const entry = bindings[p.termId]
+            // An entry recorded against a different directory or a different
+            // agent is not about this pane any more.
+            const usable = entry && entry.cwd === p.cwd && entry.agentId === p.agentId
+            // Failing a persisted entry, a conversation this pane resumed earlier
+            // in THIS run still claims it - otherwise a pane that resumed by pick
+            // or inference (no hooks, so no entry) would look "unclaimed", and
+            // with A2 its own fresh writes would read as another terminal's.
+            return {
+                termId: p.termId,
+                boundSessionId: usable ? entry.cliSessionId : st.resumedThisRun[p.termId]
+            }
+        })
+
+        const decided = planResume({ termId, canResumeById, panesInCwd, transcripts: transcriptList })
+        setPlan(decided)
+        setBusy(new Set(transcriptList.filter((t) => t.writtenSinceLaunch).map((t) => t.sessionId)))
+
+        if (decided.kind === "hold") {
+            // Previews, for the list the card is about to show. Best-effort and
+            // parallel: a candidate we cannot read is simply listed without one.
+            // Claimed rows are previewed too: "Open in another pane" needs a title
+            // to say WHICH conversation is over there (spec A1).
+            const ids = [...decided.candidates.slice(0, 5), ...decided.claimed.map((c) => c.sessionId)]
+            const got = await Promise.all(ids.map((id) => window.api.transcripts.preview(paneCwd, id)))
+            const byId: Record<string, ExchangePreview> = {}
+            for (const p of got) if (p) byId[p.sessionId] = p
+            setPreviews(byId)
+            return
+        }
+
+        const cmd = preset ? resumeByIdCommand(preset, decided.sessionId) : undefined
+        if (!cmd) {
+            // The plan said resume and the preset cannot build the command. Do not
+            // improvise a launch: fall back to asking.
+            setPlan({ kind: "hold", reason: "no-support", candidates: [], claimed: [] })
+            return
+        }
+        if (decided.kind === "exact") exactResumeAt.current = Date.now()
+        useStore.getState().noteResumed(termId, decided.sessionId)
+        spawn(cmd)
+        // After the spawn: `spawn` re-arms the start notice, and the first pty
+        // byte settles both it and this one together.
+        if (decided.kind === "sole-claimant") setInferred(true)
+        releaseHold(termId)
     }
 
     useEffect(() => {
@@ -294,6 +390,17 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const offExit = window.api.pty.onExit(({ id, exitCode }) => {
             if (id !== termId) return
             settleStarting()
+            // An exact resume that dies this fast with a failure code was handed
+            // an id the CLI would not take - the conversation was deleted, or the
+            // transcript belongs to a directory this pane no longer runs in.
+            // Forget it, so the next launch infers instead of repeating a command
+            // that cannot work, and say so rather than cold-starting in silence.
+            const at = exactResumeAt.current
+            if (at !== null && exitCode !== 0 && Date.now() - at < RESUME_VERIFY_MS) {
+                window.api.agentSessions.forget(termId)
+                setLostSession(true)
+            }
+            exactResumeAt.current = null
             writeExitNotice(term, exitCode)
         })
         const inputSub = term.onData((data) => {
@@ -372,7 +479,19 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             spawnRef.current = spawn
             // A held pane holds for BOTH reasons. Spawning over a corpse is what
             // destroyed the record of why the process died.
-            if (!useStore.getState().paneHold[termId]) spawn(initialCommand)
+            const heldFor = useStore.getState().paneHold[termId]
+            if (!heldFor) {
+                spawn(initialCommand)
+            } else if (
+                heldFor === "resume" &&
+                isAgentPane &&
+                useSettings.getState().terminal.autoResumeAgents
+            ) {
+                // A restored agent pane: work out which conversation is its own
+                // and go there. Only "resume" - a "restart" hold is a corpse, and
+                // relaunching over one is the bug the hold exists to prevent.
+                void autoResume(spawn)
+            }
         })
 
         const ro = new ResizeObserver(() => safeFit())
@@ -527,6 +646,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             {!hold && startNotice && (
                 <div className="term-starting" role="status">
                     {startNotice === "slow" ? "Still starting" : "Starting"} {startName}…
+                </div>
+            )}
+            {!hold && inferred && startNotice === "" && (
+                <div className="term-starting term-inferred" role="status">
+                    <span aria-hidden="true">~</span> resumed the most recent conversation here
                 </div>
             )}
             {hold === "resume" && (

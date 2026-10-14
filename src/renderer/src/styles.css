@@ -2719,6 +2719,15 @@ button .ic,
     font-size: var(--fs-sm);
     pointer-events: none;
 }
+/* An INFERRED resume, marked the way every other qualified value in this app is
+   marked (DESIGN.md "Attribution marker"): a leading `~` and a 1px DASHED rule,
+   in --muted, never accent. Dashed and 1px so it cannot be read as the 2px solid
+   accent underline that means "selected", and the form - not the colour - is
+   what survives a theme whose muted has drifted toward text. */
+.term-inferred {
+    border-bottom: 1px dashed var(--muted);
+    color: var(--muted);
+}
 /* Overlay shown on a restored agent pane until you pick resume vs. fresh. */
 .resume-overlay {
     position: absolute;

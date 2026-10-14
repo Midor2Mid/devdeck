@@ -289,6 +289,15 @@ interface AppState extends Persisted {
      * an empty-string entry). One rule, one expression.
      */
     sessionCwd: (termId: string) => string
+    /** Every AGENT pane whose working directory is `dir`, across all projects. */
+    agentPanesInCwd: (dir: string) => { termId: string; cwd: string; agentId: string }[]
+    /**
+     * termId -> the CLI session id that pane resumed by id during THIS run.
+     * In-memory only, never persisted: a pick or an inference is not a hook's
+     * exact match, and `agent-sessions.json` never upgrades a guess (spec A2).
+     */
+    resumedThisRun: Record<string, string>
+    noteResumed: (termId: string, sessionId: string) => void
 
     /**
      * Resolve once a session has printed its first byte and gone quiet for a
@@ -2464,6 +2473,24 @@ export const useStore = create<AppState>((set, get) => {
             persist()
         },
         sessionCwd,
+        agentPanesInCwd: (dir) => {
+            const s = get()
+            const out: { termId: string; cwd: string; agentId: string }[] = []
+            for (const tabs of Object.values(s.tabsByProject)) {
+                for (const tab of tabs) {
+                    for (const id of collectLeaves(tab.root)) {
+                        const agentId = s.termAgents[id]
+                        if (!agentId || !isAgentId(agentId)) continue
+                        const paneCwd = sessionCwd(id)
+                        if (sameDir(paneCwd, dir)) out.push({ termId: id, cwd: paneCwd, agentId })
+                    }
+                }
+            }
+            return out
+        },
+        resumedThisRun: {},
+        noteResumed: (termId, sessionId) =>
+            set((s) => ({ resumedThisRun: { ...s.resumedThisRun, [termId]: sessionId } })),
         holdersIn: async (cwd) => {
             const st = get()
             const entries = await Promise.all(

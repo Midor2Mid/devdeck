@@ -36,13 +36,7 @@ const PRELOAD = join(SRC, "preload", "index.ts")
 const RENDERER = join(SRC, "renderer")
 
 /** Groups that exist for something other than the renderer. Add with a reason. */
-const ALLOWED_UNREACHED: string[] = [
-    // Temporary: pane conversation continuity (plan Tasks 5 -> 8). Their renderer
-    // caller lands in Task 8; this entry must be removed then, and the stale-entry
-    // test below will fail until it is.
-    "agentSessions",
-    "transcripts"
-]
+const ALLOWED_UNREACHED: string[] = []
 
 /**
  * Top-level groups of the object passed to `contextBridge.exposeInMainWorld`.
