@@ -3,6 +3,7 @@ import { homedir } from "os"
 import { join } from "path"
 import { listProjects } from "./projects"
 import type { UsageSummary, UsageBucket } from "../preload/index"
+import { encodeProjectDir } from "../shared/paths"
 
 export interface UsageRec {
     model: string
@@ -197,11 +198,6 @@ export function costOf(r: UsageRec): number {
     )
 }
 
-// Claude Code encodes a project path into a folder name by replacing \ / : and spaces with "-".
-function encodePath(p: string): string {
-    return p.replace(/[\\/: ]/g, "-").toLowerCase()
-}
-
 function mkBucket(label: string): UsageBucket {
     return { label, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0 }
 }
@@ -264,7 +260,7 @@ export function costInWindow(projectPath: string, fromMs: number, toMs: number):
     const until = Number.isFinite(toMs) ? toMs : Date.now()
     if (until < fromMs) return bucket
 
-    const dir = join(homedir(), ".claude", "projects", encodePath(projectPath))
+    const dir = join(homedir(), ".claude", "projects", encodeProjectDir(projectPath))
     let files: string[]
     try {
         files = readdirSync(dir).filter((f) => f.endsWith(".jsonl"))
@@ -295,7 +291,7 @@ export function tokenUsage(sinceDays = 7): UsageSummary {
     const root = join(homedir(), ".claude", "projects")
     const cutoff = Date.now() - sinceDays * 86_400_000
     const nameByFolder = new Map<string, string>()
-    for (const pr of listProjects().projects) nameByFolder.set(encodePath(pr.path), pr.name)
+    for (const pr of listProjects().projects) nameByFolder.set(encodeProjectDir(pr.path), pr.name)
 
     const tagged: { rec: UsageRec; project: string }[] = []
     let folders: string[]

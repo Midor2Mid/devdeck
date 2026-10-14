@@ -40,3 +40,18 @@ export function normDir(p: string): string {
 export function sameDir(a: string, b: string): boolean {
     return !!a && !!b && normDir(a) === normDir(b)
 }
+
+/**
+ * The folder name Claude Code stores a directory's transcripts under, inside
+ * `~/.claude/projects`.
+ *
+ * Lives here for the reason the header above gives: `main/usage.ts` held the
+ * only copy, and `main/transcripts.ts` needs the identical spelling. Two copies
+ * that drift by one character means the cost panel and the resume decision read
+ * two different folders for one directory, and neither one fails.
+ *
+ * This is Claude Code's naming scheme, not ours — do not "improve" it.
+ */
+export function encodeProjectDir(p: string): string {
+    return p.replace(/[\\/: ]/g, "-").toLowerCase()
+}

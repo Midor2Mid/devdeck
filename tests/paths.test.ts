@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { normDir, sameDir } from "../src/shared/paths"
+import { normDir, sameDir, encodeProjectDir } from "../src/shared/paths"
 
 describe("sameDir", () => {
     it("folds both sides to one spelling, which is the key an identity is built on", () => {
@@ -21,5 +21,21 @@ describe("sameDir", () => {
     it("is false for an empty path on either side", () => {
         expect(sameDir("", "D:/a")).toBe(false)
         expect(sameDir("D:/a", "")).toBe(false)
+    })
+})
+
+describe("encodeProjectDir", () => {
+    it("spells a Windows path the way Claude Code names its transcript folder", () => {
+        expect(encodeProjectDir("D:\\Personal\\Products\\devdeck")).toBe(
+            "d--personal-products-devdeck"
+        )
+    })
+
+    it("folds separators, colons and spaces to a single dash each", () => {
+        expect(encodeProjectDir("C:/My Repos/app")).toBe("c--my-repos-app")
+    })
+
+    it("is case-insensitive, like the filesystem it ships on", () => {
+        expect(encodeProjectDir("C:/Repos/App")).toBe(encodeProjectDir("c:/repos/app"))
     })
 })
