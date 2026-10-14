@@ -1034,19 +1034,16 @@ function registerIpc(): void {
     // --- Token usage + cost (parsed from Claude Code's local transcripts) ---
     ipcMain.handle("usage:tokens", (_e, sinceDays?: number) => usage.tokenUsage(sinceDays))
     // --- Which conversation a restored pane belongs to ---
-    // Read-only from the renderer's side except `forget`, which is how a failed
-    // resume tells main the id it handed over is dead.
+    // Read-only from the renderer's side except `forget`, which is how a pane
+    // whose recorded transcript is no longer on disk tells main to drop the binding.
     // Arguments arrive untyped from the renderer: refuse anything but strings,
     // and never destructure a payload that might not be an object.
-    ipcMain.handle("agentSessions:get", (_e, termId: unknown) =>
-        typeof termId === "string" ? (agentSessions.get(termId) ?? null) : null
-    )
     ipcMain.handle("agentSessions:all", () => agentSessions.all())
     ipcMain.on("agentSessions:forget", (_e, termId: unknown) => {
         if (typeof termId === "string") agentSessions.forget(termId)
     })
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
-        typeof cwd === "string" ? transcripts.listSessions(cwd) : []
+        typeof cwd === "string" ? transcripts.listSessions(cwd) : null
     )
     ipcMain.handle("transcripts:preview", (_e, payload: unknown) => {
         if (!payload || typeof payload !== "object") return null

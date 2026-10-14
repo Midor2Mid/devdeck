@@ -176,7 +176,6 @@ export interface TranscriptInfo {
     /** The CLI's own session id — the file's basename, and what `--resume` takes. */
     sessionId: string
     mtimeMs: number
-    bytes: number
     /**
      * Modified after this DevDeck process started. At the moment a restored pane
      * decides, none of DevDeck's restored panes has written anything, so an
@@ -716,15 +715,14 @@ const api = {
      * resume. Read by a restored pane before it launches anything.
      */
     agentSessions: {
-        get: (termId: string): Promise<AgentSessionEntry | null> =>
-            ipcRenderer.invoke("agentSessions:get", termId),
         all: (): Promise<Record<string, AgentSessionEntry>> =>
             ipcRenderer.invoke("agentSessions:all"),
-        /** Fire-and-forget: the id was handed over and the CLI refused it. */
+        /** Fire-and-forget: this pane's recorded transcript is no longer on disk. */
         forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId)
     },
     transcripts: {
-        list: (cwd: string): Promise<TranscriptInfo[]> => ipcRenderer.invoke("transcripts:list", cwd),
+        /** `null` = the folder could not be read (not "empty"): callers must not forget anything. */
+        list: (cwd: string): Promise<TranscriptInfo[] | null> => ipcRenderer.invoke("transcripts:list", cwd),
         preview: (cwd: string, sessionId: string): Promise<ExchangePreview | null> =>
             ipcRenderer.invoke("transcripts:preview", { cwd, sessionId })
     },

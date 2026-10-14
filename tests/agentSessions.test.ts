@@ -90,6 +90,8 @@ describe("agentSessions", () => {
         record("term-1", "a b", "D:/repos/app", "claude")
         record("term-2", "../x", "D:/repos/app", "claude")
         record("term-3", "", "D:/repos/app", "claude")
+        record("term-4", "-x", "D:/repos/app", "claude")
+        record("term-5", "--dangerously-skip-permissions", "D:/repos/app", "claude")
 
         expect(all()).toEqual({})
     })
@@ -113,6 +115,16 @@ describe("agentSessions", () => {
         expect(Object.keys(all())).toEqual(["good"])
         expect(get("good")).toEqual(good)
         expect(get("badId")).toBeUndefined()
+    })
+
+    it("treats a hand-edited __proto__ key as an ordinary key, not a prototype swap", () => {
+        const good = { cliSessionId: "sess-ok", cwd: "D:/repos/app", agentId: "claude", updatedAt: 5 }
+        writeFileSync(file(), `{"__proto__": ${JSON.stringify(good)}}`)
+        __resetForTest()
+
+        expect(get("__proto__")).toEqual(good)
+        expect(Object.keys(all())).toEqual(["__proto__"])
+        expect(({} as Record<string, unknown>).cliSessionId).toBeUndefined()
     })
 
     it("does not answer for Object prototype names", () => {

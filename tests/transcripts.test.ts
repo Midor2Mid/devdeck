@@ -120,6 +120,36 @@ describe("parseTail", () => {
         expect(p.lastPrompt).toBe("only a prompt")
     })
 
+    it("takes a last-prompt record when the tail holds no user row", () => {
+        const text = row({ type: "last-prompt", lastPrompt: "from the\nrecord", sessionId: "abc" })
+
+        const p = parseTail("abc", text)
+
+        expect(p.lastPrompt).toBe("from the record")
+        expect(p.messageCount).toBe(0)
+    })
+
+    it("prefers last-prompt over an older user row", () => {
+        const text = [
+            row({ type: "user", timestamp: "2026-09-16T02:00:00.000Z", message: { role: "user", content: "older row" } }),
+            row({ type: "last-prompt", lastPrompt: "newest", sessionId: "abc" })
+        ].join("\n")
+
+        const p = parseTail("abc", text)
+
+        expect(p.lastPrompt).toBe("newest")
+        expect(p.messageCount).toBe(1)
+    })
+
+    it("ignores an empty last-prompt and falls back to the user row", () => {
+        const text = [
+            row({ type: "user", timestamp: "2026-09-16T02:00:00.000Z", message: { role: "user", content: "the row" } }),
+            row({ type: "last-prompt", lastPrompt: "  " })
+        ].join("\n")
+
+        expect(parseTail("abc", text).lastPrompt).toBe("the row")
+    })
+
     it("does not count an ai-title record as a prompt", () => {
         const text = row({ type: "ai-title", aiTitle: "T", sessionId: "abc" })
         expect(parseTail("abc", text).messageCount).toBe(0)
@@ -136,12 +166,35 @@ describe("listSessions", () => {
         utimesSync(join(dir, "old.jsonl"), new Date(1_000_000), new Date(1_000_000))
         utimesSync(join(dir, "new.jsonl"), new Date(3_000_000), new Date(3_000_000))
 
-        const got = listSessions(cwd, 2_000_000)
+        const got = listSessions(cwd, 2_000_000)!
 
         expect(got.map((t) => [t.sessionId, t.writtenSinceLaunch])).toEqual([
             ["new", true],
             ["old", false]
         ])
+    })
+
+    it("omits a file whose basename would read as a flag", () => {
+        const cwd = "C:/scratch/flags"
+        const dir = join(fakeHome, ".claude", "projects", encodeProjectDir(cwd))
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(join(dir, "--dangerously-skip-permissions.jsonl"), "{}\n")
+        writeFileSync(join(dir, "-x.jsonl"), "{}\n")
+        writeFileSync(join(dir, "fine.jsonl"), "{}\n")
+
+        expect(listSessions(cwd)!.map((t) => t.sessionId)).toEqual(["fine"])
+    })
+
+    it("returns [] for a folder that does not exist, but null when it cannot be read", () => {
+        expect(listSessions("C:/scratch/never-existed")).toEqual([])
+        // A file where the directory should be: readdir fails with ENOTDIR, not ENOENT.
+        const cwd = "C:/scratch/notadir"
+        const dir = join(fakeHome, ".claude", "projects", encodeProjectDir(cwd))
+        mkdirSync(join(fakeHome, ".claude", "projects"), { recursive: true })
+        writeFileSync(dir, "i am a file")
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+        expect(listSessions(cwd)).toBeNull()
+        warn.mockRestore()
     })
 })
 
@@ -169,7 +222,7 @@ describe("lastExchange", () => {
 
     it("drops the fragment when the window starts mid-record and reads the prompts after it", () => {
         // Every row has the same length, so the window's start offset is known.
-        const lines = Array.from({ length: 200 }, (_, i) =>
+        const lines = Array.from({ length: 600 }, (_, i) =>
             prompt(`p${String(i).padStart(4, "0")} ` + "x".repeat(900))
         )
         const text = lines.join("\n") + "\n"
@@ -184,8 +237,8 @@ describe("lastExchange", () => {
         const p = lastExchange(cwd, "big")
 
         expect(p).not.toBeNull()
-        expect(p!.lastPrompt.startsWith("p0199 ")).toBe(true)
-        expect(p!.messageCount).toBe(200 - firstWhole)
+        expect(p!.lastPrompt.startsWith("p0599 ")).toBe(true)
+        expect(p!.messageCount).toBe(600 - firstWhole)
     })
 
     it("refuses an id that is not a bare basename, even when the target file exists", () => {
@@ -197,6 +250,14 @@ describe("lastExchange", () => {
         expect(lastExchange(cwd, "good")).not.toBeNull()
         expect(lastExchange(cwd, "../x")).toBeNull()
         expect(lastExchange(cwd, "a/b")).toBeNull()
+    })
+
+    it("returns null for an id that reads as a flag, even when the file exists", () => {
+        write("-x.jsonl", prompt("flag"))
+        write("--flag.jsonl", prompt("flag"))
+
+        expect(lastExchange(cwd, "-x")).toBeNull()
+        expect(lastExchange(cwd, "--flag")).toBeNull()
     })
 
     it("returns null when one record is bigger than the window, since no complete line exists", () => {

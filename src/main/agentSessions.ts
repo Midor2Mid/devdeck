@@ -2,6 +2,7 @@ import { app } from "electron"
 import { join } from "path"
 import { readFileSync } from "fs"
 import { atomicWrite } from "./atomic"
+import { SESSION_ID_RE as SESSION_ID } from "../shared/paths"
 // The payload type lives beside the other IPC payloads in preload (see the note
 // on `AgentSessionEntry` there); re-exported so this module's callers and tests
 // keep one import path.
@@ -32,11 +33,11 @@ export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 type Store = Record<string, AgentSessionEntry>
 
 /**
- * The CLI's session id shape. The id becomes a `--resume` argument, so anything
- * else is refused on the way in (record) and on the way out (load), whether it
- * came from the hook body or from a hand-edited file.
+ * `SESSION_ID` (shared/paths.ts) is the CLI's session id shape. The id becomes a
+ * `--resume` argument, so anything else - including an id that starts with "-" -
+ * is refused on the way in (record) and on the way out (load), whether it came
+ * from the hook body or from a hand-edited file.
  */
-const SESSION_ID = /^[A-Za-z0-9_-]+$/
 
 let cache: Store | null = null
 
@@ -66,7 +67,8 @@ function load(): Store {
     if (cache) return cache
     try {
         const raw = JSON.parse(readFileSync(file(), "utf8")) as unknown
-        cache = {}
+        // Null prototype: a hand-edited "__proto__" key is then an ordinary key.
+        cache = Object.create(null) as Store
         if (raw && typeof raw === "object" && !Array.isArray(raw)) {
             // Per-entry, not per-file: one hand-edited entry must not cost the rest.
             for (const [termId, entry] of Object.entries(raw as Record<string, unknown>)) {
@@ -76,7 +78,7 @@ function load(): Store {
     } catch {
         // Absent, unreadable or corrupt are one fact here: we know nothing, and
         // every pane falls to the inference rules. Never throws on the hook path.
-        cache = {}
+        cache = Object.create(null) as Store
     }
     return cache
 }
@@ -142,7 +144,7 @@ export function all(): Store {
     return { ...load() }
 }
 
-/** Forget one pane's conversation — used when a resume proves the id is gone. */
+/** Forget one pane's conversation — used when its transcript is no longer on disk. */
 export function forget(termId: string): void {
     const store = load()
     if (!own(store, termId)) return

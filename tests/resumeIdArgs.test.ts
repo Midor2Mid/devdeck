@@ -64,6 +64,17 @@ describe("resumeByIdCommand", () => {
         expect(resumeByIdCommand(preset, "$(whoami)")).toBeUndefined()
     })
 
+    it("refuses an id that would be read as a flag (leading hyphen)", () => {
+        const preset = { command: "claude", resumeIdArgs: "--resume {id}" }
+        expect(resumeByIdCommand(preset, "-x")).toBeUndefined()
+        expect(resumeByIdCommand(preset, "--dangerously-skip-permissions")).toBeUndefined()
+    })
+
+    it("substitutes every {id} in the template", () => {
+        const preset = { command: "tool", resumeIdArgs: "--resume {id} --name {id}" }
+        expect(resumeByIdCommand(preset, "abc")).toBe("tool --resume abc --name abc")
+    })
+
     it("accepts the id shapes the CLI writes (letters, digits, underscore, hyphen)", () => {
         const preset = { command: "claude", resumeIdArgs: "--resume {id}" }
         expect(resumeByIdCommand(preset, "a1_B-2")).toBe("claude --resume a1_B-2")

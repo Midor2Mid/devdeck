@@ -59,3 +59,13 @@ export function sameDir(a: string, b: string): boolean {
 export function encodeProjectDir(p: string): string {
     return p.replace(/[^A-Za-z0-9]/g, "-").toLowerCase()
 }
+
+/**
+ * The shape of a CLI session id, shared by every place that turns one into a
+ * `--resume` argument or a file name (settings.ts, agentSessions.ts,
+ * transcripts.ts). It must START with an alphanumeric: an id that begins with
+ * "-" is typed as `claude --resume --dangerously-skip-permissions`, i.e. a
+ * flag. A transcript file name is attacker-influenced (any process in an agent
+ * terminal can create one), so this is a security boundary, not tidiness.
+ */
+export const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/

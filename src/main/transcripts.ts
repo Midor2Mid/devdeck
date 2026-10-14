@@ -1,7 +1,7 @@
 import { readdirSync, statSync, openSync, readSync, closeSync } from "fs"
 import { homedir } from "os"
 import { join } from "path"
-import { encodeProjectDir } from "../shared/paths"
+import { encodeProjectDir, SESSION_ID_RE } from "../shared/paths"
 import type { TranscriptInfo, ExchangePreview } from "../preload/index"
 
 /**
@@ -14,8 +14,13 @@ import type { TranscriptInfo, ExchangePreview } from "../preload/index"
  * is waiting. Everything here reads the TAIL.
  */
 
-/** How much of the end of a transcript is read for a preview. */
-export const TAIL_BYTES = 65_536
+/**
+ * How much of the end of a transcript is read for a preview. Claude's `attachment`
+ * records run 40-66KB each, so on real transcripts the user's own prompt can sit
+ * ~145KB from the end; 256KB covers that. Runs for ~5 candidates plus claimed
+ * rows at launch only.
+ */
+export const TAIL_BYTES = 262_144
 /** How much of a prompt is shown in the card. */
 export const PROMPT_MAX = 120
 /**
@@ -35,23 +40,30 @@ function dirFor(cwd: string): string {
  * The file's basename IS the CLI session id — that is what makes `--resume`
  * possible without parsing anything.
  */
-export function listSessions(cwd: string, startedAt: number = STARTED_AT): TranscriptInfo[] {
+export function listSessions(cwd: string, startedAt: number = STARTED_AT): TranscriptInfo[] | null {
     if (!cwd) return []
     const dir = dirFor(cwd)
     let names: string[]
     try {
         names = readdirSync(dir).filter((f) => f.endsWith(".jsonl"))
-    } catch {
-        return [] // no transcripts for this directory yet, or no ~/.claude at all
+    } catch (err) {
+        // ENOENT is a real answer: no transcripts for this directory yet, or no
+        // ~/.claude at all. Anything else (EPERM from an AV, EBUSY) means we do
+        // not know, and `null` keeps a caller from treating that as "gone".
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return []
+        console.warn(`[transcripts] could not list ${dir}: ${(err as Error).message}`)
+        return null
     }
     const out: TranscriptInfo[] = []
     for (const name of names) {
         try {
+            const sessionId = name.slice(0, -".jsonl".length)
+            // A name that reads as a flag is never a candidate (see SESSION_ID_RE).
+            if (!SESSION_ID_RE.test(sessionId)) continue
             const st = statSync(join(dir, name))
             out.push({
-                sessionId: name.slice(0, -".jsonl".length),
+                sessionId,
                 mtimeMs: st.mtimeMs,
-                bytes: st.size,
                 writtenSinceLaunch: st.mtimeMs > startedAt
             })
         } catch {
@@ -129,6 +141,10 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
     let when = 0
     let messageCount = 0
     let lastPrompt = ""
+    // Claude appends `{"type":"last-prompt","lastPrompt":"..."}` near the end of a
+    // transcript. It is the newest prompt without having to find a user row
+    // behind the big attachment records, so it wins over a scanned user row.
+    let recordedPrompt = ""
     // Undocumented records (spec A3). Last one wins: Claude re-appends the title
     // as the conversation grows, and a branch can change mid-conversation.
     let title = ""
@@ -148,6 +164,9 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
         if (rec.type === "ai-title" && typeof rec.aiTitle === "string" && rec.aiTitle.trim()) {
             title = rec.aiTitle
         }
+        if (rec.type === "last-prompt" && typeof rec.lastPrompt === "string" && rec.lastPrompt.trim()) {
+            recordedPrompt = rec.lastPrompt
+        }
         if (typeof rec.gitBranch === "string" && rec.gitBranch) branch = rec.gitBranch
         const prompt = promptText(rec)
         if (prompt) {
@@ -160,7 +179,7 @@ export function parseTail(sessionId: string, text: string): ExchangePreview {
         const flat = s.replace(/\s+/g, " ").trim()
         return flat.length > PROMPT_MAX ? flat.slice(0, PROMPT_MAX) + "…" : flat
     }
-    return { sessionId, when, messageCount, lastPrompt: clip(lastPrompt), title: clip(title), branch }
+    return { sessionId, when, messageCount, lastPrompt: clip(recordedPrompt || lastPrompt), title: clip(title), branch }
 }
 
 /**
@@ -175,7 +194,7 @@ export function lastExchange(cwd: string, sessionId: string): ExchangePreview | 
     if (!cwd || !sessionId) return null
     // Basename-only: the id comes from a renderer message and is about to be
     // joined onto a path. A traversal here would read an arbitrary file.
-    if (!/^[A-Za-z0-9_-]+$/.test(sessionId)) return null
+    if (!SESSION_ID_RE.test(sessionId)) return null
     const text = readTail(join(dirFor(cwd), sessionId + ".jsonl"))
     if (!text) return null
     return parseTail(sessionId, text)

@@ -4,6 +4,7 @@ import type { Pipeline, PipelineTrigger } from "./pipeline"
 import type { SplitDir } from "./layout"
 import type { BindMode } from "../../preload/index"
 import type { RoutingRule } from "./routing"
+import { SESSION_ID_RE } from "../../shared/paths"
 
 /**
  * How long a paired device may idle before it's dropped - 0 means never.
@@ -227,7 +228,6 @@ export function resumeIdArgsFor(command: string): string {
 }
 
 /** A session id is interpolated into a shell command line, so only a plain token passes. */
-const SAFE_SESSION_ID = /^[A-Za-z0-9_-]+$/
 
 /**
  * The command that resumes one specific conversation, or undefined for "this
@@ -246,8 +246,8 @@ export function resumeByIdCommand(
     const tpl = (preset.resumeIdArgs ?? "").trim()
     const id = sessionId.trim()
     if (!cmd || !tpl || !id || !tpl.includes("{id}")) return undefined
-    if (!SAFE_SESSION_ID.test(id)) return undefined
-    return `${cmd} ${tpl.replace("{id}", id)}`
+    if (!SESSION_ID_RE.test(id)) return undefined
+    return `${cmd} ${tpl.replaceAll("{id}", id)}`
 }
 
 /**
