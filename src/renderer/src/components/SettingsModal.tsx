@@ -1204,7 +1204,7 @@ function AgentsSection(): JSX.Element {
                                     <label>Resume by id</label>
                                     <input
                                         value={a.resumeIdArgs ?? ""}
-                                        placeholder="--resume {id}"
+                                        placeholder="blank = can't resume by id (e.g. --resume {id})"
                                         data-tip="Resumes ONE conversation by id. {id} is replaced with the session id. Leave blank if this CLI can't."
                                         onChange={(e) => update(i, { resumeIdArgs: e.target.value })}
                                     />
@@ -2607,6 +2607,9 @@ export function SettingsModal(): JSX.Element {
                                     />
                                 </div>
                             )}
+                            <p className="settings-hint">
+                                Shell changes apply to newly opened terminals.
+                            </p>
                             <div className="setting-row">
                                 <label>Font family</label>
                                 <input
@@ -2640,11 +2643,10 @@ export function SettingsModal(): JSX.Element {
                                 />
                             </div>
                             <p className="settings-hint">
-                                A restored agent pane goes straight back to its own conversation.
-                                Where DevDeck can&rsquo;t tell which conversation is which, it asks.
-                            </p>
-                            <p className="settings-hint">
-                                Shell changes apply to newly opened terminals.
+                                Restored agent panes go back to their own conversation when
+                                DevDeck can tell which one it is, say so when it inferred it, and
+                                ask when it can&rsquo;t. Off: every restored agent pane shows the
+                                Resume / Start fresh card.
                             </p>
                         </div>
                     )}
