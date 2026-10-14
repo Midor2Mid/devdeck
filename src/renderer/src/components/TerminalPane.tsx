@@ -8,6 +8,7 @@ import { planResume, type ResumePlan, type ClaimedConversation } from "../resume
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
 import { exitNotice } from "../termExit"
+import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
 import type { ExchangePreview } from "../../../preload/index"
@@ -533,7 +534,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // only place the store can learn about the commonest act there is.
             // A Set write, no render: see `actedOn` in store.ts.
             useStore.getState().notePaneInput(termId)
-            if (inferredRef.current) {
+            // xterm also answers the terminal's own queries through onData; those
+            // are not the user typing, so they must not clear the inferred label.
+            // Forwarding to the pty below is unchanged.
+            if (inferredRef.current && !isTerminalAutoReply(data)) {
                 inferredRef.current = false
                 setInferred(false)
             }
