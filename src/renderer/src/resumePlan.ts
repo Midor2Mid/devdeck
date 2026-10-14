@@ -82,16 +82,28 @@ export function planResume(args: {
         .filter((p) => p.termId !== termId && p.boundSessionId)
         .map((p) => ({ sessionId: p.boundSessionId as string, termId: p.termId }))
 
+    const claimedIds = new Set(claimed.map((c) => c.sessionId))
     const me = panesInCwd.find((p) => p.termId === termId)
     if (me?.boundSessionId) {
+        const ownId = me.boundSessionId
+        // Another pane is bound to this same conversation, so both would resume it
+        // and open it twice — the collision this feature exists to remove. That is
+        // a stronger reason to ask than a busy transcript, so it is checked first.
+        // The duplicate is dropped from `claimed`: that pane is held too, so neither
+        // card may send the user to it. The user's pick decides.
+        if (panesInCwd.some((p) => p.termId !== termId && p.boundSessionId === ownId)) {
+            const others = transcripts
+                .map((t) => t.sessionId)
+                .filter((id) => id !== ownId && !claimedIds.has(id))
+            return hold("ambiguous", [ownId, ...others], claimed.filter((c) => c.sessionId !== ownId))
+        }
         // Known, but something else is writing it right now. Resuming would open
         // one conversation in two places — the collision this feature exists to
         // remove — so name it and ask.
-        if (busy.has(me.boundSessionId)) return hold("in-use-elsewhere", [me.boundSessionId], claimed)
-        return { kind: "exact", sessionId: me.boundSessionId }
+        if (busy.has(ownId)) return hold("in-use-elsewhere", [ownId], claimed)
+        return { kind: "exact", sessionId: ownId }
     }
 
-    const claimedIds = new Set(claimed.map((c) => c.sessionId))
     const unclaimed = transcripts.map((t) => t.sessionId).filter((id) => !claimedIds.has(id))
     if (unclaimed.length === 0) return hold("no-transcripts", [], claimed)
 

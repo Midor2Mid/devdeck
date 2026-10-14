@@ -162,4 +162,61 @@ describe("planResume", () => {
 
         expect(plan).toEqual({ kind: "sole-claimant", sessionId: "s-older" })
     })
+
+    it("holds ambiguous when another pane is bound to the same conversation, own id first (fix)", () => {
+        // Both would resume s1 and open it twice. The duplicate is not offered as a
+        // claimed target, because that pane is held as well.
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1", boundSessionId: "s1" }, { termId: "p2", boundSessionId: "s1" }],
+            transcripts: t("s1", "s2")
+        })
+
+        expect(plan).toEqual({ kind: "hold", reason: "ambiguous", candidates: ["s1", "s2"], claimed: [] })
+    })
+
+    it("keeps a different-id pane in claimed when two panes share a conversation (fix)", () => {
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [
+                { termId: "p1", boundSessionId: "s1" },
+                { termId: "p2", boundSessionId: "s1" },
+                { termId: "p3", boundSessionId: "s3" }
+            ],
+            transcripts: t("s1", "s2", "s3")
+        })
+
+        expect(plan).toEqual({
+            kind: "hold",
+            reason: "ambiguous",
+            candidates: ["s1", "s2"],
+            claimed: [{ sessionId: "s3", termId: "p3" }]
+        })
+    })
+
+    it("resumes exactly when the bound id has vanished from the transcripts (fix)", () => {
+        // A vanished id is caught by the 10s fast-fail, not by this rule.
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1", boundSessionId: "s-gone" }],
+            transcripts: t("s-other")
+        })
+
+        expect(plan).toEqual({ kind: "exact", sessionId: "s-gone" })
+    })
+
+    it("takes the newest as sole claimant when only a non-newest transcript is busy (fix)", () => {
+        // A2 blocks only when the newest is busy; a busy older one is not in the way.
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1" }],
+            transcripts: [{ sessionId: "s-newest" }, busy("s-busy")]
+        })
+
+        expect(plan).toEqual({ kind: "sole-claimant", sessionId: "s-newest" })
+    })
 })
