@@ -1036,15 +1036,25 @@ function registerIpc(): void {
     // --- Which conversation a restored pane belongs to ---
     // Read-only from the renderer's side except `forget`, which is how a failed
     // resume tells main the id it handed over is dead.
-    ipcMain.handle("agentSessions:get", (_e, termId: string) => agentSessions.get(termId) ?? null)
-    ipcMain.handle("agentSessions:all", () => agentSessions.all())
-    ipcMain.on("agentSessions:forget", (_e, termId: string) => agentSessions.forget(termId))
-    ipcMain.handle("transcripts:list", (_e, cwd: string) => transcripts.listSessions(cwd))
-    ipcMain.handle(
-        "transcripts:preview",
-        (_e, { cwd, sessionId }: { cwd: string; sessionId: string }) =>
-            transcripts.lastExchange(cwd, sessionId)
+    // Arguments arrive untyped from the renderer: refuse anything but strings,
+    // and never destructure a payload that might not be an object.
+    ipcMain.handle("agentSessions:get", (_e, termId: unknown) =>
+        typeof termId === "string" ? (agentSessions.get(termId) ?? null) : null
     )
+    ipcMain.handle("agentSessions:all", () => agentSessions.all())
+    ipcMain.on("agentSessions:forget", (_e, termId: unknown) => {
+        if (typeof termId === "string") agentSessions.forget(termId)
+    })
+    ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
+        typeof cwd === "string" ? transcripts.listSessions(cwd) : []
+    )
+    ipcMain.handle("transcripts:preview", (_e, payload: unknown) => {
+        if (!payload || typeof payload !== "object") return null
+        const { cwd, sessionId } = payload as Record<string, unknown>
+        return typeof cwd === "string" && typeof sessionId === "string"
+            ? transcripts.lastExchange(cwd, sessionId)
+            : null
+    })
     ipcMain.handle(
         "usage:window",
         (_e, { projectPath, from, to }: { projectPath: string; from: number; to: number }) =>

@@ -85,6 +85,44 @@ describe("agentSessions", () => {
         expect(all()).toEqual({})
     })
 
+    it("refuses a malformed conversation id at the write site", () => {
+        // The id becomes a `--resume` argument later, so only the CLI's own shape gets in.
+        record("term-1", "a b", "D:/repos/app", "claude")
+        record("term-2", "../x", "D:/repos/app", "claude")
+        record("term-3", "", "D:/repos/app", "claude")
+
+        expect(all()).toEqual({})
+    })
+
+    it("drops malformed entries from a hand-edited file and keeps the good ones", () => {
+        const good = { cliSessionId: "sess-ok", cwd: "D:/repos/app", agentId: "claude", updatedAt: 5 }
+        writeFileSync(
+            file(),
+            JSON.stringify({
+                good,
+                badId: { ...good, cliSessionId: 123 },
+                spaced: { ...good, cliSessionId: "a b" },
+                noCwd: { cliSessionId: "sess-x", agentId: "claude", updatedAt: 5 },
+                noAgent: { cliSessionId: "sess-x", cwd: "c", updatedAt: 5 },
+                badTime: { ...good, updatedAt: "yesterday" },
+                scalar: "sess-abc"
+            })
+        )
+        __resetForTest()
+
+        expect(Object.keys(all())).toEqual(["good"])
+        expect(get("good")).toEqual(good)
+        expect(get("badId")).toBeUndefined()
+    })
+
+    it("does not answer for Object prototype names", () => {
+        record("term-1", "sess-abc", "D:/repos/app", "claude")
+
+        expect(get("constructor")).toBeUndefined()
+        expect(get("__proto__")).toBeUndefined()
+        expect(get("toString")).toBeUndefined()
+    })
+
     it("treats a corrupt store as empty instead of throwing", () => {
         writeFileSync(file(), "{ this is not json")
         __resetForTest() // drop the cache so the next read actually hits the file

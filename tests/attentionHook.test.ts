@@ -273,6 +273,14 @@ describe("recording a pane's conversation for a later resume", () => {
         expect(recorded).toEqual([["term-a", "cc-sess-1", "C:/repos/web-api", "claude"]])
     })
 
+    it("refuses to record a session id that is not a CLI session shape", async () => {
+        // Token-authenticated is not shape-checked: a hook body can still carry junk.
+        await post(claudeHook({ session_id: "a b/../x" }), { session: "term-a" })
+
+        expect(emitted[0].matchedBy).toBe("session-env")
+        expect(recorded).toEqual([])
+    })
+
     it("records nothing when the pane was only matched by cwd", async () => {
         // A guess must never become a launch command.
         await post(claudeHook({ cwd: "C:/repos/web-api" }))

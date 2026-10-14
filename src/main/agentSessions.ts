@@ -31,7 +31,32 @@ export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
 type Store = Record<string, AgentSessionEntry>
 
+/**
+ * The CLI's session id shape. The id becomes a `--resume` argument, so anything
+ * else is refused on the way in (record) and on the way out (load), whether it
+ * came from the hook body or from a hand-edited file.
+ */
+const SESSION_ID = /^[A-Za-z0-9_-]+$/
+
 let cache: Store | null = null
+
+function own(store: Store, termId: string): boolean {
+    return Object.prototype.hasOwnProperty.call(store, termId)
+}
+
+/** True only for a fully-formed entry; anything else is dropped on load. */
+function isEntry(v: unknown): v is AgentSessionEntry {
+    if (!v || typeof v !== "object") return false
+    const e = v as Record<string, unknown>
+    return (
+        typeof e.cliSessionId === "string" &&
+        SESSION_ID.test(e.cliSessionId) &&
+        typeof e.cwd === "string" &&
+        typeof e.agentId === "string" &&
+        typeof e.updatedAt === "number" &&
+        Number.isFinite(e.updatedAt)
+    )
+}
 
 function file(): string {
     return join(app.getPath("userData"), "agent-sessions.json")
@@ -41,7 +66,13 @@ function load(): Store {
     if (cache) return cache
     try {
         const raw = JSON.parse(readFileSync(file(), "utf8")) as unknown
-        cache = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Store) : {}
+        cache = {}
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+            // Per-entry, not per-file: one hand-edited entry must not cost the rest.
+            for (const [termId, entry] of Object.entries(raw as Record<string, unknown>)) {
+                if (isEntry(entry)) cache[termId] = entry
+            }
+        }
     } catch {
         // Absent, unreadable or corrupt are one fact here: we know nothing, and
         // every pane falls to the inference rules. Never throws on the hook path.
@@ -54,8 +85,9 @@ function save(store: Store): void {
     cache = store
     try {
         atomicWrite(file(), JSON.stringify(store))
-    } catch {
-        /* a store we cannot write is a feature that degrades, not an error to raise */
+    } catch (err) {
+        // A store we cannot write is a feature that degrades, not an error to raise.
+        console.warn(`[agentSessions] could not write agent-sessions.json: ${(err as Error).message}`)
     }
 }
 
@@ -85,9 +117,10 @@ export function record(
     agentId: string,
     now = Date.now()
 ): void {
-    if (!termId || !cliSessionId) return
+    if (!termId || typeof cliSessionId !== "string" || !SESSION_ID.test(cliSessionId)) return
+    if (typeof cwd !== "string" || typeof agentId !== "string") return
     const store = load()
-    const prev = store[termId]
+    const prev = own(store, termId) ? store[termId] : undefined
     if (
         prev &&
         prev.cliSessionId === cliSessionId &&
@@ -100,7 +133,9 @@ export function record(
 }
 
 export function get(termId: string): AgentSessionEntry | undefined {
-    return load()[termId]
+    // Own properties only: "constructor" and "__proto__" are not panes.
+    const store = load()
+    return own(store, termId) ? store[termId] : undefined
 }
 
 export function all(): Store {
@@ -110,7 +145,7 @@ export function all(): Store {
 /** Forget one pane's conversation — used when a resume proves the id is gone. */
 export function forget(termId: string): void {
     const store = load()
-    if (!(termId in store)) return
+    if (!own(store, termId)) return
     const next = { ...store }
     delete next[termId]
     save(next)
