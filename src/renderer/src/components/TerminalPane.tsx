@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
 import { paneRegistry } from "../paneRegistry"
 import { useSettings, startingLabel, resumeByIdCommand } from "../settings"
-import { planResume, type ResumePlan } from "../resumePlan"
+import { planResume, type ResumePlan, type ClaimedConversation } from "../resumePlan"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
 import { exitNotice } from "../termExit"
@@ -40,6 +40,63 @@ const RESUME_VERIFY_MS = 10_000
  */
 function writeExitNotice(term: Terminal, exitCode: number): void {
     term.write("\r\n\x1b[90m" + exitNotice(exitCode, IS_WINDOWS) + "\x1b[0m\r\n")
+}
+
+/** "4m ago" / "3h ago" / "2d ago" - enough to tell two conversations apart. */
+function ago(ms: number): string {
+    if (!ms) return "unknown"
+    const mins = Math.max(0, Math.round((Date.now() - ms) / 60_000))
+    if (mins < 60) return `${mins}m ago`
+    const hours = Math.round(mins / 60)
+    if (hours < 48) return `${hours}h ago`
+    return `${Math.round(hours / 24)}d ago`
+}
+
+/**
+ * One conversation, labelled so it can be told apart from another (spec A3):
+ * Claude's own title when the transcript has one, else the last prompt; then
+ * when, how much, and which branch. A conversation something outside DevDeck
+ * is writing carries the qualified-value marker - `~` and a dashed rule in
+ * --muted - because "in use elsewhere" is an inference (spec A2).
+ */
+function CandidateLabel({ preview, busy }: { preview?: ExchangePreview; busy: boolean }): JSX.Element {
+    const label = preview?.title || preview?.lastPrompt || "(no prompt in the last part of this transcript)"
+    const meta = [
+        preview ? ago(preview.when) : "unknown",
+        preview && preview.messageCount > 0 ? `${preview.messageCount}+ messages` : "",
+        preview?.branch ?? ""
+    ]
+        .filter(Boolean)
+        .join(" · ")
+    return (
+        <>
+            <span className="resume-candidate-prompt">{label}</span>
+            <span className="resume-candidate-when">{meta}</span>
+            {busy && (
+                <span className="resume-candidate-busy">
+                    <span aria-hidden="true">~</span> written to since DevDeck started — may be open in another
+                    terminal
+                </span>
+            )}
+        </>
+    )
+}
+
+/**
+ * A conversation already open in another DevDeck pane (spec A1). Its only
+ * action is to go there: spawning it here would open one conversation twice,
+ * which is the bug this whole feature removes.
+ */
+function ClaimedRow({ claim, preview }: { claim: ClaimedConversation; preview?: ExchangePreview }): JSX.Element {
+    const jumpToTerm = useStore((s) => s.jumpToTerm)
+    return (
+        <button className="resume-candidate resume-candidate-claimed" onClick={() => jumpToTerm(claim.termId)}>
+            <span className="resume-candidate-prompt">
+                {preview?.title || preview?.lastPrompt || "A conversation"}
+            </span>
+            <span className="resume-candidate-when">Open in another pane · Go to it</span>
+        </button>
+    )
 }
 
 interface Props {
@@ -109,6 +166,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // output yet. Set after the spawn, cleared by `settleStarting` on the first
     // byte (or exit) like any other start notice.
     const [inferred, setInferred] = useState(false)
+    // The busy candidate awaiting "Continue anyway". One at a time; inline in
+    // its own row rather than a modal, so the alternatives stay visible.
+    const [confirming, setConfirming] = useState<string | null>(null)
     const startTimers = useRef<ReturnType<typeof setTimeout>[]>([])
     // Starts settled: until `spawn` arms it, nothing is waiting to be told
     // about - which is exactly a pane that mounted onto a dead session and is
@@ -177,6 +237,34 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const spawn = spawnRef.current
         if (!spawn) return
         spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
+        releaseHold(termId)
+        termRef.current?.focus()
+    }
+
+    /**
+     * The user answered the question DevDeck could not: this pane is that
+     * conversation. Launch it by id - no inference marker, because this is not
+     * an inference.
+     */
+    const resolveCandidate = (sessionId: string): void => {
+        // Continuing asks first (spec A2): a conversation something else is
+        // writing gets one explicit confirmation before it is opened here too.
+        if (busy.has(sessionId)) {
+            setConfirming(sessionId)
+            return
+        }
+        launchCandidate(sessionId)
+    }
+
+    const launchCandidate = (sessionId: string): void => {
+        setConfirming(null)
+        const spawn = spawnRef.current
+        if (!spawn) return
+        const preset = useSettings.getState().agentById(useStore.getState().agentOf(termId))
+        const cmd = preset ? resumeByIdCommand(preset, sessionId) : undefined
+        if (!cmd) return
+        useStore.getState().noteResumed(termId, sessionId)
+        spawn(cmd)
         releaseHold(termId)
         termRef.current?.focus()
     }
@@ -656,50 +744,137 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             {hold === "resume" && (
                 <div className="resume-overlay">
                     <div className="resume-card">
-                        {/* Two buttons only when they would run two different
-                            commands. Without `resumeArgs` — claude-yolo, gemini,
-                            and any user preset that has none — `resumeCmd` falls
-                            back to `coldCmd`, so "Resume" and "Start fresh" were
-                            the same keystroke behind different words, over copy
-                            promising a conversation that was about to be
-                            discarded. The dead bar below has always gated on
-                            `canResumeAgent`; this card did not. */}
-                        <div className="resume-title">
-                            {canResumeAgent ? "Resume this agent session?" : "Start this agent?"}
-                        </div>
-                        <div className="resume-sub">
-                            {canResumeAgent
-                                ? "Restored from your last run — its conversation isn't live yet."
-                                : "Restored from your last run. This agent has no resume command, so it starts a new conversation."}
-                        </div>
-                        <div className="resume-actions">
-                            {canResumeAgent ? (
-                                <>
-                                    <button className="accent" onClick={() => resolveHold("resume")}>
-                                        Resume
-                                    </button>
+                        {plan?.kind === "hold" &&
+                        (plan.reason === "ambiguous" || plan.reason === "in-use-elsewhere") ? (
+                            <>
+                                <div className="resume-title">
+                                    {plan.reason === "ambiguous"
+                                        ? "Which conversation is this pane?"
+                                        : "This conversation may be open somewhere else"}
+                                </div>
+                                <div className="resume-sub">
+                                    {plan.reason === "ambiguous" ? (
+                                        <>
+                                            More than one agent is restored in this folder, so DevDeck
+                                            can&rsquo;t tell which conversation belongs to which pane.
+                                        </>
+                                    ) : (
+                                        <>
+                                            Something outside DevDeck has written to it since DevDeck
+                                            started. Continuing here could open it twice.
+                                        </>
+                                    )}
+                                </div>
+                                <ul className="resume-candidates">
+                                    {plan.candidates.slice(0, 5).map((id) => (
+                                        <li key={id}>
+                                            {confirming === id ? (
+                                                <div className="resume-candidate resume-confirm" role="group">
+                                                    <span className="resume-candidate-when">
+                                                        It may be open in another terminal. Continue here anyway?
+                                                    </span>
+                                                    <span className="resume-confirm-actions">
+                                                        <button className="accent" onClick={() => launchCandidate(id)}>
+                                                            Continue anyway
+                                                        </button>
+                                                        <button onClick={() => setConfirming(null)}>Cancel</button>
+                                                    </span>
+                                                </div>
+                                            ) : (
+                                                <button className="resume-candidate" onClick={() => resolveCandidate(id)}>
+                                                    <CandidateLabel preview={previews[id]} busy={busy.has(id)} />
+                                                </button>
+                                            )}
+                                        </li>
+                                    ))}
+                                    {plan.claimed.map((c) => (
+                                        <li key={c.sessionId}>
+                                            <ClaimedRow claim={c} preview={previews[c.sessionId]} />
+                                        </li>
+                                    ))}
+                                </ul>
+                                <div className="resume-actions">
                                     <button onClick={() => resolveHold("fresh")}>Start fresh</button>
-                                </>
-                            ) : (
-                                <button className="accent" onClick={() => resolveHold("fresh")}>
-                                    Start
-                                </button>
-                            )}
-                        </div>
-                        {resumeCmd && <code className="resume-cmd">{resumeCmd}</code>}
+                                </div>
+                            </>
+                        ) : plan?.kind === "hold" && plan.reason === "no-transcripts" ? (
+                            <>
+                                <div className="resume-title">Start this agent?</div>
+                                <div className="resume-sub">
+                                    {plan.claimed.length > 0
+                                        ? "Every conversation in this folder is already open in another pane."
+                                        : "No previous conversation in this folder."}
+                                </div>
+                                {plan.claimed.length > 0 && (
+                                    <ul className="resume-candidates">
+                                        {plan.claimed.map((c) => (
+                                            <li key={c.sessionId}>
+                                                <ClaimedRow claim={c} preview={previews[c.sessionId]} />
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                                <div className="resume-actions">
+                                    <button className="accent" onClick={() => resolveHold("fresh")}>
+                                        Start
+                                    </button>
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                {/* no-support, or the decision has not come back yet: the
+                                    pre-existing card, unchanged in behaviour. Two buttons
+                                    only when they would run two different commands. Without
+                                    `resumeArgs` - claude-yolo, gemini, and any user preset
+                                    that has none - `resumeCmd` falls back to `coldCmd`, so
+                                    "Resume" and "Start fresh" were the same keystroke behind
+                                    different words, over copy promising a conversation that
+                                    was about to be discarded. The dead bar below has always
+                                    gated on `canResumeAgent`; this card did not. */}
+                                <div className="resume-title">
+                                    {canResumeAgent ? "Resume this agent session?" : "Start this agent?"}
+                                </div>
+                                <div className="resume-sub">
+                                    {canResumeAgent
+                                        ? "Restored from your last run — its conversation isn't live yet."
+                                        : "Restored from your last run. This agent has no resume command, so it starts a new conversation."}
+                                </div>
+                                <div className="resume-actions">
+                                    {canResumeAgent ? (
+                                        <>
+                                            <button className="accent" onClick={() => resolveHold("resume")}>
+                                                Resume
+                                            </button>
+                                            <button onClick={() => resolveHold("fresh")}>Start fresh</button>
+                                        </>
+                                    ) : (
+                                        <button className="accent" onClick={() => resolveHold("fresh")}>
+                                            Start
+                                        </button>
+                                    )}
+                                </div>
+                                {resumeCmd && <code className="resume-cmd">{resumeCmd}</code>}
+                            </>
+                        )}
                     </div>
                 </div>
             )}
             {hold === "restart" && (
                 <div ref={deadBarRef} className="dead-bar">
                     <span className="dead-bar-text">
-                        This process exited. Its output is above.
+                        {lostSession
+                            ? "That conversation no longer exists. It may have been deleted."
+                            : "This process exited. Its output is above."}
                     </span>
                     <div className="dead-bar-actions">
                         {canResumeAgent ? (
                             <>
-                                <button className="accent" onClick={() => resolveHold("resume")}>
-                                    Resume
+                                <button
+                                    className="accent"
+                                    onClick={() => resolveHold("resume")}
+                                    data-tip={lostSession ? "Start from the most recent conversation here" : undefined}
+                                >
+                                    {lostSession ? "Continue most recent" : "Resume"}
                                 </button>
                                 <button onClick={() => resolveHold("fresh")}>Start fresh</button>
                             </>

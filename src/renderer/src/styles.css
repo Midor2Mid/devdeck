@@ -2771,6 +2771,71 @@ button .ic,
     color: var(--faint);
     word-break: break-all;
 }
+/* The candidate list a pane shows when DevDeck cannot prove which conversation
+   is its own. Left-aligned inside a centred card deliberately: these are rows
+   to compare, and centred prose rows cannot be scanned. */
+.resume-candidates {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    text-align: left;
+}
+.resume-candidate {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 8px 10px;
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 7px);
+    cursor: pointer;
+    text-align: left;
+}
+.resume-candidate:hover,
+.resume-candidate:focus-visible {
+    border-color: var(--accent);
+}
+.resume-candidate-when {
+    font-size: 11px;
+    color: var(--faint);
+}
+/* "May be open in another terminal" - an inference, so it wears the
+   qualified-value marker (DESIGN.md "Attribution marker"): `~`, a 1px DASHED
+   rule, --muted. Never accent, never a status colour: it is not a state DevDeck
+   knows. */
+.resume-candidate-busy {
+    align-self: flex-start;
+    font-size: 11px;
+    color: var(--muted);
+    border-bottom: 1px dashed var(--muted);
+}
+/* Open in another pane: an exit, not a choice for THIS pane. Quieter than a
+   candidate so the eye lands on the rows that answer the question asked. */
+.resume-candidate-claimed {
+    background: transparent;
+    border-style: dashed;
+}
+.resume-confirm {
+    cursor: default;
+}
+.resume-confirm-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+.resume-candidate-prompt {
+    font-size: 12px;
+    color: var(--text);
+    /* One line, clipped: a transcript excerpt is a label here, not content. */
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 /* A dead pane's prompt sits at the BOTTOM and does not cover the terminal.
    The resume overlay above is a full-pane scrim with a blur, which is right for
    a session that has printed nothing yet and wrong here: the whole point of
