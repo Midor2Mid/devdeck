@@ -50,6 +50,13 @@ export interface AttentionDeps {
     emit: (signal: DeclaredSignal) => void
     /** Injected so the stamp is testable. */
     now?: () => number
+    /**
+     * Persist that a pane is having this CLI conversation, so a later launch can
+     * resume it by id. Injected rather than imported: this module must stay free
+     * of `electron` to remain unit-testable, and the store behind it is not.
+     * Optional, so a test that does not care need not supply it.
+     */
+    recordSession?: (termId: string, cliSessionId: string, cwd: string, agentId: string) => void
 }
 
 let deps: AttentionDeps = { liveSessions: () => [], emit: () => {} }
@@ -141,7 +148,17 @@ export function attribute(hook: ParsedHook, headerSession: string): Attribution 
 
     const claimed = headerSession.trim() || hook.declaredSession || ""
     if (claimed && liveById.has(claimed)) {
-        if (hook.sessionId) bind(hook.sessionId, claimed)
+        if (hook.sessionId) {
+            bind(hook.sessionId, claimed)
+            // Only here. The `cli-session` rule below is inherited exactness and
+            // the `cwd` rule is an addressing lookup; neither is a fact about
+            // which conversation this pane owns, and writing either one would
+            // turn a guess into a command we later run unattended.
+            const live = liveById.get(claimed)
+            if (live?.agentId) {
+                deps.recordSession?.(claimed, hook.sessionId, live.cwd, live.agentId)
+            }
+        }
         return { termId: claimed, matchedBy: "session-env" }
     }
 

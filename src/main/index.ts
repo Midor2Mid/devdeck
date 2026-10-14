@@ -23,6 +23,7 @@ import {
 import { readMcp, writeMcp, registerDevdeck, unregisterDevdeck, type McpServer } from "./mcp"
 import * as mcpserver from "./mcpserver"
 import * as attention from "./attention"
+import * as agentSessions from "./agentSessions"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
 import * as skills from "./skills"
@@ -906,7 +907,11 @@ function registerIpc(): void {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send("attention:declared", signal)
             }
-        }
+        },
+        // Only the exact session-env branch calls this (see attention.ts), so the
+        // store never holds a guess. The store is a no-op-on-unchanged write.
+        recordSession: (termId, cliSessionId, cwd, agentId) =>
+            agentSessions.record(termId, cliSessionId, cwd, agentId)
     })
     ipcMain.handle("mcpsrv:start", async (_e, cfg: { port: number; token: string }) => {
         const res = await mcpserver.start(cfg, mcpDeps)

@@ -24,6 +24,8 @@ const base = `http://127.0.0.1:${PORT}`
 // The two things the route is allowed to touch, both recorded.
 let emitted: DeclaredSignal[] = []
 let live: LiveSession[] = []
+/** Every `recordSession` call the correlator made: [termId, cliSessionId, cwd, agentId]. */
+let recorded: string[][] = []
 /**
  * Every byte the hook path sent to a pty. The route's contract is that it
  * writes NONE - a hook is a statement about a session, never a keystroke into
@@ -76,7 +78,9 @@ beforeAll(async () => {
     setDeps({
         liveSessions: () => live,
         emit: (s) => emitted.push(s),
-        now: () => 1_700_000_000_000
+        now: () => 1_700_000_000_000,
+        recordSession: (termId, cliSessionId, cwd, agentId) =>
+            recorded.push([termId, cliSessionId, cwd, agentId])
     })
     await start({ port: PORT, token: TOKEN }, { projects: () => [] })
     await waitForListen()
@@ -88,6 +92,7 @@ afterAll(async () => {
 
 beforeEach(() => {
     emitted = []
+    recorded = []
     ptyWrites.length = 0
     __resetBindingsForTest()
     live = [
@@ -257,6 +262,33 @@ describe("correlating a hook to a session", () => {
         expect(res.status).toBe(204)
         expect(emitted).toHaveLength(1)
         expect(emitted[0].termId).toBeNull()
+    })
+})
+
+describe("recording a pane's conversation for a later resume", () => {
+    it("records on an exact session-env match", async () => {
+        await post(claudeHook(), { session: "term-a" })
+
+        expect(emitted[0].matchedBy).toBe("session-env")
+        expect(recorded).toEqual([["term-a", "cc-sess-1", "C:/repos/web-api", "claude"]])
+    })
+
+    it("records nothing when the pane was only matched by cwd", async () => {
+        // A guess must never become a launch command.
+        await post(claudeHook({ cwd: "C:/repos/web-api" }))
+
+        expect(emitted[0].matchedBy).toBe("cwd")
+        expect(recorded).toEqual([])
+    })
+
+    it("records nothing when the match was inherited from an earlier binding", async () => {
+        await post(claudeHook(), { session: "term-a" })
+        recorded = []
+        // Second hook, no header: resolves by the binding rule, not by session-env.
+        await post(claudeHook({ cwd: "C:/elsewhere" }))
+
+        expect(emitted[1].matchedBy).toBe("cli-session")
+        expect(recorded).toEqual([])
     })
 })
 
