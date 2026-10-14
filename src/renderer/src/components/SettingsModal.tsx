@@ -12,7 +12,8 @@ import {
     type GitAccount,
     type AgentPreset,
     type RunMode,
-    type DeviceTtlDays
+    type DeviceTtlDays,
+    patchAgent
 } from "../settings"
 import { useStore } from "../store"
 import { DiagnosticsNote, useCopyDiagnostics } from "./CopyDiagnostics"
@@ -1078,7 +1079,7 @@ function AgentsSection(): JSX.Element {
     }, [keyNames.join(",")])
 
     const update = (i: number, patch: Partial<AgentPreset>): void => {
-        setAgents(agents.map((a, idx) => (idx === i ? { ...a, ...patch } : a)))
+        setAgents(patchAgent(agents, i, patch))
     }
     const remove = (i: number): void => setAgents(agents.filter((_, idx) => idx !== i))
     // Shared with the launcher, which offers the same action at the point where
@@ -1199,6 +1200,13 @@ function AgentsSection(): JSX.Element {
                                         value={a.resumeArgs}
                                         placeholder="--continue"
                                         onChange={(e) => update(i, { resumeArgs: e.target.value })}
+                                    />
+                                    <label>Resume by id</label>
+                                    <input
+                                        value={a.resumeIdArgs ?? ""}
+                                        placeholder="--resume {id}"
+                                        data-tip="Resumes ONE conversation by id. {id} is replaced with the session id. Leave blank if this CLI can't."
+                                        onChange={(e) => update(i, { resumeIdArgs: e.target.value })}
                                     />
                                     <label>Badge</label>
                                     <input
@@ -2620,6 +2628,21 @@ export function SettingsModal(): JSX.Element {
                                     }
                                 />
                             </div>
+                            <div className="setting-row">
+                                <label>Resume agent conversations on launch</label>
+                                <input
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={s.terminal.autoResumeAgents}
+                                    onChange={(e) =>
+                                        s.setTerminal({ autoResumeAgents: e.target.checked })
+                                    }
+                                />
+                            </div>
+                            <p className="settings-hint">
+                                A restored agent pane goes straight back to its own conversation.
+                                Where DevDeck can&rsquo;t tell which conversation is which, it asks.
+                            </p>
                             <p className="settings-hint">
                                 Shell changes apply to newly opened terminals.
                             </p>

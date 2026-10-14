@@ -3,6 +3,7 @@ import {
     resumeIdArgsFor,
     resumeByIdCommand,
     migrateResumeIdArgs,
+    patchAgent,
     RECOMMENDED_COMMANDS
 } from "../src/renderer/src/settings"
 
@@ -110,5 +111,22 @@ describe("shipped presets carry the template only where it is true", () => {
         expect(byId("codex")?.resumeIdArgs ?? "").toBe("")
         expect(byId("gemini")?.resumeIdArgs ?? "").toBe("")
         expect(byId("claude-yolo")?.resumeIdArgs ?? "").toBe("")
+    })
+})
+
+describe("patchAgent (the editor's save path) keeps the resume-by-id opt-out", () => {
+    it("saves a cleared field as an empty string, and migration then leaves it", () => {
+        const before: Row[] = [{ id: "claude", command: "claude", resumeIdArgs: "--resume {id}" }]
+        const saved = patchAgent(before, 0, { resumeIdArgs: "" })
+        expect(Object.prototype.hasOwnProperty.call(saved[0], "resumeIdArgs")).toBe(true)
+        expect(saved[0].resumeIdArgs).toBe("")
+        // Round trip through JSON, as settings.json does, then the load-time migration.
+        const loaded = migrateResumeIdArgs<Row>(JSON.parse(JSON.stringify(saved)))
+        expect(loaded[0].resumeIdArgs).toBe("")
+    })
+
+    it("only touches the row it was asked to", () => {
+        const rows: Row[] = [{ id: "a", command: "x" }, { id: "b", command: "y" }]
+        expect(patchAgent(rows, 1, { command: "z" })).toEqual([{ id: "a", command: "x" }, { id: "b", command: "z" }])
     })
 })

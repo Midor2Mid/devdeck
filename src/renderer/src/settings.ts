@@ -266,6 +266,14 @@ export function migrateResumeIdArgs<T extends { command: string; resumeIdArgs?: 
     return agents.map((a) => ({ ...a, resumeIdArgs: a.resumeIdArgs ?? resumeIdArgsFor(a.command) }))
 }
 
+/**
+ * Patch one preset by index. A spread keeps an explicit `resumeIdArgs: ""`
+ * (the user's opt-out) as an own key, so migrateResumeIdArgs leaves it alone.
+ */
+export function patchAgent<T>(agents: T[], index: number, patch: Partial<T>): T[] {
+    return agents.map((a, idx) => (idx === index ? { ...a, ...patch } : a))
+}
+
 /** Default API-key env var per built-in agent (for migrating older saved settings). */
 export const KNOWN_KEY_ENV: Record<string, string> = {
     claude: "ANTHROPIC_API_KEY",
