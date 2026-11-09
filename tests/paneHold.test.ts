@@ -115,6 +115,16 @@ describe("a pane held after its process dies", () => {
         expect(useStore.getState().paneHold[TERM]).toBeUndefined()
     })
 
+    // A closed pane no longer holds its conversation: left in resumedThisRun it
+    // would make every other card say the conversation is open elsewhere, in a
+    // pane that no longer exists.
+    it("releases the conversation it resumed when the pane is closed", () => {
+        seedSession()
+        useStore.getState().noteResumed(TERM, "sess-1")
+        useStore.getState().closePane(TERM)
+        expect(useStore.getState().resumedThisRun[TERM]).toBeUndefined()
+    })
+
     // The accounting invariant: a restarted agent is new money, and the ledger
     // answers exclusivity from usageLog - an unlogged run lets every overlapping
     // card and pipeline be written as an exclusive receipt over money partly its.

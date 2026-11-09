@@ -1753,6 +1753,9 @@ export const useStore = create<AppState>((set, get) => {
                 // live turn, so it must not outlive the pty and be inherited by
                 // a pane that reuses the id.
                 declared: omit(s.declared, termId),
+                // A closed pane holds no conversation; left here, other cards
+                // would report it open in a pane that no longer exists.
+                resumedThisRun: omit(s.resumedThisRun, termId),
                 agentStatus,
                 termInit,
                 termAgents,
