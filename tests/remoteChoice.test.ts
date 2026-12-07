@@ -51,6 +51,7 @@ vi.mock("../src/main/pty", async () => {
             h.written.push([id, data])
         },
         resizePty: () => {},
+        sizeOf: () => null,
         // Both run the fixture through the REAL `lastLines`, because production's
         // getTail does. A mock that hashed the raw fixture would compute a digest
         // production never computes, and "has the screen moved on?" would then be

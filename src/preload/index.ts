@@ -614,8 +614,8 @@ const api = {
     mobile: {
         syncSessions: (sessions: RemoteSession[]): void =>
             ipcRenderer.send("mobile:sessions", sessions),
-        onNew: (cb: (p: { projectId: string }) => void): (() => void) => {
-            const handler = (_e: unknown, p: { projectId: string }): void => cb(p)
+        onNew: (cb: (p: { projectId: string; shell?: boolean }) => void): (() => void) => {
+            const handler = (_e: unknown, p: { projectId: string; shell?: boolean }): void => cb(p)
             ipcRenderer.on("mobile:new", handler)
             return () => ipcRenderer.removeListener("mobile:new", handler)
         }

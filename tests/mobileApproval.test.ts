@@ -2,7 +2,7 @@
 // client HTML that renders it.
 //
 // Both halves exist because neither is reachable any other way. `CLIENT_HTML` is
-// a template literal inside `src/main/server.ts`, so **tsc does not parse it, the
+// a template literal inside `src/main/remoteClient.ts`, so **tsc does not parse it, the
 // build does not parse it, and until this file nothing loaded it** - a typo in the
 // phone client shipped green and surfaced only on a phone. And the classifier's
 // behaviour at a narrow width is invisible from the desktop, where the terminal is
@@ -98,15 +98,16 @@ describe("detectApproval at a phone's terminal width", () => {
 // 2. The phone client itself
 // ---------------------------------------------------------------------------
 
-const SERVER_TS = join(__dirname, "../src/main/server.ts")
-const source = readFileSync(SERVER_TS, "utf8")
+const CLIENT_TS = join(__dirname, "../src/main/remoteClient.ts")
+const source = readFileSync(CLIENT_TS, "utf8")
 
 /** The CLIENT_HTML template literal, as text. */
 function clientHtml(): string {
     const decl = source.indexOf("const CLIENT_HTML = `")
     expect(decl, "CLIENT_HTML declaration").toBeGreaterThan(-1)
     const start = source.indexOf("`", decl) + 1
-    const end = source.lastIndexOf("`")
+    // The literal ends at its closing </html>; other exports follow it.
+    const end = source.indexOf("</html>`", start) + "</html>".length
     expect(end).toBeGreaterThan(start)
     return source.slice(start, end)
 }
@@ -139,7 +140,9 @@ describe("the decision card's layout guarantees", () => {
     // the question and the raw excerpt while Approve/Deny stayed tappable. You
     // could answer a prompt you could not read.
     it("clips the terminal rather than letting it paint over the card", () => {
-        expect(HTML).toMatch(/#term\{[^}]*overflow:hidden/)
+        // hidden or auto: both clip to the box. auto because the phone now
+        // mirrors the host's (wider) grid and scrolls sideways through it.
+        expect(HTML).toMatch(/#term\{[^}]*overflow:(hidden|auto)/)
     })
 
     // The answer must never be what the flex column squeezes. Before this the

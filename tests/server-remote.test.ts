@@ -21,7 +21,11 @@ const h = vi.hoisted(() => {
         // is that most refusals write nothing, and a no-op mock cannot show that.
         writes: [] as { id: string; data: string }[],
         /** Every path handed to readFileSync, for the F-2 asset test. */
-        reads: [] as string[]
+        reads: [] as string[],
+        /** The grid each stubbed pty is at; resizePty moves it and announces it, like the real one. */
+        projects: [] as { id: string; name: string; path: string }[],
+        sizes: {} as Record<string, { cols: number; rows: number }>,
+        resizes: [] as { id: string; cols: number; rows: number }[]
     }
 })
 
@@ -54,13 +58,20 @@ vi.mock("../src/main/pty", async () => {
     // vitest's own resolver.
     const { lastLines } =
         await vi.importActual<typeof import("../src/shared/tail")>("../src/shared/tail")
+    const ptyEvents = new EventEmitter()
     return {
-        ptyEvents: new EventEmitter(),
+        ptyEvents,
+        sizeOf: (id: string) => h.sizes[id] ?? null,
         getBuffer: () => "",
         writePty: (id: string, data: string) => {
             h.writes.push({ id, data })
         },
-        resizePty: () => {},
+        resizePty: (id: string, cols: number, rows: number) => {
+            if (!h.sizes[id]) return
+            h.sizes[id] = { cols, rows }
+            h.resizes.push({ id, cols, rows })
+            ptyEvents.emit("resize", { id, cols, rows })
+        },
         // decisions.ts reads the screen through these two. Both run the fixture
         // through the REAL `lastLines` and honour `n`, because production's
         // getTail does: it trims each line, drops blank ones and keeps the last
@@ -73,7 +84,7 @@ vi.mock("../src/main/pty", async () => {
     }
 })
 vi.mock("../src/main/projects", () => ({
-    listProjects: () => ({ projects: [], activeId: null })
+    listProjects: () => ({ projects: h.projects, activeId: null })
 }))
 // The bind decision isn't what this file is about, and every non-"tailscale"
 // outcome of the real chooseBind is "0.0.0.0" - binding every interface would
@@ -86,6 +97,7 @@ vi.mock("../src/main/guards", async (importOriginal) => {
 })
 
 const { start, stop, closeDeviceSockets } = await import("../src/main/server")
+const { ptyEvents: stubEvents } = await import("../src/main/pty")
 const { pairingToken, revokeDevice, listDevices, __resetCacheForTest } =
     await import("../src/main/devices")
 const { refreshDecision, clearDecision } = await import("../src/main/decisions")
@@ -789,3 +801,196 @@ describe("remote server - the unauthenticated static assets (F-2)", () => {
         expect((await again.text()).length).toBe(0)
     })
 })
+
+describe("a phone mirrors the host's terminal size instead of imposing its own", () => {
+    async function device(): Promise<WebSocket> {
+        const enrol = await fetch(`${base}/?token=${pairingToken()}`)
+        const token = deviceTokenFrom(enrol.headers.get("set-cookie"))
+        return connectWs({ Cookie: `devdeck_device=${token}` })
+    }
+
+    /** Collect frames of type `t` as they arrive. */
+    function frames(ws: WebSocket, t: string): Record<string, unknown>[] {
+        const got: Record<string, unknown>[] = []
+        ws.on("message", (raw) => {
+            const m = JSON.parse(raw.toString())
+            if (m.t === t) got.push(m)
+        })
+        return got
+    }
+
+    async function until(cond: () => boolean): Promise<void> {
+        const deadline = Date.now() + 2000
+        while (!cond()) {
+            if (Date.now() > deadline) throw new Error("condition never held")
+            await new Promise((r) => setTimeout(r, 10))
+        }
+    }
+
+    beforeEach(() => {
+        h.sizes = { t1: { cols: 160, rows: 40 } }
+        h.resizes = []
+    })
+
+    it("tells the phone the host's grid on attach, before the replay", async () => {
+        const ws = await device()
+        const order: string[] = []
+        ws.on("message", (raw) => order.push(JSON.parse(raw.toString()).t))
+        const sizes = frames(ws, "size")
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        await until(() => order.includes("data"))
+        expect(sizes[0]).toMatchObject({ id: "t1", cols: 160, rows: 40 })
+        expect(order.indexOf("size")).toBeLessThan(order.indexOf("data"))
+        // Attaching resizes nothing: the desktop pane is left alone.
+        expect(h.resizes).toEqual([])
+        ws.close()
+    })
+
+    it("sends the grid with the first output when the phone attached before the pty existed", async () => {
+        delete h.sizes.t1
+        const ws = await device()
+        const order: string[] = []
+        ws.on("message", (raw) => order.push(JSON.parse(raw.toString()).t))
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        await until(() => order.includes("data"))
+        expect(order).not.toContain("size")
+        // The pane spawns now.
+        h.sizes.t1 = { cols: 120, rows: 30 }
+        stubEvents.emit("data", { id: "t1", data: "C:\>" })
+        await until(() => order.filter((t) => t === "data").length === 2)
+        expect(order.slice(-2)).toEqual(["size", "data"])
+        ws.close()
+    })
+
+    it("forwards a resize made elsewhere to an attached phone", async () => {
+        const ws = await device()
+        const sizes = frames(ws, "size")
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        await until(() => sizes.length === 1)
+        stubEvents.emit("resize", { id: "t1", cols: 120, rows: 30 })
+        await until(() => sizes.length === 2)
+        expect(sizes[1]).toMatchObject({ id: "t1", cols: 120, rows: 30 })
+        ws.close()
+    })
+
+    it("an explicit fit resizes the pty, and detaching puts the desktop size back", async () => {
+        const ws = await device()
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 45, rows: 30 }))
+        await until(() => h.sizes.t1.cols === 45)
+        ws.send(JSON.stringify({ t: "detach", id: "t1" }))
+        await until(() => h.sizes.t1.cols === 160)
+        expect(h.sizes.t1).toEqual({ cols: 160, rows: 40 })
+        ws.close()
+    })
+
+    it("a phone that drops off restores the size it fitted", async () => {
+        const ws = await device()
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 45, rows: 30 }))
+        // A second fit (rotation) must still restore the ORIGINAL size.
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 90, rows: 20 }))
+        await until(() => h.sizes.t1.cols === 90)
+        ws.terminate()
+        await until(() => h.sizes.t1.cols === 160)
+        expect(h.sizes.t1).toEqual({ cols: 160, rows: 40 })
+    })
+
+    it("does not undo a size the desktop set after the fit", async () => {
+        const ws = await device()
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 45, rows: 30 }))
+        await until(() => h.sizes.t1.cols === 45)
+        // The desktop pane refits itself; that size is newer than the phone's.
+        h.sizes.t1 = { cols: 140, rows: 35 }
+        ws.send(JSON.stringify({ t: "unfit", id: "t1" }))
+        await new Promise((r) => setTimeout(r, 50))
+        expect(h.sizes.t1).toEqual({ cols: 140, rows: 35 })
+        ws.close()
+    })
+
+    it("a second phone's fit still restores the DESKTOP size, not the first phone's", async () => {
+        const a = await device()
+        const b = await device()
+        a.send(JSON.stringify({ t: "attach", id: "t1" }))
+        b.send(JSON.stringify({ t: "attach", id: "t1" }))
+        a.send(JSON.stringify({ t: "resize", id: "t1", cols: 45, rows: 30 }))
+        await until(() => h.sizes.t1.cols === 45)
+        b.send(JSON.stringify({ t: "resize", id: "t1", cols: 60, rows: 25 }))
+        await until(() => h.sizes.t1.cols === 60)
+        b.send(JSON.stringify({ t: "unfit", id: "t1" }))
+        await until(() => h.sizes.t1.cols === 160)
+        expect(h.sizes.t1).toEqual({ cols: 160, rows: 40 })
+        a.close()
+        b.close()
+    })
+
+    it("ignores a fit with an absurd grid", async () => {
+        const ws = await device()
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 100000, rows: 5 }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: "x", rows: 5 }))
+        await new Promise((r) => setTimeout(r, 50))
+        expect(h.resizes).toEqual([])
+        ws.close()
+    })
+})
+
+describe("starting a session from the phone", () => {
+    it("asks for a plain shell when the phone says so, and an agent otherwise", async () => {
+        const calls: [string, boolean | undefined][] = []
+        stop()
+        await start(
+            { port: PORT, bind: "lan", deviceTtlDays: 30, tls: false },
+            { getSessions: () => sessions, requestNewSession: (p, shell) => calls.push([p, shell]) }
+        )
+        await waitForListen()
+        const enrol = await fetch(`${base}/?token=${pairingToken()}`)
+        const ws = await connectWs({
+            Cookie: `devdeck_device=${deviceTokenFrom(enrol.headers.get("set-cookie"))}`
+        })
+        h.projects = [{ id: "p1", name: "DevDeck", path: "D:/devdeck" }]
+        // An id the project store does not know never reaches the renderer.
+        ws.send(JSON.stringify({ t: "new", projectId: "nope", shell: true }))
+        ws.send(JSON.stringify({ t: "new", projectId: "p1", shell: true }))
+        ws.send(JSON.stringify({ t: "new", projectId: "p1" }))
+        const deadline = Date.now() + 2000
+        while (calls.length < 2 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+        expect(calls).toEqual([
+            ["p1", true],
+            ["p1", false]
+        ])
+        h.projects = []
+        ws.close()
+    })
+})
+
+describe("the phone page can be installed to the home screen", () => {
+    it("links a manifest that is served without credentials", async () => {
+        const html = await (await fetch(`${base}/?token=${pairingToken()}`)).text()
+        expect(html).toContain('rel="manifest" href="/manifest.webmanifest"')
+        const res = await fetch(`${base}/manifest.webmanifest`)
+        expect(res.status).toBe(200)
+        const m = await res.json()
+        expect(m.display).toBe("standalone")
+        expect(m.start_url).toBe("/")
+        expect((await fetch(`${base}/icon.svg`)).headers.get("content-type")).toBe("image/svg+xml")
+    })
+
+    it("serves a page whose script parses - the template-string escaping held", async () => {
+        const html = await (await fetch(`${base}/?token=${pairingToken()}`)).text()
+        const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
+        expect(scripts).toHaveLength(1)
+        expect(() => new Function(scripts[0])).not.toThrow()
+    })
+
+    it("re-attaches the open terminal when the socket comes back", async () => {
+        // No DOM harness for the page (see the Task 7 block); this guards the
+        // deletion of the reconnect re-attach, which is what kept a phone's
+        // terminal from silently freezing after every sleep.
+        const html = await (await fetch(`${base}/?token=${pairingToken()}`)).text()
+        expect(html).toContain("if(attachedId && term){ term.reset(); sendMsg({t:'attach',id:attachedId});")
+        expect(html).toContain("sendMsg({t:'unfit',id:attachedId})")
+    })
+})
+

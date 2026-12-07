@@ -788,9 +788,9 @@ function registerIpc(): void {
     let latestSessions: RemoteSession[] = []
     const serverDeps: ServerDeps = {
         getSessions: () => latestSessions,
-        requestNewSession: (projectId) => {
+        requestNewSession: (projectId, shell) => {
             if (mainWindow && !mainWindow.isDestroyed())
-                mainWindow.webContents.send("mobile:new", { projectId })
+                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell })
         }
     }
     const sendDecisions = (snapshot: DecisionSnapshot): void => {

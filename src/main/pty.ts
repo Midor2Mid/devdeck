@@ -430,7 +430,23 @@ export function resizePty(id: string, cols: number, rows: number): void {
         e.proc.resize(cols, rows)
     } catch {
         /* resize can race with exit */
+        return
     }
+    // Announced so every transport can follow the real grid: a phone that
+    // mirrors this pty draws at the host's size, and has to learn when the
+    // desktop pane (or another phone) changes it.
+    ptyEvents.emit("resize", { id, cols, rows })
+}
+
+/**
+ * The grid a live pty is running at right now, or null for an unknown id or a
+ * corpse. A remote client mirrors this rather than imposing its own size, so
+ * looking at a session from a phone does not reflow the desktop pane.
+ */
+export function sizeOf(id: string): { cols: number; rows: number } | null {
+    const e = sessions.get(id)
+    if (e?.kind !== "live") return null
+    return { cols: e.proc.cols, rows: e.proc.rows }
 }
 
 /**

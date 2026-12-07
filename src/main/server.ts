@@ -7,8 +7,9 @@ import { readFileSync, mkdirSync } from "fs"
 import { createHash } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
-import { ptyEvents, getBuffer, writePty, resizePty } from "./pty"
+import { ptyEvents, getBuffer, writePty, resizePty, sizeOf } from "./pty"
 import { httpSend } from "./http"
+import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import {
     chooseBind,
     cookieToken,
@@ -76,7 +77,14 @@ export interface ServerStartResult {
 
 export interface ServerDeps {
     getSessions: () => RemoteSession[]
-    requestNewSession: (projectId: string) => void
+    /** Start a session in a project: an agent (the default preset) or, with `shell`, a plain shell. */
+    requestNewSession: (projectId: string, shell?: boolean) => void
+}
+
+/** A pty this phone resized to its own screen, and the size to put back afterwards. */
+interface Fit {
+    orig: { cols: number; rows: number }
+    applied: { cols: number; rows: number }
 }
 
 interface Client extends WebSocket {
@@ -92,6 +100,29 @@ interface Client extends WebSocket {
      * actually close it.
      */
     deviceId?: string
+    /**
+     * Ptys this socket has explicitly fitted to the phone ("Fit" in the page).
+     * By default a phone mirrors the host's grid and never resizes anything;
+     * a fit is opt-in, and is undone on detach / disconnect so the desktop
+     * pane is not left reflowed to phone width.
+     */
+    fits?: Map<string, Fit>
+    /** Attached ptys this socket has been told the grid of (see onData). */
+    sized?: Set<string>
+}
+
+/**
+ * Undo a phone's fit, restoring the size the pty had before it. Skipped when
+ * something else (the desktop pane, another phone) has resized the pty since:
+ * that size is newer than ours and is not ours to overwrite.
+ */
+function unfit(ws: Client, id: string): void {
+    const f = ws.fits?.get(id)
+    if (!f) return
+    ws.fits?.delete(id)
+    const cur = sizeOf(id)
+    if (cur && cur.cols === f.applied.cols && cur.rows === f.applied.rows)
+        resizePty(id, f.orig.cols, f.orig.rows)
 }
 
 let httpServer: Server | null = null
@@ -107,6 +138,7 @@ let boundHost: string | null = null
 let clients = new Set<Client>()
 let onData: ((d: { id: string; data: string }) => void) | null = null
 let onExit: ((d: { id: string; exitCode: number }) => void) | null = null
+let onResize: ((d: { id: string; cols: number; rows: number }) => void) | null = null
 
 type XtermFile = "xterm.js" | "xterm.css"
 const xtermCache = new Map<XtermFile, { body: Buffer; etag: string }>()
@@ -365,6 +397,19 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         // re-encoded. What remains for an anonymous flood is one socket write
         // of bytes already in memory, which is what any static file server
         // costs.
+        // The home-screen manifest and its icon: fixed strings compiled into
+        // the app, nothing of the user's, and fetched by the browser without
+        // credentials (a manifest request carries no cookie by default) - so
+        // they sit above authFor for the same reason the xterm assets do.
+        if (url.pathname === "/manifest.webmanifest" || url.pathname === "/icon.svg") {
+            const isManifest = url.pathname === "/manifest.webmanifest"
+            res.writeHead(200, {
+                "Content-Type": isManifest ? "application/manifest+json" : "image/svg+xml",
+                "Cache-Control": "no-cache"
+            })
+            res.end(isManifest ? MANIFEST : ICON_SVG)
+            return
+        }
         const assetName: XtermFile | null =
             url.pathname === "/xterm.js" ? "xterm.js" : url.pathname === "/xterm.css" ? "xterm.css" : null
         if (assetName) {
@@ -497,6 +542,8 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
 
     wss.on("connection", (ws: Client, req: IncomingMessage & { deviceId?: string }) => {
         ws.attached = new Set()
+        ws.fits = new Map()
+        ws.sized = new Set()
         ws.deviceId = req.deviceId
         clients.add(ws)
         send(ws, { t: "sessions", sessions: withDecisions(deps.getSessions()) })
@@ -521,10 +568,22 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     // guess - the renderer's attempts to infer exactly this
                     // are what produced attention over already-answered
                     // agents. Additive field; ignored by older clients.
+                    {
+                        // The host's grid FIRST, so the phone draws the replay
+                        // at the width it was written at instead of re-wrapping
+                        // it at its own.
+                        const size = sizeOf(id)
+                        if (size) {
+                            send(ws, { t: "size", id, ...size })
+                            ws.sized?.add(id)
+                        }
+                    }
                     send(ws, { t: "data", id, data: getBuffer(id), replay: true })
                     break
                 case "detach":
                     ws.attached?.delete(id)
+                    ws.sized?.delete(id)
+                    unfit(ws, id)
                     break
                 case "input":
                     if (typeof msg.data === "string") writePty(id, msg.data)
@@ -613,11 +672,34 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     broadcastSessions(deps)
                     break
                 }
-                case "resize":
-                    resizePty(id, Number(msg.cols), Number(msg.rows))
+                case "resize": {
+                    // An explicit "fit to my screen". Remember what the pty was
+                    // at first, once, so detaching can put the desktop back.
+                    const cols = Math.floor(Number(msg.cols))
+                    const rows = Math.floor(Number(msg.rows))
+                    if (!(cols >= 1 && rows >= 1 && cols <= 500 && rows <= 300)) break
+                    const cur = sizeOf(id)
+                    if (!cur) break
+                    // The size to put back is the desktop's. If another phone
+                    // is already fitting this pty, the current size is ITS
+                    // phone size, so inherit that phone's original instead.
+                    let orig = ws.fits?.get(id)?.orig
+                    for (const c of clients) if (!orig && c !== ws) orig = c.fits?.get(id)?.orig
+                    ws.fits?.set(id, { orig: orig ?? cur, applied: { cols, rows } })
+                    resizePty(id, cols, rows)
+                    break
+                }
+                case "unfit":
+                    unfit(ws, id)
                     break
                 case "new":
-                    if (typeof msg.projectId === "string") deps.requestNewSession(msg.projectId)
+                    // Only a project that exists: an unknown id would otherwise
+                    // reach the renderer and become the active project.
+                    if (
+                        typeof msg.projectId === "string" &&
+                        listProjects().projects.some((p) => p.id === msg.projectId)
+                    )
+                        deps.requestNewSession(msg.projectId, msg.shell === true)
                     break
                 case "list":
                     send(ws, { t: "sessions", sessions: withDecisions(deps.getSessions()) })
@@ -738,12 +820,30 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                 }
             }
         })
-        ws.on("close", () => clients.delete(ws))
-        ws.on("error", () => clients.delete(ws))
+        // A phone that drops (sleep, network switch) gives its fitted ptys back.
+        const release = (): void => {
+            clients.delete(ws)
+            for (const id of [...(ws.fits?.keys() ?? [])]) unfit(ws, id)
+        }
+        ws.on("close", release)
+        ws.on("error", release)
     })
 
     onData = ({ id, data }) => {
-        for (const c of clients) if (c.attached?.has(id)) send(c, { t: "data", id, data })
+        for (const c of clients) {
+            if (!c.attached?.has(id)) continue
+            // A phone can attach before the pty exists (it opens a session it
+            // just asked for as soon as the session is listed). Its first output
+            // is then the first moment there is a grid to tell it about.
+            if (!c.sized?.has(id)) {
+                const size = sizeOf(id)
+                if (size) {
+                    send(c, { t: "size", id, ...size })
+                    c.sized?.add(id)
+                }
+            }
+            send(c, { t: "data", id, data })
+        }
     }
     onExit = ({ id, exitCode }) => {
         // Compute the notice host-side: the DevDeck host knows its own OS, whereas a
@@ -751,8 +851,16 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         const notice = exitNotice(exitCode, process.platform === "win32")
         for (const c of clients) if (c.attached?.has(id)) send(c, { t: "exit", id, notice })
     }
+    onResize = ({ id, cols, rows }) => {
+        for (const c of clients) {
+            if (!c.attached?.has(id)) continue
+            c.sized?.add(id)
+            send(c, { t: "size", id, cols, rows })
+        }
+    }
     ptyEvents.on("data", onData)
     ptyEvents.on("exit", onExit)
+    ptyEvents.on("resize", onResize)
 
     httpServer.on("error", (err) => {
         console.error("[server] error:", err.message)
@@ -793,7 +901,9 @@ export function closeDeviceSockets(id: string): void {
 export function stop(): void {
     if (onData) ptyEvents.off("data", onData)
     if (onExit) ptyEvents.off("exit", onExit)
+    if (onResize) ptyEvents.off("resize", onResize)
     onData = onExit = null
+    onResize = null
     for (const c of clients) {
         try {
             c.close()
@@ -808,516 +918,3 @@ export function stop(): void {
     httpServer?.close()
     httpServer = null
 }
-
-// ----- self-contained mobile web client -----
-const CLIENT_HTML = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-<meta name="theme-color" content="#211f1c" />
-<title>DevDeck Remote</title>
-<link rel="stylesheet" href="/xterm.css" />
-<style>
-  :root{--bg:#1b1a18;--bg2:#211f1c;--bg3:#141312;--bd:#322e28;--tx:#e4ddcf;--mu:#8f8678;--ac:#b8895c;--moss:#8c9a68;--clay:#c4855d;}
-  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;font-size:15px}
-  /* dvh, not vh: opening the phone keyboard does not shrink the layout
-     viewport on iOS Safari or Chrome Android, so a 100vh column never
-     re-lays-out and anything the keyboard covers cannot be scrolled back.
-     Orca shipped the same bug and had to add a visualViewport handler for it
-     (#16930); two units are the whole fix here, and vh stays as the fallback
-     for anything that does not know dvh. */
-  #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
-  header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--bg2);border-bottom:1px solid var(--bd)}
-  header .brand{font-weight:600;letter-spacing:1px;color:var(--ac);flex:none}
-  header button{background:transparent;border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:6px 12px;font-size:15px}
-  #status{margin-left:auto;font-size:12px;color:var(--mu);flex:none;white-space:nowrap}
-  #list{flex:1;overflow:auto;padding:10px}
-  .proj{font-size:11px;letter-spacing:1px;color:var(--mu);margin:14px 6px 6px}
-  .sess{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--bd);border-radius:10px;margin-bottom:8px;background:var(--bg2)}
-  .dot{width:9px;height:9px;border-radius:50%;flex:none}
-  .dot.shell{background:var(--moss)} .dot.agent{background:var(--clay)}
-  .dot.attention{background:var(--ac);box-shadow:0 0 0 3px rgba(184,137,92,.25)}
-  .dot.waiting{background:var(--ac);animation:b 2s ease-in-out infinite}
-  @keyframes b{0%,100%{box-shadow:0 0 0 0 rgba(184,137,92,.30)}50%{box-shadow:0 0 0 4px rgba(184,137,92,.06)}}
-  .dot.idle{opacity:.4} .dot.working{animation:p 1.2s infinite}
-  @keyframes p{0%,100%{opacity:.4}50%{opacity:1}}
-  .sess .meta{flex:1} .sess .st{font-size:11px;color:var(--mu)}
-  .badge{font-size:9px;letter-spacing:1px;color:var(--clay);border:1px solid var(--bd);border-radius:5px;padding:2px 6px}
-  .new{color:var(--clay);border-color:var(--clay)!important}
-  #term-view{flex:1;display:none;flex-direction:column;min-height:0}
-  /* overflow:hidden, because xterm sizes .xterm to rows x cell-height and
-     nothing refits it when the decision card appears. On a short viewport
-     (a phone in landscape: #term measured 12px tall against a 120px canvas)
-     the canvas overflowed and painted 114px of terminal output straight over
-     the card's question and raw excerpt, while Approve/Deny stayed tappable -
-     you could answer a prompt you could not read. Clipping the terminal is
-     the lesser harm; refitting it would resize the HOST pty (see fit()). */
-  #term{flex:1;min-height:0;overflow:hidden;background:var(--bg3);padding:6px}
-  #bar{display:flex;gap:6px;padding:8px;background:var(--bg2);border-top:1px solid var(--bd)}
-  #bar input{flex:1;background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:15px}
-  #bar button,.keys button{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px}
-  .keys{display:flex;gap:6px;padding:0 8px 8px;background:var(--bg2);overflow-x:auto;flex:none}
-  .keys button{flex:none;font-size:13px;color:var(--mu)}
-  .empty{color:var(--mu);text-align:center;padding:40px 20px;line-height:1.6}
-  /* flex:1 + min-width:0 + its own overflow, or the five tabs push #status
-     off the right edge of every portrait phone: the header's content was a
-     fixed 431px against a 320-390px viewport, so the whole PAGE scrolled
-     sideways and 'disconnected - retrying' - the one thing that explains a
-     tap that did nothing - was never on screen. The tabs scroll inside the
-     header now; the brand and the status never move. */
-  nav#nav{display:flex;gap:4px;margin-left:8px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
-  nav#nav::-webkit-scrollbar{display:none}
-  nav#nav button{flex:none;padding:5px 10px;font-size:13px;color:var(--mu);border-color:transparent}
-  nav#nav button.active{color:var(--tx);border-color:var(--bd)}
-  #http-view,#files-view,#ai-view{flex:1;display:none;flex-direction:column;min-height:0;overflow:auto;padding:12px;gap:8px}
-  #http-view .row{display:flex;gap:6px;margin-bottom:8px}
-  .crumb{font-size:12px;color:var(--mu);font-family:monospace;padding:2px 4px;word-break:break-all}
-  #f-content{min-height:52vh;font-family:monospace;font-size:13px}
-  #f-editor{gap:8px}
-  #a-prompt{min-height:120px}
-  .mention{border:1px solid var(--bd);border-radius:8px;padding:8px;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:6px}
-  .ghost{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px;flex:none}
-  select,textarea,input.f{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:15px;font-family:inherit}
-  input.f,textarea{width:100%}
-  textarea{min-height:70px;font-family:monospace;font-size:13px}
-  .send-btn{background:var(--ac);color:#14110d;border:none;border-radius:8px;padding:10px 16px;font-weight:600}
-  .lbl{font-size:11px;color:var(--mu);margin:8px 0 4px}
-  .res{margin-top:10px;background:var(--bg3);border:1px solid var(--bd);border-radius:8px;padding:10px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-word;overflow:auto}
-  .gridtbl{border-collapse:collapse;font-size:12px;font-family:monospace;width:max-content;min-width:100%}
-  .gridtbl th,.gridtbl td{border:1px solid var(--bd);padding:4px 8px;text-align:left;white-space:nowrap}
-  .gridtbl th{color:var(--ac)}
-  .tbl-item{padding:8px 6px;border-bottom:1px solid var(--bd);color:var(--mu);font-size:13px}
-  /* The pending-decision card. Sits above the quick keys so the answer is the
-     nearest thing to your thumb, and shows the raw screen under the parsed
-     question - the question is the string an agent controls. */
-  /* flex:none: the answer is never what gets squeezed when the column runs
-     short. Before this the quick-keys row was compressed from 45px to 8px on
-     a 320px-wide phone. */
-  #decision{background:var(--bg2);padding:0 8px;flex:none}
-  #decision .card{border:1px solid var(--ac);border-radius:10px;padding:10px;margin:8px 0;background:var(--bg3)}
-  #decision .q{font-weight:600;margin-bottom:6px;line-height:1.35}
-  #decision .tail{margin:0 0 8px;padding:8px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;color:var(--mu);font-family:monospace;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:30vh;max-height:30dvh;overflow:auto}
-  #decision .acts{display:flex;gap:8px}
-  #decision .acts button{flex:1;min-height:44px;border-radius:8px;font-size:15px;font-weight:600}
-  #decision .acts .approve{background:var(--ac);color:#14110d;border:none}
-  #decision .acts .deny{background:var(--bg3);border:1px solid var(--bd);color:var(--tx)}
-  #decision .acts button[disabled]{opacity:.45}
-  #decision .dnote{margin:0 0 8px;font-size:13px;color:var(--mu);line-height:1.4}
-  #decision .dnote.bad{color:var(--clay)}
-  .badge.needs{color:var(--ac);border-color:var(--ac)!important}
-</style>
-</head>
-<body>
-<div id="app">
-  <header>
-    <button id="back" style="display:none">‹</button>
-    <span class="brand" id="title">DevDeck</span>
-    <nav id="nav">
-      <button data-v="list" class="active">Sessions</button>
-      <button data-v="files">Files</button>
-      <button data-v="ai">AI</button>
-      <button data-v="http">HTTP</button>
-    </nav>
-    <span id="status">connecting…</span>
-  </header>
-  <div id="list"></div>
-  <div id="http-view">
-    <div class="row">
-      <select id="h-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
-      <input class="f" id="h-url" placeholder="https://api.example.com" />
-    </div>
-    <div class="lbl">Headers (one per line, Key: Value)</div>
-    <textarea id="h-headers"></textarea>
-    <div class="lbl">Body</div>
-    <textarea id="h-body"></textarea>
-    <button class="send-btn" id="h-send">Send</button>
-    <div class="res" id="h-res" style="display:none"></div>
-  </div>
-  <div id="files-view">
-    <div class="row" id="f-projrow">
-      <select id="f-proj"><option value="">Select project…</option></select>
-    </div>
-    <div class="crumb" id="f-crumb"></div>
-    <div id="f-tree"></div>
-    <div id="f-editor" style="display:none">
-      <div class="lbl" id="f-name"></div>
-      <textarea id="f-content" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
-      <div class="row">
-        <button class="send-btn" id="f-save">Save</button>
-        <button class="ghost" id="f-close">Close</button>
-      </div>
-      <div class="res" id="f-status" style="display:none"></div>
-    </div>
-  </div>
-  <div id="ai-view">
-    <div class="lbl">Send to agent session</div>
-    <select id="a-sess"><option value="">Select an agent session…</option></select>
-    <div class="lbl">Prompt</div>
-    <textarea id="a-prompt" placeholder="Ask the agent…" autocapitalize="off"></textarea>
-    <div class="row">
-      <button class="ghost" id="a-mention">@ file</button>
-      <button class="send-btn" id="a-send">Send</button>
-    </div>
-    <div class="mention" id="a-files" style="display:none">
-      <input class="f" id="a-filter" placeholder="filter files…" autocapitalize="off" autocomplete="off" autocorrect="off" />
-      <div id="a-filelist"></div>
-    </div>
-    <div class="res" id="a-status" style="display:none"></div>
-  </div>
-  <div id="term-view">
-    <div id="term"></div>
-    <div id="decision"></div>
-    <div class="keys">
-      <button data-k="\\r">⏎</button>
-      <button data-k="\\u0003">⌃C</button>
-      <button data-k="\\u001b">esc</button>
-      <button data-k="\\t">⇥</button>
-      <button data-k="\\u001b[A">↑</button>
-      <button data-k="\\u001b[B">↓</button>
-      <button data-k="\\u001b[D">←</button>
-      <button data-k="\\u001b[C">→</button>
-    </div>
-    <div id="bar">
-      <input type="file" id="file" style="display:none" />
-      <button id="attach" title="Attach a screenshot or file">📎</button>
-      <input id="inp" placeholder="type, then Send (adds Enter)" autocapitalize="off" autocomplete="off" autocorrect="off" />
-      <button id="send">Send</button>
-    </div>
-  </div>
-</div>
-<script src="/xterm.js"></script>
-<script>
-  // The device token now travels as an HttpOnly cookie, set on enrolment and
-  // sent automatically on every request - this page never sees it. All that's
-  // left to do here is drop a first-time pairing '?token=' from the address
-  // bar so it doesn't linger in history or a screenshot.
-  if (location.search) history.replaceState(null, '', location.pathname);
-  var statusEl = document.getElementById('status');
-  var listEl = document.getElementById('list');
-  var termView = document.getElementById('term-view');
-  var titleEl = document.getElementById('title');
-  var backBtn = document.getElementById('back');
-  var httpView=document.getElementById('http-view');
-  var filesView=document.getElementById('files-view'), aiView=document.getElementById('ai-view');
-  var ws, term, attachedId = null, sessions = [], prevStatus = {}, notifyAsked = false;
-  var projs=[], froot='', fcur='', fpath='', aFiles=[];
-  // The decision currently on screen, whether a tap is in flight, and the last
-  // thing the server said about one. 'submitting' is the double-tap guard: a
-  // second tap is how the wrong digit reaches a live agent.
-  var pendingId=null, submitting=false, dnote='', dnoteBad=false, dnoteTimer=null, submitTimer=null;
-
-  // Ask for OS-notification permission on the first user gesture (browsers
-  // require one). Notifications only fire on a secure context (https / Tailscale
-  // with TLS); on a plain-http LAN link the title badge + beep still work.
-  function ensureNotify(){ if(notifyAsked) return; notifyAsked=true; try{ if('Notification' in window && Notification.permission==='default') Notification.requestPermission(); }catch(e){} }
-  document.addEventListener('click', ensureNotify, true);
-
-  function beep(){ try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; var a=new AC(); var o=a.createOscillator(), g=a.createGain(); o.connect(g); g.connect(a.destination); o.type='sine'; o.frequency.value=660; g.gain.value=0.06; o.start(); setTimeout(function(){ try{o.stop();a.close();}catch(e){} },180); }catch(e){} }
-
-  function updateBadge(){ var n=sessions.filter(function(s){return s.status==='attention';}).length; document.title=(n?('('+n+') '):'')+'DevDeck Remote'; }
-
-  // Alert when an agent needs you and you're not already looking at it.
-  function notifyAttention(s){
-    if(!document.hidden && attachedId===s.termId) return;
-    beep();
-    try{ if('Notification' in window && Notification.permission==='granted'){ var n=new Notification(s.tabName+' needs you', {body:(s.projectName||'')+' · '+(s.badge||'agent'), tag:s.termId}); n.onclick=function(){ window.focus(); openTerm(s.termId); n.close(); }; } }catch(e){}
-  }
-
-  function showView(v){
-    listEl.style.display = v==='list'?'block':'none';
-    termView.style.display = v==='term'?'flex':'none';
-    httpView.style.display = v==='http'?'flex':'none';
-    filesView.style.display = v==='files'?'flex':'none';
-    aiView.style.display = v==='ai'?'flex':'none';
-    document.getElementById('nav').style.display = v==='term'?'none':'flex';
-    backBtn.style.display = v==='term'?'block':'none';
-    [].forEach.call(document.querySelectorAll('#nav button'),function(b){ b.classList.toggle('active', b.getAttribute('data-v')===v); });
-    if(v!=='term'){ attachedId=null; dnote=''; renderDecision(); }
-    if(v==='list') titleEl.textContent='DevDeck';
-    if(v==='http') titleEl.textContent='HTTP';
-    if(v==='files'){ titleEl.textContent='Files'; sendMsg({t:'projects'}); }
-    if(v==='ai'){ titleEl.textContent='AI'; fillSessSelect(); }
-  }
-  [].forEach.call(document.querySelectorAll('#nav button'),function(b){ b.onclick=function(){ showView(b.getAttribute('data-v')); }; });
-
-  function connect(){
-    var proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    // No token on the URL - the device cookie rides along automatically on
-    // this same-origin upgrade request.
-    ws = new WebSocket(proto + '://' + location.host + '/ws');
-    ws.onopen = function(){ statusEl.textContent = 'connected'; };
-    ws.onclose = function(){
-      statusEl.textContent = 'disconnected - retrying';
-      // A tap in flight when the socket died has an unknown fate: it may have
-      // been written to the pty before the close, or never have arrived.
-      if(submitting){ clearSubmit(); setNote('Connection dropped - the answer may not have arrived. Check the terminal.', true); }
-      setTimeout(connect, 1500);
-    };
-    ws.onmessage = function(e){
-      var m = JSON.parse(e.data);
-      if(m.t === 'sessions'){
-        m.sessions.forEach(function(s){ if(s.status==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
-        prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=s.status; });
-        sessions = m.sessions; updateBadge(); if(!attachedId) renderList(); renderDecision();
-      }
-      else if(m.t === 'choice:res'){
-        // Three-valued on purpose. A binary success/failure invites a retry, and
-        // a retry is how the wrong digit reaches a live agent - so anything that
-        // is not an accepted answer says what happened, in the server's words.
-        clearSubmit();
-        if(m.outcome === 'accepted') setNote('Answered ✓', false);
-        else setNote(m.reason || 'Response unconfirmed - check the terminal before answering again.', true);
-      }
-      else if(m.t === 'data' && m.id === attachedId && term){ term.write(m.data); }
-      else if(m.t === 'exit' && m.id === attachedId && term){ term.write('\\r\\n\\x1b[90m'+(m.notice||'[process exited]')+'\\x1b[0m\\r\\n'); }
-      else if(m.t === 'upload:done'){ statusEl.textContent = m.error ? ('upload failed: '+m.error) : ('attached → path inserted'); setTimeout(function(){statusEl.textContent='connected';},2500); }
-      else if(m.t === 'http:res'){ renderResult(document.getElementById('h-res'), m.res); }
-      else if(m.t === 'projects'){ projs=m.projects||[]; var ps=document.getElementById('f-proj'); var cur=ps.value; ps.innerHTML='<option value="">Select project…</option>'+projs.map(function(p){return '<option value="'+esc(p.path)+'">'+esc(p.name)+'</option>';}).join(''); ps.value=cur; }
-      else if(m.t === 'fs:tree'){ if(m.error){ document.getElementById('f-tree').innerHTML='<div class="empty">'+esc(m.error)+'</div>'; } else { renderTree(m.path, m.entries||[]); } }
-      else if(m.t === 'fs:read'){ if(m.error){ fstatus(m.error,true); } else { openEditor(m.path, m.content); } }
-      else if(m.t === 'fs:write'){ if(m.error){ fstatus('Save failed: '+m.error,true); } else { fstatus('Saved ✓',false); } }
-      else if(m.t === 'fs:files'){ aFiles=m.files||[]; renderMentions(); }
-    };
-  }
-  function sendMsg(o){ if(ws && ws.readyState===1) ws.send(JSON.stringify(o)); }
-
-  function renderResult(el, res){
-    el.style.display='block';
-    if(!res){ el.textContent='(no response)'; return; }
-    if(res.ok===false){ el.textContent='Error: '+(res.error||'failed'); return; }
-    if(res.columns){
-      var cols=res.columns, rows=res.rows||[];
-      el.innerHTML='<div style="margin-bottom:6px;color:#8c9a68">'+(res.rowCount!=null?res.rowCount:rows.length)+' rows · '+res.timeMs+' ms</div><div style="overflow:auto"><table class="gridtbl"><thead><tr>'+cols.map(function(c){return '<th>'+esc(c)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(row){return '<tr>'+cols.map(function(c){var v=row[c];return '<td>'+esc(v==null?'NULL':(typeof v==='object'?JSON.stringify(v):String(v)))+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>';
-    } else {
-      el.textContent=(res.status?res.status+' '+(res.statusText||''):'')+' · '+res.timeMs+' ms\\n\\n'+(res.body||'');
-    }
-  }
-
-  document.getElementById('h-send').onclick=function(){
-    var headers={}; document.getElementById('h-headers').value.split('\\n').forEach(function(l){ var i=l.indexOf(':'); if(i>0) headers[l.slice(0,i).trim()]=l.slice(i+1).trim(); });
-    var req={ method:document.getElementById('h-method').value, url:document.getElementById('h-url').value.trim(), headers:headers, body:document.getElementById('h-body').value||undefined };
-    if(!req.url) return; var r=document.getElementById('h-res'); r.style.display='block'; r.textContent='Sending…'; sendMsg({t:'http',req:req});
-  };
-
-  function renderList(){
-    var byProj={}; sessions.forEach(function(s){ (byProj[s.projectId]=byProj[s.projectId]||{name:s.projectName,items:[]}).items.push(s); });
-    var html='';
-    var keys=Object.keys(byProj);
-    if(!keys.length){ listEl.innerHTML='<div class="empty">No sessions running.<br>Open a terminal or Claude session on your desktop.</div>'; return; }
-    keys.forEach(function(pid){
-      var p=byProj[pid];
-      html+='<div class="proj">'+esc(p.name).toUpperCase()+'</div>';
-      p.items.forEach(function(s){
-        var kindClass = s.isAgent ? 'agent' : 'shell';
-        var label = s.isAgent ? (s.badge||'AGENT') : 'shell';
-        html+='<div class="sess" data-id="'+s.termId+'"><span class="dot '+kindClass+' '+s.status+'"></span>'+
-          '<div class="meta"><div>'+esc(s.tabName)+'</div><div class="st">'+esc(label)+' · '+s.status+'</div></div>'+
-          (s.pending?'<span class="badge needs">NEEDS YOU</span>':'')+
-          (s.isAgent?'<span class="badge">'+esc(s.badge||'')+'</span>':'')+'</div>';
-      });
-      html+='<div class="sess new" data-new="'+pid+'"><span class="dot agent"></span><div class="meta">+ New agent session</div></div>';
-    });
-    listEl.innerHTML=html;
-    [].forEach.call(listEl.querySelectorAll('.sess[data-id]'),function(el){ el.onclick=function(){ openTerm(el.getAttribute('data-id')); }; });
-    [].forEach.call(listEl.querySelectorAll('.sess[data-new]'),function(el){ el.onclick=function(){ sendMsg({t:'new',projectId:el.getAttribute('data-new')}); }; });
-  }
-
-  // What the server said about the last tap. Kept outside the card because the
-  // card is gone by the time an accepted answer is worth confirming.
-  function setNote(msg, bad, sticky){
-    dnote=msg; dnoteBad=!!bad;
-    if(dnoteTimer) clearTimeout(dnoteTimer);
-    dnoteTimer=null;
-    // 'Sending…' is sticky: it has to stay up until the server answers, and
-    // the answer can be slower than six seconds on a phone link.
-    if(!sticky) dnoteTimer=setTimeout(function(){ dnote=''; renderDecision(); }, 6000);
-    renderDecision();
-  }
-
-  // A tap that is never answered must not leave the only two answer buttons
-  // dead. Before this, a silent server or a socket that dropped mid-tap left
-  // 'submitting' true forever: the card stayed on screen, the link came back,
-  // and both buttons were greyed out with nothing said - the prompt was
-  // unanswerable from the phone until you navigated away and back.
-  //
-  // Re-enabling is safe, and it is main's once-only rule that makes it safe:
-  // consumeDecision refuses a second spend of the same decision id
-  // ('Already answered.') and refuses one whose screen has moved ('moved-on'),
-  // so a second tap can never put a second keystroke into the agent. What the
-  // note has to be honest about is that the first tap's fate is unknown.
-  function clearSubmit(){
-    if(submitTimer){ clearTimeout(submitTimer); submitTimer=null; }
-    submitting=false;
-  }
-  function armSubmitTimeout(){
-    if(submitTimer) clearTimeout(submitTimer);
-    submitTimer=setTimeout(function(){
-      submitTimer=null;
-      if(!submitting) return;
-      submitting=false;
-      setNote('Response unconfirmed - check the terminal before answering again.', true);
-    }, 10000);
-  }
-
-  // Keep the raw excerpt showing its NEWEST end. Called on render and again on
-  // resize: a rotation re-lays-out the box without re-rendering the card, and a
-  // scrollTop set against the old height then sits mid-excerpt.
-  function pinTail(){
-    var t=document.querySelector('#decision .tail');
-    if(t) t.scrollTop=t.scrollHeight;
-  }
-
-  // The card for the attached session's pending decision, if it has one.
-  //
-  // Driven entirely by the session list: the desktop answering a prompt, or the
-  // agent moving on, arrives as a broadcast and the card leaves on its own. The
-  // page never decides a decision is spent - that is main's to say, and a client
-  // that guessed would offer a second tap on a prompt that already fired.
-  function renderDecision(){
-    var el=document.getElementById('decision');
-    if(!el) return;
-    var s=attachedId?sessions.filter(function(x){return x.termId===attachedId;})[0]:null;
-    var p=(s&&s.pending)?s.pending:null;
-    // A new question re-enables the buttons; the old one's in-flight tap is not
-    // this question's business.
-    if(p && p.id!==pendingId){ pendingId=p.id; submitting=false; }
-    if(!p) pendingId=null;
-    var html='';
-    if(p){
-      html+='<div class="card"><div class="q">'+esc(p.question)+'</div>'+
-        '<pre class="tail">'+esc(p.tail)+'</pre><div class="acts">';
-      p.options.forEach(function(o,i){
-        html+='<button class="'+(i===0?'approve':'deny')+'" data-i="'+i+'"'+(submitting?' disabled':'')+'>'+
-          (i===0?'✓ ':'✕ ')+esc(o.label)+'</button>';
-      });
-      html+='</div></div>';
-    }
-    if(dnote) html+='<div class="dnote'+(dnoteBad?' bad':'')+'">'+esc(dnote)+'</div>';
-    el.innerHTML=html;
-    // The excerpt is 16 lines in a box that fits about 12, and it opened at the
-    // TOP - so the oldest line was on screen and the option lines, including the
-    // '(esc)' one that Deny actually sends, were below the fold of an inner
-    // scroll box that looks like static text. Show the newest end, which is the
-    // part the answer is about.
-    pinTail();
-    if(!p) return;
-    [].forEach.call(el.querySelectorAll('.acts button'),function(b){
-      b.onclick=function(){
-        if(submitting) return;
-        // Read the option BEFORE the re-render below detaches this button.
-        var opt=p.options[Number(b.getAttribute('data-i'))];
-        // sendMsg is a silent no-op on a closed socket, which on a phone link is
-        // the common case rather than the rare one. Saying so beats greying the
-        // buttons out over a message that was never sent.
-        if(!ws || ws.readyState!==1){ setNote('Not connected - nothing was sent. Check the terminal.', true); return; }
-        submitting=true;
-        armSubmitTimeout();
-        // Sticky, and it renders: a tap with no feedback at all is what makes
-        // someone tap again.
-        setNote('Sending…', false, true);
-        // 'send' is one of main's own recorded tokens, echoed back - never a
-        // string this page composed.
-        sendMsg({t:'choice',id:attachedId,decisionId:p.id,send:opt.send});
-      };
-    });
-  }
-
-  function fit(){
-    if(!term) return;
-    var probe=document.createElement('span'); probe.style.cssText='visibility:hidden;position:absolute;font-family:monospace;font-size:13px;white-space:pre';
-    probe.textContent='WWWWWWWWWW'; document.body.appendChild(probe);
-    var cw=probe.getBoundingClientRect().width/10; document.body.removeChild(probe);
-    var box=document.getElementById('term').getBoundingClientRect();
-    var cols=Math.max(20,Math.floor((box.width-12)/cw)), rows=Math.max(8,Math.floor((box.height-12)/18));
-    term.resize(cols,rows); sendMsg({t:'resize',id:attachedId,cols:cols,rows:rows});
-  }
-
-  function openTerm(id){
-    var s=sessions.filter(function(x){return x.termId===id;})[0];
-    showView('term');
-    titleEl.textContent = s ? s.tabName : 'terminal';
-    document.getElementById('term').innerHTML='';
-    term = new Terminal({fontFamily:'monospace',fontSize:13,cursorBlink:true,
-      theme:{background:'#141312',foreground:'#e4ddcf',cursor:'#b8895c'}});
-    term.open(document.getElementById('term'));
-    term.onData(function(d){ sendMsg({t:'input',id:id,data:d}); });
-    attachedId=id; sendMsg({t:'attach',id:id});
-    clearSubmit(); dnote=''; renderDecision();
-    setTimeout(fit,60);
-  }
-
-  backBtn.onclick=function(){ if(attachedId) sendMsg({t:'detach',id:attachedId}); showView('list'); };
-  document.getElementById('send').onclick=function(){ var i=document.getElementById('inp'); if(attachedId){ sendMsg({t:'input',id:attachedId,data:i.value+'\\r'}); i.value=''; } };
-  document.getElementById('attach').onclick=function(){ if(attachedId) document.getElementById('file').click(); };
-  document.getElementById('file').onchange=function(e){
-    var f=e.target.files[0]; if(!f||!attachedId) return;
-    var r=new FileReader();
-    r.onload=function(){ var b64=String(r.result).split(',')[1]||''; sendMsg({t:'upload',id:attachedId,name:f.name,data:b64}); statusEl.textContent='uploading '+f.name+'…'; };
-    r.readAsDataURL(f); e.target.value='';
-  };
-  document.getElementById('inp').addEventListener('keydown',function(e){ if(e.key==='Enter'){ document.getElementById('send').click(); }});
-  [].forEach.call(document.querySelectorAll('.keys button'),function(b){ b.onclick=function(){ if(attachedId) sendMsg({t:'input',id:attachedId,data:b.getAttribute('data-k')}); }; });
-  window.addEventListener('resize',function(){ if(attachedId){ fit(); pinTail(); } });
-
-  // ----- Files (browse + edit + save) -----
-  function loadTree(path){ fcur=path; sendMsg({t:'fs:tree',path:path}); }
-  function renderTree(path, entries){
-    fcur=path;
-    var rel=path.slice(froot.length).replace(/^[\\\\/]+/,'');
-    document.getElementById('f-crumb').textContent='/'+rel;
-    var html = path!==froot ? '<div class="tbl-item" data-up="1">⬑ ..</div>' : '';
-    entries.forEach(function(e){ html+='<div class="tbl-item" data-p="'+esc(e.path)+'" data-d="'+(e.isDir?1:0)+'">'+(e.isDir?'📁 ':'📄 ')+esc(e.name)+'</div>'; });
-    var tree=document.getElementById('f-tree'); tree.innerHTML=html||'<div class="empty">Empty folder.</div>';
-    [].forEach.call(tree.querySelectorAll('.tbl-item'),function(el){ el.onclick=function(){
-      if(el.getAttribute('data-up')){ var up=fcur.replace(/[\\\\/][^\\\\/]+[\\\\/]?$/,''); if(up.length<froot.length) up=froot; loadTree(up); return; }
-      var p=el.getAttribute('data-p'); if(el.getAttribute('data-d')==='1') loadTree(p); else sendMsg({t:'fs:read',path:p});
-    }; });
-  }
-  function openEditor(path, content){
-    fpath=path;
-    document.getElementById('f-projrow').style.display='none';
-    document.getElementById('f-crumb').style.display='none';
-    document.getElementById('f-tree').style.display='none';
-    document.getElementById('f-editor').style.display='flex';
-    document.getElementById('f-name').textContent=path.split(/[\\\\/]/).pop();
-    document.getElementById('f-content').value=content;
-    document.getElementById('f-status').style.display='none';
-  }
-  function closeEditor(){
-    fpath='';
-    document.getElementById('f-editor').style.display='none';
-    document.getElementById('f-projrow').style.display='flex';
-    document.getElementById('f-crumb').style.display='block';
-    document.getElementById('f-tree').style.display='block';
-  }
-  function fstatus(msg, err){ var el=document.getElementById('f-status'); el.style.display='block'; el.textContent=msg; el.style.color=err?'var(--clay)':'var(--moss)'; }
-  document.getElementById('f-proj').onchange=function(){ froot=this.value; closeEditor(); if(froot) loadTree(froot); else document.getElementById('f-tree').innerHTML=''; };
-  document.getElementById('f-save').onclick=function(){ if(!fpath) return; fstatus('Saving…',false); sendMsg({t:'fs:write',path:fpath,content:document.getElementById('f-content').value}); };
-  document.getElementById('f-close').onclick=closeEditor;
-
-  // ----- AI (compose a prompt → fire at an agent session) -----
-  function fillSessSelect(){
-    var sel=document.getElementById('a-sess'), cur=sel.value;
-    var ags=sessions.filter(function(s){return s.isAgent;});
-    sel.innerHTML='<option value="">Select an agent session…</option>'+ags.map(function(s){return '<option value="'+s.termId+'">'+esc(s.tabName)+' — '+esc(s.projectName)+'</option>';}).join('');
-    if(ags.some(function(s){return s.termId===cur;})) sel.value=cur;
-  }
-  function renderMentions(){
-    var q=(document.getElementById('a-filter').value||'').toLowerCase();
-    var list=aFiles.filter(function(f){return !q||f.toLowerCase().indexOf(q)>=0;}).slice(0,100);
-    var box=document.getElementById('a-filelist');
-    box.innerHTML=list.map(function(f){return '<div class="tbl-item" data-f="'+esc(f)+'">'+esc(f)+'</div>';}).join('')||'<div class="empty">No files.</div>';
-    [].forEach.call(box.querySelectorAll('.tbl-item'),function(el){ el.onclick=function(){ var ta=document.getElementById('a-prompt'); ta.value=(ta.value?ta.value.replace(/\\s*$/,'')+' ':'')+'@'+el.getAttribute('data-f')+' '; document.getElementById('a-files').style.display='none'; ta.focus(); }; });
-  }
-  function aistatus(msg, err){ var el=document.getElementById('a-status'); el.style.display='block'; el.textContent=msg; el.style.color=err?'var(--clay)':'var(--moss)'; }
-  document.getElementById('a-send').onclick=function(){ var id=document.getElementById('a-sess').value, p=document.getElementById('a-prompt').value; if(!id){ aistatus('Pick a session first.',true); return; } if(!p.trim()) return; sendMsg({t:'input',id:id,data:p+'\\r'}); aistatus('Sent to session ✓',false); document.getElementById('a-prompt').value=''; };
-  document.getElementById('a-mention').onclick=function(){ var id=document.getElementById('a-sess').value; var s=sessions.filter(function(x){return x.termId===id;})[0]; var box=document.getElementById('a-files'); if(!s){ aistatus('Pick a session first.',true); return; } if(box.style.display==='block'){ box.style.display='none'; return; } sendMsg({t:'fs:files',root:s.projectPath}); box.style.display='block'; };
-  document.getElementById('a-filter').addEventListener('input', renderMentions);
-
-  function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-  connect();
-</script>
-</body>
-</html>`

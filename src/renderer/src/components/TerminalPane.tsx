@@ -564,7 +564,16 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             window.api.pty.input(termId, data)
         })
 
-        requestAnimationFrame(() => {
+        // Spawn on the first frame - or, failing that, on a timer. A minimized
+        // or hidden window runs no animation frames at all, so a session
+        // started from a phone while the desktop window was minimized sat
+        // unspawned (blank on the phone, input dropped) until someone restored
+        // the window. Timers still run in the background, merely slowed.
+        let started = false
+        const start = (): void => {
+            if (started) return
+            started = true
+            clearTimeout(startFallback)
             if (container.clientWidth && container.clientHeight) {
                 try {
                     fit.fit()
@@ -644,7 +653,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // relaunching over one is the bug the hold exists to prevent.
                 void autoResume(spawn)
             }
-        })
+        }
+        const startFallback = setTimeout(start, 250)
+        requestAnimationFrame(start)
 
         const ro = new ResizeObserver(() => safeFit())
         ro.observe(container)
@@ -655,6 +666,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             offExit()
             inputSub.dispose()
             clearStartTimers()
+            clearTimeout(startFallback)
             ro.disconnect()
             container.removeEventListener("contextmenu", onContextMenu)
             paneRegistry.delete(termId)

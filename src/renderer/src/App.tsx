@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useStore } from "./store"
+import { useStore, SHELL } from "./store"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
 import { setDecisions } from "./missionTail"
@@ -261,8 +261,8 @@ export function App(): JSX.Element {
     useEffect(() => window.api.decisions.onChanged(setDecisions), [])
 
     useEffect(() => {
-        return window.api.mobile.onNew(({ projectId }) =>
-            newTabIn(projectId, useSettings.getState().agents[0]?.id ?? "claude")
+        return window.api.mobile.onNew(({ projectId, shell }) =>
+            newTabIn(projectId, shell ? SHELL : (useSettings.getState().agents[0]?.id ?? "claude"))
         )
     }, [newTabIn])
 
