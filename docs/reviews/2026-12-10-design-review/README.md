@@ -36,3 +36,14 @@ frontend-design skills:
 14. **The same action has different names.** Ctrl+K is "Switch Project…" in the File menu and "Find anything" elsewhere. Tasks has no deck key and leaves a bare "/" in the crumb. DESIGN.md still lists the deleted API and Database views. (S)
 
 Full evidence, smaller findings, and the proposed target IA are in the three reports.
+
+## Status (2026-12-10)
+
+Done and merged into `main`: items 1–7, 9–11 and 14, plus Mission's "checking" state (IA M8) and
+destructive confirmations that focus Cancel and ignore a bare Enter (found while verifying item 1).
+
+Open. Each is a design decision, not a bug fix:
+- **8:** fold Overview into Mission, with a Tabs | Grid toggle on Terminal.
+- **12:** type scale floor (`--fs-micro`), migrating the font-size literals, and a `--press-scale` token.
+- **13:** one Project settings modal opened from the topbar chip's ▾ (the ▾ currently opens the palette).
+- Washi `--clay`/`--ok` used as text still fall below 4.5:1. They need text-ink variants rather than darker fills.
