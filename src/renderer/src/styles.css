@@ -5030,6 +5030,8 @@ kbd {
     font-size: 13px;
     color: var(--text);
     line-height: 1.5;
+    /* Messages may list items one per line (e.g. files a removal would lose). */
+    white-space: pre-line;
 }
 .confirm-actions {
     display: flex;

@@ -116,12 +116,18 @@ export async function addWorktree(
     return { ok: true, path, branch }
 }
 
+/**
+ * Remove a worktree's folder. Without `force`, git refuses a worktree holding
+ * modified or untracked files, so uncommitted work can only be destroyed after
+ * the renderer has asked the user (see renderer/worktreeRemoval.ts).
+ */
 export async function removeWorktree(
     repoPath: string,
     worktreePath: string,
-    deleteBranch?: string
+    deleteBranch?: string,
+    force = false
 ): Promise<{ ok: boolean; error?: string }> {
-    const r = await git(repoPath, ["worktree", "remove", worktreePath, "--force"])
+    const r = await git(repoPath, ["worktree", "remove", worktreePath, ...(force ? ["--force"] : [])])
     if (!r.ok) return { ok: false, error: r.stderr.trim() || "git worktree remove failed" }
     if (deleteBranch) await git(repoPath, ["branch", "-D", safeBranch(deleteBranch)])
     return { ok: true }

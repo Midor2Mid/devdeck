@@ -2,6 +2,9 @@ import { useEffect, useState } from "react"
 import { useStore, SHELL } from "../store"
 import { useSettings } from "../settings"
 import { Modal, ModalBoundary } from "./Modal"
+import { confirm } from "../confirm"
+import { removalPrompt } from "../worktreeRemoval"
+import { sameDir } from "../../../shared/paths"
 import type { Worktree, WorktreeList } from "../../../preload/index"
 
 /**
@@ -96,11 +99,27 @@ function WorktreesBody(): JSX.Element {
     const remove = async (wt: Worktree): Promise<void> => {
         setBusy(true)
         setErr("")
+        // Find out what the removal would destroy BEFORE asking git to do it.
+        // This used to pass --force unconditionally, so one click deleted every
+        // uncommitted file in the worktree with no warning.
+        let files: string[] | null
+        try {
+            files = (await window.api.git.changes(wt.path)).map((f) => f.path)
+        } catch {
+            files = null
+        }
+        const { termCwd } = useStore.getState()
+        const panes = Object.values(termCwd).filter((dir) => dir && sameDir(dir, wt.path)).length
+        const prompt = removalPrompt({ branch: wt.branch || wt.head, files, panes })
+        if (prompt && !(await confirm(prompt))) {
+            setBusy(false)
+            return
+        }
         // `{ok, error}` was discarded here while `create` twelve lines above
         // checks it. A worktree with uncommitted changes, or a locked one, fails
         // to remove - and the row simply reappeared on the next refresh with no
         // explanation for why the click did nothing.
-        const res = await window.api.git.worktreeRemove(project.path, wt.path)
+        const res = await window.api.git.worktreeRemove(project.path, wt.path, undefined, prompt !== null)
         if (!res.ok) setErr(res.error || "git worktree remove failed")
         setBusy(false)
         refresh()
@@ -181,7 +200,7 @@ function WorktreesBody(): JSX.Element {
                 </div>
                 <p className="settings-hint">
                     Worktrees live in a sibling <code>{project.name}.worktrees</code> folder.
-                    Removing one deletes that folder (its branch is kept).
+                    Removing one deletes that folder but keeps its branch. You're asked first if it holds uncommitted changes.
                 </p>
             </div>
         </Modal>

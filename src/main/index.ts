@@ -1123,9 +1123,9 @@ function registerIpc(): void {
         guardPath(repoPath)
         return worktrees.addWorktree(repoPath, branch, base)
     })
-    ipcMain.handle("git:worktreeRemove", (_e, { repoPath, path, deleteBranch }) => {
+    ipcMain.handle("git:worktreeRemove", (_e, { repoPath, path, deleteBranch, force }) => {
         guardPath(repoPath)
-        return worktrees.removeWorktree(repoPath, path, deleteBranch)
+        return worktrees.removeWorktree(repoPath, path, deleteBranch, force === true)
     })
 
     // --- Git changes (diff review) ---

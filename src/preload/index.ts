@@ -784,8 +784,13 @@ const api = {
             ipcRenderer.invoke("git:worktrees", repoPath),
         worktreeAdd: (repoPath: string, branch: string, base?: string): Promise<WorktreeAddResult> =>
             ipcRenderer.invoke("git:worktreeAdd", { repoPath, branch, base }),
-        worktreeRemove: (repoPath: string, path: string, deleteBranch?: string): Promise<{ ok: boolean; error?: string }> =>
-            ipcRenderer.invoke("git:worktreeRemove", { repoPath, path, deleteBranch }),
+        worktreeRemove: (
+            repoPath: string,
+            path: string,
+            deleteBranch?: string,
+            force?: boolean
+        ): Promise<{ ok: boolean; error?: string }> =>
+            ipcRenderer.invoke("git:worktreeRemove", { repoPath, path, deleteBranch, force }),
         // Change review
         changes: (cwd: string): Promise<ChangeFile[]> => ipcRenderer.invoke("git:changes", cwd),
         fileDiff: (cwd: string, path: string, staged: boolean, untracked: boolean): Promise<string> =>
