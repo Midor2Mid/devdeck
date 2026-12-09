@@ -70,6 +70,7 @@ export const CLIENT_HTML = `<!doctype html>
   .keys button.on,#tools button.on{color:var(--ac);border-color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac)}
   #tools{display:none;gap:4px;flex:none}
   #tools button{padding:5px 9px;font-size:13px}
+  header button,#tools button,nav#nav button{min-height:40px;min-width:40px}
   .newrow{display:flex;gap:8px;margin-bottom:8px}
   .newrow .sess{flex:1;margin:0}
   /* Standalone (home-screen) mode draws under the notch and the home bar. */
@@ -83,6 +84,8 @@ export const CLIENT_HTML = `<!doctype html>
      tap that did nothing - was never on screen. The tabs scroll inside the
      header now; the brand and the status never move. */
   nav#nav{display:flex;gap:4px;margin-left:8px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+  /* Narrow phones: the tabs get their own row (hidden in the terminal view, so no terminal space is lost). */
+  @media (max-width:440px){ header{flex-wrap:wrap;row-gap:8px} nav#nav{order:9;flex-basis:100%;margin-left:0} }
   nav#nav::-webkit-scrollbar{display:none}
   nav#nav button{flex:none;padding:5px 10px;font-size:13px;color:var(--mu);border-color:transparent}
   nav#nav button.active{color:var(--tx);border-color:var(--bd)}
@@ -192,19 +195,19 @@ export const CLIENT_HTML = `<!doctype html>
     <div class="keys">
       <button data-mod="ctrl" title="Ctrl - applies to the next key">ctrl</button>
       <button data-mod="alt" title="Alt - applies to the next key">alt</button>
-      <button data-k="\\u001b">esc</button>
-      <button data-k="\\t">⇥</button>
-      <button data-k="\\u0003">⌃C</button>
-      <button data-k="\\u001b[A">↑</button>
-      <button data-k="\\u001b[B">↓</button>
-      <button data-k="\\u001b[D">←</button>
-      <button data-k="\\u001b[C">→</button>
-      <button data-k="\\r">⏎</button>
+      <button data-k="esc">esc</button>
+      <button data-k="tab">⇥</button>
+      <button data-k="ctrlc">⌃C</button>
+      <button data-k="up">↑</button>
+      <button data-k="down">↓</button>
+      <button data-k="left">←</button>
+      <button data-k="right">→</button>
+      <button data-k="enter">⏎</button>
       <button id="paste">paste</button>
-      <button data-k="\\u001b[H">home</button>
-      <button data-k="\\u001b[F">end</button>
-      <button data-k="\\u001b[5~">pgup</button>
-      <button data-k="\\u001b[6~">pgdn</button>
+      <button data-k="home">home</button>
+      <button data-k="end">end</button>
+      <button data-k="pgup">pgup</button>
+      <button data-k="pgdn">pgdn</button>
       <button data-k="|">|</button>
       <button data-k="~">~</button>
       <button data-k="/">/</button>
@@ -405,6 +408,10 @@ export const CLIENT_HTML = `<!doctype html>
     listEl.innerHTML=html;
     [].forEach.call(listEl.querySelectorAll('.sess[data-id]'),function(el){ el.onclick=function(){ openTerm(el.getAttribute('data-id')); }; });
     [].forEach.call(listEl.querySelectorAll('.sess[data-new]'),function(el){ el.onclick=function(){
+      // One start at a time: a double tap otherwise spawns two sessions.
+      if(awaitNew && Date.now()-awaitNew.at<15000) return;
+      // Offline: nothing would be sent, so don't arm the guard either.
+      if(!ws || ws.readyState!==1){ statusEl.textContent='offline - try again when connected'; return; }
       var pid=el.getAttribute('data-new'), known={};
       sessions.forEach(function(s){ known[s.termId]=1; });
       awaitNew={pid:pid,known:known,at:Date.now()};
@@ -519,6 +526,12 @@ export const CLIENT_HTML = `<!doctype html>
     probe.textContent='WWWWWWWWWW'; document.body.appendChild(probe);
     var w=probe.getBoundingClientRect().width/10; document.body.removeChild(probe); return w;
   }
+  // Row height: xterm's own measured cell when it has rendered at this size,
+  // else ~1.17x the font (xterm's default lineHeight is 1.0 of font metrics).
+  function cellH(fs){
+    try{ var d=term&&term._core&&term._core._renderService.dimensions.css.cell; if(d&&d.height&&term.options.fontSize===fs) return d.height; }catch(e){}
+    return Math.ceil(fs*1.17);
+  }
   function termBox(){ return document.getElementById('term').getBoundingClientRect(); }
   // The font size to draw at: the explicit zoom, or else the largest size
   // (6-14px) at which the host's columns fit across this screen.
@@ -536,7 +549,7 @@ export const CLIENT_HTML = `<!doctype html>
     if(!term || !attachedId) return;
     var fs=zoom||13; term.options.fontSize=fs;
     var box=termBox();
-    var cols=Math.max(20,Math.floor((box.width-12)/cellW(fs))), rows=Math.max(8,Math.floor((box.height-12)/Math.ceil(fs*1.35)));
+    var cols=Math.max(20,Math.floor((box.width-12)/cellW(fs))), rows=Math.max(8,Math.floor((box.height-12)/cellH(fs)));
     sendMsg({t:'resize',id:attachedId,cols:cols,rows:rows});
   }
   function setFit(on){
@@ -582,7 +595,10 @@ export const CLIENT_HTML = `<!doctype html>
   }
 
   backBtn.onclick=function(){ if(attachedId) sendMsg({t:'detach',id:attachedId}); showView('list'); };
-  document.getElementById('send').onclick=function(){ var i=document.getElementById('inp'); if(attachedId){ sendMsg({t:'input',id:attachedId,data:i.value+'\\r'}); i.value=''; } };
+  document.getElementById('send').onclick=function(){ var i=document.getElementById('inp'); if(!attachedId) return;
+    // Offline: keep the text rather than clearing what was never sent.
+    if(!ws || ws.readyState!==1){ statusEl.textContent='not sent - reconnecting…'; return; }
+    sendMsg({t:'input',id:attachedId,data:i.value+'\\r'}); i.value=''; };
   document.getElementById('attach').onclick=function(){ if(attachedId) document.getElementById('file').click(); };
   document.getElementById('file').onchange=function(e){
     var f=e.target.files[0]; if(!f||!attachedId) return;
@@ -591,7 +607,11 @@ export const CLIENT_HTML = `<!doctype html>
     r.readAsDataURL(f); e.target.value='';
   };
   document.getElementById('inp').addEventListener('keydown',function(e){ if(e.key==='Enter'){ document.getElementById('send').click(); }});
-  [].forEach.call(document.querySelectorAll('.keys button[data-k]'),function(b){ b.onclick=function(){ if(attachedId) sendMsg({t:'input',id:attachedId,data:applyMods(b.getAttribute('data-k'))}); }; });
+  // Named keys -> the bytes a terminal expects. Kept in script, not in the
+  // data-k attribute: an escape written into HTML arrives as literal text.
+  var KEYS={esc:'\\u001b',tab:'\\t',ctrlc:'\\u0003',up:'\\u001b[A',down:'\\u001b[B',left:'\\u001b[D',right:'\\u001b[C',
+    enter:'\\r',home:'\\u001b[H',end:'\\u001b[F',pgup:'\\u001b[5~',pgdn:'\\u001b[6~'};
+  [].forEach.call(document.querySelectorAll('.keys button[data-k]'),function(b){ b.onclick=function(){ var k=b.getAttribute('data-k'); if(attachedId) sendMsg({t:'input',id:attachedId,data:applyMods(KEYS.hasOwnProperty(k)?KEYS[k]:k)}); }; });
   [].forEach.call(document.querySelectorAll('.keys button[data-mod]'),function(b){ b.onclick=function(){
     var k=b.getAttribute('data-mod'); setMods(k==='ctrl'?!mods.ctrl:mods.ctrl, k==='alt'?!mods.alt:mods.alt);
     if(term) term.focus();

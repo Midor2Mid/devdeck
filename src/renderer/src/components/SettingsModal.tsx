@@ -1996,6 +1996,11 @@ function RemoteSection(): JSX.Element {
     const host = onTailnet ? bound : (status?.lan[0] ?? "")
     const scheme = remote.tls ? "https" : "http"
     const url = host && pairingTok ? `${scheme}://${host}:${remote.port}/?token=${pairingTok}` : ""
+    // An installed iOS Home-Screen app keeps its own cookies, so pairing in
+    // Safari does not carry over - the link has to reach the phone as text.
+    // "refused" is its own state: the main-process clipboard reports false
+    // when the write fails, and the button must not say "Copied" then.
+    const [copyState, setCopyState] = useState<"idle" | "copied" | "refused">("idle")
 
     // Routes through the store's restartServer so `remoteBindError` has
     // exactly one writer (setRemote's debounced apply is the other caller of
@@ -2053,6 +2058,21 @@ function RemoteSection(): JSX.Element {
         if (url) QRCode.toDataURL(url, { margin: 1, width: 190 }).then(setQr)
         else setQr("")
     }, [url])
+
+    // Reverts the label after a moment; also drops a stale "Copied" the
+    // instant the URL changes (e.g. Regenerate), since it described the old link.
+    useEffect(() => {
+        if (copyState === "idle") return
+        const t = setTimeout(() => setCopyState("idle"), 2000)
+        return () => clearTimeout(t)
+    }, [copyState])
+    useEffect(() => setCopyState("idle"), [url])
+
+    const copyLink = async (): Promise<void> => {
+        if (!url) return
+        const ok = await window.api.clipboard.writeText(url).catch(() => false)
+        setCopyState(ok ? "copied" : "refused")
+    }
 
     // The device list is the only mitigation against a leaked pairing token
     // (it never expires and regenerating it deliberately spares already-paired
@@ -2249,6 +2269,21 @@ function RemoteSection(): JSX.Element {
                             <div>
                                 <div className="muted small">Open on your phone:</div>
                                 <code className="token url">{url}</code>
+                                <div className="row-inline" style={{ marginTop: 6 }}>
+                                    <button onClick={() => void copyLink()}>
+                                        {copyState === "copied"
+                                            ? "Copied"
+                                            : copyState === "refused"
+                                              ? "Couldn't copy"
+                                              : "Copy link"}
+                                    </button>
+                                </div>
+                                <div className="muted small" style={{ marginTop: 6 }}>
+                                    On iPhone, after Add to Home Screen, open the icon and paste this
+                                    link if it asks to pair. Anyone who can reach this PC with the
+                                    link can pair a device, so send it only to yourself, and
+                                    Regenerate afterwards if it went through a chat or email.
+                                </div>
                                 {/* unencryptedLan is keyed on what's actually BOUND
                                     (onTailnet), not on whether Tailscale merely happens to
                                     be installed - see remoteBindView.ts. The copy has to

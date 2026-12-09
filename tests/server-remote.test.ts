@@ -96,11 +96,12 @@ vi.mock("../src/main/guards", async (importOriginal) => {
     return { ...actual, chooseBind: () => ({ ok: true, host: "127.0.0.1" }) }
 })
 
-const { start, stop, closeDeviceSockets } = await import("../src/main/server")
+const { start, stop, closeDeviceSockets, isRunning, boundAddress } = await import("../src/main/server")
 const { ptyEvents: stubEvents } = await import("../src/main/pty")
 const { pairingToken, revokeDevice, listDevices, __resetCacheForTest } =
     await import("../src/main/devices")
 const { refreshDecision, clearDecision } = await import("../src/main/decisions")
+const { PAIR_HTML, PAIR_CSP, PAIR_SCRIPT_SOURCE } = await import("../src/main/pairPage")
 
 const PORT = 18732
 const base = `http://127.0.0.1:${PORT}`
@@ -994,3 +995,169 @@ describe("the phone page can be installed to the home screen", () => {
     })
 })
 
+
+// An iOS Home Screen app has its own cookie jar, so its first launch reaches
+// "/" with no credential, no address bar and no way to scan the QR code. The
+// page route answers with a pairing form instead of bare text; every other
+// route keeps the plain 401.
+describe("the unauthenticated page route offers pairing (iOS home-screen app)", () => {
+    it("answers an uncredentialed GET / with a 401 HTML pairing page and strict headers", async () => {
+        const res = await fetch(`${base}/`)
+        expect(res.status).toBe(401)
+        expect(res.headers.get("content-type")).toMatch(/^text\/html/)
+        expect(res.headers.get("cache-control")).toBe("no-store")
+        expect(res.headers.get("x-content-type-options")).toBe("nosniff")
+        expect(res.headers.get("x-frame-options")).toBe("DENY")
+        const csp = res.headers.get("content-security-policy") ?? ""
+        expect(csp).toContain("default-src 'none'")
+        expect(csp).toContain("frame-ancestors 'none'")
+        expect(csp).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/)
+        expect(csp).not.toContain("unsafe-inline")
+        expect(res.headers.get("set-cookie")).toBeNull()
+        const body = await res.text()
+        expect(body).toBe(PAIR_HTML)
+        expect(body).toContain("Pair this device")
+        expect(body).toContain('<link rel="manifest" href="/manifest.webmanifest" />')
+        expect(body).toContain('name="apple-mobile-web-app-capable" content="yes"')
+    })
+
+    it("echoes nothing the request supplied - the body is the constant, byte for byte", async () => {
+        const probe = "bogus<script>alert(1)</script>"
+        const res = await fetch(`${base}/?token=${encodeURIComponent(probe)}&x=${encodeURIComponent("<img onerror=1>")}`, {
+            headers: { Cookie: "devdeck_device=evil<b>cookie" }
+        })
+        expect(res.status).toBe(401)
+        const body = await res.text()
+        expect(body).toBe(PAIR_HTML)
+        expect(body).not.toContain("bogus")
+        expect(body).not.toContain("onerror")
+        expect(body).not.toContain("evil")
+        // The dead cookie that WAS presented is still cleared, as before.
+        expect(res.headers.get("set-cookie")).toMatch(/Max-Age=0/)
+    })
+
+    it("a locked-out client gets the same page - lockout is not disclosed", async () => {
+        for (let i = 0; i < 6; i++) await fetch(`${base}/?token=wrong-${i}`)
+        const refused = await fetch(`${base}/?token=${pairingToken()}`)
+        expect(refused.status).toBe(401)
+        expect(await refused.text()).toBe(PAIR_HTML)
+    })
+
+    it("non-page routes keep the plain-text 401", async () => {
+        for (const path of ["/ws", "/api/sessions", "/index.html", "/x/"]) {
+            const res = await fetch(`${base}${path}`)
+            expect(res.status, path).toBe(401)
+            expect(res.headers.get("content-type"), path).toBe("text/plain")
+            expect(await res.text(), path).toBe("Unauthorized")
+        }
+        const post = await fetch(`${base}/`, { method: "POST" })
+        expect(post.status).toBe(401)
+        expect(await post.text()).toBe("Unauthorized")
+    })
+
+    it("a valid pairing token from the form's path still pairs", async () => {
+        const res = await fetch(`${base}/?token=${encodeURIComponent(pairingToken())}`)
+        expect(res.status).toBe(200)
+        expect(deviceTokenFrom(res.headers.get("set-cookie"))).toBeTruthy()
+        expect(await res.text()).not.toBe(PAIR_HTML)
+    })
+
+    it("the CSP hashes are of exactly the inline blocks the page carries", async () => {
+        const { createHash } = await import("crypto")
+        const hash = (s: string): string =>
+            `'sha256-${createHash("sha256").update(s, "utf8").digest("base64")}'`
+        const script = PAIR_HTML.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? ""
+        const style = PAIR_HTML.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? ""
+        expect(script).toBe(PAIR_SCRIPT_SOURCE)
+        expect(PAIR_CSP).toContain(`script-src ${hash(script)}`)
+        expect(PAIR_CSP).toContain(`style-src ${hash(style)}`)
+        // Exactly one inline script and no inline handlers the hash would not cover.
+        expect(PAIR_HTML.match(/<script/g)).toHaveLength(1)
+        expect(PAIR_HTML).not.toMatch(/\son[a-z]+=/i)
+    })
+
+    it("the inline script parses, runs, and extracts the token from a link or a bare token", async () => {
+        const vm = await import("vm")
+        const listeners: Record<string, (ev: { preventDefault(): void }) => void> = {}
+        const assigned: string[] = []
+        const input = { value: "", focus: () => {} }
+        const err = { hidden: true }
+        const ctx = vm.createContext({
+            document: {
+                getElementById: (id: string) =>
+                    id === "pair"
+                        ? { addEventListener: (t: string, f: (ev: { preventDefault(): void }) => void) => (listeners[t] = f) }
+                        : id === "link"
+                          ? input
+                          : id === "err"
+                            ? err
+                            : null
+            },
+            location: { assign: (u: string) => assigned.push(u) }
+        })
+        // new vm.Script throws on a syntax error - that is the "parses" check.
+        new vm.Script(PAIR_SCRIPT_SOURCE).runInContext(ctx)
+        const from = (s: string): string => vm.runInContext(`pairTokenFrom(${JSON.stringify(s)})`, ctx)
+        const tok = "ab".repeat(32)
+        expect(from(`http://192.168.1.5:7681/?token=${tok}`)).toBe(tok)
+        expect(from(`  https://host.ts.net:7681/?token=${tok}&x=1 `)).toBe(tok)
+        expect(from(tok)).toBe(tok)
+        expect(from(`  ${tok}\n`)).toBe(tok)
+        expect(from("http://192.168.1.5:7681/")).toBe("")
+        expect(from("")).toBe("")
+
+        input.value = `http://10.0.0.2:7681/?token=${tok}`
+        let prevented = false
+        listeners.submit({ preventDefault: () => (prevented = true) })
+        expect(prevented).toBe(true)
+        expect(assigned).toEqual([`/?token=${tok}`])
+
+        input.value = "http://10.0.0.2:7681/"
+        listeners.submit({ preventDefault: () => {} })
+        expect(assigned).toHaveLength(1)
+        expect(err.hidden).toBe(false)
+    })
+})
+
+describe("a busy port", () => {
+    it("rejects start() with a readable reason instead of crashing main", async () => {
+        const { createServer } = await import("net")
+        const squatter = createServer()
+        await new Promise<void>((r) => squatter.listen(PORT + 1, boundAddress() ?? "127.0.0.1", () => r()))
+        const uncaught = vi.fn()
+        process.on("uncaughtException", uncaught)
+        try {
+            stop()
+            await expect(
+                start({ port: PORT + 1, bind: "lan", deviceTtlDays: 30, tls: false }, deps)
+            ).rejects.toThrow(/already in use/)
+            await new Promise((r) => setTimeout(r, 50))
+            expect(isRunning()).toBe(false)
+            expect(uncaught).not.toHaveBeenCalled()
+        } finally {
+            process.off("uncaughtException", uncaught)
+            await new Promise((r) => squatter.close(() => r(undefined)))
+        }
+    })
+})
+
+describe("phone key bar", () => {
+    it("sends real control bytes, not escape notation as text", async () => {
+        const { CLIENT_HTML } = await import("../src/main/remoteClient")
+        // Nothing in the markup may carry backslash notation: HTML never decodes it.
+        expect(CLIENT_HTML).not.toMatch(/data-k="[^"]*\\/)
+        const m = CLIENT_HTML.match(/var KEYS=(\{[\s\S]*?\});/)
+        expect(m).not.toBeNull()
+        const KEYS = new Function(`return ${m![1]}`)() as Record<string, string>
+        expect(KEYS.esc).toBe("\x1b")
+        expect(KEYS.tab).toBe("\t")
+        expect(KEYS.ctrlc).toBe("\x03")
+        expect(KEYS.up).toBe("\x1b[A")
+        expect(KEYS.enter).toBe("\r")
+        expect(KEYS.pgdn).toBe("\x1b[6~")
+        // Every named button has a mapping.
+        const named = [...CLIENT_HTML.matchAll(/data-k="([a-z]{2,})"/g)].map((x) => x[1])
+        expect(named.length).toBe(12)
+        for (const k of named) expect(KEYS[k]).toBeDefined()
+    })
+})

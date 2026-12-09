@@ -10,6 +10,7 @@ import { networkInterfaces } from "os"
 import { ptyEvents, getBuffer, writePty, resizePty, sizeOf } from "./pty"
 import { httpSend } from "./http"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
+import { PAIR_HTML, PAIR_CSP } from "./pairPage"
 import {
     chooseBind,
     cookieToken,
@@ -102,8 +103,8 @@ interface Client extends WebSocket {
     deviceId?: string
     /**
      * Ptys this socket has explicitly fitted to the phone ("Fit" in the page).
-     * By default a phone mirrors the host's grid and never resizes anything;
-     * a fit is opt-in, and is undone on detach / disconnect so the desktop
+     * The phone page turns Fit on by default (it can be switched off there);
+     * a fit is always undone on detach / disconnect so the desktop
      * pane is not left reflowed to phone width.
      */
     fits?: Map<string, Fit>
@@ -135,6 +136,10 @@ let wss: WebSocketServer | null = null
  * private when you are not. Reporting the real value lets the panel say so.
  */
 let boundHost: string | null = null
+// Bumped by every stop(). A start() that awaited (TLS cert generation) checks
+// it afterwards, so a stop or a newer start issued meanwhile wins instead of
+// the stale start binding a server nothing can stop any more.
+let startGen = 0
 let clients = new Set<Client>()
 let onData: ((d: { id: string; data: string }) => void) | null = null
 let onExit: ((d: { id: string; exitCode: number }) => void) | null = null
@@ -451,6 +456,26 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
             // still covers: a dead cookie that WAS presented and failed.
             if (cookieToken(req.headers.cookie, !!config.tls))
                 headers["Set-Cookie"] = clearDeviceCookie(!!config.tls)
+            // The page route alone gets a "Pair this device" form instead of
+            // bare text: an iOS Home Screen app has its own cookie jar, so its
+            // first launch arrives here uncredentialed with no address bar and
+            // no camera path back to the QR code (see pairPage.ts). The page
+            // is a constant - nothing of this request is echoed - and it is
+            // served identically for "no credential", "bad credential" and
+            // "locked out", so it discloses nothing authFor decided. Every
+            // other path keeps the plain 401 so a script or socket probe gets
+            // no HTML it did not ask for.
+            if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
+                headers["Content-Type"] = "text/html; charset=utf-8"
+                headers["Content-Security-Policy"] = PAIR_CSP
+                headers["Cache-Control"] = "no-store"
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["X-Frame-Options"] = "DENY"
+                headers["Referrer-Policy"] = "no-referrer"
+                res.writeHead(401, headers)
+                res.end(PAIR_HTML)
+                return
+            }
             res.writeHead(401, headers)
             res.end("Unauthorized")
             return
@@ -483,8 +508,10 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         res.end(CLIENT_HTML)
     }
 
+    const gen = startGen
     if (config.tls) {
         const { key, cert } = await getCert([...addrs.tailscale, ...addrs.lan])
+        if (gen !== startGen) throw new Error("Superseded by a newer start or stop.")
         httpServer = createHttpsServer({ key, cert }, handleRequest)
     } else {
         httpServer = createServer(handleRequest)
@@ -862,6 +889,11 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
     ptyEvents.on("exit", onExit)
     ptyEvents.on("resize", onResize)
 
+    // ws re-emits every http server 'error' on the WebSocketServer; with no
+    // listener there, a busy port became an uncaught exception that crashed
+    // main. The http handler below already logs and stops, so swallow here.
+    wss.on("error", () => {})
+    const srv = httpServer
     httpServer.on("error", (err) => {
         console.error("[server] error:", err.message)
         // A failed listen (e.g. EADDRINUSE) must not leave isRunning()
@@ -869,7 +901,27 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         stop()
     })
     boundHost = host
-    httpServer.listen(config.port, host)
+    // Wait for the bind so a busy port rejects start() and the panel can say
+    // why, instead of "started" followed by a silent stop.
+    await new Promise<void>((resolve, reject) => {
+        const onErr = (err: NodeJS.ErrnoException): void => {
+            srv.off("listening", onOk)
+            reject(
+                err.code === "EADDRINUSE"
+                    ? new Error(`Port ${config.port} is already in use. Pick another port or close the app using it.`)
+                    : err
+            )
+        }
+        const onOk = (): void => {
+            srv.off("error", onErr)
+            resolve()
+        }
+        srv.once("error", onErr)
+        srv.once("listening", onOk)
+        // stop() before the bind completes emits neither of the above.
+        srv.once("close", () => reject(new Error("Stopped before it was listening.")))
+        srv.listen(config.port, host)
+    })
     const scheme = config.tls ? "https" : "http"
     console.log(`[server] DevDeck remote listening on ${scheme}://${host}:${config.port}`)
 }
@@ -899,6 +951,7 @@ export function closeDeviceSockets(id: string): void {
 }
 
 export function stop(): void {
+    startGen++
     if (onData) ptyEvents.off("data", onData)
     if (onExit) ptyEvents.off("exit", onExit)
     if (onResize) ptyEvents.off("resize", onResize)
