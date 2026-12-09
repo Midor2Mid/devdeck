@@ -7,7 +7,7 @@ import { useSettings, startingLabel, resumeByIdCommand } from "../settings"
 import { planResume, heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
-import { exitNotice } from "../termExit"
+import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
@@ -139,6 +139,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // A held pane waits for the user before it launches: a restored session for
     // a resume/fresh choice, a dead one for a restart.
     const hold = useStore((s) => s.paneHold[termId])
+    const openSettings = useSettings((s) => s.openSettings)
+    // Read at render: `hold` flips to "restart" after the exit is recorded, so
+    // the module maps are current whenever the bar is drawn.
+    const deadCopy = deadBarCopy({
+        exitCode: exitCodeOf(termId),
+        neverStarted: neverStartedOf(termId),
+        isWindows: IS_WINDOWS
+    })
     const releaseHold = useStore((s) => s.releaseHold)
     // The stable slice (the store's own object), never a derived array/object in
     // the selector - a fresh value per call spins the render loop forever. The
@@ -974,10 +982,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             )}
             {hold === "restart" && (
                 <div ref={deadBarRef} className="dead-bar">
-                    <span className="dead-bar-text">
-                        This process exited. Its output is above.
-                    </span>
+                    <span className="dead-bar-text">{deadCopy.text}</span>
                     <div className="dead-bar-actions">
+                        {deadCopy.offerSettings && (
+                            <button onClick={() => openSettings("terminal")}>Terminal settings</button>
+                        )}
                         {canResumeAgent ? (
                             <>
                                 <button className="accent" onClick={() => resolveHold("resume")}>

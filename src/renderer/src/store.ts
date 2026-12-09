@@ -54,7 +54,7 @@ import {
     clearCheckFailed
 } from "./agentSignals"
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
-import { recordExit, exitCodeOf, clearExit } from "./termExit"
+import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
 import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
@@ -2141,6 +2141,7 @@ export const useStore = create<AppState>((set, get) => {
                     // which is the safe direction: it keeps the tab.
                     if (started === false) {
                         neverStarted.add(id)
+                        recordNeverStarted(id)
                         // writeNow, not the debounced persist: the whole point of
                         // this branch is a session that failed to start, and the
                         // failures worth guarding against are the ones where the

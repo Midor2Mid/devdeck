@@ -10,7 +10,9 @@
 // from `../../shared/termExit` reaches the identical binding
 // (`tests/termExit.test.ts` asserts that); the Map below is renderer-only and has
 // no counterpart in shared, deliberately.
-export { FASTFAIL, exitNotice } from "../../shared/termExit"
+// One import edge to shared/ (architectureBoundaries pins it), re-exported.
+import { FASTFAIL, exitNotice } from "../../shared/termExit"
+export { FASTFAIL, exitNotice }
 
 /**
  * The code each session's process exited with, if it has exited.
@@ -52,4 +54,49 @@ export function exitCodeOf(id: string): number | undefined {
  */
 export function clearExit(id: string): void {
     exitCodes.delete(id)
+    neverStarted.delete(id)
+}
+
+/** Sessions main reported as never spawned (missing shell or folder). */
+const neverStarted = new Set<string>()
+
+/** Record that nothing was ever spawned at this id (pty exit `started: false`). */
+export function recordNeverStarted(id: string): void {
+    neverStarted.add(id)
+}
+
+/** Whether this session's process never started at all. */
+export function neverStartedOf(id: string): boolean {
+    return neverStarted.has(id)
+}
+
+/**
+ * What the dead-pane bar says, and whether it should offer Terminal settings.
+ *
+ * One sentence for every death ("This process exited") sent a user whose shell
+ * never started - or was killed by antivirus on spawn - to Restart, which fails
+ * the same way. The cause decides the words and the way out.
+ */
+export function deadBarCopy(args: {
+    exitCode: number | undefined
+    neverStarted: boolean
+    isWindows: boolean
+}): { text: string; offerSettings: boolean } {
+    const { exitCode, neverStarted: never, isWindows } = args
+    if (never) {
+        return {
+            text: "This terminal never started: its shell or folder couldn't be found. Check the details above, then fix the shell in Terminal settings.",
+            offerSettings: true
+        }
+    }
+    if (isWindows && exitCode === FASTFAIL) {
+        return {
+            text: "The shell was killed as it started, usually by antivirus. Allow it there, or switch shells in Terminal settings.",
+            offerSettings: true
+        }
+    }
+    if (exitCode === undefined || exitCode === 0) {
+        return { text: "This process exited. Its output is above.", offerSettings: false }
+    }
+    return { text: `This process exited with code ${exitCode}. Its output is above.`, offerSettings: false }
 }

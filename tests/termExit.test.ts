@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit } from "../src/renderer/src/termExit"
+import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf } from "../src/renderer/src/termExit"
 import {
     exitNotice as sharedNotice,
     FASTFAIL as sharedFastfail
@@ -76,5 +76,37 @@ describe("the per-session exit record", () => {
         recordExit("t-2", FASTFAIL)
         clearExit("t-2")
         expect(exitCodeOf("t-2")).toBeUndefined()
+    })
+})
+
+describe("deadBarCopy", () => {
+    it("says a never-started terminal never started, and offers settings", () => {
+        const c = deadBarCopy({ exitCode: 1, neverStarted: true, isWindows: true })
+        expect(c.text).toContain("never started")
+        expect(c.offerSettings).toBe(true)
+    })
+
+    it("names antivirus for a Windows fast-fail kill", () => {
+        const c = deadBarCopy({ exitCode: FASTFAIL, neverStarted: false, isWindows: true })
+        expect(c.text).toContain("antivirus")
+        expect(c.offerSettings).toBe(true)
+    })
+
+    it("keeps a clean exit plain", () => {
+        expect(deadBarCopy({ exitCode: 0, neverStarted: false, isWindows: true })).toEqual({
+            text: "This process exited. Its output is above.",
+            offerSettings: false
+        })
+    })
+
+    it("reports a non-zero code", () => {
+        expect(deadBarCopy({ exitCode: 2, neverStarted: false, isWindows: false }).text).toContain("code 2")
+    })
+
+    it("forgets never-started with the rest of the exit record", () => {
+        recordNeverStarted("x")
+        expect(neverStartedOf("x")).toBe(true)
+        clearExit("x")
+        expect(neverStartedOf("x")).toBe(false)
     })
 })
