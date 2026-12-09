@@ -65,6 +65,21 @@ describe("restorePlan", () => {
 })
 
 describe("reopenCommand", () => {
+    const claude = { command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}" }
+    const id = "0f8e2a4c-1b2d-4e5f-8a9b-0c1d2e3f4a5b"
+
+    it("resumes the pane's own conversation by id when it is known", () => {
+        expect(reopenCommand(closed({ sessionId: id }), claude)).toBe(`claude --resume ${id}`)
+    })
+
+    it("falls back to the preset's resume when the id is unknown", () => {
+        expect(reopenCommand(closed(), claude)).toBe("claude --continue")
+    })
+
+    it("never appends an unsafe id", () => {
+        expect(reopenCommand(closed({ sessionId: "x; rm -rf /" }), claude)).toBe("claude --continue")
+    })
+
     it("resumes an agent whose preset knows how", () => {
         expect(reopenCommand(closed(), { command: "claude", resumeArgs: "--continue" })).toBe(
             "claude --continue"

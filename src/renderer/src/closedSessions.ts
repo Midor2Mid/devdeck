@@ -1,4 +1,4 @@
-import type { ShellKind } from "./settings"
+import { resumeByIdCommand, type ShellKind } from "./settings"
 
 /** How many closures the undo ring remembers. */
 export const CLOSED_RING_CAP = 5
@@ -15,6 +15,13 @@ export interface ClosedSession {
     cwd?: string
     shellKind?: ShellKind
     initialCommand?: string
+    /**
+     * The CLI conversation this pane held, when DevDeck knew it (a hook
+     * binding, or the id it resumed this run). Reopening by id puts back THIS
+     * pane's conversation; `--continue` picks the directory's newest one, which
+     * with two agents in one folder is the other pane's.
+     */
+    sessionId?: string
     closedAt: number
 }
 
@@ -53,9 +60,12 @@ export function restorePlan(
  */
 export function reopenCommand(
     entry: ClosedSession,
-    preset: { command: string; resumeArgs?: string } | undefined
+    preset: { command: string; resumeArgs?: string; resumeIdArgs?: string } | undefined
 ): string | undefined {
     if (!entry.isAgent) return entry.initialCommand
+    // The pane's own conversation, by id, beats "the newest one here".
+    const byId = preset && entry.sessionId ? resumeByIdCommand(preset, entry.sessionId) : undefined
+    if (byId) return byId
     if (preset?.resumeArgs) return `${preset.command} ${preset.resumeArgs}`
     return undefined
 }

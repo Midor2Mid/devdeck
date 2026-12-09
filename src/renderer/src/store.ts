@@ -3546,9 +3546,32 @@ export const useStore = create<AppState>((set, get) => {
                         cwd: s.termCwd[termId],
                         shellKind: s.termShells[termId],
                         initialCommand: s.termInit[termId],
+                        sessionId: s.resumedThisRun[termId],
                         closedAt: Date.now()
                     })
                 })
+                // A hook binding (main) is the stronger record: it follows the
+                // conversation even after a /clear started a new one. It is
+                // async, so patch the entry in once it answers - well before
+                // anyone can press undo. Matched on cwd + agent like the
+                // restore path, so a repurposed pane id cannot leak in.
+                if (isAgentId(closingAgent)) {
+                    const cwd = s.termCwd[termId]
+                    // Optional-chained: a test stub (or an old preload) without
+                    // agentSessions must not turn closing a pane into a throw.
+                    void window.api.agentSessions
+                        ?.all?.()
+                        ?.then((bindings) => {
+                            const b = bindings[termId]
+                            if (!b || b.agentId !== closingAgent || (cwd && b.cwd !== cwd)) return
+                            set((cur) => ({
+                                closedSessions: cur.closedSessions.map((c) =>
+                                    c.termId === termId ? { ...c, sessionId: b.cliSessionId } : c
+                                )
+                            }))
+                        })
+                        ?.catch(() => undefined)
+                }
             }
             window.api.pty.kill(termId)
             forget(termId)
@@ -3618,6 +3641,16 @@ export const useStore = create<AppState>((set, get) => {
                 : undefined
             const command = reopenCommand(entry, preset)
             const plan = restorePlan(entry, tabs)
+            // Say what undo could and could not put back, and mark the
+            // conversation as held so another pane's restore won't claim it.
+            const noteReopen = (newTermId: string): void => {
+                if (!entry.isAgent) return
+                if (entry.sessionId && command?.includes(entry.sessionId)) {
+                    get().noteResumed(newTermId, entry.sessionId)
+                } else if (!command) {
+                    toast(`${entry.name} can't resume its conversation, so it started fresh`)
+                }
+            }
 
             // The entry is consumed either way: one undo, one reopen, so a second
             // press cannot spawn a duplicate of the same session.
@@ -3625,7 +3658,8 @@ export const useStore = create<AppState>((set, get) => {
                 // newTab spawns into the ACTIVE project, so point that at the
                 // entry's project first - undo can be pressed after a switch.
                 set({ activeId: entry.projectId, closedSessions: rest })
-                get().newTab(entry.agentId, command, entry.name, entry.cwd, entry.shellKind)
+                const reopened = get().newTab(entry.agentId, command, entry.name, entry.cwd, entry.shellKind)
+                if (reopened) noteReopen(reopened)
                 return
             }
 
@@ -3656,6 +3690,7 @@ export const useStore = create<AppState>((set, get) => {
                 activePaneByProject: { ...s.activePaneByProject, [entry.projectId]: termId },
                 lastAgentTermId: entry.isAgent ? termId : s.lastAgentTermId
             })
+            noteReopen(termId)
             if (entry.isAgent) {
                 beginAgentSession(termId)
                 pushActivity("start", termId, `${entry.name} · reopened`)
