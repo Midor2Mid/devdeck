@@ -791,6 +791,9 @@ function registerIpc(): void {
         requestNewSession: (projectId, shell) => {
             if (mainWindow && !mainWindow.isDestroyed())
                 mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell })
+        },
+        requestOpenSession: (termId) => {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("mobile:open", termId)
         }
     }
     const sendDecisions = (snapshot: DecisionSnapshot): void => {

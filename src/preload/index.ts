@@ -618,6 +618,12 @@ const api = {
             const handler = (_e: unknown, p: { projectId: string; shell?: boolean }): void => cb(p)
             ipcRenderer.on("mobile:new", handler)
             return () => ipcRenderer.removeListener("mobile:new", handler)
+        },
+        /** The phone opened a session whose pty has not started: show its pane so it spawns. */
+        onOpen: (cb: (termId: string) => void): (() => void) => {
+            const handler = (_e: unknown, termId: string): void => cb(String(termId))
+            ipcRenderer.on("mobile:open", handler)
+            return () => ipcRenderer.removeListener("mobile:open", handler)
         }
     },
     app: {

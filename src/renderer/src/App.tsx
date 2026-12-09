@@ -266,6 +266,10 @@ export function App(): JSX.Element {
         )
     }, [newTabIn])
 
+    // The phone opened a tab that has no process yet (ptys spawn when a pane
+    // mounts): put it on screen here so it starts.
+    useEffect(() => window.api.mobile.onOpen((termId) => useStore.getState().jumpToTerm(termId)), [])
+
     // Surface an available / ready update as an actionable toast.
     useEffect(() => {
         return window.api.update.onStatus((s) => {

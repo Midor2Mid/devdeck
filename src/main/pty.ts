@@ -450,6 +450,15 @@ export function sizeOf(id: string): { cols: number; rows: number } | null {
 }
 
 /**
+ * Whether main has ever spawned this id in this run, live or exited. Lets a
+ * remote client tell a tab that has not started yet (no entry: its pane has
+ * not mounted since launch) from one whose process has ended.
+ */
+export function hasSession(id: string): boolean {
+    return sessions.has(id)
+}
+
+/**
  * The agent ids of every session still running, one entry per live pty.
  *
  * Duplicates are kept: two panes running the same agent are two pieces of work

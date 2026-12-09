@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync } from "fs"
 import { createHash } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
-import { ptyEvents, getBuffer, writePty, resizePty, sizeOf } from "./pty"
+import { ptyEvents, getBuffer, writePty, resizePty, sizeOf, hasSession } from "./pty"
 import { httpSend } from "./http"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import { PAIR_HTML, PAIR_CSP } from "./pairPage"
@@ -80,6 +80,13 @@ export interface ServerDeps {
     getSessions: () => RemoteSession[]
     /** Start a session in a project: an agent (the default preset) or, with `shell`, a plain shell. */
     requestNewSession: (projectId: string, shell?: boolean) => void
+    /**
+     * Bring a listed session's pane on screen on the desktop. A tab's pty is
+     * spawned only when its pane mounts, so a tab restored after a restart (or
+     * made in a project nobody is looking at) has no process until then; this
+     * is how a phone that opens it gets it started.
+     */
+    requestOpenSession?: (termId: string) => void
 }
 
 /** A pty this phone resized to its own screen, and the size to put back afterwards. */
@@ -606,6 +613,19 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                         }
                     }
                     send(ws, { t: "data", id, data: getBuffer(id), replay: true })
+                    // No live pty: ask the desktop to start it, but only for an
+                    // id the renderer actually listed - never an arbitrary one.
+                    // Its first output then arrives through onData, size first.
+                    // An exited pty is not "unstarted": say so, and leave the
+                    // desktop where it is.
+                    if (!sizeOf(id) && deps.getSessions().some((s) => s.termId === id)) {
+                        if (hasSession(id)) {
+                            send(ws, { t: "exit", id, notice: "[process exited - restart it on the desktop]" })
+                        } else {
+                            deps.requestOpenSession?.(id)
+                            send(ws, { t: "starting", id })
+                        }
+                    }
                     break
                 case "detach":
                     ws.attached?.delete(id)

@@ -25,7 +25,8 @@ const h = vi.hoisted(() => {
         /** The grid each stubbed pty is at; resizePty moves it and announces it, like the real one. */
         projects: [] as { id: string; name: string; path: string }[],
         sizes: {} as Record<string, { cols: number; rows: number }>,
-        resizes: [] as { id: string; cols: number; rows: number }[]
+        resizes: [] as { id: string; cols: number; rows: number }[],
+        dead: [] as string[]
     }
 })
 
@@ -62,6 +63,7 @@ vi.mock("../src/main/pty", async () => {
     return {
         ptyEvents,
         sizeOf: (id: string) => h.sizes[id] ?? null,
+        hasSession: (id: string) => h.sizes[id] !== undefined || h.dead.includes(id),
         getBuffer: () => "",
         writePty: (id: string, data: string) => {
             h.writes.push({ id, data })
@@ -860,6 +862,40 @@ describe("a phone mirrors the host's terminal size instead of imposing its own",
         stubEvents.emit("data", { id: "t1", data: "C:\>" })
         await until(() => order.filter((t) => t === "data").length === 2)
         expect(order.slice(-2)).toEqual(["size", "data"])
+        ws.close()
+    })
+
+    it("asks the desktop to start a listed tab that has no process, and says so", async () => {
+        const opened: string[] = []
+        stop()
+        await start(
+            { port: PORT, bind: "lan", deviceTtlDays: 30, tls: false },
+            { ...deps, requestOpenSession: (id) => opened.push(id) }
+        )
+        await waitForListen()
+        delete h.sizes.t1
+        sessions = [{ termId: "t1" } as RemoteSession, { termId: "t2" } as RemoteSession, { termId: "t3" } as RemoteSession]
+        h.dead = ["t3"]
+        h.sizes.t2 = { cols: 100, rows: 30 }
+        const ws = await device()
+        const starting = frames(ws, "starting")
+        const exits = frames(ws, "exit")
+        const order: string[] = []
+        ws.on("message", (raw) => order.push(JSON.parse(raw.toString()).t))
+        // Unstarted and listed: the desktop is asked to show it.
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        // Live: nothing to start.
+        ws.send(JSON.stringify({ t: "attach", id: "t2" }))
+        // Not listed by the renderer: never forwarded.
+        ws.send(JSON.stringify({ t: "attach", id: "made-up" }))
+        // Exited: told so, and the desktop is left alone.
+        ws.send(JSON.stringify({ t: "attach", id: "t3" }))
+        await until(() => order.filter((t) => t === "data").length === 4)
+        await until(() => exits.length === 1)
+        expect(opened).toEqual(["t1"])
+        expect(starting).toEqual([{ t: "starting", id: "t1" }])
+        expect(exits[0]).toMatchObject({ id: "t3" })
+        h.dead = []
         ws.close()
     })
 

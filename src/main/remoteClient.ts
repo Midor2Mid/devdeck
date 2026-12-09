@@ -31,9 +31,9 @@ export const CLIENT_HTML = `<!doctype html>
      for anything that does not know dvh. */
   #app{display:flex;flex-direction:column;height:100vh;height:100dvh}
   header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--bg2);border-bottom:1px solid var(--bd)}
-  header .brand{font-weight:600;letter-spacing:1px;color:var(--ac);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  header .brand{font-weight:600;letter-spacing:1px;color:var(--ac);flex:0 1 auto;min-width:0;max-width:32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   header button{background:transparent;border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:6px 12px;font-size:15px}
-  #status{margin-left:auto;font-size:12px;color:var(--mu);flex:none;white-space:nowrap}
+  #status{margin-left:auto;font-size:12px;color:var(--mu);flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #list{flex:1;overflow:auto;padding:10px}
   .proj{font-size:11px;letter-spacing:1px;color:var(--mu);margin:14px 6px 6px}
   .sess{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--bd);border-radius:10px;margin-bottom:8px;background:var(--bg2)}
@@ -85,7 +85,8 @@ export const CLIENT_HTML = `<!doctype html>
      header now; the brand and the status never move. */
   nav#nav{display:flex;gap:4px;margin-left:8px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
   /* Narrow phones: the tabs get their own row (hidden in the terminal view, so no terminal space is lost). */
-  @media (max-width:440px){ header{flex-wrap:wrap;row-gap:8px} nav#nav{order:9;flex-basis:100%;margin-left:0} }
+  /* Basis 0 on the status: a long one shrinks to an ellipsis instead of wrapping the header or pushing the tools off. */
+  @media (max-width:440px){ header{flex-wrap:wrap;row-gap:8px} nav#nav{order:9;flex-basis:100%;margin-left:0} #status{flex:1 1 0;min-width:0;margin-left:0;text-align:right} }
   nav#nav::-webkit-scrollbar{display:none}
   nav#nav button{flex:none;padding:5px 10px;font-size:13px;color:var(--mu);border-color:transparent}
   nav#nav button.active{color:var(--tx);border-color:var(--bd)}
@@ -253,7 +254,7 @@ export const CLIENT_HTML = `<!doctype html>
   // Latched modifiers from the key bar; each applies to the next key only.
   var mods={ctrl:false,alt:false};
   // Reconnect bookkeeping, and a new session we asked for and will open once it appears.
-  var retryTimer=null, probeTimer=null, awaitNew=null;
+  var retryTimer=null, probeTimer=null, awaitNew=null, startTimer=null, starting=false;
 
   // Ask for OS-notification permission on the first user gesture (browsers
   // require one). Notifications only fire on a secure context (https / Tailscale
@@ -330,7 +331,17 @@ export const CLIENT_HTML = `<!doctype html>
         if(m.outcome === 'accepted') setNote('Answered ✓', false);
         else setNote(m.reason || 'Response unconfirmed - check the terminal before answering again.', true);
       }
-      else if(m.t === 'size' && m.id === attachedId && term){ hostSize={cols:m.cols,rows:m.rows}; term.resize(m.cols,m.rows); applyZoom(); }
+      else if(m.t === 'starting' && m.id === attachedId){
+        // The tab had no process yet; the desktop is putting it on screen.
+        // 'starting' lasts until the first size, however late; the timer only
+        // changes what the status says while we wait.
+        starting=true; statusEl.textContent='starting on PC…'; clearTimeout(startTimer);
+        startTimer=setTimeout(function(){ startTimer=null; if(starting) statusEl.textContent='slow start - is DevDeck open?'; },8000);
+      }
+      else if(m.t === 'size' && m.id === attachedId && term){ hostSize={cols:m.cols,rows:m.rows}; term.resize(m.cols,m.rows); applyZoom();
+        // First size after a late start: the fit sent at open was refused (no
+        // pty then), so fit again now that there is one.
+        if(starting){ starting=false; clearTimeout(startTimer); startTimer=null; statusEl.textContent='connected'; if(fitMode) setTimeout(fitToPhone,0); } }
       else if(m.t === 'data' && m.id === attachedId && term){ term.write(m.data); }
       else if(m.t === 'exit' && m.id === attachedId && term){ term.write('\\r\\n\\x1b[90m'+(m.notice||'[process exited]')+'\\x1b[0m\\r\\n'); }
       else if(m.t === 'upload:done'){ statusEl.textContent = m.error ? ('upload failed: '+m.error) : ('attached → path inserted'); setTimeout(function(){statusEl.textContent='connected';},2500); }
@@ -588,16 +599,18 @@ export const CLIENT_HTML = `<!doctype html>
     term = new Terminal({fontFamily:'monospace',fontSize:zoom||13,cursorBlink:true,scrollback:5000,
       theme:{background:'#141312',foreground:'#e4ddcf',cursor:'#b8895c'}});
     term.open(document.getElementById('term'));
-    term.onData(function(d){ sendMsg({t:'input',id:id,data:applyMods(d)}); });
+    // Keys typed before the process exists would be dropped by the PC.
+    term.onData(function(d){ if(starting){ statusEl.textContent='still starting…'; return; } sendMsg({t:'input',id:id,data:applyMods(d)}); });
     attachedId=id; sendMsg({t:'attach',id:id});
     clearSubmit(); dnote=''; renderDecision();
     if(fitMode) setTimeout(fitToPhone,60);
   }
 
-  backBtn.onclick=function(){ if(attachedId) sendMsg({t:'detach',id:attachedId}); showView('list'); };
+  backBtn.onclick=function(){ if(attachedId) sendMsg({t:'detach',id:attachedId}); clearTimeout(startTimer); startTimer=null; starting=false; showView('list'); };
   document.getElementById('send').onclick=function(){ var i=document.getElementById('inp'); if(!attachedId) return;
     // Offline: keep the text rather than clearing what was never sent.
     if(!ws || ws.readyState!==1){ statusEl.textContent='not sent - reconnecting…'; return; }
+    if(starting){ statusEl.textContent='still starting…'; return; }
     sendMsg({t:'input',id:attachedId,data:i.value+'\\r'}); i.value=''; };
   document.getElementById('attach').onclick=function(){ if(attachedId) document.getElementById('file').click(); };
   document.getElementById('file').onchange=function(e){
@@ -611,7 +624,7 @@ export const CLIENT_HTML = `<!doctype html>
   // data-k attribute: an escape written into HTML arrives as literal text.
   var KEYS={esc:'\\u001b',tab:'\\t',ctrlc:'\\u0003',up:'\\u001b[A',down:'\\u001b[B',left:'\\u001b[D',right:'\\u001b[C',
     enter:'\\r',home:'\\u001b[H',end:'\\u001b[F',pgup:'\\u001b[5~',pgdn:'\\u001b[6~'};
-  [].forEach.call(document.querySelectorAll('.keys button[data-k]'),function(b){ b.onclick=function(){ var k=b.getAttribute('data-k'); if(attachedId) sendMsg({t:'input',id:attachedId,data:applyMods(KEYS.hasOwnProperty(k)?KEYS[k]:k)}); }; });
+  [].forEach.call(document.querySelectorAll('.keys button[data-k]'),function(b){ b.onclick=function(){ var k=b.getAttribute('data-k'); if(starting){ statusEl.textContent='still starting…'; return; } if(attachedId) sendMsg({t:'input',id:attachedId,data:applyMods(KEYS.hasOwnProperty(k)?KEYS[k]:k)}); }; });
   [].forEach.call(document.querySelectorAll('.keys button[data-mod]'),function(b){ b.onclick=function(){
     var k=b.getAttribute('data-mod'); setMods(k==='ctrl'?!mods.ctrl:mods.ctrl, k==='alt'?!mods.alt:mods.alt);
     if(term) term.focus();
