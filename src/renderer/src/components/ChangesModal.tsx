@@ -167,7 +167,7 @@ function ChangesBody(): JSX.Element | null {
     return (
         <Modal onClose={() => close()} className="changes-modal" labelledBy="changes-modal-title">
             <div className="modal-head">
-                <span id="changes-modal-title">Review changes · {target.label}</span>
+                <span id="changes-modal-title">Diff · {target.label}</span>
                 <div>
                     <button className="btn-min" onClick={refresh}>refresh</button>
                     <button className="btn-min" onClick={() => close()}>×</button>

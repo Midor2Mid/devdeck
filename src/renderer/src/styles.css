@@ -3569,7 +3569,7 @@ button .ic,
 /* The head of a modal that carries CONTROLS beside its title. Restored
    2026-09-10 for the same reason `.modal-body` was one commit earlier: the
    2026-09-04 recordings deletion took this rule with that modal's own CSS, and
-   EIGHT shipping modals render a head written against it - Review changes,
+   EIGHT shipping modals render a head written against it - Diff,
    Saved commands, Extend agent, Open pull request, Environment variables,
    Project appearance, AI usage, Worktrees. Every one of them puts a title first
    and its controls last, which is a layout that only exists if something makes
@@ -3578,7 +3578,7 @@ button .ic,
    Without the rule the div was a plain block, and "painted" is not "laid out":
    the six heads whose controls are inline (a `×` button, a `refresh`) rendered
    them glued to the end of the title text instead of at the modal's right edge,
-   and the three whose controls are block or flex - Review changes' button pair,
+   and the three whose controls are block or flex - Diff's button pair,
    AI usage' window segments, Extend agent's tabs - dropped them onto a second
    line under the title. A close button one character after the title reads as
    punctuation, not as a control, which is why 96 screenshots did not flag it.

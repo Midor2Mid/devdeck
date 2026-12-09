@@ -226,7 +226,7 @@ export function CommandPalette(): JSX.Element {
         cmds.push({ id: "act:recent", section: "Actions", title: "Recent project - flip back", kbd: "Ctrl+Shift+K", run: () => store.switchToPreviousProject() })
         cmds.push({ id: "act:search", section: "Actions", title: "Search across projects", kbd: "Ctrl+Shift+F", run: () => store.setSearchOpen(true) })
         cmds.push({ id: "act:pending", section: "Actions", title: "Jump to the agent waiting longest", kbd: "Ctrl+Shift+J", run: () => store.jumpToPending() })
-        cmds.push({ id: "act:review-panel", section: "Actions", title: "Review changes — agent panel", kbd: "Ctrl+Shift+R", run: () => store.setReviewOpen(true) })
+        cmds.push({ id: "act:review-panel", section: "Actions", title: "Review with agents… — reviewers read the diff (uses agent sessions)", kbd: "Ctrl+Shift+R", run: () => store.setReviewOpen(true) })
         cmds.push({ id: "act:zoom", section: "Actions", title: "Zoom the focused pane", kbd: "Ctrl+Shift+Z", run: () => { store.setView("terminal"); store.toggleZoomPane() } })
         cmds.push({ id: "act:reopen", section: "Actions", title: "Reopen the last closed session", run: () => store.reopenLastClosed() })
         cmds.push({ id: "act:composer", section: "Actions", title: "Open prompt composer", kbd: "Ctrl+Shift+I", run: () => { store.setView("terminal"); store.setComposerOpen(true) } })
@@ -248,7 +248,7 @@ export function CommandPalette(): JSX.Element {
         cmds.push({
             id: "act:review-project",
             section: "Actions",
-            title: "Diff working tree — active project",
+            title: "Diff — uncommitted changes in the active project",
             run: () => {
                 const p = store.activeProject()
                 if (p) store.openChanges(p.path, p.name)

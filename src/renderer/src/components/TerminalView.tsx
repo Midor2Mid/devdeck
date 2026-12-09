@@ -709,7 +709,7 @@ export function TerminalView(): JSX.Element {
                                             }}
                                         >
                                             <Icon name="check" size={14} />
-                                            Review changes
+                                            Diff
                                         </span>
                                     </div>
                                 </div>

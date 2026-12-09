@@ -132,7 +132,7 @@ function PrBody(): JSX.Element | null {
                 <textarea
                     className="pr-desc"
                     value={desc}
-                    placeholder="Description (markdown). Tip: use “PR description” in Review changes to draft this with an agent, then paste."
+                    placeholder="Description (markdown). Tip: use “PR description” in the Diff window to draft this with an agent, then paste."
                     onChange={(e) => setDesc(e.target.value)}
                 />
                 <div className="pr-actions">

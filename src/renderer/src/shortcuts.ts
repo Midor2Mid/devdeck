@@ -53,7 +53,7 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 // it switches to Terminal on the way.
                 ["Ctrl + Shift + I", "Prompt composer (switches to Terminal)"],
                 ["Ctrl + Shift + F", "Search across projects (outside the Terminal view)"],
-                ["Ctrl + Shift + R", "Review changes"],
+                ["Ctrl + Shift + R", "Review with agents"],
                 ["F1", "This shortcuts list"]
             ]
         },

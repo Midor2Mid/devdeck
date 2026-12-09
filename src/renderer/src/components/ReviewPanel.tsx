@@ -64,7 +64,7 @@ export function ReviewPanel(): JSX.Element {
         <div className="switcher-backdrop" onMouseDown={() => close(false)}>
             <div className="review-panel" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="review-head">
-                    <span className="review-title">Review changes</span>
+                    <span className="review-title">Review with agents</span>
                     <span className="muted small">{activeProject ? activeProject.name : "No project"}</span>
                 </div>
                 <div className="review-body">
