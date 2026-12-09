@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
+import { slotOf, updateSlot, type EditorSlots } from "../editorSlots"
 import Editor, { type OnMount } from "@monaco-editor/react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -126,8 +127,23 @@ export function EditorPanel(): JSX.Element {
     const editorSettings = useSettings((s) => s.editor)
     const snippets = useSettings((s) => s.snippets)
     const monacoTheme = useSettings((s) => THEMES[s.appearance.theme].monacoId)
-    const [files, setFiles] = useState<OpenFile[]>([])
-    const [activePath, setActivePath] = useState<string | null>(null)
+    // Open files are kept per project (see editorSlots.ts): one shared list left
+    // project A's files open, and saveable, beside project B's tree.
+    const projectId = activeProject?.id ?? ""
+    const [slots, setSlots] = useState<EditorSlots<OpenFile>>({})
+    const { files, activePath } = slotOf(slots, projectId)
+    // Same shapes as the useState setters they replace. Each binds the project
+    // active when it is CALLED, so a file read that resolves after a switch
+    // still lands in the project it was opened from.
+    const setFiles = (u: SetStateAction<OpenFile[]>): void =>
+        setSlots((m) =>
+            updateSlot(m, projectId, (slot) => ({
+                ...slot,
+                files: typeof u === "function" ? u(slot.files) : u
+            }))
+        )
+    const setActivePath = (path: string | null): void =>
+        setSlots((m) => updateSlot(m, projectId, (slot) => ({ ...slot, activePath: path })))
     const [error, setError] = useState<string | null>(null)
     /** Path whose last save was refused because the file changed on disk. */
     const [conflict, setConflict] = useState<string | null>(null)
@@ -295,13 +311,15 @@ export function EditorPanel(): JSX.Element {
     }
 
     const closeFile = (path: string): void => {
-        setFiles((prev) => {
-            const next = prev.filter((f) => f.path !== path)
-            if (activePath === path) {
-                setActivePath(next[next.length - 1]?.path ?? null)
-            }
-            return next
-        })
+        setSlots((m) =>
+            updateSlot(m, projectId, (slot) => {
+                const next = slot.files.filter((f) => f.path !== path)
+                return {
+                    files: next,
+                    activePath: slot.activePath === path ? next[next.length - 1]?.path ?? null : slot.activePath
+                }
+            })
+        )
     }
 
     saveRef.current = () => {

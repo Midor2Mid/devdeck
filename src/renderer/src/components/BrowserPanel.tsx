@@ -32,6 +32,9 @@ function normalizeUrl(input: string): string {
     return "https://" + u
 }
 
+/** Where a project's browser starts before it has visited anything. */
+const START_URL = "https://www.google.com"
+
 export function BrowserPanel(): JSX.Element {
     const sendToAgent = useStore((s) => s.sendToAgent)
     const lastAgent = useStore((s) => s.lastAgentTermId)
@@ -91,6 +94,32 @@ export function BrowserPanel(): JSX.Element {
             if (netId >= 0) window.api.browser.netDetach(netId)
         }
     }, [commentMode])
+
+    // The page and its unsent comments belong to the project they were made in.
+    // One shared browser kept project A's page (and notes) open after a switch
+    // to B, so "→ Agent" could send A's comments into B's session.
+    const projectId = useStore((s) => s.activeId ?? "")
+    const perProject = useRef<Record<string, { url: string; comments: PageComment[] }>>({})
+    const shownFor = useRef(projectId)
+    useEffect(() => {
+        const prev = shownFor.current
+        if (prev === projectId) return
+        const wv = wvRef.current
+        let url = ""
+        try {
+            url = wv?.getURL() ?? ""
+        } catch {
+            /* webview not attached yet */
+        }
+        perProject.current[prev] = { url, comments }
+        shownFor.current = projectId
+        const next = perProject.current[projectId]
+        setComments(next?.comments ?? [])
+        setPending(null)
+        const target = next?.url || START_URL
+        setAddress(target)
+        wv?.loadURL(target)?.catch?.(() => undefined)
+    }, [projectId])
 
     const toggleComment = (): void => {
         const next = !commentMode
@@ -219,7 +248,7 @@ export function BrowserPanel(): JSX.Element {
             <div className="browser-stage">
                 <webview
                     ref={wvRef}
-                    src="https://www.google.com"
+                    src={START_URL}
                     style={{ width: "100%", height: "100%" }}
                 />
                 {commentMode && (
