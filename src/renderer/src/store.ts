@@ -2172,11 +2172,21 @@ export const useStore = create<AppState>((set, get) => {
             // we could not read with the defaults this module started on. Only
             // the first of those unlocks writeNow().
             if (!ws.ok && ws.reason === "unreadable") {
+                // The projects live in projects.json, which DID load. Returning
+                // before setting them showed the first-launch "no projects"
+                // screen to a user whose projects were all intact - only the
+                // tabs and layout are lost. `loaded` stays false, so nothing
+                // is saved over the unreadable file.
+                const viewByProject: Record<string, MainView> = {}
+                if (store.activeId) viewByProject[store.activeId] = "mission"
                 set({
+                    projects: store.projects,
+                    activeId: store.activeId,
+                    viewByProject,
                     persistBlocked: {
                         file: "workspace.json",
                         message:
-                            "could not be read, so your tabs and layout are not being saved this session."
+                            "could not be read, so last session's tabs and layout weren't restored and changes to them aren't being saved. Your projects are fine."
                     }
                 })
                 console.error("[store] workspace.json unreadable - persistence disabled")

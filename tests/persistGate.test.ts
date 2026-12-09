@@ -8,7 +8,11 @@ import { leaf } from "../src/renderer/src/layout"
 
 type WsLoad = () => Promise<unknown>
 
-function stubApi(load: WsLoad, save: (d: unknown) => void): void {
+function stubApi(
+    load: WsLoad,
+    save: (d: unknown) => void,
+    projects: { projects: unknown[]; activeId: string | null } = { projects: [], activeId: null }
+): void {
     ;(globalThis as unknown as { window: unknown }).window = {
         api: {
             pty: {
@@ -36,10 +40,7 @@ function stubApi(load: WsLoad, save: (d: unknown) => void): void {
             attention: { onDeclared: (): (() => void) => (): void => undefined },
             triggers: { onFired: (): (() => void) => (): void => undefined },
             projects: {
-                list: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
-                    projects: [],
-                    activeId: null
-                })
+                list: async (): Promise<{ projects: unknown[]; activeId: string | null }> => projects
             },
             workspace: { load, save },
             settings: { save: (): void => undefined },
@@ -78,6 +79,22 @@ describe("the workspace persistence gate", () => {
         useStore.getState().setTermLayout("grid")
         useStore.getState().flush() // what beforeunload calls
         expect(save).not.toHaveBeenCalled()
+    })
+
+    it("still shows the projects when only the workspace is unreadable", async () => {
+        const project = { id: "p1", name: "app", path: "D:/app" }
+        stubApi(async () => ({ ok: false, reason: "unreadable" }), vi.fn(), {
+            projects: [project],
+            activeId: "p1"
+        })
+
+        await useStore.getState().init()
+
+        // projects.json loaded fine; returning early used to drop it and show
+        // the first-launch empty screen to a user whose projects were intact.
+        expect(useStore.getState().projects).toEqual([project])
+        expect(useStore.getState().activeId).toBe("p1")
+        expect(useStore.getState().persistBlocked?.file).toBe("workspace.json")
     })
 
     it("persists normally on a fresh install", async () => {
