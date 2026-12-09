@@ -1897,6 +1897,16 @@ function NotificationsSection(): JSX.Element {
                     onChange={(e) => setNotifications({ waitingSound: e.target.checked })}
                 />
             </div>
+            <div className="setting-row">
+                <label>Desktop notification when an agent finishes while DevDeck isn&apos;t focused</label>
+                <input
+                    type="checkbox"
+                    className="checkbox"
+                    checked={notifications.waitingDesktop}
+                    disabled={unavailable}
+                    onChange={(e) => setNotifications({ waitingDesktop: e.target.checked })}
+                />
+            </div>
         </div>
     )
 }

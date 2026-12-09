@@ -147,7 +147,7 @@ describe("desktop notifications reach the user through main", () => {
     beforeEach(() => {
         useSettings.setState({
             agentIdleMs: 50,
-            notifications: { desktop: true, sound: false, waitingSound: true }
+            notifications: { desktop: true, sound: false, waitingSound: true, waitingDesktop: false }
         })
     })
 
@@ -165,7 +165,7 @@ describe("desktop notifications reach the user through main", () => {
     it("sends nothing when the toggle is off", () => {
         seed(false)
         useSettings.setState({
-            notifications: { desktop: false, sound: false, waitingSound: true }
+            notifications: { desktop: false, sound: false, waitingSound: true, waitingDesktop: false }
         })
         ptyData({ id: TERM, data: "may I edit store.ts?" + BEL })
         expect(sent).toEqual([])

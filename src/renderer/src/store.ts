@@ -19,6 +19,7 @@ import type { PipelineRun, PipelineStepState } from "./pipeline"
 import { runnableSteps, sessionPlan, resolveTarget, failTarget, RUN_STEP_CAP } from "./pipeline"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
+import { WaitingNotices, waitingText } from "./waitingNotice"
 import { toggleZoom } from "./paneNav"
 import {
     pushClosed,
@@ -1234,10 +1235,25 @@ export const useStore = create<AppState>((set, get) => {
     }
 
     // Soft signal when an agent finishes a turn and is waiting on you (no bell).
-    // Quieter than attention: an optional beep only — the deck-key ring + inbox
-    // count carry it. No desktop notification (that's reserved for the loud tier).
-    const notifyWaiting = (): void => {
-        if (useSettings.getState().notifications.waitingSound) beep()
+    // Inside the window the deck-key ring + inbox count carry it, plus an
+    // optional beep. When the window is NOT focused, the user has left - and an
+    // agent that is done would otherwise never reach them - so it also raises
+    // one desktop notification per session per absence (waitingNotice.ts).
+    const waitingNotices = new WaitingNotices()
+    let waitingFocusHooked = false
+    const notifyWaiting = (termId: string): void => {
+        const cfg = useSettings.getState().notifications
+        if (cfg.waitingSound) beep()
+        if (typeof window === "undefined" || typeof document === "undefined") return
+        if (!waitingFocusHooked && typeof window.addEventListener === "function") {
+            window.addEventListener("focus", () => waitingNotices.reset())
+            waitingFocusHooked = true
+        }
+        if (!waitingNotices.shouldNotify(termId, !!cfg.waitingDesktop, document.hasFocus())) return
+        window.api.notify
+            ?.attention({ termId, body: waitingText(labelForTerm(termId)) })
+            .then((st) => set({ notifyState: st }))
+            .catch(() => undefined)
     }
 
     /**
@@ -1609,7 +1625,7 @@ export const useStore = create<AppState>((set, get) => {
                         // is withheld from a pane you are already watching.
                         const away = !isVisible(id)
                         setStatus(id, "waiting")
-                        if (away) notifyWaiting()
+                        if (away) notifyWaiting(id)
                     }
                     // A dispatched card moves to review only on EVIDENCE the
                     // agent produced something - not because it went quiet for a
@@ -3284,7 +3300,7 @@ export const useStore = create<AppState>((set, get) => {
             // The same two tiers the inferred path uses, from the same
             // builders: loud for a question, a beep at most for a hand-back.
             if (signal.state === "attention") raiseAttention(termId, isVisible(termId))
-            else if (signal.state === "waiting" && !isVisible(termId)) notifyWaiting()
+            else if (signal.state === "waiting" && !isVisible(termId)) notifyWaiting(termId)
         },
 
         setComposerDraft: (projectId, text) => {

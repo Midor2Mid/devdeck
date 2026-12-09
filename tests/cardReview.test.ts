@@ -152,7 +152,7 @@ describe("a dispatched card reaching review", () => {
         askedFor = []
         useSettings.setState({
             agentIdleMs: IDLE_MS,
-            notifications: { desktop: false, sound: false, waitingSound: false }
+            notifications: { desktop: false, sound: false, waitingSound: false, waitingDesktop: false }
         })
         seedSession()
     })

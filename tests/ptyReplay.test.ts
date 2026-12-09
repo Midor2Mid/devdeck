@@ -136,7 +136,7 @@ describe("a replayed chunk is not an event", () => {
         await useStore.getState().init()
         useSettings.setState({
             agentIdleMs: 50,
-            notifications: { desktop: false, sound: false, waitingSound: false }
+            notifications: { desktop: false, sound: false, waitingSound: false, waitingDesktop: false }
         })
     })
 

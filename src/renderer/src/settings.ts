@@ -440,6 +440,12 @@ export interface AppSettings {
         sound: boolean
         /** Short beep on the soft "waiting" tier (agent finished a turn). Off by default. */
         waitingSound: boolean
+        /**
+         * Desktop notification when an agent finishes a turn while the DevDeck
+         * window is not focused. On by default: without it an agent that is
+         * done never reaches someone who has stepped away.
+         */
+        waitingDesktop: boolean
     }
     workspacePresets: WorkspacePreset[]
     usageLog: UsageEvent[]
@@ -607,7 +613,8 @@ const DEFAULTS: AppSettings = {
     notifications: {
         desktop: true,
         sound: false,
-        waitingSound: false
+        waitingSound: false,
+        waitingDesktop: true
     },
     workspacePresets: [],
     usageLog: [],

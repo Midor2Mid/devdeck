@@ -128,7 +128,7 @@ describe("visibility gates the notification, not the classification", () => {
     beforeAll(async () => {
         stubApi()
         await useStore.getState().init()
-        useSettings.setState({ agentIdleMs: 50, notifications: { desktop: false, sound: false, waitingSound: true } })
+        useSettings.setState({ agentIdleMs: 50, notifications: { desktop: false, sound: false, waitingSound: true, waitingDesktop: false } })
     })
 
     beforeEach(() => {
@@ -160,6 +160,41 @@ describe("visibility gates the notification, not the classification", () => {
         expect(useStore.getState().agentStatus[TERM]).toBe("waiting")
         expect(beeps).toBe(1)
         vi.useRealTimers()
+    })
+
+    it("raises one desktop notification when a session finishes while the window is unfocused", async () => {
+        const g = globalThis as unknown as { document?: unknown; window: { api: { notify: { attention: unknown } }; addEventListener?: unknown } }
+        const hadDocument = "document" in g
+        const prevDocument = g.document
+        const prevAttention = g.window.api.notify.attention
+        const sent: { termId: string; body: string }[] = []
+        g.document = { hasFocus: (): boolean => false }
+        g.window.addEventListener ??= (): void => undefined
+        g.window.api.notify.attention = async (p: { termId: string; body: string }) => {
+            sent.push(p)
+            return { supported: true, error: null }
+        }
+        useSettings.setState({
+            agentIdleMs: 50,
+            notifications: { desktop: false, sound: false, waitingSound: false, waitingDesktop: true }
+        })
+        try {
+            seed(false)
+            ptyData({ id: TERM, data: "thinking..." })
+            await vi.advanceTimersByTimeAsync(200)
+            expect(useStore.getState().agentStatus[TERM]).toBe("waiting")
+            // A second finished turn during the same absence stays quiet.
+            ptyData({ id: TERM, data: "more work..." })
+            await vi.advanceTimersByTimeAsync(200)
+            expect(sent).toHaveLength(1)
+            expect(sent[0].termId).toBe(TERM)
+            expect(sent[0].body).toContain("finished and is waiting for you")
+        } finally {
+            g.window.api.notify.attention = prevAttention
+            if (hadDocument) g.document = prevDocument
+            else delete g.document
+            vi.useRealTimers()
+        }
     })
 
     it("records a bell from a session you are watching", () => {
