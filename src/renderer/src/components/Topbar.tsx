@@ -13,7 +13,9 @@ export function Topbar(): JSX.Element {
     const runCommandTab = useStore((s) => s.runCommandTab)
     const run = useRunConfig(project?.path)
     const folder = useFolderStates((s) => (project ? s.states[project.id] : undefined))
-    const viewLabel = DECK_VIEWS.find((v) => v.view === view)?.name
+    // Tasks has no deck key, so it is not in DECK_VIEWS; without this the crumb
+    // rendered a bare "/" and failed the "where am I" check.
+    const viewLabel = DECK_VIEWS.find((v) => v.view === view)?.name ?? (view === "tasks" ? "Tasks" : undefined)
 
     /**
      * Why Run is off - and never the wrong reason.

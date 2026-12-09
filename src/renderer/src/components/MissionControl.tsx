@@ -611,7 +611,11 @@ export function MissionControl(): JSX.Element {
                         AI-written work alike, because git cannot tell them apart. */}
                     <span className="muted small">hand-written and agent-written alike</span>
                 </div>
-                {reviewRows.length === 0 ? (
+                {reviewRows.length === 0 && projects.some((p) => !(p.id in changes)) ? (
+                    // Not polled yet is unknown, not zero: saying "no changes"
+                    // before git has answered was a false claim on every launch.
+                    <div className="muted mission-empty">Checking your projects for changes…</div>
+                ) : reviewRows.length === 0 ? (
                     <div className="muted mission-empty">No uncommitted changes across your projects.</div>
                 ) : (
                     <div className="mission-review">

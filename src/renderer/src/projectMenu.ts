@@ -6,7 +6,7 @@ import type { MenuItem } from "./contextmenu"
 
 export type { MenuItem } from "./contextmenu"
 
-/** The project context-menu shared by the deck strip and the project switcher. */
+/** The project context-menu shared by the deck strip label and the Ctrl+K palette. */
 export function projectContextMenu(projectId: string): MenuItem[] {
     const s = useStore.getState()
     const project = s.projects.find((p) => p.id === projectId)

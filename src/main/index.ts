@@ -434,7 +434,7 @@ function aboutDetail(): string {
  *   (localStorage, `projectMru.ts`), and activating one project by id needs a
  *   command channel main does not have. A submenu built from `projects.json`
  *   would be in the wrong order and could only open a picker anyway, so the
- *   menu points at the picker that IS MRU-ordered - Switch Project (Ctrl+K).
+ *   menu points at the picker that IS MRU-ordered - Find Anything (Ctrl+K).
  * - **Close Project.** There is no such act in the app: `setActive` takes a
  *   string, the store has no path back to "no active project", and the thing
  *   that does exist is Remove, which forgets the project entirely. A menu item
@@ -457,7 +457,9 @@ function buildAppMenu(): void {
                     click: () => sendChord("o")
                 },
                 {
-                    label: "&Switch Project...",
+                    // Same name as the topbar pill and F1: Ctrl+K opens the
+                    // palette, which finds projects AND commands and files.
+                    label: "&Find Anything...",
                     accelerator: "CmdOrCtrl+K",
                     registerAccelerator: false,
                     click: () => sendChord("k")

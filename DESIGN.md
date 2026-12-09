@@ -311,9 +311,10 @@ numerals so digits align in a column instead of jittering as they change.
 
 ## Layout
 
-A slim **topbar** (ensō · active project ▾ · view breadcrumb · command pill) →
-the **main panel** (one view at a time: terminal / editor / API / database /
-browser / network, full width) → a bottom **Console Deck**. The deck is the live
+A slim **topbar** (ensō · active project ▾ · view breadcrumb · Run · command
+pill) → the **main panel** (one view at a time, full width: the four deck views
+Mission / Terminal / Browser / Editor, plus Tasks, reached from More and named in
+the breadcrumb) → a bottom **Console Deck**. The deck is the live
 control surface: agent sessions appear as **keys** grouped into per-project
 strips (state shown as a dot, active key carries the accent stripe), with the
 view switch, a tool cluster, and the git/status region on its lower row. Project
