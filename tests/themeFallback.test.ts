@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
     THEMES,
+    applyTheme,
     STYLES,
     resolveTheme,
     resolveStyle,
@@ -92,5 +93,32 @@ describe("migrateAppearance", () => {
         expect(
             migrateAppearance({ theme: "neo" as never, style: "neon" as never, accent: "#8b93ff" })
         ).toEqual({ theme: "slate", style: "modern", accent: "#8b93ff" })
+    })
+})
+
+describe("applyTheme takes back what the previous theme set", () => {
+    it("drops a key only the old theme declares (Washi's --border-strong)", () => {
+        const props = new Map<string, string>()
+        const root = {
+            style: {
+                setProperty: (k: string, v: string): void => void props.set(k, v),
+                removeProperty: (k: string): void => void props.delete(k)
+            },
+            dataset: {} as Record<string, string>
+        }
+        const g = globalThis as unknown as { document?: unknown }
+        const had = "document" in g
+        const prev = g.document
+        g.document = { documentElement: root }
+        try {
+            applyTheme("washi")
+            expect(props.has("--border-strong")).toBe(true)
+            applyTheme("sumi")
+            expect(props.has("--border-strong")).toBe(false)
+            expect(root.dataset.theme).toBe("sumi")
+        } finally {
+            if (had) g.document = prev
+            else delete g.document
+        }
     })
 })

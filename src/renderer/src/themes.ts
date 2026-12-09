@@ -96,8 +96,11 @@ const WASHI_VARS = {
     // theme, so it states its own value — 3.05:1, clear of the 3:1 floor.
     "--border-strong": "#918879",
     "--text": "#3a342b",
-    "--muted": "#6f6757",
-    "--faint": "#756c5c",
+    // Measured against --bg-2 (#ece5d6), the surface most rows sit on, not
+    // just --bg: the old #6f6757 / #756c5c read 4.46 / 4.13:1 there. Now
+    // 5.45 / 4.64:1 on --bg-2 (5.96 / 5.08 on --bg), keeping a visible step.
+    "--muted": "#615a4c",
+    "--faint": "#6d6456",
     "--accent": "#b07a4a",
     "--moss": "#7f8c54",
     "--clay": "#b06a44",
@@ -424,9 +427,18 @@ export function resolveAccent(accent: unknown, theme: Theme): string {
 }
 
 /** Apply a theme's CSS variables, then the accent (user choice) and all it implies. */
+/** Palette keys the last applyTheme wrote, so the next one can take back what it doesn't set. */
+let appliedPaletteKeys: string[] = []
+
 export function applyTheme(id: ThemeId, accent?: string): void {
     const theme = resolveTheme(id)
     const root = document.documentElement
+    // A key only one theme declares (Washi's --border-strong) used to outlive
+    // that theme: setProperty never removes, so switching Washi -> Sumi kept
+    // Washi's light-ground border on a dark ground until restart. Removing it
+    // hands the property back to the :root derivation in styles.css.
+    for (const k of appliedPaletteKeys) if (!(k in theme.vars)) root.style.removeProperty(k)
+    appliedPaletteKeys = Object.keys(theme.vars)
     for (const [k, v] of Object.entries(theme.vars)) root.style.setProperty(k, v)
     const ac = resolveAccent(accent, theme)
     root.style.setProperty("--accent", ac)
