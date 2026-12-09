@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { useConfirm } from "../src/renderer/src/confirm"
+import { useConfirm, enterAnswer } from "../src/renderer/src/confirm"
 
 describe("useConfirm", () => {
     it("resolves an answered request with the answer", async () => {
@@ -21,5 +21,15 @@ describe("useConfirm", () => {
         const second = useConfirm.getState().ask({ message: "second" })
         useConfirm.getState().answer(true)
         await expect(second).resolves.toBe(true)
+    })
+})
+
+describe("enterAnswer", () => {
+    it("confirms an ordinary prompt on Enter", () => {
+        expect(enterAnswer({})).toBe(true)
+    })
+
+    it("never confirms a destructive prompt on a bare Enter", () => {
+        expect(enterAnswer({ danger: true })).toBeNull()
     })
 })

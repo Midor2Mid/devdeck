@@ -46,3 +46,13 @@ export const useConfirm = create<ConfirmState>((set, get) => ({
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
     return useConfirm.getState().ask(opts)
 }
+
+/**
+ * What a bare Enter means while a confirmation is open: `true` to confirm, or
+ * `null` to leave it to whichever button has focus. A destructive prompt never
+ * confirms on Enter - its focus starts on Cancel - so a reflexive keypress
+ * cannot delete a worktree, a project or a tab of panes.
+ */
+export function enterAnswer(opts: Pick<ConfirmOptions, "danger">): true | null {
+    return opts.danger ? null : true
+}
