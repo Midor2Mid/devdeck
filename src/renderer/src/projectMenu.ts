@@ -20,6 +20,9 @@ export function projectContextMenu(projectId: string): MenuItem[] {
         { label: "Environment variables…", onClick: () => s.setEnvEditorProject(project.id) },
         { label: "Saved commands…", onClick: () => s.setCommandsEditorProject(project.id) },
         { label: "Appearance…", onClick: () => s.setIdentityEditorProject(project.id) },
+        // Project MCP servers are edited in Settings → MCP; listed here so every
+        // per-project setting is reachable from the one project menu.
+        { label: "MCP servers…", onClick: () => useSettings.getState().openSettings("mcp") },
         { separator: true },
         ...groups
             .filter((g) => g !== project.group)

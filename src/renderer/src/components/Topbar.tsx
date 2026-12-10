@@ -1,4 +1,6 @@
 import { useStore } from "../store"
+import { useContextMenu } from "../contextmenu"
+import { projectContextMenu } from "../projectMenu"
 import { useRunConfig } from "../runProject"
 import { Enso } from "./Enso"
 import { Icon } from "./Icon"
@@ -72,8 +74,26 @@ export function Topbar(): JSX.Element {
                 >
                     {project && <ProjectChip project={project} size="sm" />}
                     <span className="topbar-proj-name">{project ? project.name : "No project"}</span>
-                    <Icon name="chevronDown" size={14} className="topbar-proj-caret" />
                 </button>
+                {/* The caret used to sit inside the palette button, promising a
+                    project menu that did not exist. It is now its own control
+                    and opens the one project menu (settings, groups, presets,
+                    remove) - the same menu as the deck strip label. */}
+                {project && (
+                    <button
+                        className="topbar-proj-menu"
+                        aria-label={`Project settings for ${project.name}`}
+                        aria-haspopup="menu"
+                        data-tip="Project settings"
+                        data-tip-pos="bottom"
+                        onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect()
+                            useContextMenu.getState().show(r.left, r.bottom + 4, projectContextMenu(project.id))
+                        }}
+                    >
+                        <Icon name="chevronDown" size={14} className="topbar-proj-caret" />
+                    </button>
+                )}
                 <span className="crumb-sep">/</span>
                 <span className="crumb-view">{viewLabel}</span>
             </div>

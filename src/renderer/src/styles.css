@@ -6133,6 +6133,21 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     color: var(--faint);
     flex: none;
 }
+/* The project-menu caret: its own hit target beside the palette button. */
+.topbar-proj-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    padding: 2px;
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+.topbar-proj-menu:hover .topbar-proj-caret,
+.topbar-proj-menu:focus-visible .topbar-proj-caret {
+    color: var(--accent);
+}
 
 @media (prefers-reduced-motion: reduce) {
     .deck-key {
