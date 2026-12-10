@@ -267,7 +267,7 @@ export function OverviewView(): JSX.Element {
 
     const closeLiveBoard = useStore((s) => s.closeLiveBoard)
     const backToMission = (
-        <button className="ov-foldall" onClick={closeLiveBoard} data-tip="Back to Mission">
+        <button className="ov-foldall ov-back" onClick={closeLiveBoard} data-tip="Back to Mission">
             ← Mission
         </button>
     )
@@ -276,6 +276,7 @@ export function OverviewView(): JSX.Element {
         <div className="ov-seg" role="group" aria-label="Live board mode">
             <button
                 className={mode === "focus" ? "on" : ""}
+                aria-pressed={mode === "focus"}
                 onClick={() => setMode("focus")}
                 data-tip="One terminal in focus + a rail of the rest"
             >
@@ -283,6 +284,7 @@ export function OverviewView(): JSX.Element {
             </button>
             <button
                 className={mode === "grid" ? "on" : ""}
+                aria-pressed={mode === "grid"}
                 onClick={() => setMode("grid")}
                 data-tip="Every terminal at once, grouped by project"
             >

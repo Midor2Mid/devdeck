@@ -2513,6 +2513,8 @@ button .ic,
 .ov-bar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .ov-foldall { border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: var(--fs-sm);
     padding: 4px 10px; border-radius: var(--radius, 7px); cursor: pointer; }
+/* .ov-back (the Live board's "← Mission") shares the fold-all button's look on
+   purpose; give it its own rule here if the two ever need to differ. */
 .ov-foldall:hover { color: var(--text); background: var(--bg-2); border-color: var(--accent); }
 .ov-seg { display: flex; border: 1px solid var(--border); border-radius: var(--radius, 7px); overflow: hidden; }
 .ov-seg button { border: none; background: transparent; color: var(--muted); font-size: var(--fs-sm); padding: 4px 11px;
@@ -3845,6 +3847,10 @@ button .ic,
 }
 .swatch:hover {
     transform: scale(1.12);
+}
+/* The global press would drop a hovered swatch from 1.12 to 0.97 in one step. */
+button.swatch:not(:disabled):active {
+    transform: scale(1.06);
 }
 .shortcuts-table {
     border-collapse: collapse;
@@ -5707,7 +5713,7 @@ kbd {
    transition. --press-scale is the one press for every button; the old
    scale(0.997) moved a 30px button by a tenth of a pixel, which nobody sees. */
 button:not(:disabled):active { transform: scale(var(--press-scale)); }
-.task-chip:not(:disabled):active { transform: scale(0.96); }
+.task-chip:not(:disabled):active { transform: scale(var(--press-scale)); }
 
 @media (prefers-reduced-motion: reduce) {
     .modal-backdrop, .modal, .drawer-backdrop, .drawer, .ctx-menu, .agent-menu { animation: none; }

@@ -957,7 +957,9 @@ export const useStore = create<AppState>((set, get) => {
             composerDrafts: s.composerDrafts,
             view: s.view,
             viewByProject: s.viewByProject,
-            termLayout: s.termLayout,
+            // The Live board is a place you visit, not a layout to relaunch
+            // into: save the layout it replaced.
+            termLayout: s.termLayout === "overview" ? layoutBeforeLiveBoard : s.termLayout,
             boardTasks: s.boardTasks
         } satisfies Persisted)
     }
@@ -2717,8 +2719,14 @@ export const useStore = create<AppState>((set, get) => {
         openLiveBoard: () => {
             const cur = get().termLayout
             if (cur !== "overview") layoutBeforeLiveBoard = cur
-            get().setView("terminal")
-            get().setTermLayout("overview")
+            // Not setView: that acks the active pane, which would clear an
+            // attention flag on the very surface whose job is to show it.
+            set((s) => ({
+                view: "terminal",
+                viewByProject: rememberView(s, "terminal"),
+                termLayout: "overview"
+            }))
+            persist()
         },
         closeLiveBoard: () => {
             // setView restores the layout the board replaced.
