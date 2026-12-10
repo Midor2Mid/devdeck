@@ -2,6 +2,65 @@
 
 ## Unreleased
 
+## 0.14.1 - 2026-12-10
+
+A point release. 0.15.0 keeps the scope its spec gave it (window chrome, the
+Mission headline, agent hooks), and none of that is in here.
+
+### A restored pane comes back to its own conversation
+
+- A restored agent pane resumes the conversation it was having, by id: from the
+  one exact hook match DevDeck recorded, or from the only transcript nobody else
+  can claim. When it can't prove which one is yours, it asks and names the
+  candidates, instead of `--continue` picking the folder's newest.
+- Undo after closing a pane reopens that pane's conversation, not the folder's
+  latest. An agent that can't resume says it started fresh.
+- Settings expose auto-resume and the per-preset resume-by-id template.
+
+### The phone is a usable terminal
+
+- Pairing works from an installed iPhone home-screen icon, and the key bar sends
+  real keys instead of literal escape text.
+- Opening a tab the desktop hasn't started yet starts it, says when it is
+  starting or has exited, and holds what you type until it is ready.
+- A port already in use is reported, not a crash; starting and stopping Remote
+  quickly no longer races.
+
+### Fixed: things that could lose work or show something untrue
+
+- **Removing a worktree asks first** when it holds uncommitted files or open
+  terminals, and names them. It used to run `git worktree remove --force` on one
+  click.
+- **Destructive confirmations start on Cancel** and ignore a bare Enter.
+- **The Editor and Browser follow the active project.** Each project keeps its
+  own open files (unsaved edits included), page and unsent comments; before,
+  project A's files stayed open, and saveable, beside project B's tree.
+- An unreadable `workspace.json` no longer hides intact projects behind the
+  first-launch screen.
+- Mission says it is checking for changes until git answers, instead of "No
+  uncommitted changes".
+- The dead-terminal bar names the cause: never started, killed by antivirus as
+  it started, or exited with a code. It offers Terminal settings when Restart
+  would just fail again.
+
+### Interface
+
+- **A desktop notification when an agent finishes while DevDeck isn't
+  focused:** one per session per absence, its own toggle, on by default.
+- **Overview is now Mission's Live board,** opened from Mission or the palette.
+  Terminal's layout control is a labelled Tabs | Grid toggle.
+- **The topbar caret opens the project menu** (environment, saved commands,
+  appearance, MCP servers, groups, remove). It used to open the palette.
+- **One name per action:** "Diff" for the diff and "Review with agents" for the
+  paid reviewers (both were "Review changes"); Ctrl+K is "Find Anything" in the
+  File menu too; the Tasks view names itself in the breadcrumb.
+- **Legibility:** a 10px type floor and every UI size on the type scale; form
+  fields have a visible border; every text colour clears 4.5:1 in every theme
+  (status hues get text inks, Washi and Sumi/Slate faint text adjusted), and a
+  test enforces it. Switching away from Washi no longer leaves its border colour
+  behind. Buttons visibly press.
+
+
 ### The Work backend finally goes, minus the one part of it that was still running
 
 - 0.14.0's audit of its own claims found the Work panel's backend still
