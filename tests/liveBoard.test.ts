@@ -23,3 +23,13 @@ describe("Live board", () => {
         expect(useStore.getState().termLayout).toBe("tabs")
     })
 })
+
+describe("leaving the Live board by any view change", () => {
+    it("restores Terminal's layout when the Terminal key is pressed on the board", () => {
+        useStore.setState({ view: "mission", termLayout: "grid" })
+        useStore.getState().openLiveBoard()
+        useStore.getState().setView("terminal")
+        expect(useStore.getState().view).toBe("terminal")
+        expect(useStore.getState().termLayout).toBe("grid")
+    })
+})

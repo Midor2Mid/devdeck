@@ -31,9 +31,15 @@ typography:
   body:
     fontFamily: '"Inter Variable", "Segoe UI", system-ui, sans-serif'
     fontSize: 13px
+  small:
+    fontFamily: '"Inter Variable", "Segoe UI", system-ui, sans-serif'
+    fontSize: 12px
   label:
     fontFamily: '"Inter Variable", "Segoe UI", system-ui, sans-serif'
     fontSize: 11px
+  micro:
+    fontFamily: '"Inter Variable", "Segoe UI", system-ui, sans-serif'
+    fontSize: 10px
   mono:
     fontFamily: '"Geist Mono Variable", "Cascadia Mono", Consolas, monospace'
     fontSize: 13px
@@ -299,7 +305,12 @@ or code-shaped.
 
 - **heading (15px):** modal titles and section headers, ~600 weight.
 - **body (13px):** the default — buttons, rows, labels.
+- **small (12px):** secondary rows, toolbar buttons, hints.
 - **label (11px):** uppercase, letter-spaced section titles (PROJECTS, AGENTS).
+- **micro (10px):** the floor — chips, tags, counters. Nothing in chrome is
+  smaller. Every UI size comes from `--fs-title/body/sm/label/micro`; a
+  `font-size: Npx` literal is allowed only for display sizes (14px and up:
+  empty-state headings, glyph icons).
 - **mono (Geist Mono, 13px):** terminals, the SQL/HTTP editors, code, paths,
   and tabular numerals where digits must align. Terminal line-height is generous.
 
@@ -353,7 +364,8 @@ styles still dial overall intensity on top.
 
 A shared motion vocabulary: `--ease` (standard) and `--ease-spring` (playful
 overshoot) pair with `--dur-fast` / `--dur` / `--dur-slow` (120/180/260ms) for
-hovers, presses, and floating-surface transitions. All of it is disabled under
+hovers, presses, and floating-surface transitions. Every button presses to
+`--press-scale` (0.97) on `:active`. All of it is disabled under
 `prefers-reduced-motion: reduce` — motion is a nicety, never a requirement to
 read the UI.
 

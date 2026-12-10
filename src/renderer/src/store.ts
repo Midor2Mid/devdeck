@@ -2424,6 +2424,10 @@ export const useStore = create<AppState>((set, get) => {
         activeProject: () => get().projects.find((p) => p.id === get().activeId),
 
         setView: (view) => {
+            // Any view change leaves the Live board - a deck key, Ctrl+1-4, a
+            // jump to a session - and gives Terminal back its own layout, so
+            // the Terminal key can never land on the cross-project board.
+            if (get().termLayout === "overview") set({ termLayout: layoutBeforeLiveBoard })
             set((s) => ({ view, viewByProject: rememberView(s, view) }))
             if (view === "terminal" && get().activeId) ack(get().activePaneByProject[get().activeId as string])
             persist()
@@ -2717,7 +2721,7 @@ export const useStore = create<AppState>((set, get) => {
             get().setTermLayout("overview")
         },
         closeLiveBoard: () => {
-            get().setTermLayout(layoutBeforeLiveBoard)
+            // setView restores the layout the board replaced.
             get().setView("mission")
         },
         setActivityOpen: (activityOpen) => set({ activityOpen }),

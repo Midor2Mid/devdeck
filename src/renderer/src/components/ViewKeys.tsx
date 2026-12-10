@@ -40,7 +40,9 @@ export function viewKeysLive(projects: { id: string }[]): boolean {
 }
 
 export function ViewKeys(): JSX.Element {
-    const view = useStore((s) => s.view)
+    // The Live board renders in Terminal's stage but is Mission's live mode,
+    // so the Mission key is the one lit while it is open.
+    const view = useStore((s) => (s.view === "terminal" && s.termLayout === "overview" ? "mission" : s.view))
     const setView = useStore((s) => s.setView)
     // The stable slice, counted outside the selector: `s.projects.length === 0`
     // in a selector is fine, but returning a derived array or object from one

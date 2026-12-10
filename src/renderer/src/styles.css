@@ -46,6 +46,10 @@
     --fs-body: 13px;
     --fs-sm: 12px;
     --fs-label: 11px;
+    /* The floor. Nothing in chrome is set smaller: 8-9.5px Inter in --faint is
+       illegible on a 1x Windows panel. */
+    --fs-micro: 10px;
+    --press-scale: 0.97;
     --fs-mono: 13px;
     --lh-tight: 1.2;
     --lh-body: 1.45;
@@ -350,7 +354,7 @@ select:focus {
     flex-wrap: wrap;
 }
 .git-pat-msg {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
 }
 .git-pat-msg.standalone {
@@ -396,7 +400,7 @@ select:focus {
 .cmd-row .cmd-cmd {
     flex: 1;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .sidebar-section-title .section-add {
     margin-left: auto;
@@ -452,7 +456,7 @@ button .ic,
     color: var(--text);
     border: 1px solid var(--border);
     border-radius: 7px;
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     line-height: 1.4;
     box-shadow: var(--elev-1);
     pointer-events: none;
@@ -487,7 +491,7 @@ button .ic,
     box-shadow: var(--elev-2);
 }
 .group-menu-title {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 1px;
     color: var(--faint);
     padding: 2px 6px 6px;
@@ -611,7 +615,7 @@ button .ic,
 }
 .mission-empty {
     padding: 10px 2px;
-    font-size: 13px;
+    font-size: var(--fs-body);
 }
 .mission-grid {
     display: grid;
@@ -662,7 +666,7 @@ button .ic,
     text-align: left;
     color: inherit;
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--fs-body);
     font-weight: 600;
     flex: 1;
     overflow: hidden;
@@ -671,7 +675,7 @@ button .ic,
 }
 .mission-tile-peek {
     font-family: var(--mono, monospace);
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     height: 2.6em;
     overflow: hidden;
@@ -694,7 +698,7 @@ button .ic,
     border: none;
     color: var(--faint);
     cursor: pointer;
-    font-size: 13px;
+    font-size: var(--fs-body);
     line-height: 1;
     padding: 0 2px;
 }
@@ -704,7 +708,7 @@ button .ic,
 .mission-tile-full {
     margin: 2px 0 0;
     font-family: var(--mono, monospace);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     white-space: pre-wrap;
     word-break: break-word;
@@ -723,7 +727,7 @@ button .ic,
     align-items: center;
     gap: 5px;
     align-self: flex-start;
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     font-weight: 600;
     letter-spacing: 0.04em;
     padding: 1px 7px;
@@ -737,7 +741,7 @@ button .ic,
     color: var(--muted);
 }
 .mtile-mark {
-    font-size: 9px;
+    font-size: var(--fs-micro);
     line-height: 1;
 }
 .mtile-chip.tone-attention {
@@ -778,7 +782,7 @@ button .ic,
    it is paid for the same way `.mtile-q` pays for it, by making the whole text
    recoverable on hover rather than by making the tile taller. */
 .mtile-said {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -787,7 +791,7 @@ button .ic,
 /* The question, under NEEDS YOU. One line: the tile is already dense, and the
    full text is in the tooltip and the terminal. */
 .mtile-q {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
@@ -800,7 +804,7 @@ button .ic,
     margin-top: 2px;
 }
 .mtile-act {
-    font-size: 11px;
+    font-size: var(--fs-label);
     padding: 4px 10px;
     border-radius: 6px;
     border: 1px solid var(--border);
@@ -815,7 +819,7 @@ button .ic,
 .mtile-reply {
     flex: 1;
     min-width: 0;
-    font-size: 11px;
+    font-size: var(--fs-label);
     font-family: inherit;
     padding: 4px 8px;
     border-radius: 6px;
@@ -845,7 +849,7 @@ button .ic,
     border-radius: var(--radius, 7px);
 }
 .mission-review-proj {
-    font-size: 13px;
+    font-size: var(--fs-body);
     font-weight: 600;
     min-width: 0;
     max-width: 240px;
@@ -872,7 +876,7 @@ button .ic,
     border: 1px solid var(--border-soft);
     border-radius: 999px;
     font-family: var(--mono, monospace);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
     font-variant-numeric: tabular-nums;
 }
@@ -907,7 +911,7 @@ button .ic,
 }
 .mission-own-path {
     font-family: var(--mono, monospace);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -928,7 +932,7 @@ button .ic,
     color: var(--muted);
     border-radius: 999px;
     padding: 1px 8px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     cursor: pointer;
 }
 .mission-own-chip:hover {
@@ -987,7 +991,7 @@ button .ic,
     align-self: center;
 }
 .review-lens-label {
-    font-size: 13px;
+    font-size: var(--fs-body);
     flex: none;
     min-width: 96px;
 }
@@ -1036,13 +1040,13 @@ button .ic,
     border-left-color: var(--accent);
 }
 .search-loc {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--faint);
     font-variant-numeric: tabular-nums;
 }
 .search-text {
     font-family: var(--mono, monospace);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1154,7 +1158,7 @@ button .ic,
    only when the session's directory is not the project root. */
 .palette-branch {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     white-space: nowrap;
     flex: none;
@@ -1167,7 +1171,7 @@ button .ic,
    of them back before the name loses one. */
 .palette-path {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     flex: 1 1 0;
     min-width: 0;
@@ -1207,7 +1211,7 @@ button .ic,
    to compete with the title, which takes the slack. */
 .palette-kbd {
     font-family: var(--mono, monospace);
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     border: 1px solid var(--border);
     border-radius: 5px;
     padding: 1px 5px;
@@ -1231,7 +1235,7 @@ button .ic,
 .sidebar-empty {
     padding: 18px 10px;
     line-height: 1.7;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 .session-rename {
@@ -1241,7 +1245,7 @@ button .ic,
     color: var(--text);
     border-radius: 4px;
     padding: 1px 5px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-family: inherit;
 }
 .claude-attn {
@@ -1471,7 +1475,7 @@ button .ic,
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: var(--fs-body);
     min-width: 0;
     overflow: hidden;
 }
@@ -1495,7 +1499,7 @@ button .ic,
     border-radius: 8px;
     background: var(--bg-3);
     color: var(--faint);
-    font-size: 12.5px;
+    font-size: var(--fs-body);
     cursor: text;
 }
 .cmd-pill:hover {
@@ -1508,7 +1512,7 @@ button .ic,
 }
 .cmd-kbd {
     font-family: var(--mono, monospace);
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     border: 1px solid var(--border);
     border-radius: 5px;
     padding: 1px 5px;
@@ -1609,7 +1613,7 @@ button .ic,
     color: var(--text);
 }
 .launcher-head .muted {
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .launcher-actions {
     display: flex;
@@ -1621,7 +1625,7 @@ button .ic,
     margin-bottom: 22px;
 }
 .launcher-group-title {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 1px;
     text-transform: uppercase;
     color: var(--faint);
@@ -1665,7 +1669,7 @@ button .ic,
     color: var(--accent);
 }
 .launch-card-name {
-    font-size: 13px;
+    font-size: var(--fs-body);
     font-weight: 500;
     color: var(--text);
 }
@@ -1675,7 +1679,7 @@ button .ic,
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: var(--fs-micro);
     color: var(--faint);
 }
 /* The PATH notice, at the top of the launcher panel: spans the panel rather
@@ -1719,7 +1723,7 @@ button .ic,
    where .launch-card-cmd is mono, because mono in this system means "this is
    the literal string that will run". This slot used to print the preset id. */
 .launch-card-none {
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     font-style: italic;
     color: var(--faint);
 }
@@ -1732,7 +1736,7 @@ button .ic,
    word plus .launch-card-unsafe's danger stripe; the colour here stays quiet so
    it reads as a classification rather than a fifth thing competing for the eye. */
 .launch-card-risk {
-    font-size: 9.5px;
+    font-size: var(--fs-micro);
     font-weight: 600;
     letter-spacing: 0.08em;
     color: var(--faint);
@@ -1771,7 +1775,7 @@ button .ic,
     align-self: center;
     flex: none;
     white-space: nowrap;
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     font-weight: 600;
     letter-spacing: 0.04em;
     padding: 1px 7px;
@@ -1832,7 +1836,7 @@ button .ic,
 }
 .tab-index {
     font-family: var(--mono, monospace);
-    font-size: 10px;
+    font-size: var(--fs-micro);
     line-height: 1;
     color: var(--faint);
     border: 1px solid var(--border-soft, var(--border));
@@ -1889,7 +1893,7 @@ button .ic,
     background: var(--clay);
 }
 .tab-title {
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .tab-close {
     color: var(--faint);
@@ -1902,7 +1906,7 @@ button .ic,
 .tab-rename {
     width: 90px;
     padding: 1px 5px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .term-actions {
     display: flex;
@@ -2067,10 +2071,10 @@ button .ic,
 .launch-opts-row input {
     flex: 1;
     min-width: 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .launch-opts-label {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 1px;
     text-transform: uppercase;
     color: var(--faint);
@@ -2080,13 +2084,13 @@ button .ic,
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     cursor: pointer;
 }
 .launch-opts-hint,
 .launch-opts-warn {
     margin: 0;
-    font-size: 11px;
+    font-size: var(--fs-label);
     line-height: 1.45;
     color: var(--muted);
 }
@@ -2104,7 +2108,7 @@ button .ic,
 }
 .launch-opts-kbd {
     font-family: var(--mono, monospace);
-    font-size: 10px;
+    font-size: var(--fs-micro);
     color: var(--faint);
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -2119,11 +2123,11 @@ button .ic,
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
 }
 .ch-ai-agent select {
-    font-size: 11px;
+    font-size: var(--fs-label);
     padding: 2px 5px;
 }
 .settings-block {
@@ -2145,7 +2149,7 @@ button .ic,
 }
 .settings-block code {
     font-family: var(--mono, monospace);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--accent-soft);
 }
 /* Whether agent hooks are reaching DevDeck. Structure only - no colour of its
@@ -2177,7 +2181,7 @@ button .ic,
     color: var(--accent);
 }
 .agent-menu-divider {
-    font-size: 9px;
+    font-size: var(--fs-micro);
     letter-spacing: 1px;
     color: var(--faint);
     padding: 8px 9px 4px;
@@ -2185,7 +2189,7 @@ button .ic,
     margin-top: 4px;
 }
 .agent-badge {
-    font-size: 9px;
+    font-size: var(--fs-micro);
     letter-spacing: 1px;
     color: var(--clay-ink);
     border: 1px solid var(--border);
@@ -2193,7 +2197,7 @@ button .ic,
     padding: 1px 5px;
 }
 .agent-badge.sm {
-    font-size: 8px;
+    font-size: var(--fs-micro);
     padding: 1px 4px;
 }
 .snippet-row {
@@ -2212,17 +2216,17 @@ button .ic,
 .snippet-name {
     flex: 1;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .snippet-body {
     width: 100%;
     height: 56px;
     resize: vertical;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     line-height: 1.5;
 }
 .agent-warn {
-    font-size: 11px;
+    font-size: var(--fs-label);
     line-height: 1.5;
     color: var(--text);
     background: color-mix(in srgb, var(--danger) 12%, transparent);
@@ -2319,7 +2323,7 @@ button .ic,
     border: none;
     border-radius: 0;
     padding: 4px 9px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--faint);
     background: transparent;
 }
@@ -2333,12 +2337,12 @@ button .ic,
     width: 34px;
     flex: none;
     text-align: center;
-    font-size: 13px;
+    font-size: var(--fs-body);
     padding: 4px 2px;
 }
 .cmd-name-input {
     flex: 1;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 4px 6px;
 }
 .cmd-edit-grid {
@@ -2359,14 +2363,14 @@ button .ic,
     margin-top: 8px;
 }
 .cmd-edit-grid label {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 0.5px;
     color: var(--faint);
     text-align: right;
 }
 .cmd-edit-grid input {
     width: 100%;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 4px 6px;
 }
 .cmd-edit-grid .warn-field {
@@ -2412,7 +2416,7 @@ button .ic,
     justify-content: center;
     width: 28px;
     padding: 4px 0;
-    font-size: 13px;
+    font-size: var(--fs-body);
     color: var(--muted);
 }
 .icon-action:hover {
@@ -2469,7 +2473,7 @@ button .ic,
     padding: 6px 10px;
     background: var(--bg);
     border-bottom: 1px solid var(--border-soft);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .grid-card-name {
     flex: 1;
@@ -2493,7 +2497,10 @@ button .ic,
 }
 
 /* ---------- Overview layout (cross-project live terminals) ---------- */
-.overview-mode .term-tabs { display: none; }
+/* The Live board is Mission's, not this project's: none of the per-project
+   tab bar (tabs, New terminal, layout, split) applies there. Its own ov-bar
+   carries its controls and the way back. */
+.overview-mode .term-tabbar { display: none; }
 .overview {
     position: absolute;
     inset: 0;
@@ -2502,13 +2509,13 @@ button .ic,
     min-height: 0;
 }
 .ov-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 6px 12px 8px; }
-.ov-bar-title { font-size: 11px; letter-spacing: 0.3px; color: var(--faint); }
+.ov-bar-title { font-size: var(--fs-label); letter-spacing: 0.3px; color: var(--faint); }
 .ov-bar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.ov-foldall { border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: 12px;
+.ov-foldall { border: 1px solid var(--border); background: transparent; color: var(--muted); font-size: var(--fs-sm);
     padding: 4px 10px; border-radius: var(--radius, 7px); cursor: pointer; }
 .ov-foldall:hover { color: var(--text); background: var(--bg-2); border-color: var(--accent); }
 .ov-seg { display: flex; border: 1px solid var(--border); border-radius: var(--radius, 7px); overflow: hidden; }
-.ov-seg button { border: none; background: transparent; color: var(--muted); font-size: 12px; padding: 4px 11px;
+.ov-seg button { border: none; background: transparent; color: var(--muted); font-size: var(--fs-sm); padding: 4px 11px;
     display: flex; align-items: center; gap: 6px; cursor: pointer; }
 /* A segment, so --seg-tint + weight 600 per DESIGN.md's active-state grammar -
    never the accent FILL, which is TIER 1 and belongs to the frame's one act.
@@ -2528,13 +2535,13 @@ button .ic,
    the narrow case on this surface - at a 700px window `.ov-main` is ~390px wide
    and now also carries the blocked-on-you word - so it needed the rule the rail
    already had. */
-.ov-main-name { font-weight: 600; font-size: 13px; white-space: nowrap; }
-.ov-main-proj { font-family: var(--font-mono); font-size: 11px; color: var(--faint);
+.ov-main-name { font-weight: 600; font-size: var(--fs-body); white-space: nowrap; }
+.ov-main-proj { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--faint);
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-main-actions { margin-left: auto; }
 .ov-main-body { position: relative; flex: 1; min-height: 0; }
 .ov-rail { width: 280px; flex: none; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
-.ov-rail-title { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--faint); padding: 2px; }
+.ov-rail-title { font-size: var(--fs-micro); letter-spacing: 1px; text-transform: uppercase; color: var(--faint); padding: 2px; }
 .ov-rail-item { text-align: left; background: var(--bg-2); border: 1px solid var(--border-soft); border-radius: var(--radius, 8px);
     padding: 9px 10px; cursor: pointer; color: var(--text); }
 .ov-rail-item:hover { border-color: var(--border); color: var(--text); }
@@ -2543,8 +2550,8 @@ button .ic,
    name gives way instead. Needed once the close button started reserving width
    at the end of the row — the longest project name pushed "claude 2" onto two
    lines. */
-.ov-ri-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.ov-ri-proj { font-family: var(--font-mono); font-size: 10px; color: var(--faint); margin-left: auto;
+.ov-ri-name { font-size: var(--fs-body); font-weight: 600; white-space: nowrap; }
+.ov-ri-proj { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--faint); margin-left: auto;
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Close, revealed on hover or keyboard focus. Reuses .tab-close (faint → danger)
    so it reads as the same control as a tab's ×, and inherits every style's
@@ -2580,7 +2587,7 @@ button .ic,
    attention still outranks waiting on this line by the `!` beside it and by the
    words themselves. */
 .ov-flag {
-    font-size: 9.5px;
+    font-size: var(--fs-micro);
     font-weight: 600;
     letter-spacing: 0.3px;
     color: var(--text);
@@ -2597,14 +2604,14 @@ button .ic,
    re-tinted one of them is how the accent came to be spent twice on this line
    in the first place. It stays in the DOM because it is the hook a style layer
    would need, and the one a driven check can read back. */
-.ov-ri-peek { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); margin-top: 5px;
+.ov-ri-peek { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--muted); margin-top: 5px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Inline Approve / Deny for a detected permission prompt — answer an agent from
    the Overview without opening its terminal. */
 .ov-approve { margin-top: 7px; }
 .ov-approve-q {
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     color: var(--text);
     margin-bottom: 5px;
     white-space: nowrap;
@@ -2615,7 +2622,7 @@ button .ic,
 .ov-approve-yes,
 .ov-approve-no {
     flex: 1;
-    font-size: 11px;
+    font-size: var(--fs-label);
     padding: 4px 8px;
     border-radius: 6px;
     border: 1px solid var(--border);
@@ -2672,7 +2679,7 @@ button .ic,
 .ov-grid-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 12px; }
 .ov-group { margin-bottom: 16px; }
 .ov-group.collapsed .ov-grid { display: none; }
-.ov-group-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 9px; font-size: 10px;
+.ov-group-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 6px 9px; font-size: var(--fs-micro);
     letter-spacing: 1px; text-transform: uppercase; color: var(--faint); cursor: pointer; user-select: none;
     border: 1px solid transparent; border-radius: var(--radius, 7px); }
 .ov-group-head:hover { color: var(--muted); background: var(--bg-hover); }
@@ -2690,18 +2697,18 @@ button .ic,
    rather than reordering the canonical rule - the same reason
    `.tab-dot.claude:not(...)` up at line ~1687 is scoped instead of moved. */
 .ov-grp-mini .tab-dot.status-not-running { height: 2px; }
-.ov-grp-expand { margin-left: auto; font-size: 9px; letter-spacing: 0.4px; text-transform: none; color: var(--faint); opacity: 0; transition: opacity var(--dur-fast, 0.12s) var(--ease, ease); }
+.ov-grp-expand { margin-left: auto; font-size: var(--fs-micro); letter-spacing: 0.4px; text-transform: none; color: var(--faint); opacity: 0; transition: opacity var(--dur-fast, 0.12s) var(--ease, ease); }
 .ov-group-head:hover .ov-grp-expand { opacity: 1; }
 .ov-group.collapsed .ov-grp-expand { opacity: 0.7; }
-.ov-grp-tag { font-size: 9px; letter-spacing: 0.4px; color: var(--accent-soft); border: 1px solid var(--border);
+.ov-grp-tag { font-size: var(--fs-micro); letter-spacing: 0.4px; color: var(--accent-soft); border: 1px solid var(--border);
     border-radius: 4px; padding: 0 5px; text-transform: none; }
 .ov-grp-count { color: var(--faint); text-transform: none; letter-spacing: 0; }
 .ov-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); }
 .ov-card { display: flex; flex-direction: column; height: 280px; background: var(--bg-3);
     border: 1px solid var(--border-soft); border-radius: var(--radius-lg, 12px); overflow: hidden; }
 .ov-card-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--border-soft); }
-.ov-card-name { font-size: 12px; font-weight: 600; white-space: nowrap; }
-.ov-card-proj { font-family: var(--font-mono); font-size: 10px; color: var(--faint);
+.ov-card-name { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.ov-card-proj { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--faint);
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-card-actions { margin-left: auto; display: flex; gap: 2px; }
 .ov-card-body { position: relative; flex: 1; min-height: 0; }
@@ -2785,7 +2792,7 @@ button .ic,
 }
 .resume-sub {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     line-height: 1.5;
 }
 .resume-actions {
@@ -2795,7 +2802,7 @@ button .ic,
 }
 .resume-cmd {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--faint);
     word-break: break-all;
 }
@@ -2830,7 +2837,7 @@ button .ic,
     border-color: var(--accent);
 }
 .resume-candidate-when {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--faint);
 }
 /* "May be open in another terminal" - an inference, so it wears the
@@ -2839,7 +2846,7 @@ button .ic,
    knows. */
 .resume-candidate-busy {
     align-self: flex-start;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     border-bottom: 1px dashed var(--muted);
 }
@@ -2868,7 +2875,7 @@ button .ic,
     margin-top: 4px;
 }
 .resume-candidate-prompt {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
     /* One line, clipped: a transcript excerpt is a label here, not content. */
     min-width: 0;
@@ -3001,7 +3008,7 @@ button .ic,
     resize: vertical;
     background: var(--bg-3);
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--fs-body);
     line-height: 1.5;
     padding: 10px 12px;
 }
@@ -3027,7 +3034,7 @@ button .ic,
 .mention-item {
     padding: 7px 11px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     cursor: pointer;
     white-space: nowrap;
@@ -3069,7 +3076,7 @@ button .ic,
     color: var(--muted);
     border-radius: var(--radius, 7px);
     padding: 2px 10px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     cursor: pointer;
 }
 .composer-preset:hover {
@@ -3102,7 +3109,7 @@ button .ic,
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: var(--fs-body);
 }
 .composer-target input {
     accent-color: var(--accent);
@@ -3155,10 +3162,10 @@ button .ic,
 }
 .composer-launcher .cl-draft {
     color: var(--accent-soft);
-    font-size: 11px;
+    font-size: var(--fs-label);
 }
 .composer-launcher .cl-kbd {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     color: var(--faint);
     border: 1px solid var(--border-soft);
     border-radius: 5px;
@@ -3170,7 +3177,7 @@ button .ic,
     height: 110px;
     resize: vertical;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     line-height: 1.5;
 }
 
@@ -3208,7 +3215,7 @@ button .ic,
 .kv-key,
 .kv-val {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .kv-del {
     flex: none;
@@ -3262,7 +3269,7 @@ button .ic,
     border-radius: 5px;
     cursor: pointer;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .tree-row:hover {
     background: var(--bg-2);
@@ -3321,7 +3328,7 @@ button .ic,
     border: 1px solid var(--border);
     border-radius: var(--radius, 6px);
     padding: 3px 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     cursor: pointer;
 }
 .editor-snippet:hover {
@@ -3353,7 +3360,7 @@ button .ic,
     align-items: center;
     gap: 4px;
     color: var(--accent);
-    font-size: 10px;
+    font-size: var(--fs-micro);
 }
 .editor-host {
     flex: 1;
@@ -3402,7 +3409,7 @@ button .ic,
     padding: 0 6px;
 }
 .md-stats {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--faint);
     white-space: nowrap;
 }
@@ -3414,7 +3421,7 @@ button .ic,
 }
 .md-modes span {
     padding: 4px 10px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     cursor: pointer;
 }
@@ -3646,7 +3653,7 @@ button .ic,
 }
 .form-grid label {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     text-align: right;
 }
 
@@ -3700,7 +3707,7 @@ button .ic,
     background: transparent;
     width: 100%;
     text-align: left;
-    font-size: 13px;
+    font-size: var(--fs-body);
 }
 .settings-nav-item:hover {
     background: var(--bg-2);
@@ -3732,7 +3739,7 @@ button .ic,
 }
 .settings-section h3 {
     margin: 0 0 18px;
-    font-size: 15px;
+    font-size: var(--fs-title);
     font-weight: 600;
 }
 /* A second heading inside one section (About's Diagnostics block) needs the gap
@@ -3749,7 +3756,7 @@ button .ic,
 }
 .setting-row > label {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .setting-row .checkbox {
     width: 16px;
@@ -3759,7 +3766,7 @@ button .ic,
 }
 .settings-hint {
     color: var(--faint);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     line-height: 1.6;
     margin-top: 18px;
     max-width: 440px;
@@ -3807,7 +3814,7 @@ button .ic,
     border-radius: 50%;
 }
 .theme-name {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
 }
 .theme-card.on .theme-name {
@@ -3841,14 +3848,14 @@ button .ic,
 }
 .shortcuts-table {
     border-collapse: collapse;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 /* Group heading in Settings -> Shortcuts (Global / Terminal / Editor /
    Database). Quieter than the section's h3 so the groups read as divisions of
    one list rather than four sections; the first one sits flush under h3. */
 .settings-section h4 {
     margin: var(--sp-xl) 0 8px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -3863,7 +3870,7 @@ button .ic,
 }
 .token {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     background: var(--bg-3);
     border: 1px solid var(--border-soft);
     border-radius: 6px;
@@ -3884,7 +3891,7 @@ button .ic,
     border-radius: 8px;
 }
 .remote-status {
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     margin-bottom: 12px;
 }
@@ -3942,14 +3949,14 @@ button .ic,
     background: var(--seg-tint);
 }
 .bind-option-title {
-    font-size: 13px;
+    font-size: var(--fs-body);
     color: var(--text);
 }
 .bind-option.on .bind-option-title {
     font-weight: 600;
 }
 .bind-option-desc {
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     margin-top: 3px;
     line-height: 1.5;
@@ -3981,7 +3988,7 @@ button .ic,
     border: none;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 4px 14px;
     cursor: pointer;
 }
@@ -4016,7 +4023,7 @@ button .ic,
     background: transparent;
     border: none;
     color: var(--text);
-    font-size: 12.5px;
+    font-size: var(--fs-body);
     padding: 2px 4px;
     cursor: pointer;
     border-radius: 5px;
@@ -4030,7 +4037,7 @@ button .ic,
 }
 .device-name-input {
     flex: 1;
-    font-size: 12.5px;
+    font-size: var(--fs-body);
     padding: 3px 6px;
     min-width: 0;
 }
@@ -4048,7 +4055,7 @@ button .ic,
     padding: 2px 7px;
     font-family: var(--font-mono);
     color: var(--text);
-    font-size: 11px;
+    font-size: var(--fs-label);
 }
 
 /* ---------- Browser panel ---------- */
@@ -4086,7 +4093,7 @@ button .ic,
     transform: translateX(-50%);
     background: var(--accent);
     color: var(--on-accent);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 6px 12px;
     border-radius: 8px;
     box-shadow: var(--elev-1);
@@ -4109,7 +4116,7 @@ button .ic,
 }
 .comment-sel {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--accent-soft);
     white-space: nowrap;
     max-width: 40%;
@@ -4118,7 +4125,7 @@ button .ic,
 }
 .comment-note {
     flex: 1;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4152,7 +4159,7 @@ button .ic,
     border: 1px solid var(--border-soft);
     border-radius: 8px;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--danger-ink);
     white-space: pre-wrap;
     word-break: break-word;
@@ -4312,7 +4319,7 @@ button .ic,
     border: none;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 2px 6px;
 }
 .btn-min:hover {
@@ -4330,7 +4337,7 @@ button .ic,
     padding: 8px 10px;
     border-radius: 7px;
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
 }
 .activity-row:hover {
@@ -4356,7 +4363,7 @@ button .ic,
 }
 .activity-time {
     color: var(--faint);
-    font-size: 11px;
+    font-size: var(--fs-label);
 }
 .activity-row.k-record .activity-icon {
     color: var(--danger-ink);
@@ -4407,7 +4414,7 @@ button .ic,
     align-items: center;
     gap: 8px;
     font-weight: 600;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .pipeline-step-count {
     color: var(--faint);
@@ -4415,7 +4422,7 @@ button .ic,
 }
 .pipeline-status {
     margin-left: auto;
-    font-size: 10px;
+    font-size: var(--fs-micro);
     text-transform: uppercase;
     letter-spacing: 0.5px;
     color: var(--muted);
@@ -4431,7 +4438,7 @@ button .ic,
     color: var(--danger-ink);
 }
 .pipeline-step {
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     margin: 3px 0 6px;
     overflow: hidden;
@@ -4492,7 +4499,7 @@ button .ic,
     border-radius: 50%;
     background: var(--bg-2);
     color: var(--muted);
-    font-size: 10px;
+    font-size: var(--fs-micro);
 }
 .pipe-step-title {
     flex: 1;
@@ -4506,7 +4513,7 @@ button .ic,
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     white-space: nowrap;
 }
@@ -4519,7 +4526,7 @@ button .ic,
     width: 100%;
     min-height: 52px;
     resize: vertical;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .pipe-gate {
     display: flex;
@@ -4529,7 +4536,7 @@ button .ic,
     flex-wrap: wrap;
 }
 .pipe-gate-label {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 0.5px;
     text-transform: uppercase;
     color: var(--faint);
@@ -4537,13 +4544,13 @@ button .ic,
 .pipe-gate-pattern {
     flex: 1;
     min-width: 120px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .pipe-gate-retries {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     white-space: nowrap;
 }
@@ -4565,20 +4572,20 @@ button .ic,
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     white-space: nowrap;
 }
 .pipe-adv-delay {
     width: 52px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .pipe-routing {
     margin-top: 4px;
 }
 .pipe-loop-chip {
     flex: none;
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 0.3px;
     color: var(--accent);
     border: 1px solid var(--accent);
@@ -4601,7 +4608,7 @@ button .ic,
     display: flex;
     align-items: center;
     gap: 7px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     padding: 2px 0;
 }
@@ -4668,7 +4675,7 @@ button .ic,
 .trigger-glob {
     flex: 1;
     min-width: 90px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .trigger-arrow {
     color: var(--faint);
@@ -4681,7 +4688,7 @@ button .ic,
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
     white-space: nowrap;
 }
@@ -4703,13 +4710,13 @@ button .ic,
     flex-wrap: wrap;
 }
 .wt-branch { flex: 1; min-width: 160px; }
-.wt-err { color: var(--danger-ink); font-size: 12px; margin: 0 0 10px; }
+.wt-err { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0 0 10px; }
 /* The two states the list is NOT. A project with only its main tree and a
    project whose worktrees could not be read both used to render as an empty
    list, which is unknown drawn as zero. Both are sentences now, in --muted (the
    text floor: 6.98 Slate / 5.49 Sumi / 4.46 Washi on --bg-2), and neither
    borrows the list's row shape - they are not rows. */
-.wt-only-main { font-size: 12px; margin: 0; }
+.wt-only-main { font-size: var(--fs-sm); margin: 0; }
 .wt-unknown {
     display: flex;
     align-items: baseline;
@@ -4718,7 +4725,7 @@ button .ic,
 }
 .wt-unknown p {
     margin: 0;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .wt-list { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; }
 .wt-row {
@@ -4732,7 +4739,7 @@ button .ic,
 }
 .wt-icon { color: var(--accent); flex: none; }
 .wt-info { flex: 1; min-width: 0; }
-.wt-name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.wt-name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: var(--fs-body); }
 /* `main` beside the ★ is a CLASSIFICATION of the row, so it takes the badge
    tiers' bare-uppercase micro-label — --faint, letter-spaced, no fill.
    It was --on-accent ink on a --moss fill, which only worked because
@@ -4745,7 +4752,7 @@ button .ic,
    stated a fact. The ★ beside it already carries "this is the main worktree";
    the word is what makes the glyph legible without a legend. */
 .wt-tag {
-    font-size: 9.5px;
+    font-size: var(--fs-micro);
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--faint);
@@ -4754,7 +4761,7 @@ button .ic,
 }
 .wt-path {
     font-family: var(--mono, monospace);
-    font-size: 10.5px;
+    font-size: var(--fs-label);
     color: var(--faint);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4794,7 +4801,7 @@ button .ic,
     padding: 6px 8px;
     border-radius: 6px;
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
 }
 .ch-file:hover { background: var(--bg-3); }
@@ -4804,14 +4811,14 @@ button .ic,
     width: 22px;
     text-align: center;
     font-family: var(--mono, monospace);
-    font-size: 10px;
+    font-size: var(--fs-micro);
     font-weight: 700;
     color: var(--accent);
 }
 .ch-stat.s-untracked { color: var(--moss); }
 .ch-stat.s-deleted { color: var(--danger-ink); }
 .ch-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-staged { color: var(--ok-ink); font-size: 9px; flex: none; }
+.ch-staged { color: var(--ok-ink); font-size: var(--fs-micro); flex: none; }
 .ch-diff { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .ch-diff-bar {
     display: flex;
@@ -4819,12 +4826,12 @@ button .ic,
     gap: 6px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--border-soft);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .ch-diff-bar .spacer { flex: 1; }
 .ch-diff-name {
     font-family: var(--mono, monospace);
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4835,7 +4842,7 @@ button .ic,
     overflow: auto;
     padding: 8px 0;
     font-family: var(--mono, monospace);
-    font-size: 11.5px;
+    font-size: var(--fs-sm);
     line-height: 1.5;
 }
 .d-line { padding: 0 12px; white-space: pre; }
@@ -4844,7 +4851,7 @@ button .ic,
 .d-hunk { color: var(--accent-soft); background: var(--bg-3); }
 .d-meta { color: var(--faint); }
 .d-ctx { color: var(--muted); }
-.diff-empty { padding: 24px; color: var(--faint); font-size: 13px; }
+.diff-empty { padding: 24px; color: var(--faint); font-size: var(--fs-body); }
 .ch-commit {
     display: flex;
     align-items: center;
@@ -4853,7 +4860,7 @@ button .ic,
     border-top: 1px solid var(--border-soft);
 }
 .ch-commit input { flex: 1; }
-.ch-note { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.ch-note { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
 .ch-ai {
     display: flex;
     align-items: center;
@@ -4862,7 +4869,7 @@ button .ic,
     border-top: 1px solid var(--border-soft);
 }
 .ch-ai-label {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--accent);
@@ -4872,7 +4879,7 @@ button .ic,
 /* ---------- PR composer ---------- */
 .pr-modal { width: 540px; max-width: 94vw; }
 .pr-body { display: flex; flex-direction: column; gap: 10px; }
-.pr-route { display: flex; align-items: center; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.pr-route { display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); flex-wrap: wrap; }
 .pr-branch {
     font-family: var(--mono, monospace);
     color: var(--accent);
@@ -4882,12 +4889,12 @@ button .ic,
     padding: 3px 8px;
 }
 .pr-arrow { color: var(--faint); }
-.pr-target { width: 130px; font-family: var(--mono, monospace); font-size: 12px; }
-.pr-host { margin-left: auto; color: var(--muted); font-size: 11.5px; }
+.pr-target { width: 130px; font-family: var(--mono, monospace); font-size: var(--fs-sm); }
+.pr-host { margin-left: auto; color: var(--muted); font-size: var(--fs-sm); }
 .pr-title { width: 100%; }
-.pr-desc { width: 100%; min-height: 120px; resize: vertical; font-size: 12.5px; line-height: 1.5; }
+.pr-desc { width: 100%; min-height: 120px; resize: vertical; font-size: var(--fs-body); line-height: 1.5; }
 .pr-actions { display: flex; align-items: center; gap: 10px; }
-.pr-msg { font-size: 12px; color: var(--accent-soft); }
+.pr-msg { font-size: var(--fs-sm); color: var(--accent-soft); }
 
 /* ---------- Work drawer ---------- */
 
@@ -4908,8 +4915,8 @@ button .ic,
 }
 .style-card:hover { border-color: var(--accent-soft); }
 .style-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.style-name { font-weight: 600; font-size: 13px; }
-.style-desc { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.style-name { font-weight: 600; font-size: var(--fs-body); }
+.style-desc { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; }
 
 /* ============================================================
    DESIGN STYLE: Modern Pro — contemporary product UI. Clean 8px
@@ -4970,7 +4977,7 @@ button .ic,
 /* ---------- shortcuts cheat-sheet + kbd ---------- */
 kbd {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--fs-label);
     background: var(--bg-3);
     border: 1px solid var(--border);
     border-bottom-width: 2px;
@@ -5022,7 +5029,7 @@ kbd {
     padding: 4px 0;
 }
 .shortcut-desc {
-    font-size: 13px;
+    font-size: var(--fs-body);
 }
 .shortcuts-foot {
     margin: 16px 0 0;
@@ -5040,11 +5047,11 @@ kbd {
 }
 .confirm-title {
     font-weight: 600;
-    font-size: 15px;
+    font-size: var(--fs-title);
     margin-bottom: 8px;
 }
 .confirm-message {
-    font-size: 13px;
+    font-size: var(--fs-body);
     color: var(--text);
     line-height: 1.5;
     /* Messages may list items one per line (e.g. files a removal would lose). */
@@ -5102,7 +5109,7 @@ kbd {
 }
 .toast-text {
     flex: 1;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
 }
 .toast-close {
@@ -5333,7 +5340,7 @@ kbd {
     padding: 2px 12px 10px;
 }
 .task-chip {
-    font-size: 11px;
+    font-size: var(--fs-label);
     padding: 4px 9px;
     color: var(--muted);
     border-radius: 6px;
@@ -5412,7 +5419,7 @@ kbd {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: var(--fs-body);
 }
 .usage-tok-cost {
     min-width: 56px;
@@ -5441,7 +5448,7 @@ kbd {
 }
 .usage-card-label {
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--fs-label);
     margin-top: 4px;
 }
 .usage-section-title {
@@ -5467,7 +5474,7 @@ kbd {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .usage-bar-track {
     height: 8px;
@@ -5484,7 +5491,7 @@ kbd {
 }
 .usage-bar-count {
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     white-space: nowrap;
 }
 .usage-live {
@@ -5509,7 +5516,7 @@ kbd {
     box-shadow: inset 2px 0 0 var(--accent);
 }
 .usage-live-agent {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     font-weight: 700;
     letter-spacing: 0.04em;
     color: var(--muted);
@@ -5585,7 +5592,7 @@ kbd {
 }
 .usage-run-kind {
     flex: none;
-    font-size: 10px;
+    font-size: var(--fs-micro);
     font-weight: 700;
     letter-spacing: var(--ls-label);
     text-transform: uppercase;
@@ -5597,7 +5604,7 @@ kbd {
    meaning on its own — color only reinforces it, never replaces it. */
 .usage-run-outcome {
     flex: none;
-    font-size: 10px;
+    font-size: var(--fs-micro);
     font-weight: 700;
     letter-spacing: var(--ls-label);
     text-transform: uppercase;
@@ -5697,8 +5704,9 @@ kbd {
 .agent-menu { animation: dd-menu-in 0.13s var(--ease-out); transform-origin: top; }
 
 /* Press feedback — transform only, so it never clobbers a component's own
-   transition. A refined, subtle press reads as responsive across every button. */
-button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
+   transition. --press-scale is the one press for every button; the old
+   scale(0.997) moved a 30px button by a tenth of a pixel, which nobody sees. */
+button:not(:disabled):active { transform: scale(var(--press-scale)); }
 .task-chip:not(:disabled):active { transform: scale(0.96); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5766,7 +5774,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     background: transparent;
     border: none;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--fs-label);
     letter-spacing: 0.06em;
     text-transform: uppercase;
     cursor: pointer;
@@ -5832,7 +5840,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 /* The name is the part that ellipsizes; neither the badge nor the status dot
    nor the `!` may shrink to make room for it. */
@@ -5880,7 +5888,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     border-radius: var(--radius, 7px);
     color: var(--faint);
     cursor: pointer;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     padding: 3px 10px;
 }
 .deck-empty:hover {
@@ -5895,7 +5903,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     height: 30px;
     padding: 0 10px;
     border-top: 1px solid var(--border-soft);
-    font-size: 11px;
+    font-size: var(--fs-label);
     color: var(--muted);
 }
 .deck-views {
@@ -5950,7 +5958,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
    on the one view whose identity the user already knew and left the other three
    as unnamed glyphs; the active state is the underline above, on its own. */
 .deck-view-name {
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 /* The wants-you control: the one number on this bar that changes what you do
    next, and until D1 it was a 12px glyph in the bottom-right corner beside the
@@ -6125,7 +6133,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     border: none;
     color: var(--text);
     font-weight: 600;
-    font-size: 13px;
+    font-size: var(--fs-body);
     cursor: pointer;
     max-width: 40vw;
     min-width: 0;
@@ -6225,7 +6233,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--muted);
 }
 .board-wt input {
@@ -6249,7 +6257,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     gap: 6px;
 }
 .board-card-title {
-    font-size: 13px;
+    font-size: var(--fs-body);
     white-space: pre-wrap;
     word-break: break-word;
 }
@@ -6263,7 +6271,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
    down a column of cards. Deliberately not a filled badge: filled means urgency. */
 .board-card-cost {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: var(--fs-micro);
     font-variant-numeric: tabular-nums;
     color: var(--faint);
     cursor: default;
@@ -6274,7 +6282,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     color: var(--muted);
     border-radius: var(--radius, 6px);
     padding: 1px 8px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     cursor: pointer;
 }
 .board-btn:hover {
@@ -6336,7 +6344,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
 }
 .mcp-cat-name {
     font-family: var(--mono, monospace);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
     min-width: 150px;
 }
@@ -6353,7 +6361,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     color: var(--muted);
     border-radius: var(--radius, 6px);
     padding: 1px 12px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     cursor: pointer;
 }
 .mcp-cat-add:hover:not(:disabled) {
@@ -6396,7 +6404,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
 }
 .context-name {
     font-family: var(--mono, monospace);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     color: var(--text);
 }
 .context-agent {
@@ -6412,7 +6420,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     color: var(--muted);
     border-radius: var(--radius, 6px);
     padding: 1px 12px;
-    font-size: 12px;
+    font-size: var(--fs-sm);
     cursor: pointer;
 }
 .context-action:hover {
@@ -6435,22 +6443,22 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
 .project-chip-sm {
     width: 18px;
     height: 18px;
-    font-size: 9px;
+    font-size: var(--fs-micro);
     border-radius: var(--radius, 6px);
 }
 .project-chip-md {
     width: 26px;
     height: 26px;
-    font-size: 11px;
+    font-size: var(--fs-label);
 }
 .project-chip.is-emoji {
     font-weight: 400;
 }
 .project-chip-sm.is-emoji {
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .project-chip-md.is-emoji {
-    font-size: 15px;
+    font-size: var(--fs-title);
 }
 
 /* ---------- Project appearance modal ---------- */
@@ -6480,7 +6488,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
 .identity-row > span {
     width: 48px;
     color: var(--faint);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .identity-emoji-input {
     flex: 1;
@@ -6579,7 +6587,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
 }
 .extend-cat-repo,
 .extend-cat-name {
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 .extend-cat-repo {
     color: var(--faint);
@@ -6594,7 +6602,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     flex: 1;
     min-width: 0;
     padding: 7px 10px;
-    font-size: 13px;
+    font-size: var(--fs-body);
 }
 .extend-url .extend-add {
     flex: none;
@@ -6643,7 +6651,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     background: var(--bg-3);
     padding: 8px;
     border-radius: var(--radius, 6px);
-    font-size: 11px;
+    font-size: var(--fs-label);
     white-space: pre-wrap;
 }
 .extend-installed {
@@ -6662,7 +6670,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     flex: 1;
 }
 .extend-badge {
-    font-size: 10px;
+    font-size: var(--fs-micro);
     padding: 1px 6px;
     border-radius: 999px;
     border: 1px solid var(--border);
@@ -6675,7 +6683,7 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
 }
 .extend-error {
     color: var(--danger-ink);
-    font-size: 12px;
+    font-size: var(--fs-sm);
 }
 
 /* ============================================================
