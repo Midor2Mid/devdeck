@@ -70,12 +70,15 @@ const SUMI_VARS = {
     "--border-soft": "#28241f",
     "--text": "#e4ddcf",
     "--muted": "#9d9486",
-    "--faint": "#888173",
+    // Was #888173: 4.25:1 on --bg-2. Now 4.6:1, still a step below --muted (5.49).
+    "--faint": "#8d877a",
     "--accent": "#b8895c",
     "--moss": "#8c9a68",
     "--clay": "#c4855d",
     "--ok": "#8c9a68",
     "--danger": "#b66b5f",
+    // The fill reads 4.25:1 as text on --bg-2; the text ink holds 4.6:1.
+    "--danger-ink": "#bb766b",
     "--on-danger": "#14110d",
     "--elev-1": "0 1px 2px rgba(0,0,0,.24), 0 1px 1px rgba(0,0,0,.16)",
     "--elev-2": "0 4px 12px -2px rgba(0,0,0,.30), 0 2px 4px rgba(0,0,0,.20)",
@@ -106,6 +109,11 @@ const WASHI_VARS = {
     "--clay": "#b06a44",
     "--ok": "#7f8c54",
     "--danger": "#b0563f",
+    // Text inks: the fills above read 2.90 (ok), 3.36 (clay) and 3.94 (danger)
+    // as text on --bg-2. These hold 4.6:1 there and 5.0:1 on --bg.
+    "--ok-ink": "#606a3f",
+    "--clay-ink": "#915738",
+    "--danger-ink": "#9f4d39",
     "--on-danger": "#f6f6f4",
     "--elev-1": "0 1px 2px rgba(60,50,35,.10), 0 1px 1px rgba(60,50,35,.06)",
     "--elev-2": "0 4px 12px -2px rgba(60,50,35,.14), 0 2px 4px rgba(60,50,35,.10)",
@@ -122,7 +130,8 @@ const SLATE_VARS = {
     "--border-soft": "#1d212a",
     "--text": "#e7eaf1",
     "--muted": "#99a1b2",
-    "--faint": "#737b8b",
+    // Was #737b8b: 4.25:1 on --bg-2. Now 4.6:1, still well below --muted (6.98).
+    "--faint": "#7a8190",
     "--accent": "#eba65c",
     "--moss": "#5fce8f",
     // A desaturated clay for agent badges, distinct from the amber accent so

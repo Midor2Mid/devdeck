@@ -29,6 +29,12 @@
     --clay: #c4855d; /* claude */
     --ok: #8c9a68;
     --danger: #b66b5f;
+    /* Text inks for the status hues. A hue tuned as a FILL can fall short as
+       text on a light ground (Washi --ok was 2.90:1 on --bg-2), so text uses
+       these; a theme overrides them only where its fill fails 4.5:1. */
+    --ok-ink: var(--ok);
+    --clay-ink: var(--clay);
+    --danger-ink: var(--danger);
     /* Ensō silhouette used as a faint watermark behind empty states. */
     --enso-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2024%2024'><circle cx='12' cy='12' r='9' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-dasharray='48%2060' transform='rotate(120%2012%2012)'/></svg>");
     /* Bundled premium type (Fontsource, offline). Terminal font stays user-set. */
@@ -739,7 +745,7 @@ button .ic,
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 .mtile-chip.tone-warn {
-    color: var(--clay);
+    color: var(--clay-ink);
     border-color: color-mix(in srgb, var(--clay) 45%, var(--border));
     border-style: dashed;
 }
@@ -885,7 +891,7 @@ button .ic,
     gap: 2px;
 }
 .mission-own-warn {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .mission-own-row {
     display: flex;
@@ -1891,7 +1897,7 @@ button .ic,
     border-radius: 3px;
 }
 .tab-close:hover {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .tab-rename {
     width: 90px;
@@ -2085,7 +2091,7 @@ button .ic,
     color: var(--muted);
 }
 .launch-opts-warn {
-    color: var(--danger);
+    color: var(--danger-ink);
     border-left: 2px solid var(--danger);
     padding-left: 8px;
 }
@@ -2165,7 +2171,7 @@ button .ic,
     padding-left: 9px;
 }
 .err-text {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .ok-text {
     color: var(--accent);
@@ -2181,7 +2187,7 @@ button .ic,
 .agent-badge {
     font-size: 9px;
     letter-spacing: 1px;
-    color: var(--clay);
+    color: var(--clay-ink);
     border: 1px solid var(--border);
     border-radius: 5px;
     padding: 1px 5px;
@@ -2231,7 +2237,7 @@ button .ic,
     padding: 2px;
 }
 .row-remove:hover {
-    color: var(--danger);
+    color: var(--danger-ink);
     background: transparent;
 }
 /* Agent routing rules: an ordered list (enable · kind · pattern · agent ·
@@ -2365,7 +2371,7 @@ button .ic,
 }
 .cmd-edit-grid .warn-field {
     border-color: var(--danger);
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .cmd-add-row {
     display: flex;
@@ -2645,7 +2651,7 @@ button .ic,
     color: var(--on-accent);
 }
 .ov-approve-no {
-    color: var(--danger);
+    color: var(--danger-ink);
     border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
 .ov-approve-no:hover {
@@ -3213,7 +3219,7 @@ button .ic,
     border: 1px solid transparent;
 }
 .kv-del:hover:not(:disabled) {
-    color: var(--danger);
+    color: var(--danger-ink);
     border-color: var(--border-soft);
 }
 .kv-del:disabled {
@@ -3228,7 +3234,7 @@ button .ic,
    error line (EditorPanel.tsx) and is its only remaining user. */
 .resp-error {
     padding: 14px;
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .editor-panel {
     height: 100%;
@@ -3299,12 +3305,12 @@ button .ic,
     flex: none;
     align-self: center;
     margin-bottom: 2px;
-    color: var(--clay);
+    color: var(--clay-ink);
     border-color: transparent;
 }
 .send-claude:hover:not(:disabled) {
     border-color: var(--clay);
-    color: var(--clay);
+    color: var(--clay-ink);
 }
 .editor-snippet {
     flex: none;
@@ -3721,7 +3727,7 @@ button .ic,
     padding: 0 4px;
 }
 .settings-close:hover {
-    color: var(--danger);
+    color: var(--danger-ink);
     background: transparent;
 }
 .settings-section h3 {
@@ -4147,7 +4153,7 @@ button .ic,
     border-radius: 8px;
     font-family: var(--font-mono);
     font-size: 12px;
-    color: var(--danger);
+    color: var(--danger-ink);
     white-space: pre-wrap;
     word-break: break-word;
 }
@@ -4353,7 +4359,7 @@ button .ic,
     font-size: 11px;
 }
 .activity-row.k-record .activity-icon {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 
 /* ---------- Pipeline runner bar ---------- */
@@ -4418,11 +4424,11 @@ button .ic,
     color: var(--accent);
 }
 .pipeline-status.s-done {
-    color: var(--ok);
+    color: var(--ok-ink);
 }
 .pipeline-status.s-stopped,
 .pipeline-status.s-error {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .pipeline-step {
     font-size: 11px;
@@ -4611,13 +4617,13 @@ button .ic,
     color: var(--accent);
 }
 .pipeline-step-row.st-done .pipeline-step-icon {
-    color: var(--ok);
+    color: var(--ok-ink);
 }
 .pipeline-step-row.st-failed {
     color: var(--text);
 }
 .pipeline-step-row.st-failed .pipeline-step-icon {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .pipeline-step-row.st-skipped {
     opacity: 0.5;
@@ -4697,7 +4703,7 @@ button .ic,
     flex-wrap: wrap;
 }
 .wt-branch { flex: 1; min-width: 160px; }
-.wt-err { color: var(--danger); font-size: 12px; margin: 0 0 10px; }
+.wt-err { color: var(--danger-ink); font-size: 12px; margin: 0 0 10px; }
 /* The two states the list is NOT. A project with only its main tree and a
    project whose worktrees could not be read both used to render as an empty
    list, which is unknown drawn as zero. Both are sentences now, in --muted (the
@@ -4754,7 +4760,7 @@ button .ic,
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.btn-min.danger:hover { color: var(--danger); }
+.btn-min.danger:hover { color: var(--danger-ink); }
 
 /* ---------- Changes (diff review) modal ---------- */
 /* The one bare `.modal-head` in a modal that sets `padding: 0`, so it supplies
@@ -4803,9 +4809,9 @@ button .ic,
     color: var(--accent);
 }
 .ch-stat.s-untracked { color: var(--moss); }
-.ch-stat.s-deleted { color: var(--danger); }
+.ch-stat.s-deleted { color: var(--danger-ink); }
 .ch-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ch-staged { color: var(--ok); font-size: 9px; flex: none; }
+.ch-staged { color: var(--ok-ink); font-size: 9px; flex: none; }
 .ch-diff { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .ch-diff-bar {
     display: flex;
@@ -5104,7 +5110,7 @@ kbd {
     padding: 0 3px;
 }
 .toast-close:hover {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 @keyframes toast-in {
     from {
@@ -5290,7 +5296,7 @@ kbd {
     outline: none;
 }
 .ctx-item.danger {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .ctx-item.disabled {
     color: var(--faint);
@@ -5598,7 +5604,7 @@ kbd {
     color: var(--muted);
 }
 .usage-run-outcome.failed {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .usage-run-label {
     flex: 1;
@@ -6665,10 +6671,10 @@ button:not(:disabled):active { transform: translateY(0.3px) scale(0.997); }
     color: var(--ok, var(--accent));
 }
 .extend-badge.unverified {
-    color: var(--danger);
+    color: var(--danger-ink);
 }
 .extend-error {
-    color: var(--danger);
+    color: var(--danger-ink);
     font-size: 12px;
 }
 
