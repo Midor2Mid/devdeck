@@ -42,8 +42,11 @@ Full evidence, smaller findings, and the proposed target IA are in the three rep
 Done and merged into `main`: items 1–7, 9–11 and 14, plus Mission's "checking" state (IA M8) and
 destructive confirmations that focus Cancel and ignore a bare Enter (found while verifying item 1).
 
-Open. Each is a design decision, not a bug fix:
-- **8:** fold Overview into Mission, with a Tabs | Grid toggle on Terminal.
-- **12:** type scale floor (`--fs-micro`), migrating the font-size literals, and a `--press-scale` token.
-- **13:** one Project settings modal opened from the topbar chip's ▾ (the ▾ currently opens the palette).
-- Washi `--clay`/`--ok` used as text still fall below 4.5:1. They need text-ink variants rather than darker fills.
+Done in a second pass (also merged):
+- **8:** Overview became Mission's **Live board** (button on Mission + palette). It renders in Terminal's stage so
+  each pty mounts once. Terminal has a labelled Tabs | Grid toggle.
+- **12:** `--fs-micro` 10px floor, every font size of 15px or less on the scale, and `--press-scale` 0.97.
+- **13:** the topbar caret opens the project menu, which now includes MCP servers. Git identity still lives in the status bar.
+- Text inks `--ok-ink`/`--clay-ink`/`--danger-ink`. A test enforces 4.5:1 on `--bg-2` for every theme.
+
+Still open: the Tabs | Grid toggle shifts width by a few pixels when its label turns bold (design review, minor).
