@@ -17,7 +17,12 @@ export function Topbar(): JSX.Element {
     const folder = useFolderStates((s) => (project ? s.states[project.id] : undefined))
     // Tasks has no deck key, so it is not in DECK_VIEWS; without this the crumb
     // rendered a bare "/" and failed the "where am I" check.
-    const viewLabel = DECK_VIEWS.find((v) => v.view === view)?.name ?? (view === "tasks" ? "Tasks" : undefined)
+    const termLayout = useStore((s) => s.termLayout)
+    // The Live board renders in Terminal's stage but belongs to Mission.
+    const viewLabel =
+        view === "terminal" && termLayout === "overview"
+            ? "Mission · Live board"
+            : DECK_VIEWS.find((v) => v.view === view)?.name ?? (view === "tasks" ? "Tasks" : undefined)
 
     /**
      * Why Run is off - and never the wrong reason.

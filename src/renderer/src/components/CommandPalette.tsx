@@ -194,11 +194,8 @@ export function CommandPalette(): JSX.Element {
         cmds.push({
             id: "layout:overview",
             section: "Layout",
-            title: "Overview - all projects, approve or deny without opening a terminal",
-            run: () => {
-                store.setView("terminal")
-                store.setTermLayout("overview")
-            }
+            title: "Live board - every terminal across projects, approve or deny without opening one",
+            run: () => store.openLiveBoard()
         })
 
         for (const t of Object.values(THEMES))

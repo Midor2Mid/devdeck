@@ -77,18 +77,12 @@ export function TerminalView(): JSX.Element {
     const composerDraft = useStore((s) => (s.activeId ? s.composerDrafts[s.activeId] ?? "" : ""))
     const termLayout = useStore((s) => s.termLayout)
     const setTermLayout = useStore((s) => s.setTermLayout)
-    // Layout modes cycle behind one control instead of separate buttons. The
-    // first two are per-project; Overview is the cross-project board.
+    // The two per-project layouts, as a labelled toggle. Overview used to be
+    // the third state of a cycling icon; it is now Mission's Live board.
     const LAYOUTS = [
-        { id: "tabs", icon: "tabs", label: "Tabs" },
-        { id: "grid", icon: "grid", label: "Grid" },
-        { id: "overview", icon: "layers", label: "Overview (all projects)" }
+        { id: "tabs", icon: "tabs", label: "Tabs", tip: "One tab at a time, split as you like" },
+        { id: "grid", icon: "grid", label: "Grid", tip: "Every pane in this project at once" }
     ] as const
-    const layoutIdx = Math.max(
-        0,
-        LAYOUTS.findIndex((l) => l.id === termLayout)
-    )
-    const nextLayout = LAYOUTS[(layoutIdx + 1) % LAYOUTS.length]
     const focusPane = useStore((s) => s.focusPane)
     const agents = useSettings((s) => s.agents)
     const sshProfiles = useSettings((s) => s.sshProfiles)
@@ -633,13 +627,19 @@ export function TerminalView(): JSX.Element {
                         )}
                     </div>
                     <span className="action-sep" />
-                    <button
-                        className="icon-action"
-                        onClick={() => setTermLayout(nextLayout.id)}
-                        data-tip={`Layout: ${LAYOUTS[layoutIdx].label} — click for ${nextLayout.label}`}
-                    >
-                        <Icon name={LAYOUTS[layoutIdx].icon} />
-                    </button>
+                    <div className="ov-seg" role="group" aria-label="Terminal layout">
+                        {LAYOUTS.map((l) => (
+                            <button
+                                key={l.id}
+                                className={termLayout === l.id ? "on" : ""}
+                                aria-pressed={termLayout === l.id}
+                                onClick={() => setTermLayout(l.id)}
+                                data-tip={l.tip}
+                            >
+                                <Icon name={l.icon} size={13} /> {l.label}
+                            </button>
+                        ))}
+                    </div>
                     <span className="action-sep" />
                     <button
                         className="icon-action"

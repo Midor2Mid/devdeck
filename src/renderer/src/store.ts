@@ -210,6 +210,9 @@ const TERM_LAYOUTS: readonly TermLayout[] = ["tabs", "grid", "overview"]
  * `canvas` therefore lands on **grid**, the layout that replaced it, and any
  * other unknown value on the same `tabs` default an absent key gets.
  */
+/** The per-project layout to restore when the Live board closes. */
+let layoutBeforeLiveBoard: TermLayout = "tabs"
+
 const readTermLayout = (raw: unknown): TermLayout => {
     if (typeof raw !== "string") return "tabs"
     if ((TERM_LAYOUTS as readonly string[]).includes(raw)) return raw as TermLayout
@@ -313,6 +316,14 @@ interface AppState extends Persisted {
     flush: () => void
     termLayout: TermLayout
     setTermLayout: (layout: TermLayout) => void
+    /**
+     * The Live board (cross-project terminals; termLayout "overview") is
+     * Mission's live mode, not a third Terminal layout. It still renders in
+     * TerminalView's stage - each pty mounts once - so opening it remembers
+     * the per-project layout and closing it puts that back and returns to Mission.
+     */
+    openLiveBoard: () => void
+    closeLiveBoard: () => void
 
     // Activity feed
     activity: ActivityEvent[]
@@ -2698,6 +2709,16 @@ export const useStore = create<AppState>((set, get) => {
         setTermLayout: (layout) => {
             set({ termLayout: layout })
             persist()
+        },
+        openLiveBoard: () => {
+            const cur = get().termLayout
+            if (cur !== "overview") layoutBeforeLiveBoard = cur
+            get().setView("terminal")
+            get().setTermLayout("overview")
+        },
+        closeLiveBoard: () => {
+            get().setTermLayout(layoutBeforeLiveBoard)
+            get().setView("mission")
         },
         setActivityOpen: (activityOpen) => set({ activityOpen }),
         clearActivity: () => set({ activity: [] }),

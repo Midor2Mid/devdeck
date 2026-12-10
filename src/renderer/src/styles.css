@@ -594,6 +594,15 @@ button .ic,
     align-items: baseline;
     justify-content: space-between;
 }
+/* With the Live board button the head is label · count ... button. */
+.mission-head:has(.mission-liveboard) {
+    justify-content: flex-start;
+    gap: 10px;
+}
+.mission-liveboard {
+    margin-left: auto;
+    align-self: center;
+}
 .mission-empty {
     padding: 10px 2px;
     font-size: 13px;

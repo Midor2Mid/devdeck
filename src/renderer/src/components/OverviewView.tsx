@@ -265,8 +265,15 @@ export function OverviewView(): JSX.Element {
         setCollapsed(next)
     }
 
+    const closeLiveBoard = useStore((s) => s.closeLiveBoard)
+    const backToMission = (
+        <button className="ov-foldall" onClick={closeLiveBoard} data-tip="Back to Mission">
+            ← Mission
+        </button>
+    )
+
     const modeToggle = (
-        <div className="ov-seg" role="group" aria-label="Overview mode">
+        <div className="ov-seg" role="group" aria-label="Live board mode">
             <button
                 className={mode === "focus" ? "on" : ""}
                 onClick={() => setMode("focus")}
@@ -279,7 +286,7 @@ export function OverviewView(): JSX.Element {
                 onClick={() => setMode("grid")}
                 data-tip="Every terminal at once, grouped by project"
             >
-                <Icon name="grid" size={13} /> Grid
+                <Icon name="grid" size={13} /> Cards
             </button>
         </div>
     )
@@ -288,8 +295,11 @@ export function OverviewView(): JSX.Element {
         return (
             <div className="overview">
                 <div className="ov-bar">
-                    <span className="ov-bar-title">Overview · all projects</span>
-                    <div className="ov-bar-right">{modeToggle}</div>
+                    <span className="ov-bar-title">Live board · all projects</span>
+                    <div className="ov-bar-right">
+                        {modeToggle}
+                        {backToMission}
+                    </div>
                 </div>
                 <div className="empty-state">
                     <p>No terminals running across your projects.</p>
@@ -306,7 +316,7 @@ export function OverviewView(): JSX.Element {
         <div className="overview">
             <div className="ov-bar">
                 <span className="ov-bar-title">
-                    Overview · {sessions.length} terminal{sessions.length === 1 ? "" : "s"} ·{" "}
+                    Live board · {sessions.length} terminal{sessions.length === 1 ? "" : "s"} ·{" "}
                     {new Set(sessions.map((s) => s.projectId)).size} projects
                 </span>
                 <div className="ov-bar-right">
@@ -320,6 +330,7 @@ export function OverviewView(): JSX.Element {
                         </button>
                     )}
                     {modeToggle}
+                    {backToMission}
                 </div>
             </div>
 

@@ -54,6 +54,7 @@ export function MissionControl(): JSX.Element {
     const view = useStore((s) => s.view)
     const projects = useStore((s) => s.projects)
     const activeId = useStore((s) => s.activeId)
+    const openLiveBoard = useStore((s) => s.openLiveBoard)
     const newTab = useStore((s) => s.newTab)
     const jumpToTerm = useStore((s) => s.jumpToTerm)
     const setActiveProject = useStore((s) => s.setActiveProject)
@@ -381,6 +382,13 @@ export function MissionControl(): JSX.Element {
                     <span className="muted small">
                         {running} running{attention ? ` · ${attention} need attention` : ""}
                     </span>
+                    <button
+                        className="btn-min mission-liveboard"
+                        onClick={openLiveBoard}
+                        data-tip="Every session's live terminal, across projects - answer prompts without opening a tab"
+                    >
+                        Live board
+                    </button>
                 </div>
                 {totalAgents === 0 ? (
                     <>
