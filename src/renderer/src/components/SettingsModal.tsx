@@ -2028,8 +2028,11 @@ function TunnelPanel({
                 </div>
             )}
             <div className="muted small">
-                Used from outside {usage.connections} time{usage.connections === 1 ? "" : "s"}
-                {usage.lastAt ? `, last ${new Date(usage.lastAt).toLocaleDateString()}` : ""}.
+                {usage.connections === 0
+                    ? "Not used from outside yet."
+                    : `Used from outside ${usage.connections} time${usage.connections === 1 ? "" : "s"}${
+                          usage.lastAt ? `, last on ${new Date(usage.lastAt).toLocaleDateString()}` : ""
+                      }.`}
             </div>
         </div>
     )
@@ -2511,8 +2514,8 @@ function RemoteSection(): JSX.Element {
 
             <p className="settings-hint">
                 ⚠ A remote terminal can run commands on this machine. Keep the token private,
-                prefer Tailscale (never expose the port publicly), and turn this off when not
-                needed.
+                prefer Tailscale or Anywhere over forwarding the port on your router (never
+                expose it publicly yourself), and turn this off when not needed.
             </p>
         </div>
     )

@@ -3901,6 +3901,18 @@ button.swatch:not(:disabled):active {
     color: var(--muted);
     margin-bottom: 12px;
 }
+/* The Anywhere tunnel's state: one message, its actions, then the usage line. */
+.tunnel-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-sm);
+    margin-bottom: var(--sp-md);
+}
+.tunnel-panel .row-inline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-sm);
+}
 .remote-url-block {
     display: flex;
     gap: 16px;
