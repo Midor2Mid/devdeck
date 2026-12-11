@@ -1197,3 +1197,74 @@ describe("phone key bar", () => {
         for (const k of named) expect(KEYS[k]).toBeDefined()
     })
 })
+
+describe("remote server - Anywhere (bind: tunnel)", () => {
+    it("listens on loopback only and marks the device cookie Secure for the https tunnel", async () => {
+        stop()
+        let counted = 0
+        await start(
+            { port: PORT, bind: "tunnel", deviceTtlDays: 30, tls: true },
+            { ...deps, onTunnelConnection: () => counted++ }
+        )
+        await waitForListen()
+        // tls is ignored: the tunnel reaches this server as plain http on loopback.
+        expect(boundAddress()).toBe("127.0.0.1")
+        const res = await fetch(`${base}/?token=${pairingToken()}`)
+        expect(res.status).toBe(200)
+        const setCookie = res.headers.get("set-cookie") ?? ""
+        expect(setCookie).toMatch(/^__Host-devdeck_device=/)
+        expect(setCookie).toMatch(/Secure/)
+
+        // A device connecting over the tunnel is counted for the experiment.
+        const token = decodeURIComponent((setCookie.match(/devdeck_device=([^;]+)/) ?? [])[1] ?? "")
+        const ws = await connectWs({ cookie: `__Host-devdeck_device=${encodeURIComponent(token)}` })
+        ws.close()
+        expect(counted).toBe(1)
+    })
+})
+
+// Security regression (2026-12-11 attack pass). Through the tunnel every
+// request - the owner's phone included - arrives from 127.0.0.1, so the
+// per-address failure throttle becomes ONE bucket shared with every local
+// process and every web page open on the PC (`<img src="http://127.0.0.1:
+// 7420/?token=x">` is charged, cross-origin, no rebinding needed). Charging
+// that bucket must not refuse a credential that is actually valid: device
+// tokens are 256-bit, so the throttle protects nothing by refusing them, and
+// refusing them hands anyone on the PC a permanent off switch for the phone.
+describe("remote server - Anywhere: the shared loopback throttle", () => {
+    // A fresh TCP connection per request (agent: false). fetch's pooled
+    // keep-alive socket can still be answered by the PREVIOUS server after
+    // stop()+start() - see the report on this pass - which would test the
+    // wrong server.
+    const get = async (path: string, cookie?: string): Promise<{ status: number; setCookie: string }> => {
+        const http = await import("http")
+        return new Promise((ok, fail) => {
+            http.get(
+                { host: "127.0.0.1", port: PORT, path, agent: false, headers: cookie ? { Cookie: cookie } : {} },
+                (r) => {
+                    r.resume()
+                    ok({ status: r.statusCode ?? 0, setCookie: String(r.headers["set-cookie"] ?? "") })
+                }
+            ).on("error", fail)
+        })
+    }
+
+    it("bad guesses from another local client do not lock the paired phone out", async () => {
+        stop()
+        await start({ port: PORT, bind: "tunnel", deviceTtlDays: 30, tls: false }, deps)
+        await waitForListen()
+        const enrol = await get(`/?token=${pairingToken()}`)
+        expect(enrol.setCookie).toMatch(/^__Host-devdeck_device=/)
+        const phone = deviceTokenFrom(enrol.setCookie)
+        expect(phone).toBeTruthy()
+
+        // Another process on the PC (or a page in the PC's browser) guesses.
+        for (let i = 0; i < 8; i++) expect((await get(`/?token=not-a-token-${i}`)).status).toBe(401)
+
+        // The phone, over the tunnel, from the same 127.0.0.1.
+        expect((await get("/", `__Host-devdeck_device=${phone}`)).status).toBe(200)
+        const ws = await connectWs({ Cookie: `__Host-devdeck_device=${phone}` })
+        expect(ws.readyState).toBe(WebSocket.OPEN)
+        ws.close()
+    })
+})

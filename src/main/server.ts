@@ -87,6 +87,8 @@ export interface ServerDeps {
      * is how a phone that opens it gets it started.
      */
     requestOpenSession?: (termId: string) => void
+    /** A device connected while serving through the tunnel (bind "tunnel"). Counts the experiment. */
+    onTunnelConnection?: () => void
 }
 
 /** A pty this phone resized to its own screen, and the size to put back afterwards. */
@@ -293,6 +295,12 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
     const bindChoice = chooseBind(config.bind, addrs)
     if (!bindChoice.ok) throw new Error(bindChoice.reason)
     const host = bindChoice.host
+    // Through the tunnel the phone speaks HTTPS to Microsoft's edge, and the
+    // tunnel reaches this server as plain HTTP on loopback. So: no local TLS,
+    // but the cookie is marked Secure (and __Host-) because the browser is on https.
+    const viaTunnel = config.bind === "tunnel"
+    const useTls = !!config.tls && !viaTunnel
+    const cookieSecure = useTls || viaTunnel
 
     stop()
 
@@ -345,10 +353,17 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         // holding a freshly scanned, valid pairing token. So `authenticate` is
         // told not to count, the lockout is checked once up front, and the
         // failure is charged here, once.
-        const once = { countFailure: false }
-        if (isAuthLockedOut(address)) return { auth: { ok: false }, token: "" }
+        // Through the Dev Tunnel every request arrives from 127.0.0.1, so the
+        // address names no caller: any web page or process on this PC could
+        // send six bad guesses and lock the paired phone out for as long as it
+        // kept going. There, a matching credential (256-bit either way) always
+        // succeeds and the lockout only refuses everything else. On the LAN and
+        // Tailscale the address IS the caller, and the strict rule stays.
+        const once = { countFailure: false, sharedAddress: viaTunnel }
+        const locked = isAuthLockedOut(address)
+        if (locked && !viaTunnel) return { auth: { ok: false }, token: "" }
         try {
-            const cookie = cookieToken(req.headers.cookie, !!config.tls)
+            const cookie = cookieToken(req.headers.cookie, cookieSecure)
             if (cookie) {
                 const byCookie = authenticate(
                     cookie,
@@ -361,6 +376,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                 if (byCookie.ok) return { auth: byCookie, token: cookie }
             }
             const queryToken = url.searchParams.get("token") ?? ""
+            if (locked && !queryToken) return { auth: { ok: false }, token: "" }
             if (!queryToken) {
                 // A request carrying a dead cookie and no token is still a
                 // failed attempt; one carrying no credential at all is just an
@@ -461,8 +477,8 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
             // request never even carried. See the comment on
             // clearDeviceCookie in guards.ts for the legitimate case this
             // still covers: a dead cookie that WAS presented and failed.
-            if (cookieToken(req.headers.cookie, !!config.tls))
-                headers["Set-Cookie"] = clearDeviceCookie(!!config.tls)
+            if (cookieToken(req.headers.cookie, cookieSecure))
+                headers["Set-Cookie"] = clearDeviceCookie(cookieSecure)
             // The page route alone gets a "Pair this device" form instead of
             // bare text: an iOS Home Screen app has its own cookie jar, so its
             // first launch arrives here uncredentialed with no address bar and
@@ -508,7 +524,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         // page-script scope (unlike the localStorage design this replaces).
         headers["Set-Cookie"] = deviceCookie(
             auth.deviceToken ?? token,
-            !!config.tls,
+            cookieSecure,
             config.deviceTtlDays
         )
         res.writeHead(200, headers)
@@ -516,7 +532,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
     }
 
     const gen = startGen
-    if (config.tls) {
+    if (useTls) {
         const { key, cert } = await getCert([...addrs.tailscale, ...addrs.lan])
         if (gen !== startGen) throw new Error("Superseded by a newer start or stop.")
         httpServer = createHttpsServer({ key, cert }, handleRequest)
@@ -559,8 +575,8 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                 const headers: Record<string, string> = {}
                 // Same reasoning as the HTTP 401 path: only clear a cookie
                 // that was actually presented and failed, never unconditionally.
-                if (cookieToken(info.req.headers.cookie, !!config.tls)) {
-                    headers["Set-Cookie"] = clearDeviceCookie(!!config.tls)
+                if (cookieToken(info.req.headers.cookie, cookieSecure)) {
+                    headers["Set-Cookie"] = clearDeviceCookie(cookieSecure)
                 }
                 cb(false, 401, "Unauthorized", headers)
                 return
@@ -575,6 +591,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
     })
 
     wss.on("connection", (ws: Client, req: IncomingMessage & { deviceId?: string }) => {
+        if (viaTunnel) deps.onTunnelConnection?.()
         ws.attached = new Set()
         ws.fits = new Map()
         ws.sized = new Set()
@@ -942,7 +959,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         srv.once("close", () => reject(new Error("Stopped before it was listening.")))
         srv.listen(config.port, host)
     })
-    const scheme = config.tls ? "https" : "http"
+    const scheme = useTls ? "https" : "http"
     console.log(`[server] DevDeck remote listening on ${scheme}://${host}:${config.port}`)
 }
 
@@ -989,5 +1006,9 @@ export function stop(): void {
     wss?.close()
     wss = null
     httpServer?.close()
+    // close() only stops accepting: a keep-alive socket from before a restart
+    // kept being answered by the OLD handler (an old LAN config after a switch
+    // to tunnel, or after Stop). Drop them all.
+    httpServer?.closeAllConnections?.()
     httpServer = null
 }

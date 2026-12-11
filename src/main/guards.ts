@@ -203,7 +203,7 @@ export function isBlockedRemoteUrl(raw: string): boolean {
 // comes back here, "read-only" is a capability the connection has, never a
 // property of how a statement is spelled. Do not re-introduce the regex.
 
-export type BindMode = "tailscale" | "lan" | "auto"
+export type BindMode = "tailscale" | "lan" | "auto" | "tunnel"
 export type BindChoice = { ok: true; host: string } | { ok: false; reason: string }
 
 /**
@@ -224,9 +224,13 @@ export function chooseBind(
     mode: BindMode,
     addrs: { tailscale: string[]; lan: string[] }
 ): BindChoice {
-    if (mode !== "tailscale" && mode !== "lan" && mode !== "auto") {
+    if (mode !== "tailscale" && mode !== "lan" && mode !== "auto" && mode !== "tunnel") {
         return { ok: false, reason: `Unrecognised bind mode: ${String(mode)}.` }
     }
+    // "Anywhere" goes out through a private Dev Tunnel (main/tunnel.ts), which
+    // connects to this machine locally. Loopback only: turning it on must never
+    // also put a terminal on the Wi-Fi.
+    if (mode === "tunnel") return { ok: true, host: "127.0.0.1" }
     const tail = addrs.tailscale[0]
     if (mode === "tailscale") {
         return tail

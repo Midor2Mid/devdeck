@@ -42,6 +42,8 @@ export interface RemoteBindView {
      * precisely that case - the fix H2 in the Task 5 review closes.
      */
     unencryptedLan: boolean
+    /** Serving through the Dev Tunnel: bound to loopback, reached via Microsoft's HTTPS edge. */
+    viaTunnel: boolean
 }
 
 export function deriveRemoteBindView(
@@ -50,9 +52,13 @@ export function deriveRemoteBindView(
     tls: boolean
 ): RemoteBindView {
     const bound = status?.boundHost ?? null
-    const onTailnet = !!bound && bound !== "0.0.0.0"
+    // The tunnel binds 127.0.0.1, which is neither the tailnet nor the LAN.
+    // Without this it read as "Tailscale only" (any bind but 0.0.0.0 did).
+    const viaTunnel = bind === "tunnel"
+    const onTailnet = !viaTunnel && !!bound && bound !== "0.0.0.0"
     const staleBind =
         bind === "auto" && !!bound && !onTailnet && (status?.tailscale.length ?? 0) > 0
-    const unencryptedLan = !onTailnet && !tls
-    return { onTailnet, staleBind, unencryptedLan }
+    // The phone speaks HTTPS to the tunnel; nothing crosses the Wi-Fi in clear.
+    const unencryptedLan = !viaTunnel && !onTailnet && !tls
+    return { onTailnet, staleBind, unencryptedLan, viaTunnel }
 }
