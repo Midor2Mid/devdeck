@@ -383,3 +383,40 @@ describe("privacy check edge cases from the re-review", () => {
         expect(calls.some((c) => c[0] === "host")).toBe(false)
     })
 })
+
+// Captured from devtunnel 1.0.2214 against the live service on 2026-12-12.
+describe("real devtunnel output (fixtures)", () => {
+    const create = `{
+  "tunnel": {
+    "tunnelId": "swift-book-js5dgth.asse",
+    "hostConnections": 0,
+    "description": "DevDeck probe",
+    "hostRequestHeader": "unchanged",
+    "originRequestHeader": "unchanged",
+    "accessControl": []
+  }
+}`
+    it("reads the id from create --json", () => {
+        expect(parseTunnelId(create)).toBe("swift-book-js5dgth.asse")
+    })
+
+    it("reads a private and an anonymous access list", () => {
+        expect(allowsAnonymous('{\n  "accessControlEntries": []\n}')).toBe(false)
+        const open = `{
+  "accessControlEntries": [
+    {
+      "type": "Anonymous",
+      "subjects": [],
+      "scopes": [
+        "connect"
+      ]
+    }
+  ]
+}`
+        expect(allowsAnonymous(open)).toBe(true)
+    })
+
+    it("reads the signed-in account", () => {
+        expect(parseUserShow("Logged in as octocat using GitHub.\n")).toBe("octocat using GitHub")
+    })
+})
