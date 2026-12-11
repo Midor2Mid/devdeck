@@ -358,3 +358,28 @@ describe("reading access entries", () => {
         expect(allowsAnonymous("Anonymous access: none")).toBeNull()
     })
 })
+
+describe("privacy check edge cases from the re-review", () => {
+    it("tolerates a banner before or after the JSON, and still reads it", () => {
+        expect(allowsAnonymous('[warn] update available {v2}\n{"accessControlEntries":[]}\nBye')).toBe(false)
+        expect(allowsAnonymous('Hello {user}\n{"accessControlEntries":[{"type":"Anonymous"}]}')).toBe(true)
+    })
+
+    it("catches a tunnel-wide anonymous entry, not only the port's", async () => {
+        calls.length = 0
+        files.clear()
+        __resetForTest()
+        answers = (args) => {
+            if (args[0] === "user") return { stdout: "Logged in as octocat using GitHub.\n" }
+            if (args[0] === "create") return { stdout: '{"tunnel":{"tunnelId":"abc123.asse"}}' }
+            if (args[0] === "access" && args[1] === "list") {
+                const tunnelWide = !args.includes("-p")
+                return { stdout: JSON.stringify({ accessControlEntries: tunnelWide ? [{ type: "Anonymous" }] : [] }) }
+            }
+            return {}
+        }
+        await start(7420)
+        expect(getStatus().phase).toBe("down")
+        expect(calls.some((c) => c[0] === "host")).toBe(false)
+    })
+})

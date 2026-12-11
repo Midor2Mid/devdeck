@@ -145,29 +145,68 @@ let watchdog: ReturnType<typeof setInterval> | null = null
 
 /**
  * Does `access list --json` output allow anonymous access? `true` yes, `false`
- * no, `null` the output couldn't be read (never treated as private). Reads the
- * entries as data rather than grepping the text, so a heading or a deny entry
- * that merely mentions "Anonymous" doesn't read as open. Pure.
+ * no, `null` unknown - and unknown is never treated as private.
+ *
+ * Fails closed: it answers `false` only when it found an access-entry list it
+ * recognises (key matched case-insensitively) and every entry in it has a
+ * string type, none of them an allowing Anonymous. Anything else - `{}`, an
+ * error body, PascalCase or enum-valued fields it can't read - is `null`. A
+ * prefix or trailing banner around the JSON is tolerated. Pure.
  */
-export function allowsAnonymous(jsonOut: string): boolean | null {
-    const start = jsonOut.search(/[[{]/)
-    if (start < 0) return null
-    let data: unknown
-    try {
-        data = JSON.parse(jsonOut.slice(start))
-    } catch {
-        return null
-    }
+export function allowsAnonymous(out: string): boolean | null {
+    const data = parseEmbeddedJson(out)
+    if (data === undefined) return null
+    let recognised = false
+    let unknown = false
     let found = false
+    const field = (o: Record<string, unknown>, name: RegExp): unknown => {
+        const k = Object.keys(o).find((key) => name.test(key))
+        return k === undefined ? undefined : o[k]
+    }
     const walk = (v: unknown): void => {
         if (Array.isArray(v)) return v.forEach(walk)
         if (!v || typeof v !== "object") return
         const o = v as Record<string, unknown>
-        if (typeof o.type === "string" && /^anonymous$/i.test(o.type) && o.isDeny !== true) found = true
-        Object.values(o).forEach(walk)
+        for (const [key, val] of Object.entries(o)) {
+            if (/^accesscontrolentries$/i.test(key) && Array.isArray(val)) {
+                recognised = true
+                for (const entry of val) {
+                    if (!entry || typeof entry !== "object") {
+                        unknown = true
+                        continue
+                    }
+                    const type = field(entry as Record<string, unknown>, /^type$/i)
+                    if (typeof type !== "string") {
+                        unknown = true
+                        continue
+                    }
+                    const deny = field(entry as Record<string, unknown>, /^isdeny$/i)
+                    if (/^anonymous$/i.test(type) && deny !== true) found = true
+                }
+            }
+            walk(val)
+        }
     }
     walk(data)
-    return found
+    if (found) return true
+    return recognised && !unknown ? false : null
+}
+
+/** The first JSON value in `out` that parses, tolerating text before or after it. */
+function parseEmbeddedJson(out: string): unknown {
+    const starts = [...out.matchAll(/[[{]/g)].map((m) => m.index!).slice(0, 20)
+    const ends = [...out.matchAll(/[\]}]/g)].map((m) => m.index!).reverse().slice(0, 20)
+    for (const st of starts) {
+        for (const en of ends) {
+            if (en <= st) break
+            try {
+                return JSON.parse(out.slice(st, en + 1))
+            } catch {
+                /* try a narrower slice */
+            }
+        }
+    }
+    return undefined
 }
 
 /** Is `tasklist` output for one PID a devtunnel process? Pure. */
@@ -190,7 +229,9 @@ function killOrphan(): void {
     if (process.platform !== "win32") return
     execFile("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true }, (err, out) => {
         if (err || !isDevtunnelTask(String(out ?? ""))) return
-        spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true })
+        // An 'error' with no listener (taskkill blocked by AV) would be an
+        // uncaughtException, which main treats as fatal - and this runs at launch.
+        spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
     })
 }
 
@@ -202,10 +243,16 @@ export const PRIVACY_CHECK_MS = 5 * 60_000
  * is allowed, `null` the check itself failed (unknown, never "fine").
  */
 async function portPrivacy(id: string, port: number): Promise<boolean | null> {
-    const list = await run(["access", "list", id, "-p", String(port), "--json"])
-    if (!list.ok) return null
-    const open = allowsAnonymous(list.stdout)
-    return open === null ? null : !open
+    // Both scopes, the same pair the reset covers: a tunnel-wide anonymous
+    // entry may not show up in the port's own listing.
+    let result: boolean | null = true
+    for (const args of [["access", "list", id, "--json"], ["access", "list", id, "-p", String(port), "--json"]]) {
+        const list = await run(args)
+        const open = list.ok ? allowsAnonymous(list.stdout) : null
+        if (open === true) return false
+        if (open === null) result = null
+    }
+    return result
 }
 let status: TunnelStatus = { phase: "off", usage: { connections: 0, since: Date.now(), lastAt: null } }
 
@@ -410,7 +457,7 @@ export function stop(): void {
     if (p && p.pid) {
         try {
             // The host can leave children; take the whole tree.
-            if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true })
+            if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
             else p.kill()
         } catch {
             /* already gone */
