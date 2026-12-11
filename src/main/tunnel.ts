@@ -101,6 +101,8 @@ export function pickForwardUrl(output: string, port: number): string | null {
 interface Saved {
     tunnelId?: string
     port?: number
+    /** The running `devtunnel host`, so one orphaned by a crash can be stopped next time. */
+    hostPid?: number
     usage?: { connections: number; since: number; lastAt: number | null }
 }
 
@@ -140,6 +142,30 @@ let exe: string | null = null
 let hostProc: ChildProcess | null = null
 let gen = 0
 let watchdog: ReturnType<typeof setInterval> | null = null
+
+/** Is `tasklist` output for one PID a devtunnel process? Pure. */
+export function isDevtunnelTask(tasklistCsv: string): boolean {
+    return /^"devtunnel\.exe"/im.test(tasklistCsv.trim())
+}
+
+/**
+ * Stop a `devtunnel host` left running by an earlier DevDeck that crashed or
+ * was killed. Left alone it keeps forwarding the phone's traffic to this port,
+ * and a DevDeck relaunched in Local network mode listens on 0.0.0.0, which
+ * includes the loopback address the tunnel connects to. The PID is checked to
+ * still be devtunnel.exe first: Windows reuses PIDs.
+ */
+function killOrphan(): void {
+    const saved = readSaved()
+    const pid = saved?.hostPid
+    if (!pid || !Number.isInteger(pid) || pid === hostProc?.pid) return
+    updateSaved((s) => ({ ...s, hostPid: undefined }))
+    if (process.platform !== "win32") return
+    execFile("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true }, (err, out) => {
+        if (err || !isDevtunnelTask(String(out ?? ""))) return
+        spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true })
+    })
+}
 
 /** How often a hosted tunnel's privacy is re-checked. */
 export const PRIVACY_CHECK_MS = 5 * 60_000
@@ -296,6 +322,7 @@ export async function start(port: number): Promise<TunnelStatus> {
 
     const proc = spawn(exe as string, ["host", id], { windowsHide: true })
     hostProc = proc
+    if (proc.pid) updateSaved((s) => ({ ...s, hostPid: proc.pid }))
     let output = ""
     const onChunk = (b: Buffer): void => {
         output = (output + b.toString()).slice(-8000)
@@ -348,8 +375,10 @@ export function stop(): void {
     gen++
     if (watchdog) clearInterval(watchdog)
     watchdog = null
+    killOrphan()
     const p = hostProc
     hostProc = null
+    if (p) updateSaved((s) => ({ ...s, hostPid: undefined }))
     if (p && p.pid) {
         try {
             // The host can leave children; take the whole tree.

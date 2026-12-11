@@ -45,7 +45,9 @@ import {
     getStatus,
     noteConnection,
     __resetForTest,
-    PRIVACY_CHECK_MS
+    PRIVACY_CHECK_MS,
+    isDevtunnelTask,
+    stop
 } from "../src/main/tunnel"
 import { join } from "path"
 import { chooseBind } from "../src/main/guards"
@@ -313,5 +315,29 @@ describe("the privacy watchdog while hosting", () => {
         } finally {
             vi.useRealTimers()
         }
+    })
+})
+
+describe("an orphaned host from a crashed run", () => {
+    it("recognises only devtunnel.exe in tasklist output (PIDs are reused)", () => {
+        expect(isDevtunnelTask('"devtunnel.exe","4242","Console","1","52,000 K"')).toBe(true)
+        expect(isDevtunnelTask('"chrome.exe","4242","Console","1","52,000 K"')).toBe(false)
+        expect(isDevtunnelTask("INFO: No tasks are running which match the specified criteria.")).toBe(false)
+    })
+
+    it("records the host's PID while hosting and clears it on stop", async () => {
+        calls.length = 0
+        files.clear()
+        __resetForTest()
+        answers = (args) => {
+            if (args[0] === "user") return { stdout: "Logged in as octocat using GitHub.\n" }
+            if (args[0] === "create") return { stdout: '{"tunnel":{"tunnelId":"abc123.asse"}}' }
+            return {}
+        }
+        await start(7420)
+        const store = join("/userData", "tunnel.json")
+        expect(JSON.parse(files.get(store)!).hostPid).toBe(1234)
+        stop()
+        expect(JSON.parse(files.get(store)!).hostPid).toBeUndefined()
     })
 })
