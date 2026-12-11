@@ -47,6 +47,7 @@ import {
     __resetForTest,
     PRIVACY_CHECK_MS,
     isDevtunnelTask,
+    allowsAnonymous,
     stop
 } from "../src/main/tunnel"
 import { join } from "path"
@@ -105,6 +106,7 @@ describe("starting the tunnel", () => {
         answers = (args) => {
             if (args[0] === "user") return { stdout: "Logged in as octocat using GitHub.\n" }
             if (args[0] === "create") return { stdout: '{"tunnel":{"tunnelId":"abc123.asse"}}' }
+            if (args[0] === "access" && args[1] === "list") return { stdout: '{"accessControlEntries":[]}' }
             return {}
         }
     })
@@ -186,6 +188,11 @@ describe("starting the tunnel - a tunnel loosened outside DevDeck", () => {
                 } else tunnelAnonymous = false
                 return {}
             }
+            if (args[0] === "access" && args[1] === "list") {
+                const port = ports.get(Number(optVal(args, "-p")))
+                const open = tunnelAnonymous || !!port?.anonymous
+                return { stdout: JSON.stringify({ accessControlEntries: open ? [{ type: "Anonymous", scopes: ["connect"] }] : [] }) }
+            }
             if (args[0] === "port" && args[1] === "delete") {
                 ports.delete(Number(optVal(args, "-p")))
                 return {}
@@ -220,7 +227,8 @@ describe("starting the tunnel - a tunnel loosened outside DevDeck", () => {
         await start(7420)
         snapshot()
         // Either it refused to host, or what it hosts is private.
-        if (atHost) expect(atHost.port?.anonymous).toBe(false)
+        expect(atHost).not.toBeNull()
+        expect(atHost!.port?.anonymous).toBe(false)
     })
 
     it("an existing port with rewritten Host/Origin is not hosted as-is ('already exists' is not 'fine')", async () => {
@@ -233,10 +241,9 @@ describe("starting the tunnel - a tunnel loosened outside DevDeck", () => {
         ports.set(7420, { anonymous: false, hostHeader: "localhost", originHeader: "localhost" })
         await start(7420)
         snapshot()
-        if (atHost) {
-            expect(atHost.port?.hostHeader).toBe("unchanged")
-            expect(atHost.port?.originHeader).toBe("unchanged")
-        }
+        expect(atHost).not.toBeNull()
+        expect(atHost!.port?.hostHeader).toBe("unchanged")
+        expect(atHost!.port?.originHeader).toBe("unchanged")
     })
 })
 
@@ -286,12 +293,12 @@ describe("the privacy watchdog while hosting", () => {
     it("takes the tunnel down when anonymous access appears while it is up", async () => {
         vi.useFakeTimers()
         try {
-            let listOut = ""
+            let listOut = '{"accessControlEntries":[]}'
             answers = signedIn(() => ({ stdout: listOut }))
             await start(7420)
             hostOutput.push?.("Connect via browser: https://abc123-7420.asse.devtunnels.ms\n")
             expect(getStatus().phase).toBe("up")
-            listOut = "+Anonymous [connect]"
+            listOut = '{"accessControlEntries":[{"type":"Anonymous","subjects":[],"scopes":["connect"]}]}'
             await vi.advanceTimersByTimeAsync(PRIVACY_CHECK_MS)
             expect(getStatus().phase).toBe("down")
             expect(getStatus().error).toMatch(/anonymous/i)
@@ -304,7 +311,7 @@ describe("the privacy watchdog while hosting", () => {
         vi.useFakeTimers()
         try {
             let fail = false
-            answers = signedIn(() => (fail ? { err: new Error("x") } : { stdout: "" }))
+            answers = signedIn(() => (fail ? { err: new Error("x") } : { stdout: '{"accessControlEntries":[]}' }))
             await start(7420)
             hostOutput.push?.("Connect via browser: https://abc123-7420.asse.devtunnels.ms\n")
             fail = true
@@ -332,6 +339,7 @@ describe("an orphaned host from a crashed run", () => {
         answers = (args) => {
             if (args[0] === "user") return { stdout: "Logged in as octocat using GitHub.\n" }
             if (args[0] === "create") return { stdout: '{"tunnel":{"tunnelId":"abc123.asse"}}' }
+            if (args[0] === "access" && args[1] === "list") return { stdout: '{"accessControlEntries":[]}' }
             return {}
         }
         await start(7420)
@@ -339,5 +347,14 @@ describe("an orphaned host from a crashed run", () => {
         expect(JSON.parse(files.get(store)!).hostPid).toBe(1234)
         stop()
         expect(JSON.parse(files.get(store)!).hostPid).toBeUndefined()
+    })
+})
+
+describe("reading access entries", () => {
+    it("finds an anonymous allow, ignores an anonymous deny, and calls unreadable output unknown", () => {
+        expect(allowsAnonymous('{"accessControlEntries":[{"type":"Anonymous","scopes":["connect"]}]}')).toBe(true)
+        expect(allowsAnonymous('{"accessControlEntries":[{"type":"Anonymous","isDeny":true}]}')).toBe(false)
+        expect(allowsAnonymous('Listing...\n{"accessControlEntries":[]}')).toBe(false)
+        expect(allowsAnonymous("Anonymous access: none")).toBeNull()
     })
 })

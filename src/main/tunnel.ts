@@ -143,6 +143,33 @@ let hostProc: ChildProcess | null = null
 let gen = 0
 let watchdog: ReturnType<typeof setInterval> | null = null
 
+/**
+ * Does `access list --json` output allow anonymous access? `true` yes, `false`
+ * no, `null` the output couldn't be read (never treated as private). Reads the
+ * entries as data rather than grepping the text, so a heading or a deny entry
+ * that merely mentions "Anonymous" doesn't read as open. Pure.
+ */
+export function allowsAnonymous(jsonOut: string): boolean | null {
+    const start = jsonOut.search(/[[{]/)
+    if (start < 0) return null
+    let data: unknown
+    try {
+        data = JSON.parse(jsonOut.slice(start))
+    } catch {
+        return null
+    }
+    let found = false
+    const walk = (v: unknown): void => {
+        if (Array.isArray(v)) return v.forEach(walk)
+        if (!v || typeof v !== "object") return
+        const o = v as Record<string, unknown>
+        if (typeof o.type === "string" && /^anonymous$/i.test(o.type) && o.isDeny !== true) found = true
+        Object.values(o).forEach(walk)
+    }
+    walk(data)
+    return found
+}
+
 /** Is `tasklist` output for one PID a devtunnel process? Pure. */
 export function isDevtunnelTask(tasklistCsv: string): boolean {
     return /^"devtunnel\.exe"/im.test(tasklistCsv.trim())
@@ -175,9 +202,10 @@ export const PRIVACY_CHECK_MS = 5 * 60_000
  * is allowed, `null` the check itself failed (unknown, never "fine").
  */
 async function portPrivacy(id: string, port: number): Promise<boolean | null> {
-    const list = await run(["access", "list", id, "-p", String(port)])
+    const list = await run(["access", "list", id, "-p", String(port), "--json"])
     if (!list.ok) return null
-    return !/anonymous/i.test(list.stdout)
+    const open = allowsAnonymous(list.stdout)
+    return open === null ? null : !open
 }
 let status: TunnelStatus = { phase: "off", usage: { connections: 0, since: Date.now(), lastAt: null } }
 
