@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Reach DevDeck from any network (experimental)
+
+- New **Anywhere (Microsoft Dev Tunnels)** option under Settings → Remote →
+  Network. Install the CLI once (`winget install Microsoft.devtunnel`), sign in
+  with GitHub or Microsoft, and open the link on your phone signed in to the
+  same account. No app on the phone, and nothing is opened on your Wi-Fi.
+- The tunnel is private to your account, and the pairing token is still
+  required. Microsoft runs the relay and can read the traffic; Settings says so
+  before you turn it on.
+- On every start, the port is recreated and access is reset for both the tunnel
+  and the port. If anything anonymous is still allowed, DevDeck refuses to host.
+  While the tunnel is up, its privacy is re-checked every 5 minutes, and it is
+  stopped if it opened or the check keeps failing.
+- A tunnel host left by a crashed run is stopped at the next launch.
+- Settings counts connections that came over the tunnel, to judge whether
+  peer-to-peer is worth building next.
+
 ## 0.14.1 - 2026-12-10
 
 A point release. 0.15.0 keeps the scope its spec gave it (window chrome, the
