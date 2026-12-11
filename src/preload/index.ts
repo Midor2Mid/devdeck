@@ -7,6 +7,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 // this boundary, instead of `ipcRenderer.invoke`'s untyped channel quietly
 // letting the two sides drift (the exact gap that hid Task 3's regression).
 import type { BindMode } from "../main/guards"
+import type { TunnelStatus } from "../shared/tunnel"
 import type { FolderState, RelocateResult } from "../main/projects"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -31,7 +32,7 @@ import type { DecisionSnapshot, DecisionView } from "../shared/decision"
 // know about) the internal `RemoteDevice` shape that also carries
 // `userAgent` - `PublicRemoteDevice` (what every IPC call below actually
 // returns) is the only shape that should exist on this side of the bridge.
-export type { BindMode, PublicRemoteDevice as RemoteDevice }
+export type { BindMode, PublicRemoteDevice as RemoteDevice, TunnelStatus }
 // The folder probe's three states, defined once in main. `ok`, `missing` and
 // `unchecked` are three different things and a renderer that treats the last
 // two as one is the defect this type exists to prevent - read the type's own
@@ -241,6 +242,8 @@ export interface ServerStatus {
     boundHost: string | null
     tailscale: string[]
     lan: string[]
+    /** "Anywhere" (Dev Tunnel) state; phase "off" unless bind is "tunnel". */
+    tunnel: TunnelStatus
 }
 export interface UpdateStatus {
     state: "checking" | "available" | "current" | "downloading" | "ready" | "error"
@@ -515,7 +518,10 @@ const api = {
     server: {
         start: (cfg: ServerConfig): Promise<ServerStartResult> => ipcRenderer.invoke("server:start", cfg),
         stop: (): Promise<boolean> => ipcRenderer.invoke("server:stop"),
-        status: (): Promise<ServerStatus> => ipcRenderer.invoke("server:status")
+        status: (): Promise<ServerStatus> => ipcRenderer.invoke("server:status"),
+        tunnelLogin: (provider: "github" | "microsoft"): Promise<TunnelStatus> =>
+            ipcRenderer.invoke("tunnel:login", provider),
+        tunnelRefresh: (): Promise<TunnelStatus> => ipcRenderer.invoke("tunnel:refresh")
     },
     /** Paired-device management for the remote server (see main/devices.ts). */
     devices: {

@@ -47,7 +47,7 @@ import { Icon } from "./Icon"
 
 const THEME_LIST = Object.values(THEMES)
 const STYLE_LIST = Object.values(STYLES)
-import type { ServerStatus, UpdateStatus, BindMode, RemoteDevice } from "../../../preload/index"
+import type { ServerStatus, UpdateStatus, BindMode, RemoteDevice, TunnelStatus } from "../../../preload/index"
 
 type Section =
     | "appearance"
@@ -1938,6 +1938,14 @@ const BIND_OPTIONS: { value: BindMode; title: string; desc: string; warn?: boole
         desc: "Reachable only over your Tailscale network, from anywhere - the safest choice."
     },
     {
+        value: "tunnel",
+        title: "Anywhere (Microsoft Dev Tunnels)",
+        // The spec's rule: who can read the traffic is said here, before it is
+        // turned on, not in a doc.
+        desc: "Reachable from any network with no app on the phone: sign in to GitHub or Microsoft on this PC, and once in the phone's browser. Only your account can open the link, and the pairing token is still required. Microsoft runs the relay and can read what passes through it, including your terminal. Nothing is opened on this Wi-Fi.",
+        warn: true
+    },
+    {
         value: "lan",
         title: "Local network",
         // I6: this used to undersell the exposure as "this Wi-Fi/LAN" - the
@@ -1961,6 +1969,71 @@ const BIND_OPTIONS: { value: BindMode; title: string; desc: string; warn?: boole
         warn: true
     }
 ]
+
+/**
+ * The "Anywhere" tunnel's state, one sentence per phase and the one action
+ * that moves it forward. A tunnel that is down says why; it never just spins.
+ */
+function TunnelPanel({
+    tunnel,
+    signingIn,
+    onLogin,
+    onRetry
+}: {
+    tunnel: TunnelStatus
+    signingIn: boolean
+    onLogin: (provider: "github" | "microsoft") => void
+    onRetry: () => void
+}): JSX.Element {
+    const { phase, account, error, usage } = tunnel
+    return (
+        <div className="tunnel-panel">
+            {phase === "missing" && (
+                <div className="settings-hint warn" role="alert">
+                    The <code>devtunnel</code> tool isn&apos;t installed. In a terminal, run{" "}
+                    <code>winget install Microsoft.devtunnel</code>, then press Retry.
+                    <div className="row-inline" style={{ marginTop: 6 }}>
+                        <button onClick={onRetry}>Retry</button>
+                    </div>
+                </div>
+            )}
+            {phase === "signed-out" && (
+                <div className="settings-hint">
+                    Sign in once on this PC. Use the same account in your phone&apos;s browser the
+                    first time you open the link.
+                    <div className="row-inline" style={{ marginTop: 6 }}>
+                        <button className="accent" disabled={signingIn} onClick={() => onLogin("github")}>
+                            {signingIn ? "Waiting for the browser…" : "Sign in with GitHub"}
+                        </button>
+                        <button disabled={signingIn} onClick={() => onLogin("microsoft")}>
+                            Sign in with Microsoft
+                        </button>
+                    </div>
+                </div>
+            )}
+            {phase === "starting" && <div className="muted small">Starting the tunnel…</div>}
+            {phase === "down" && (
+                <div className="settings-hint warn" role="alert">
+                    {error ?? "The tunnel is down."}
+                    <div className="row-inline" style={{ marginTop: 6 }}>
+                        <button onClick={onRetry}>Retry</button>
+                    </div>
+                </div>
+            )}
+            {phase === "up" && (
+                <div className="muted small">
+                    Tunnel up{account ? ` · signed in as ${account}` : ""}. The first time, your phone
+                    asks you to sign in to the same account and shows Microsoft&apos;s
+                    &quot;developer tunnel&quot; notice. Continue past it.
+                </div>
+            )}
+            <div className="muted small">
+                Used from outside {usage.connections} time{usage.connections === 1 ? "" : "s"}
+                {usage.lastAt ? `, last ${new Date(usage.lastAt).toLocaleDateString()}` : ""}.
+            </div>
+        </div>
+    )
+}
 
 const EXPIRY_OPTIONS: { value: DeviceTtlDays; label: string }[] = [
     { value: 7, label: "7 days" },
@@ -2002,10 +2075,29 @@ function RemoteSection(): JSX.Element {
     // server is running and NOT on the tailnet, it is wide by construction;
     // there is no third "just this Wi-Fi" case to branch on, so it was
     // removed rather than left as a tested export nothing called.
-    const { onTailnet, staleBind, unencryptedLan } = deriveRemoteBindView(status, remote.bind, remote.tls)
+    const { onTailnet, staleBind, unencryptedLan, viaTunnel } = deriveRemoteBindView(status, remote.bind, remote.tls)
+    const tunnel = status?.tunnel
     const host = onTailnet ? bound : (status?.lan[0] ?? "")
     const scheme = remote.tls ? "https" : "http"
-    const url = host && pairingTok ? `${scheme}://${host}:${remote.port}/?token=${pairingTok}` : ""
+    const url = viaTunnel
+        ? tunnel?.phase === "up" && tunnel.url && pairingTok
+            ? `${tunnel.url}/?token=${pairingTok}`
+            : ""
+        : host && pairingTok
+          ? `${scheme}://${host}:${remote.port}/?token=${pairingTok}`
+          : ""
+    const [signingIn, setSigningIn] = useState(false)
+    // Sign in through the devtunnel CLI (opens the browser), then restart so
+    // the tunnel starts with the new account.
+    const tunnelLogin = async (provider: "github" | "microsoft"): Promise<void> => {
+        setSigningIn(true)
+        try {
+            await window.api.server.tunnelLogin(provider)
+            await restartServer()
+        } finally {
+            setSigningIn(false)
+        }
+    }
     // An installed iOS Home-Screen app keeps its own cookies, so pairing in
     // Safari does not carry over - the link has to reach the phone as text.
     // "refused" is its own state: the main-process clipboard reports false
@@ -2232,7 +2324,9 @@ function RemoteSection(): JSX.Element {
                 <input
                     type="checkbox"
                     className="checkbox"
-                    checked={remote.tls}
+                    checked={remote.tls && !viaTunnel}
+                    disabled={viaTunnel}
+                    data-tip={viaTunnel ? "The tunnel already serves the phone over HTTPS" : undefined}
                     onChange={(e) => setRemote({ tls: e.target.checked })}
                 />
             </div>
@@ -2252,10 +2346,20 @@ function RemoteSection(): JSX.Element {
                             by a test in tests/guards.test.ts), so "running and
                             not on the tailnet" only ever means wide. */}
                         {status?.running &&
-                            (onTailnet
-                                ? " · Tailscale only (reachable anywhere on your tailnet)"
-                                : " · every interface on this machine (this Wi-Fi, and any tailnet peer if Tailscale is up)")}
+                            (viaTunnel
+                                ? " · this PC only, reached through your private Dev Tunnel"
+                                : onTailnet
+                                  ? " · Tailscale only (reachable anywhere on your tailnet)"
+                                  : " · every interface on this machine (this Wi-Fi, and any tailnet peer if Tailscale is up)")}
                     </div>
+                    {viaTunnel && status?.running && tunnel && (
+                        <TunnelPanel
+                            tunnel={tunnel}
+                            signingIn={signingIn}
+                            onLogin={(p) => void tunnelLogin(p)}
+                            onRetry={() => void restartServer()}
+                        />
+                    )}
                     {staleBind && (
                         <div className="settings-hint warn" role="alert">
                             ⚠ Tailscale came up after the server started, so it&apos;s still
@@ -2321,7 +2425,7 @@ function RemoteSection(): JSX.Element {
                                 )}
                             </div>
                         </div>
-                    ) : status?.running ? (
+                    ) : status?.running && !viaTunnel ? (
                         <div className="muted small">Detecting network address…</div>
                     ) : null}
                 </div>

@@ -8,6 +8,7 @@ import { atomicWrite } from "./atomic"
 import { loadWorkspace, saveWorkspace } from "./workspace"
 import { loadSettings, saveSettings } from "./settings"
 import * as server from "./server"
+import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
 import { clearDecision, decisionFor, publishDecisions, startDecisionRefresh } from "./decisions"
@@ -796,7 +797,8 @@ function registerIpc(): void {
         },
         requestOpenSession: (termId) => {
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("mobile:open", termId)
-        }
+        },
+        onTunnelConnection: () => tunnel.noteConnection()
     }
     const sendDecisions = (snapshot: DecisionSnapshot): void => {
         if (mainWindow && !mainWindow.isDestroyed())
@@ -840,6 +842,10 @@ function registerIpc(): void {
     ipcMain.handle("server:start", async (_e, cfg: ServerConfig): Promise<ServerStartResult> => {
         try {
             await server.start(cfg, serverDeps)
+            // "Anywhere": the server is on loopback; the tunnel is what the
+            // phone reaches. Any other mode makes sure no tunnel is left up.
+            if (cfg.bind === "tunnel") await tunnel.start(cfg.port)
+            else tunnel.stop()
             return { ok: server.isRunning() }
         } catch (err) {
             // chooseBind's refusal (e.g. "tailscale" requested, no tailnet) lands
@@ -850,14 +856,21 @@ function registerIpc(): void {
         }
     })
     ipcMain.handle("server:stop", () => {
+        tunnel.stop()
         server.stop()
         return false
     })
     ipcMain.handle("server:status", () => ({
         running: server.isRunning(),
         boundHost: server.boundAddress(),
-        ...server.localAddresses()
+        ...server.localAddresses(),
+        tunnel: tunnel.getStatus()
     }))
+    // Sign in for "Anywhere". Opens the browser; resolves when the CLI finishes.
+    ipcMain.handle("tunnel:login", (_e, provider: unknown) =>
+        tunnel.login(provider === "microsoft" ? "microsoft" : "github")
+    )
+    ipcMain.handle("tunnel:refresh", () => tunnel.refreshAccount())
 
     // --- Paired remote devices ---
     // `devices:list` returns RemoteDevice[] only — devices.ts's toPublic()
@@ -1424,6 +1437,7 @@ function teardown(): void {
     // where the last state is the one worth having next session.
     crashSink.flushSink()
     ptyMgr.killAll()
+    tunnel.stop()
     server.stop()
     void mcpserver.stop()
 }

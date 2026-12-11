@@ -1,0 +1,308 @@
+import { execFile, spawn, type ChildProcess } from "child_process"
+import { existsSync, readFileSync, writeFileSync } from "fs"
+import { join } from "path"
+import { app } from "electron"
+
+/**
+ * "Remote anywhere" (spec 2026-12-10, Route A): expose the local remote server
+ * through a private Microsoft Dev Tunnel, so the phone reaches DevDeck from any
+ * network with no app on either side.
+ *
+ * Security shape, and why each piece is here:
+ * - The tunnel is PRIVATE: Microsoft refuses every request that isn't signed in
+ *   to the tunnel owner's account. We never pass --allow-anonymous, and every
+ *   start runs `access reset` so a tunnel someone loosened by hand goes back to
+ *   private before it serves anything.
+ * - Host and Origin pass through UNCHANGED. By default the tunnel rewrites
+ *   Origin to "localhost", which would let any website in the phone's browser
+ *   pass the server's cross-site WebSocket check (`originOk`). Unchanged, the
+ *   check sees the real tunnel origin and works exactly as it does on a LAN.
+ * - The server behind it binds 127.0.0.1 only (chooseBind "tunnel"), so turning
+ *   this on can never also expose the local network.
+ * - DevDeck's own device token is still required: the tunnel is the first lock,
+ *   not the only one.
+ *
+ * What it does not protect against, stated in Settings: Microsoft terminates
+ * TLS at its edge and can read the traffic.
+ */
+
+import type { TunnelStatus } from "../shared/tunnel"
+export type { TunnelPhase, TunnelStatus } from "../shared/tunnel"
+
+/** Where winget's alias lands. Checked first: an app started before the install
+ *  has a PATH without it until it restarts. */
+export function devtunnelCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
+    const out: string[] = []
+    if (env.LOCALAPPDATA) out.push(join(env.LOCALAPPDATA, "Microsoft", "WinGet", "Links", "devtunnel.exe"))
+    out.push("devtunnel")
+    return out
+}
+
+/** `devtunnel user show` → the signed-in account, or null when signed out. Pure. */
+export function parseUserShow(stdout: string): string | null {
+    const m = /Logged in as (.+?)\.?\s*$/m.exec(stdout)
+    if (m) return m[1].trim()
+    return null
+}
+
+/**
+ * The tunnel id from `devtunnel create --json`. Searches the parsed JSON for a
+ * `tunnelId` key rather than trusting one nesting, and falls back to the text
+ * form ("Tunnel ID : abc.asse"). Pure.
+ */
+export function parseTunnelId(stdout: string): string | null {
+    const find = (v: unknown): string | null => {
+        if (!v || typeof v !== "object") return null
+        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+            if (k === "tunnelId" && typeof val === "string" && val) return val
+            const inner = find(val)
+            if (inner) return inner
+        }
+        return null
+    }
+    const start = stdout.indexOf("{")
+    if (start >= 0) {
+        try {
+            const id = find(JSON.parse(stdout.slice(start)))
+            if (id) return id
+        } catch {
+            /* fall through to the text form */
+        }
+    }
+    const m = /Tunnel ID\s*:\s*(\S+)/i.exec(stdout)
+    return m ? m[1] : null
+}
+
+/** A tunnel id we are willing to put on a command line. Pure. */
+export function safeTunnelId(id: string): boolean {
+    return /^[a-z0-9][a-z0-9.-]{2,80}$/i.test(id)
+}
+
+/**
+ * The public URL for `port` in `devtunnel host` output, e.g.
+ * "Connect via browser: https://abc-7420.asse.devtunnels.ms". Only a
+ * devtunnels.ms https URL for exactly this port is accepted. Pure.
+ */
+export function pickForwardUrl(output: string, port: number): string | null {
+    const re = /https:\/\/[a-z0-9.-]+\.devtunnels\.ms\b[^\s,]*/gi
+    for (const m of output.match(re) ?? []) {
+        try {
+            const u = new URL(m)
+            if (u.hostname.includes(`-${port}.`)) return `${u.protocol}//${u.host}`
+        } catch {
+            /* not a URL */
+        }
+    }
+    return null
+}
+
+// ---------- state ----------
+
+interface Saved {
+    tunnelId?: string
+    port?: number
+    usage?: { connections: number; since: number; lastAt: number | null }
+}
+
+const STORE = (): string => join(app.getPath("userData"), "tunnel.json")
+
+function readSaved(): Saved {
+    try {
+        return JSON.parse(readFileSync(STORE(), "utf8")) as Saved
+    } catch {
+        return {}
+    }
+}
+
+function writeSaved(s: Saved): void {
+    try {
+        writeFileSync(STORE(), JSON.stringify(s, null, 2))
+    } catch (err) {
+        console.error("[tunnel] could not save tunnel.json:", err)
+    }
+}
+
+let exe: string | null = null
+let hostProc: ChildProcess | null = null
+let gen = 0
+let status: TunnelStatus = { phase: "off", usage: { connections: 0, since: Date.now(), lastAt: null } }
+
+function setStatus(patch: Partial<TunnelStatus>): void {
+    status = { ...status, ...patch }
+}
+
+function run(args: string[], timeout = 30_000): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+    return new Promise((resolve) => {
+        if (!exe) return resolve({ ok: false, stdout: "", stderr: "devtunnel not found" })
+        execFile(exe, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
+            resolve({ ok: !err, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
+        })
+    })
+}
+
+/** Find the CLI. Resolves the first candidate that answers `--version`. */
+async function locate(): Promise<boolean> {
+    for (const c of devtunnelCandidates()) {
+        if (c.includes("\\") && !existsSync(c)) continue
+        exe = c
+        const r = await run(["--version"], 10_000)
+        if (r.ok) return true
+    }
+    exe = null
+    return false
+}
+
+const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? ""
+
+export function getStatus(): TunnelStatus {
+    const saved = readSaved()
+    return { ...status, usage: saved.usage ?? status.usage }
+}
+
+/** Is the CLI there, and who is signed in? Updates the status; never starts anything. */
+export async function refreshAccount(): Promise<TunnelStatus> {
+    if (!(await locate())) {
+        setStatus({ phase: "missing", error: "The devtunnel tool isn't installed. Install it with: winget install Microsoft.devtunnel" })
+        return getStatus()
+    }
+    const r = await run(["user", "show"])
+    const account = parseUserShow(r.stdout)
+    setStatus({ account: account ?? undefined })
+    if (!account && status.phase !== "up" && status.phase !== "starting") {
+        setStatus({ phase: "signed-out", error: undefined })
+    }
+    return getStatus()
+}
+
+/** Sign in, in the browser. GitHub or Microsoft. Resolves when the CLI finishes. */
+export async function login(provider: "github" | "microsoft"): Promise<TunnelStatus> {
+    if (!(await locate())) return refreshAccount()
+    const r = await run(["user", "login", provider === "github" ? "-g" : "-e"], 5 * 60_000)
+    if (!r.ok) setStatus({ error: `Sign-in didn't finish: ${firstLine(r.stderr || r.stdout) || "cancelled"}` })
+    return refreshAccount()
+}
+
+/** Make sure our private tunnel exists with exactly `port`, and return its id. */
+async function ensureTunnel(port: number): Promise<string> {
+    const saved = readSaved()
+    let id = saved.tunnelId && safeTunnelId(saved.tunnelId) ? saved.tunnelId : ""
+    if (id) {
+        const shown = await run(["show", id])
+        if (!shown.ok) id = "" // expired or deleted: make a new one
+    }
+    if (!id) {
+        const created = await run([
+            "create",
+            "--host-header", "unchanged",
+            "--origin-header", "unchanged",
+            "-d", "DevDeck remote",
+            "--json"
+        ])
+        const newId = created.ok ? parseTunnelId(created.stdout) : null
+        if (!newId || !safeTunnelId(newId)) {
+            throw new Error(`Couldn't create a tunnel: ${firstLine(created.stderr || created.stdout) || "no tunnel id returned"}`)
+        }
+        id = newId
+        writeSaved({ ...readSaved(), tunnelId: id, port: undefined })
+    }
+    // Private, always - whatever was done to this tunnel outside DevDeck.
+    const reset = await run(["access", "reset", id])
+    if (!reset.ok) throw new Error(`Couldn't confirm the tunnel is private: ${firstLine(reset.stderr || reset.stdout)}`)
+
+    const current = readSaved()
+    if (current.port !== port) {
+        if (current.port) await run(["port", "delete", id, "-p", String(current.port)])
+        const added = await run([
+            "port", "create", id,
+            "-p", String(port),
+            "--protocol", "http",
+            "--host-header", "unchanged",
+            "--origin-header", "unchanged"
+        ])
+        // "already exists" is fine: the port is there.
+        if (!added.ok && !/exist/i.test(added.stderr + added.stdout)) {
+            throw new Error(`Couldn't add port ${port} to the tunnel: ${firstLine(added.stderr || added.stdout)}`)
+        }
+        writeSaved({ ...readSaved(), port })
+    }
+    return id
+}
+
+/** Start hosting. Status moves starting → up (with the URL) or down (with why). */
+export async function start(port: number): Promise<TunnelStatus> {
+    stop()
+    const mine = ++gen
+    await refreshAccount()
+    if (status.phase === "missing") return getStatus()
+    if (!status.account) {
+        setStatus({ phase: "signed-out", error: "Sign in to GitHub or Microsoft to start the tunnel." })
+        return getStatus()
+    }
+    setStatus({ phase: "starting", url: undefined, error: undefined })
+    let id: string
+    try {
+        id = await ensureTunnel(port)
+    } catch (err) {
+        if (mine === gen) setStatus({ phase: "down", error: (err as Error).message })
+        return getStatus()
+    }
+    if (mine !== gen) return getStatus()
+
+    const proc = spawn(exe as string, ["host", id], { windowsHide: true })
+    hostProc = proc
+    let output = ""
+    const onChunk = (b: Buffer): void => {
+        output = (output + b.toString()).slice(-8000)
+        if (mine !== gen) return
+        const url = pickForwardUrl(output, port)
+        if (url && status.phase !== "up") setStatus({ phase: "up", url, error: undefined })
+    }
+    proc.stdout?.on("data", onChunk)
+    proc.stderr?.on("data", onChunk)
+    proc.on("exit", (code) => {
+        if (hostProc === proc) hostProc = null
+        if (mine !== gen) return
+        setStatus({
+            phase: "down",
+            url: undefined,
+            error: `The tunnel stopped (exit ${code ?? "?"}): ${firstLine(output.split(/\r?\n/).reverse().join("\n")) || "no reason given"}`
+        })
+    })
+    proc.on("error", (err) => {
+        if (mine !== gen) return
+        setStatus({ phase: "down", error: `Couldn't run devtunnel: ${err.message}` })
+    })
+    return getStatus()
+}
+
+/** Stop hosting. The public URL stops answering as soon as the host process exits. */
+export function stop(): void {
+    gen++
+    const p = hostProc
+    hostProc = null
+    if (p && p.pid) {
+        try {
+            // The host can leave children; take the whole tree.
+            if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true })
+            else p.kill()
+        } catch {
+            /* already gone */
+        }
+    }
+    setStatus({ phase: status.phase === "missing" ? "missing" : "off", url: undefined, error: undefined })
+}
+
+/** One remote connection arrived over the tunnel. The experiment's measure. */
+export function noteConnection(now = Date.now()): void {
+    const saved = readSaved()
+    const usage = saved.usage ?? { connections: 0, since: now, lastAt: null }
+    writeSaved({ ...saved, usage: { ...usage, connections: usage.connections + 1, lastAt: now } })
+}
+
+/** For tests. */
+export function __resetForTest(): void {
+    gen++
+    hostProc = null
+    exe = null
+    status = { phase: "off", usage: { connections: 0, since: Date.now(), lastAt: null } }
+}

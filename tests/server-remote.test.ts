@@ -1197,3 +1197,28 @@ describe("phone key bar", () => {
         for (const k of named) expect(KEYS[k]).toBeDefined()
     })
 })
+
+describe("remote server - Anywhere (bind: tunnel)", () => {
+    it("listens on loopback only and marks the device cookie Secure for the https tunnel", async () => {
+        stop()
+        let counted = 0
+        await start(
+            { port: PORT, bind: "tunnel", deviceTtlDays: 30, tls: true },
+            { ...deps, onTunnelConnection: () => counted++ }
+        )
+        await waitForListen()
+        // tls is ignored: the tunnel reaches this server as plain http on loopback.
+        expect(boundAddress()).toBe("127.0.0.1")
+        const res = await fetch(`${base}/?token=${pairingToken()}`)
+        expect(res.status).toBe(200)
+        const setCookie = res.headers.get("set-cookie") ?? ""
+        expect(setCookie).toMatch(/^__Host-devdeck_device=/)
+        expect(setCookie).toMatch(/Secure/)
+
+        // A device connecting over the tunnel is counted for the experiment.
+        const token = decodeURIComponent((setCookie.match(/devdeck_device=([^;]+)/) ?? [])[1] ?? "")
+        const ws = await connectWs({ cookie: `__Host-devdeck_device=${encodeURIComponent(token)}` })
+        ws.close()
+        expect(counted).toBe(1)
+    })
+})
