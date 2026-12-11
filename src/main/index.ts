@@ -848,6 +848,10 @@ function registerIpc(): void {
             else tunnel.stop()
             return { ok: server.isRunning() }
         } catch (err) {
+            // A refused start (e.g. tunnel -> tailscale with no tailnet) leaves
+            // the previous server up; it must not also leave a public tunnel
+            // up behind a mode the user just switched away from.
+            if (cfg.bind !== "tunnel") tunnel.stop()
             // chooseBind's refusal (e.g. "tailscale" requested, no tailnet) lands
             // here as a rejected promise from server.start() — surface the reason
             // verbatim rather than letting it become an unhandled rejection the

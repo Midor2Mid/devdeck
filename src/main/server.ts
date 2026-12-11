@@ -353,8 +353,15 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         // holding a freshly scanned, valid pairing token. So `authenticate` is
         // told not to count, the lockout is checked once up front, and the
         // failure is charged here, once.
-        const once = { countFailure: false }
-        if (isAuthLockedOut(address)) return { auth: { ok: false }, token: "" }
+        // Through the Dev Tunnel every request arrives from 127.0.0.1, so the
+        // address names no caller: any web page or process on this PC could
+        // send six bad guesses and lock the paired phone out for as long as it
+        // kept going. There, a matching credential (256-bit either way) always
+        // succeeds and the lockout only refuses everything else. On the LAN and
+        // Tailscale the address IS the caller, and the strict rule stays.
+        const once = { countFailure: false, sharedAddress: viaTunnel }
+        const locked = isAuthLockedOut(address)
+        if (locked && !viaTunnel) return { auth: { ok: false }, token: "" }
         try {
             const cookie = cookieToken(req.headers.cookie, cookieSecure)
             if (cookie) {
@@ -369,6 +376,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                 if (byCookie.ok) return { auth: byCookie, token: cookie }
             }
             const queryToken = url.searchParams.get("token") ?? ""
+            if (locked && !queryToken) return { auth: { ok: false }, token: "" }
             if (!queryToken) {
                 // A request carrying a dead cookie and no token is still a
                 // failed attempt; one carrying no credential at all is just an
@@ -998,5 +1006,9 @@ export function stop(): void {
     wss?.close()
     wss = null
     httpServer?.close()
+    // close() only stops accepting: a keep-alive socket from before a restart
+    // kept being answered by the OLD handler (an old LAN config after a switch
+    // to tunnel, or after Stop). Drop them all.
+    httpServer?.closeAllConnections?.()
     httpServer = null
 }

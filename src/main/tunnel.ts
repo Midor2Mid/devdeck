@@ -106,19 +106,33 @@ interface Saved {
 
 const STORE = (): string => join(app.getPath("userData"), "tunnel.json")
 
-function readSaved(): Saved {
+/**
+ * The saved state, `{}` when there is none yet, or `null` when the file is
+ * there but could not be read. Only ENOENT is "none": reading a locked file
+ * (AV scanner, a concurrent write) as empty and then writing over it erased the
+ * tunnel id, and the next start made a second tunnel and left the first one,
+ * with whatever access it had, in the account.
+ */
+function readSaved(): Saved | null {
     try {
         return JSON.parse(readFileSync(STORE(), "utf8")) as Saved
-    } catch {
-        return {}
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return {}
+        console.error("[tunnel] tunnel.json unreadable:", (err as Error)?.message ?? err)
+        return null
     }
 }
 
-function writeSaved(s: Saved): void {
+/** Read-modify-write. Writes nothing when the current file can't be read. */
+function updateSaved(fn: (s: Saved) => Saved): boolean {
+    const cur = readSaved()
+    if (cur === null) return false
     try {
-        writeFileSync(STORE(), JSON.stringify(s, null, 2))
+        writeFileSync(STORE(), JSON.stringify(fn(cur), null, 2))
+        return true
     } catch (err) {
         console.error("[tunnel] could not save tunnel.json:", err)
+        return false
     }
 }
 
@@ -156,7 +170,7 @@ const firstLine = (s: string): string => s.split(/\r?\n/).map((l) => l.trim()).f
 
 export function getStatus(): TunnelStatus {
     const saved = readSaved()
-    return { ...status, usage: saved.usage ?? status.usage }
+    return { ...status, usage: saved?.usage ?? status.usage }
 }
 
 /** Is the CLI there, and who is signed in? Updates the status; never starts anything. */
@@ -182,9 +196,20 @@ export async function login(provider: "github" | "microsoft"): Promise<TunnelSta
     return refreshAccount()
 }
 
-/** Make sure our private tunnel exists with exactly `port`, and return its id. */
+/**
+ * Make sure our tunnel exists, is private, and forwards exactly `port` with
+ * Host/Origin unchanged. Returns its id.
+ *
+ * The port is deleted and re-created on EVERY start, never reused: access
+ * entries and header rewriting live per port as well as per tunnel, so an
+ * existing port could carry an anonymous entry someone added by hand
+ * (`access create -p`), or the CLI's default Host/Origin rewrite to localhost
+ * (which turns the server's cross-site WebSocket check into a no-op). Deleting
+ * the port drops both; "already exists" is never accepted as fine.
+ */
 async function ensureTunnel(port: number): Promise<string> {
     const saved = readSaved()
+    if (saved === null) throw new Error("Couldn't read DevDeck's tunnel.json, so the tunnel wasn't started. Try again in a moment.")
     let id = saved.tunnelId && safeTunnelId(saved.tunnelId) ? saved.tunnelId : ""
     if (id) {
         const shown = await run(["show", id])
@@ -203,27 +228,35 @@ async function ensureTunnel(port: number): Promise<string> {
             throw new Error(`Couldn't create a tunnel: ${firstLine(created.stderr || created.stdout) || "no tunnel id returned"}`)
         }
         id = newId
-        writeSaved({ ...readSaved(), tunnelId: id, port: undefined })
-    }
-    // Private, always - whatever was done to this tunnel outside DevDeck.
-    const reset = await run(["access", "reset", id])
-    if (!reset.ok) throw new Error(`Couldn't confirm the tunnel is private: ${firstLine(reset.stderr || reset.stdout)}`)
-
-    const current = readSaved()
-    if (current.port !== port) {
-        if (current.port) await run(["port", "delete", id, "-p", String(current.port)])
-        const added = await run([
-            "port", "create", id,
-            "-p", String(port),
-            "--protocol", "http",
-            "--host-header", "unchanged",
-            "--origin-header", "unchanged"
-        ])
-        // "already exists" is fine: the port is there.
-        if (!added.ok && !/exist/i.test(added.stderr + added.stdout)) {
-            throw new Error(`Couldn't add port ${port} to the tunnel: ${firstLine(added.stderr || added.stdout)}`)
+        if (!updateSaved((s) => ({ ...s, tunnelId: id, port: undefined }))) {
+            throw new Error("Couldn't save DevDeck's tunnel.json, so the tunnel wasn't started.")
         }
-        writeSaved({ ...readSaved(), port })
+    }
+
+    // Fresh port, every time (see above). A port number from a hand-edited
+    // file is only ever passed to `port delete` after this check.
+    const old = Number.isInteger(saved.port) && saved.port !== port ? saved.port : undefined
+    if (old) await run(["port", "delete", id, "-p", String(old)])
+    await run(["port", "delete", id, "-p", String(port)]) // absent is fine
+    const added = await run([
+        "port", "create", id,
+        "-p", String(port),
+        "--protocol", "http",
+        "--host-header", "unchanged",
+        "--origin-header", "unchanged"
+    ])
+    if (!added.ok) throw new Error(`Couldn't add port ${port} to the tunnel: ${firstLine(added.stderr || added.stdout)}`)
+    updateSaved((s) => ({ ...s, port }))
+
+    // Private, always - tunnel-wide AND for the port - whatever was done to
+    // this tunnel outside DevDeck. Refuse to host when it can't be confirmed.
+    for (const args of [["access", "reset", id], ["access", "reset", id, "-p", String(port)]]) {
+        const reset = await run(args)
+        if (!reset.ok) throw new Error(`Couldn't confirm the tunnel is private: ${firstLine(reset.stderr || reset.stdout)}`)
+    }
+    const list = await run(["access", "list", id, "-p", String(port)])
+    if (!list.ok || /anonymous/i.test(list.stdout)) {
+        throw new Error("The tunnel still allows anonymous access after a reset, so DevDeck won't host it.")
     }
     return id
 }
@@ -294,9 +327,10 @@ export function stop(): void {
 
 /** One remote connection arrived over the tunnel. The experiment's measure. */
 export function noteConnection(now = Date.now()): void {
-    const saved = readSaved()
-    const usage = saved.usage ?? { connections: 0, since: now, lastAt: null }
-    writeSaved({ ...saved, usage: { ...usage, connections: usage.connections + 1, lastAt: now } })
+    updateSaved((saved) => {
+        const usage = saved.usage ?? { connections: 0, since: now, lastAt: null }
+        return { ...saved, usage: { ...usage, connections: usage.connections + 1, lastAt: now } }
+    })
 }
 
 /** For tests. */

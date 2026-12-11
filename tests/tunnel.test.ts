@@ -29,7 +29,7 @@ const files = new Map<string, string>()
 vi.mock("fs", () => ({
     existsSync: () => false,
     readFileSync: (p: string) => {
-        if (!files.has(p)) throw new Error("ENOENT")
+        if (!files.has(p)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
         return files.get(p)
     },
     writeFileSync: (p: string, d: string) => void files.set(p, d)
@@ -43,8 +43,10 @@ import {
     safeTunnelId,
     start,
     getStatus,
+    noteConnection,
     __resetForTest
 } from "../src/main/tunnel"
+import { join } from "path"
 import { chooseBind } from "../src/main/guards"
 import { deriveRemoteBindView } from "../src/renderer/src/remoteBindView"
 
@@ -136,5 +138,130 @@ describe("starting the tunnel", () => {
         await start(7420)
         expect(getStatus().phase).toBe("down")
         expect(calls.some((c) => c[0] === "host")).toBe(false)
+    })
+})
+
+// ---------------------------------------------------------------------------
+// Security regression (2026-12-11 attack pass on "Remote anywhere").
+//
+// A model of the devtunnel service's documented semantics (`devtunnel access
+// reset --help`, `port create --help`): access entries live on the tunnel AND
+// on each port; `access reset <id>` resets the tunnel's, `access reset <id> -p N`
+// resets port N's; deleting a port drops its entries; `port create` on an
+// existing port fails with "already exists" and changes nothing; a port
+// created without --host-header/--origin-header rewrites both to localhost.
+// The assertion is taken at the moment `host` is spawned: whatever DevDeck
+// did before that, the port the phone will reach must be private and must
+// pass Host/Origin through unchanged.
+// ---------------------------------------------------------------------------
+describe("starting the tunnel - a tunnel loosened outside DevDeck", () => {
+    interface FakePort { anonymous: boolean; hostHeader: string; originHeader: string }
+    let tunnelAnonymous: boolean
+    let ports: Map<number, FakePort>
+    let atHost: { tunnelAnonymous: boolean; port?: FakePort } | null
+
+    const optVal = (args: string[], flag: string): string | undefined => {
+        const i = args.indexOf(flag)
+        return i >= 0 ? args[i + 1] : undefined
+    }
+
+    beforeEach(() => {
+        calls.length = 0
+        files.clear()
+        __resetForTest()
+        tunnelAnonymous = false
+        ports = new Map()
+        atHost = null
+        answers = (args) => {
+            if (args[0] === "user") return { stdout: "Logged in as octocat using GitHub.\n" }
+            if (args[0] === "show") return { stdout: "Tunnel ID : abc123.asse\n" }
+            if (args[0] === "access" && args[1] === "reset") {
+                const p = optVal(args, "-p")
+                if (p) {
+                    const port = ports.get(Number(p))
+                    if (port) port.anonymous = false
+                } else tunnelAnonymous = false
+                return {}
+            }
+            if (args[0] === "port" && args[1] === "delete") {
+                ports.delete(Number(optVal(args, "-p")))
+                return {}
+            }
+            if (args[0] === "port" && args[1] === "create") {
+                const n = Number(optVal(args, "-p"))
+                if (ports.has(n)) return { err: new Error("exit 1"), stderr: "Tunnel port already exists." }
+                ports.set(n, {
+                    anonymous: false,
+                    hostHeader: optVal(args, "--host-header") ?? "localhost",
+                    originHeader: optVal(args, "--origin-header") ?? "localhost"
+                })
+                return {}
+            }
+            return {}
+        }
+    })
+
+    // The service state once `host` was spawned. start() does nothing after
+    // the spawn, so the state after it resolves is the state at that instant.
+    const snapshot = (): void => {
+        atHost = calls.some((c) => c[0] === "host")
+            ? { tunnelAnonymous, port: ports.get(7420) }
+            : null
+    }
+
+    it("a port-level anonymous entry does not survive into hosting", async () => {
+        // The user (or anything running as them with the cached devtunnel
+        // login) once ran: devtunnel access create abc123.asse -p 7420 --anonymous
+        files.set(join("/userData", "tunnel.json"), JSON.stringify({ tunnelId: "abc123.asse", port: 7420 }))
+        ports.set(7420, { anonymous: true, hostHeader: "unchanged", originHeader: "unchanged" })
+        await start(7420)
+        snapshot()
+        // Either it refused to host, or what it hosts is private.
+        if (atHost) expect(atHost.port?.anonymous).toBe(false)
+    })
+
+    it("an existing port with rewritten Host/Origin is not hosted as-is ('already exists' is not 'fine')", async () => {
+        // tunnel.json lost its port (writeSaved swallows a failed write, or the
+        // file was damaged), while the tunnel still has port 7420 created with
+        // the CLI defaults - Host -> localhost, Origin -> http(s)://localhost.
+        // With both rewritten, originOk("https://localhost", "localhost") holds
+        // for EVERY page on the phone: the CSWSH check becomes a no-op.
+        files.set(join("/userData", "tunnel.json"), JSON.stringify({ tunnelId: "abc123.asse" }))
+        ports.set(7420, { anonymous: false, hostHeader: "localhost", originHeader: "localhost" })
+        await start(7420)
+        snapshot()
+        if (atHost) {
+            expect(atHost.port?.hostHeader).toBe("unchanged")
+            expect(atHost.port?.originHeader).toBe("unchanged")
+        }
+    })
+})
+
+describe("tunnel.json - an unreadable file is not an empty one", () => {
+    beforeEach(() => {
+        files.clear()
+        __resetForTest()
+    })
+
+    it("a transient read failure while counting a connection does not erase the tunnel id", () => {
+        const store = join("/userData", "tunnel.json")
+        files.set(store, JSON.stringify({ tunnelId: "abc123.asse", port: 7420 }))
+        // The file is there but locked for this one read (AV scanner, a
+        // concurrent writer): readFileSync throws EBUSY, not ENOENT.
+        const real = files.get.bind(files)
+        let busy = true
+        files.get = ((k: string) => {
+            if (busy && k === store) {
+                busy = false
+                throw Object.assign(new Error("EBUSY"), { code: "EBUSY" })
+            }
+            return real(k)
+        }) as typeof files.get
+        try {
+            noteConnection(1000)
+        } finally {
+            files.get = real as typeof files.get
+        }
+        expect(JSON.parse(files.get(store)!).tunnelId).toBe("abc123.asse")
     })
 })

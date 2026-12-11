@@ -425,7 +425,7 @@ export function authenticate(
     ttlDays: number,
     allowEnroll = true,
     address = "",
-    opts: { countFailure?: boolean } = {}
+    opts: { countFailure?: boolean; sharedAddress?: boolean } = {}
 ): AuthResult {
     const count = opts.countFailure !== false
     const failed = (): AuthResult => {
@@ -436,7 +436,13 @@ export function authenticate(
     // Before load(), and before the decrypt loop: the point is that a refused
     // attempt costs an attacker a Map lookup of ours, not a walk of every
     // paired device's DPAPI decrypt.
-    if (isLockedOut(address, now)) return { ok: false }
+    //
+    // `sharedAddress` (the Dev Tunnel) skips it: every tunnel request arrives
+    // from 127.0.0.1, so the address is not the caller - any page or process
+    // on this PC could send a few bad guesses and lock the paired phone out
+    // indefinitely. There a correct 256-bit credential always succeeds;
+    // failures are still charged and still refused by the caller.
+    if (!opts.sharedAddress && isLockedOut(address, now)) return { ok: false }
 
     const store = load()
     const pairingBefore = store.pairing
