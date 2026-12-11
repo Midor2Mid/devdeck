@@ -44,7 +44,8 @@ import {
     start,
     getStatus,
     noteConnection,
-    __resetForTest
+    __resetForTest,
+    PRIVACY_CHECK_MS
 } from "../src/main/tunnel"
 import { join } from "path"
 import { chooseBind } from "../src/main/guards"
@@ -263,5 +264,54 @@ describe("tunnel.json - an unreadable file is not an empty one", () => {
             files.get = real as typeof files.get
         }
         expect(JSON.parse(files.get(store)!).tunnelId).toBe("abc123.asse")
+    })
+})
+
+describe("the privacy watchdog while hosting", () => {
+    beforeEach(() => {
+        calls.length = 0
+        files.clear()
+        __resetForTest()
+    })
+
+    const signedIn = (list: () => { err?: Error | null; stdout?: string }) => (args: string[]) => {
+        if (args[0] === "user") return { stdout: "Logged in as octocat using GitHub.\n" }
+        if (args[0] === "create") return { stdout: '{"tunnel":{"tunnelId":"abc123.asse"}}' }
+        if (args[0] === "access" && args[1] === "list") return list()
+        return {}
+    }
+
+    it("takes the tunnel down when anonymous access appears while it is up", async () => {
+        vi.useFakeTimers()
+        try {
+            let listOut = ""
+            answers = signedIn(() => ({ stdout: listOut }))
+            await start(7420)
+            hostOutput.push?.("Connect via browser: https://abc123-7420.asse.devtunnels.ms\n")
+            expect(getStatus().phase).toBe("up")
+            listOut = "+Anonymous [connect]"
+            await vi.advanceTimersByTimeAsync(PRIVACY_CHECK_MS)
+            expect(getStatus().phase).toBe("down")
+            expect(getStatus().error).toMatch(/anonymous/i)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it("takes it down after two failed checks, but not one", async () => {
+        vi.useFakeTimers()
+        try {
+            let fail = false
+            answers = signedIn(() => (fail ? { err: new Error("x") } : { stdout: "" }))
+            await start(7420)
+            hostOutput.push?.("Connect via browser: https://abc123-7420.asse.devtunnels.ms\n")
+            fail = true
+            await vi.advanceTimersByTimeAsync(PRIVACY_CHECK_MS)
+            expect(getStatus().phase).toBe("up")
+            await vi.advanceTimersByTimeAsync(PRIVACY_CHECK_MS)
+            expect(getStatus().phase).toBe("down")
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })

@@ -139,6 +139,20 @@ function updateSaved(fn: (s: Saved) => Saved): boolean {
 let exe: string | null = null
 let hostProc: ChildProcess | null = null
 let gen = 0
+let watchdog: ReturnType<typeof setInterval> | null = null
+
+/** How often a hosted tunnel's privacy is re-checked. */
+export const PRIVACY_CHECK_MS = 5 * 60_000
+
+/**
+ * Is this port private right now? `true` private, `false` something anonymous
+ * is allowed, `null` the check itself failed (unknown, never "fine").
+ */
+async function portPrivacy(id: string, port: number): Promise<boolean | null> {
+    const list = await run(["access", "list", id, "-p", String(port)])
+    if (!list.ok) return null
+    return !/anonymous/i.test(list.stdout)
+}
 let status: TunnelStatus = { phase: "off", usage: { connections: 0, since: Date.now(), lastAt: null } }
 
 function setStatus(patch: Partial<TunnelStatus>): void {
@@ -254,8 +268,7 @@ async function ensureTunnel(port: number): Promise<string> {
         const reset = await run(args)
         if (!reset.ok) throw new Error(`Couldn't confirm the tunnel is private: ${firstLine(reset.stderr || reset.stdout)}`)
     }
-    const list = await run(["access", "list", id, "-p", String(port)])
-    if (!list.ok || /anonymous/i.test(list.stdout)) {
+    if ((await portPrivacy(id, port)) !== true) {
         throw new Error("The tunnel still allows anonymous access after a reset, so DevDeck won't host it.")
     }
     return id
@@ -305,12 +318,36 @@ export async function start(port: number): Promise<TunnelStatus> {
         if (mine !== gen) return
         setStatus({ phase: "down", error: `Couldn't run devtunnel: ${err.message}` })
     })
+
+    // Privacy is checked at start, but anything running under this user's
+    // devtunnel login could open the tunnel while it is up. Re-check while
+    // hosting: anonymous access found takes it down at once; a check that
+    // fails twice running takes it down too, because "unknown" is not "private".
+    let failures = 0
+    watchdog = setInterval(() => {
+        void portPrivacy(id, port).then((ok) => {
+            if (mine !== gen) return
+            if (ok === true) {
+                failures = 0
+                return
+            }
+            if (ok === null && ++failures < 2) return
+            const reason =
+                ok === false
+                    ? "Someone allowed anonymous access to the tunnel while it was up, so DevDeck stopped it."
+                    : "DevDeck couldn't confirm the tunnel is still private, so it stopped it."
+            stop()
+            setStatus({ phase: "down", error: reason })
+        })
+    }, PRIVACY_CHECK_MS)
     return getStatus()
 }
 
 /** Stop hosting. The public URL stops answering as soon as the host process exits. */
 export function stop(): void {
     gen++
+    if (watchdog) clearInterval(watchdog)
+    watchdog = null
     const p = hostProc
     hostProc = null
     if (p && p.pid) {
@@ -336,6 +373,8 @@ export function noteConnection(now = Date.now()): void {
 /** For tests. */
 export function __resetForTest(): void {
     gen++
+    if (watchdog) clearInterval(watchdog)
+    watchdog = null
     hostProc = null
     exe = null
     status = { phase: "off", usage: { connections: 0, since: Date.now(), lastAt: null } }
