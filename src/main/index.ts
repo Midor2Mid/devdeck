@@ -1388,6 +1388,9 @@ app.whenReady().then(() => {
     registerIpc()
     applyNavigationGuards()
     applySecurity()
+    // A `devtunnel host` left by a crashed run keeps forwarding the phone's
+    // traffic here even when remote access is now off. stop() reaps it.
+    tunnel.stop()
     // Before the window, so the bar is in the first painted frame rather than
     // appearing under the user a moment later and shifting the layout.
     buildAppMenu()
