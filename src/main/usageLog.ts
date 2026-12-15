@@ -22,7 +22,7 @@
 
 import { app } from "electron"
 import { join } from "path"
-import { appendFileSync, readFileSync, rmSync } from "fs"
+import { appendFileSync, closeSync, openSync, readFileSync, readSync, rmSync, statSync } from "fs"
 import { atomicWrite } from "./atomic"
 import {
     isUsageEvent,
@@ -36,6 +36,13 @@ export const RATE_MAX = 60
 export const RATE_WINDOW_MS = 10_000
 /** `n` is a magnitude (milliseconds, a count); anything outside this is a bug or an attack. */
 export const N_MAX = 10_000_000
+/**
+ * The events file never grows past this. At the rate cap a looping or hostile
+ * renderer can write ~25 MB a day, and the file is read whole by every Ideas
+ * gather and by the launch roll-up; a real week of use is well under 1 MB.
+ * Past the cap new events are dropped until the roll-up folds old lines away.
+ */
+export const MAX_EVENTS_BYTES = 4 * 1024 * 1024
 /** Lines younger than this stay individually readable; older ones are folded into daily counts. */
 export const KEEP_LINES_DAYS = 7
 /** Daily counts older than this are dropped. */
@@ -64,12 +71,42 @@ let windowStart = 0
 let windowCount = 0
 /** Does the file end in a newline? null = not yet looked. A torn tail must not be appended onto. */
 let endsWithNewline: boolean | null = null
+/** Bytes in the events file as this process last knew it. null = not yet looked. */
+let fileBytes: number | null = null
 
 /** Test-only: forget everything this process has learned. */
 export function resetUsageForTest(): void {
     windowStart = 0
     windowCount = 0
     endsWithNewline = null
+    fileBytes = null
+}
+
+/**
+ * Size of the events file and whether it ends in a newline, from a stat and a
+ * one-byte read: never the whole file. "missing" when absent; null when it
+ * exists and could not be looked at.
+ */
+function lookAtTail(file: string): { size: number; newline: boolean } | "missing" | null {
+    let fd: number | undefined
+    try {
+        const size = statSync(file).size
+        if (size === 0) return { size, newline: true }
+        fd = openSync(file, "r")
+        const b = Buffer.alloc(1)
+        readSync(fd, b, 0, 1, size - 1)
+        return { size, newline: b[0] === 0x0a }
+    } catch (err) {
+        return (err as NodeJS.ErrnoException)?.code === "ENOENT" ? "missing" : null
+    } finally {
+        if (fd !== undefined) {
+            try {
+                closeSync(fd)
+            } catch {
+                /* already closed */
+            }
+        }
+    }
 }
 
 /** Read a file keeping "absent" distinct from "exists and could not be read". */
@@ -117,7 +154,9 @@ function validN(n: unknown): n is number {
 export function track(name: unknown, n?: unknown, now: number = Date.now()): boolean {
     if (!isUsageEvent(name)) return false
     if (n !== undefined && !validN(n)) return false
-    if (now - windowStart >= RATE_WINDOW_MS) {
+    // A clock set backwards starts a new window too: otherwise windowStart sits
+    // in the future and the limiter stays shut until the clock catches up.
+    if (now - windowStart >= RATE_WINDOW_MS || now < windowStart) {
         windowStart = now
         windowCount = 0
     }
@@ -126,19 +165,29 @@ export function track(name: unknown, n?: unknown, now: number = Date.now()): boo
 
     const line: UsageLine = n === undefined ? { e: name, t: now } : { e: name, t: now, n }
     try {
-        if (endsWithNewline === null) {
-            const raw = readRaw(eventsFile())
+        if (endsWithNewline === null || fileBytes === null) {
+            const tail = lookAtTail(eventsFile())
             // Unknown tail: a leading newline costs one blank line the reader
-            // skips, while guessing wrong costs a record.
-            endsWithNewline = raw.ok ? raw.text.length === 0 || raw.text.endsWith("\n") : !raw.ok && raw.reason === "missing"
+            // skips, while guessing wrong costs a record. An unknown size is
+            // treated as full: the cap is the one thing this must not overrun.
+            endsWithNewline = tail === "missing" ? true : tail ? tail.newline : false
+            fileBytes = tail === "missing" ? 0 : tail ? tail.size : MAX_EVENTS_BYTES
         }
-        appendFileSync(eventsFile(), (endsWithNewline ? "" : "\n") + JSON.stringify(line) + "\n")
+        const text = (endsWithNewline ? "" : "\n") + JSON.stringify(line) + "\n"
+        if (fileBytes + text.length > MAX_EVENTS_BYTES) {
+            // Re-look next time: a roll-up or clear in between may have made room.
+            fileBytes = null
+            return false
+        }
+        appendFileSync(eventsFile(), text)
         endsWithNewline = true
+        fileBytes += text.length
         return true
     } catch (err) {
         console.error("[usageLog] failed to append:", err)
         // A throw does not mean nothing was written; terminate any partial line next time.
         endsWithNewline = false
+        fileBytes = null
         return false
     }
 }
@@ -240,6 +289,7 @@ export function rollUp(now: number = Date.now()): void {
         if (folded > 0 || dropped > 0) {
             atomicWrite(eventsFile(), kept.map((l) => JSON.stringify(l)).join("\n") + (kept.length ? "\n" : ""))
             endsWithNewline = true
+            fileBytes = null
         }
     } catch (err) {
         console.error("[usageLog] failed to roll up:", err)
@@ -282,5 +332,6 @@ export function clearUsage(): void {
         }
     }
     endsWithNewline = null
+    fileBytes = null
 }
 

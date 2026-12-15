@@ -16,7 +16,7 @@ vi.mock("electron", () => ({
     app: { getPath: () => h.dir }
 }))
 
-import { track, rollUp, readUsage, clearUsage, resetUsageForTest } from "../src/main/usageLog"
+import { track, rollUp, readUsage, clearUsage, resetUsageForTest, MAX_EVENTS_BYTES } from "../src/main/usageLog"
 import { USAGE_EVENTS, isUsageEvent } from "../src/shared/usageEvents"
 
 const events = join(h.dir, "usage-events.jsonl")
@@ -83,6 +83,60 @@ describe("track", () => {
         expect(track("view.open:mission", undefined, 2)).toBe(true)
         const lines = readUsage().lines
         expect(lines.map((l) => l.e)).toEqual(["view.open:tasks", "view.open:mission"])
+    })
+})
+
+// Security review (Task 11): what a compromised or looping renderer can do with
+// usageLog:track, which takes any structured-clone value as name and n.
+describe("track: allow-list bypass attempts", () => {
+    it("refuses look-alike, prototype and non-string names", () => {
+        const attempts: unknown[] = [
+            "__proto__",
+            "constructor",
+            "hasOwnProperty",
+            "toString",
+            "VIEW.OPEN:TASKS",
+            "view.open:tasks\u0000",
+            "view.open:tasks\n",
+            "view.open\uff1atasks",
+            "view.open:tasks\u200b",
+            "palette.run:proj:client-acme",
+            "palette.run:new:my-agent",
+            "modal.open:__proto__",
+            new String("view.open:tasks"),
+            ["view.open:tasks"],
+            { toString: () => "view.open:tasks" },
+            Symbol.for("view.open:tasks"),
+            null
+        ]
+        for (const name of attempts) expect(track(name, undefined, 1000), String(typeof name === "symbol" ? "symbol" : name)).toBe(false)
+        expect(existsSync(events)).toBe(false)
+    })
+
+    it("refuses an n that is not a plain bounded number", () => {
+        for (const n of [new Number(5), "5", true, [5], { valueOf: () => 5 }, 1n, -0.000001]) {
+            expect(track("op.slow:startup", n, 1000)).toBe(false)
+        }
+        expect(existsSync(events)).toBe(false)
+    })
+
+    it("a flood cannot grow the file past its cap", () => {
+        // A planted file at the cap stands in for a week of 60-per-10s flooding
+        // (~25 MB a day uncapped), which every gather and launch would read whole.
+        writeFileSync(events, "x".repeat(MAX_EVENTS_BYTES - 10) + "\n")
+        const before = statSync(events).size
+        expect(track("view.open:tasks", undefined, 1000)).toBe(false)
+        expect(statSync(events).size).toBe(before)
+        // Clearing the log makes it writable again.
+        clearUsage()
+        expect(track("view.open:tasks", undefined, 1000)).toBe(true)
+    })
+
+    it("a clock set backwards does not wedge the rate limiter shut", () => {
+        for (let i = 0; i < 60; i++) track("view.open:tasks", undefined, 10_000_000)
+        expect(track("view.open:tasks", undefined, 10_000_000)).toBe(false)
+        // The wall clock moves back an hour: a new window, not 'still in the old one'.
+        expect(track("view.open:tasks", undefined, 10_000_000 - 3_600_000)).toBe(true)
     })
 })
 
