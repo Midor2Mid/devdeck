@@ -14,6 +14,7 @@ import {
     rulingShown,
     decisionLine,
     findDevdeckProject,
+    acceptPlan,
     fmtDur,
     fmtTok,
     fmtWhen
@@ -152,6 +153,13 @@ describe("statusLine", () => {
         })
         const line = statusLine(status(), r, { isLatest: false, cancelling: false, now: Number.MAX_SAFE_INTEGER })
         expect(line).toBe(`Report from ${fmtWhen(r.finishedAt, Number.MAX_SAFE_INTEGER)} · 2 agents · 4m · at least 20k tokens · Sonnet`)
+    })
+
+    it("does not claim 'at least 0 tokens' when no stage reported a count", () => {
+        const r = report({ finalists: [], stages: [ok("gather"), { stage: "brief-usage", status: "failed", ms: 1 }], tokens: 0 })
+        const line = statusLine(status(), r, { isLatest: true, cancelling: false, now: Number.MAX_SAFE_INTEGER })
+        expect(line).toContain("· token count unavailable ·")
+        expect(line).not.toContain("at least")
     })
 })
 
@@ -323,5 +331,19 @@ describe("findDevdeckProject", () => {
         ]
         expect(findDevdeckProject(ps)?.id).toBe("2")
         expect(findDevdeckProject([{ id: "1", name: "devdeck-old" }])).toBeUndefined()
+    })
+})
+
+describe("acceptPlan", () => {
+    const devdeck = { id: "2", name: "devdeck" }
+    const site = { id: "1", name: "site" }
+    it("adds the card on the first press", () => {
+        expect(acceptPlan(undefined, devdeck)).toEqual({ addCard: true, project: devdeck })
+    })
+    it("a retry after a failed decide records the decision only, on the board it already went to", () => {
+        expect(acceptPlan(site, devdeck)).toEqual({ addCard: false, project: site })
+    })
+    it("with no target and nothing added, there is no plan", () => {
+        expect(acceptPlan(undefined, undefined)).toBeNull()
     })
 })

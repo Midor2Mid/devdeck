@@ -124,6 +124,19 @@ export function laterItems(recs: DecisionRec[], shownReportId: string | undefine
         .sort((a, b) => b.at - a.at)
 }
 
+/**
+ * What one press of Accept does. Once the card is on a board (`added`), a
+ * retry only records the decision again: adding the card a second time would
+ * leave duplicates every time decide() fails (e.g. decisions.json unreadable).
+ */
+export function acceptPlan<P extends { id: string; name: string }>(
+    added: P | undefined,
+    target: P | undefined
+): { addCard: boolean; project: P } | null {
+    if (added) return { addCard: false, project: added }
+    return target ? { addCard: true, project: target } : null
+}
+
 /** First project named `devdeck`, case-insensitively. */
 export function findDevdeckProject<P extends { name: string }>(projects: P[]): P | undefined {
     return projects.find((p) => p.name.trim().toLowerCase() === "devdeck")
@@ -154,13 +167,16 @@ export function statusLine(
     if (s.running) return o.cancelling ? "Cancelling…" : "Generating ideas…"
     if (!shown) return s.claude === "unknown" ? "Checking for Claude Code…" : ""
     const agents = agentStages(shown)
-    // A stage that ran without reporting a count makes the total a floor.
+    // A stage that ran without reporting a count makes the total a floor, and
+    // a floor of nothing is not a count at all: "at least 0" says nothing true.
     const floor = agents.some((x) => typeof x.tokens !== "number")
+    const tok = typeof shown.tokens === "number" ? shown.tokens : 0
+    const tokens = !floor ? `${fmtTok(tok)} tokens` : tok > 0 ? `at least ${fmtTok(tok)} tokens` : "token count unavailable"
     return [
         `${o.isLatest ? "Last run" : "Report from"} ${fmtWhen(shown.finishedAt, o.now)}`,
         `${agents.length} agent${agents.length === 1 ? "" : "s"}`,
         fmtDur(shown.finishedAt - shown.startedAt),
-        `${floor ? "at least " : ""}${fmtTok(shown.tokens ?? 0)} tokens`,
+        tokens,
         modelLabel(shown.model)
     ].join(" · ")
 }

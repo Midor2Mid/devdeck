@@ -183,7 +183,12 @@ function CardDispatch({
  * came from a web page. The caret's form (right vs down) and aria-expanded carry
  * the state, not colour.
  */
-function CardNotes({ notes }: { notes: string }): JSX.Element {
+/**
+ * `onPointerOverBody` reports the pointer entering/leaving the notes text, so
+ * the card can stop being draggable there: in a `draggable` element a press
+ * starts a drag, which makes the notes impossible to select and copy.
+ */
+function CardNotes({ notes, onPointerOverBody }: { notes: string; onPointerOverBody: (over: boolean) => void }): JSX.Element {
     const [open, setOpen] = useState(false)
     return (
         <div className="board-card-notes">
@@ -196,7 +201,15 @@ function CardNotes({ notes }: { notes: string }): JSX.Element {
                 <Icon name={open ? "chevronDown" : "chevronRight"} size={11} />
                 Notes
             </button>
-            {open && <div className="board-notes-body">{notes}</div>}
+            {open && (
+                <div
+                    className="board-notes-body"
+                    onPointerEnter={() => onPointerOverBody(true)}
+                    onPointerLeave={() => onPointerOverBody(false)}
+                >
+                    {notes}
+                </div>
+            )}
         </div>
     )
 }
@@ -215,6 +228,8 @@ function CardNotes({ notes }: { notes: string }): JSX.Element {
 export function TaskBoard(): JSX.Element {
     const activeProject = useStore((s) => s.projects.find((p) => p.id === s.activeId))
     const boardTasks = useStore((s) => s.boardTasks)
+    // The card whose notes text is under the pointer: not draggable while it is.
+    const [notesHover, setNotesHover] = useState<string | null>(null)
     const agentStatus = useStore((s) => s.agentStatus)
     // A card's dot and its label describe the agent working the card, so they
     // read the derived status: `agentStatus` is what that agent last DID and it
@@ -379,11 +394,18 @@ export function TaskBoard(): JSX.Element {
                                     <div
                                         key={t.id}
                                         className="board-card"
-                                        draggable
+                                        draggable={notesHover !== t.id}
                                         onDragStart={(e) => e.dataTransfer.setData("text/board-task", t.id)}
                                     >
                                         <div className="board-card-title">{t.title}</div>
-                                        {t.notes && <CardNotes notes={t.notes} />}
+                                        {t.notes && (
+                                            <CardNotes
+                                                notes={t.notes}
+                                                onPointerOverBody={(over) =>
+                                                    setNotesHover((cur) => (over ? t.id : cur === t.id ? null : cur))
+                                                }
+                                            />
+                                        )}
                                         <div className="board-card-foot">
                                             {status && (
                                                 <span

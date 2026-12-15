@@ -42,65 +42,73 @@ export function IdeasSettingsSection(): JSX.Element {
             <p className="settings-hint" style={{ marginTop: 0 }}>
                 DevDeck suggests what to build next from how you use it. Reports are under More → Ideas.
             </p>
-            <div className="setting-row">
-                <label htmlFor="ideas-enabled">Generate automatically</label>
-                <input
-                    id="ideas-enabled"
-                    type="checkbox"
-                    className="checkbox"
-                    checked={ideas.enabled}
-                    onChange={(e) => setIdeas({ enabled: e.target.checked })}
-                />
+            <div className="ideas-setting">
+                <div className="setting-row">
+                    <label htmlFor="ideas-enabled">Generate automatically</label>
+                    <input
+                        id="ideas-enabled"
+                        type="checkbox"
+                        className="checkbox"
+                        checked={ideas.enabled}
+                        onChange={(e) => setIdeas({ enabled: e.target.checked })}
+                    />
+                </div>
+                <p className="settings-hint">
+                    About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. Generate now works
+                    either way.
+                </p>
             </div>
-            <p className="settings-hint">
-                About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. Generate now works
-                either way.
-            </p>
-            <div className="setting-row">
-                <label htmlFor="ideas-model">Model</label>
-                <select
-                    id="ideas-model"
-                    value={ideas.model}
-                    onChange={(e) => setIdeas({ model: e.target.value as IdeaModel })}
-                >
-                    {MODELS.map((m) => (
-                        <option key={m.value} value={m.value}>
-                            {m.label}
-                        </option>
-                    ))}
-                </select>
+            <div className="ideas-setting">
+                <div className="setting-row">
+                    <label htmlFor="ideas-model">Model</label>
+                    <select
+                        id="ideas-model"
+                        value={ideas.model}
+                        onChange={(e) => setIdeas({ model: e.target.value as IdeaModel })}
+                    >
+                        {MODELS.map((m) => (
+                            <option key={m.value} value={m.value}>
+                                {m.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                <p className="settings-hint">
+                    Every agent in a run uses this model. Opus uses more of your Claude plan's limits; Haiku less.
+                </p>
             </div>
-            <p className="settings-hint">
-                Every agent in a run uses this model. Opus uses more of your Claude plan's limits; Haiku less.
-            </p>
-            <div className="setting-row">
-                <label htmlFor="ideas-conv">Include my agent conversations</label>
-                <input
-                    id="ideas-conv"
-                    type="checkbox"
-                    className="checkbox"
-                    checked={ideas.includeConversations}
-                    onChange={(e) => setIdeas({ includeConversations: e.target.checked })}
-                />
+            <div className="ideas-setting">
+                <div className="setting-row">
+                    <label htmlFor="ideas-conv">Include my agent conversations</label>
+                    <input
+                        id="ideas-conv"
+                        type="checkbox"
+                        className="checkbox"
+                        checked={ideas.includeConversations}
+                        onChange={(e) => setIdeas({ includeConversations: e.target.checked })}
+                    />
+                </div>
+                <p className="settings-hint">
+                    Your own prompts from the last 7 days, across all projects, are sent to Claude to write the anonymised
+                    brief. Off: transcripts aren't opened, and the repeated-work lens is skipped.
+                </p>
             </div>
-            <p className="settings-hint">
-                Your own prompts from the last 7 days, across all projects. Off: transcripts aren't opened, and the
-                repeated-work lens is skipped.
-            </p>
-            <div className="setting-row">
-                <label htmlFor="ideas-web">Include web research</label>
-                <input
-                    id="ideas-web"
-                    type="checkbox"
-                    className="checkbox"
-                    checked={ideas.includeWeb}
-                    onChange={(e) => setIdeas({ includeWeb: e.target.checked })}
-                />
+            <div className="ideas-setting">
+                <div className="setting-row">
+                    <label htmlFor="ideas-web">Include web research</label>
+                    <input
+                        id="ideas-web"
+                        type="checkbox"
+                        className="checkbox"
+                        checked={ideas.includeWeb}
+                        onChange={(e) => setIdeas({ includeWeb: e.target.checked })}
+                    />
+                </div>
+                <p className="settings-hint">
+                    One agent searches the web for competitor and trend ideas. It sees only the usage half of the brief and
+                    your reasons for dismissing earlier market ideas — never your conversations. Off: that lens is skipped.
+                </p>
             </div>
-            <p className="settings-hint">
-                One agent searches the web for competitor and trend ideas. It sees only the usage half of the brief and
-                your reasons for dismissing earlier market ideas — never your conversations. Off: that lens is skipped.
-            </p>
             <div className="setting-row">
                 <label>Usage log</label>
                 <div>

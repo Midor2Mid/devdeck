@@ -90,6 +90,7 @@ text `--fs-sm`, `--muted`, `font-variant-numeric: tabular-nums`; button last
 | latest report shown | `Last run {when} · {n} agents · {dur} · {tok} tokens · {Model}` | `Generate now` |
 | older report shown | `Report from {when} · {n} agents · {dur} · {tok} tokens · {Model}` | `Generate now` |
 | a stage has no token count | `… · at least {tok} tokens · …` | |
+| a stage has no token count and the total is 0 | `… · token count unavailable · …` | |
 | running | `Generating ideas…` (+ stage list below, §5) | `Cancel run` |
 | cancelling | `Cancelling…` | `Cancel run`, `aria-disabled`, tip `Already cancelling` |
 | claude still being looked up, no reports | `Checking for Claude Code…` | `Generate now` (allowed: main resolves it) |
@@ -231,7 +232,7 @@ Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body i
 **F · nothing made the shortlist** — not a notice bar (nothing went wrong):
 heading `No idea met the bar this time` (`--fs-title`), body `--muted`:
 `Ideas need evidence from your usage, your conversations or a cited source,
-and must fit DevDeck. Every idea this run was dropped — the reasons are under
+and must fit DevDeck. Every idea in this run was dropped — the reasons are under
 Considered and dropped.` If `dropped` is empty: `No proposer returned an idea
 backed by evidence.`
 
@@ -363,6 +364,10 @@ aren't blocking anything.
 | later | `Saved for later` | `btn-min` `Change` (reopens actions) |
 | dismissed | `Dismissed` + ` — {reason}` in `--muted` if any | `btn-min` `Change` |
 
+After `Change`, the actions row (and the project-pick row, if Accept opens it)
+also carries a `btn-min` `Keep decision`, which collapses the card back to its
+decided line without recording anything.
+
 Idea ids are stable across runs (lens + title), so a card in a new report can
 arrive already decided: the line then reads `You dismissed this on Dec 12` /
 `You saved this for later on Dec 12` — the honest reason it is collapsed.
@@ -488,6 +493,15 @@ for later* section is replaced by the same bar's second sentence:
 show as open. New decisions can't be saved until the file is readable.`
 (Main refuses to overwrite an unreadable `decisions.json`, so `decide` returns
 false and the card shows §7.3's `Couldn't save that decision.`)
+
+*Ruling (Task 10 review):* both sentences render together in that one top
+notice bar — headline `Your earlier decisions couldn't be read, so ideas you've
+already decided may show as open.`, body `New decisions can't be saved until the
+file is readable.` — and the *Saved for later* section is omitted rather than
+repeating the second sentence. While decisions are unreadable, Accept is
+`aria-disabled` (tip `Decisions can't be saved until the decisions file is
+readable`), so a press can't put a card on the board that the decision then
+fails to record.
 
 ## 12. Deliberately not designed
 

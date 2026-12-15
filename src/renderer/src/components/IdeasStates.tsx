@@ -147,7 +147,7 @@ export function IdeasStateBlock({
                     <div className="ideas-heading">No idea met the bar this time</div>
                     <p className="ideas-first-body">
                         {report && report.dropped.length > 0
-                            ? "Ideas need evidence from your usage, your conversations or a cited source, and must fit DevDeck. Every idea this run was dropped — the reasons are under Considered and dropped."
+                            ? "Ideas need evidence from your usage, your conversations or a cited source, and must fit DevDeck. Every idea in this run was dropped — the reasons are under Considered and dropped."
                             : "No proposer returned an idea backed by evidence."}
                     </p>
                 </div>

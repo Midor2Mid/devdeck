@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import { Icon } from "./Icon"
 import {
+    acceptPlan,
     acceptToCard,
     decisionLine,
     evidenceView,
@@ -81,9 +82,9 @@ function UrlRow({ u }: { u: EvidenceUrl }): JSX.Element {
 function Evidence({ evidence }: { evidence: string[] }): JSX.Element | null {
     const v = evidenceView(evidence)
     const runs: React.ReactNode[] = []
-    if (v.usage.length) runs.push(<span key="u" data-tip={OBS_TIP}>Usage signals {v.usage.join(", ")}</span>)
+    if (v.usage.length) runs.push(<span key="u" tabIndex={0} data-tip={OBS_TIP}>Usage signals {v.usage.join(", ")}</span>)
     if (v.conversations.length)
-        runs.push(<span key="c" data-tip={OBS_TIP}>From your conversations {v.conversations.join(", ")}</span>)
+        runs.push(<span key="c" tabIndex={0} data-tip={OBS_TIP}>From your conversations {v.conversations.join(", ")}</span>)
     v.other.forEach((t, i) => runs.push(<span key={"o" + i}>{t}</span>))
     if (runs.length === 0 && v.urls.length === 0) return null
     return (
@@ -117,7 +118,10 @@ export function IdeaCard({
     f,
     decision,
     acceptedInto,
+    cardAdded,
+    decisionsReadable,
     allowLater = true,
+    onCardAdded,
     onAccepted,
     onDecided
 }: {
@@ -125,7 +129,11 @@ export function IdeaCard({
     f: Finalist
     decision: DecisionRec | undefined
     acceptedInto: { id: string; name: string } | undefined
+    /** The board this idea's card already went to in this session, if any. Kept by the modal so it outlives this card. */
+    cardAdded: { id: string; name: string } | undefined
+    decisionsReadable: boolean
     allowLater?: boolean
+    onCardAdded: (ideaId: string, project: { id: string; name: string }) => void
     onAccepted: (ideaId: string, project: { id: string; name: string }) => void
     onDecided: () => void
 }): JSX.Element {
@@ -171,10 +179,16 @@ export function IdeaCard({
         }
     }
 
-    const acceptInto = async (p: { id: string; name: string }): Promise<void> => {
+    const acceptInto = async (target: { id: string; name: string }): Promise<void> => {
+        const plan = acceptPlan(cardAdded, target)
+        if (!plan) return
+        const p = plan.project
         setBusy(true)
-        const card = acceptToCard(f, report)
-        addBoardTask(p.id, card.title, card.notes)
+        if (plan.addCard) {
+            const card = acceptToCard(f, report)
+            addBoardTask(p.id, card.title, card.notes)
+            onCardAdded(f.id, { id: p.id, name: p.name })
+        }
         const ok = await decide("accepted")
         setBusy(false)
         if (ok) {
@@ -189,8 +203,9 @@ export function IdeaCard({
     }
 
     const onAccept = (): void => {
-        if (busy || projects.length === 0) return
-        const target = findDevdeckProject(projects)
+        if (busy || !decisionsReadable || (projects.length === 0 && !cardAdded)) return
+        // A retry goes back to the board the card already went to, so no picker.
+        const target = cardAdded ?? findDevdeckProject(projects)
         if (target) void acceptInto(target)
         else {
             setPickId(projects[0]?.id ?? "")
@@ -261,8 +276,20 @@ export function IdeaCard({
         )
     }
 
-    const noProjects = projects.length === 0
-    const acceptTip = busy ? "Saving…" : noProjects ? "Add a project first — Accept puts a card on a project's Task board" : undefined
+    const noProjects = projects.length === 0 && !cardAdded
+    const acceptOff = busy || noProjects || !decisionsReadable
+    const acceptTip = busy
+        ? "Saving…"
+        : !decisionsReadable
+          ? "Decisions can't be saved until the decisions file is readable"
+          : noProjects
+            ? "Add a project first — Accept puts a card on a project's Task board"
+            : undefined
+    const keepDecision = reopened && (
+        <button type="button" className="btn-min" onClick={() => setReopened(false)}>
+            Keep decision
+        </button>
+    )
 
     return (
         <article className="idea-card">
@@ -324,13 +351,14 @@ export function IdeaCard({
                         <button type="button" className="btn-min" onClick={() => setMode("actions")}>
                             Cancel
                         </button>
+                        {keepDecision}
                     </div>
                 ) : (
                     <div className="idea-actions">
                         <button
                             type="button"
                             className="board-btn"
-                            aria-disabled={busy || noProjects || undefined}
+                            aria-disabled={acceptOff || undefined}
                             data-tip={acceptTip}
                             onClick={onAccept}
                         >
@@ -356,11 +384,7 @@ export function IdeaCard({
                         >
                             Dismiss
                         </button>
-                        {reopened && (
-                            <button type="button" className="btn-min" onClick={() => setReopened(false)}>
-                                Keep decision
-                            </button>
-                        )}
+                        {keepDecision}
                     </div>
                 )}
 

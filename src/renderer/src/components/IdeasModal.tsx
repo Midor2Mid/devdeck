@@ -56,6 +56,8 @@ function IdeasBody(): JSX.Element {
     const [attempt, setAttempt] = useState<Attempt | null>(null)
     const [cancelling, setCancelling] = useState(false)
     const [acceptedHere, setAcceptedHere] = useState<Record<string, { id: string; name: string }>>({})
+    // Cards already put on a board this session, so a retried Accept never adds a second.
+    const [cardsAdded, setCardsAdded] = useState<Record<string, { id: string; name: string }>>({})
     const [detailsOpen, setDetailsOpen] = useState(false)
     const [droppedOpen, setDroppedOpen] = useState(false)
     // Saved-for-later "Show": ideaId -> its report (null = gone), or "loading".
@@ -85,7 +87,12 @@ function IdeasBody(): JSX.Element {
                 latestSeen.current = l[0]?.id
                 setSelId((cur) => (cur === undefined ? (l[0]?.id ?? null) : cur))
             })
-            .catch(() => live && setList([]))
+            .catch(() => {
+                // Unreadable list: say so through the empty states rather than a blank body.
+                if (!live) return
+                setList([])
+                setSelId((cur) => (cur === undefined ? null : cur))
+            })
         refreshDecisions()
         return () => {
             live = false
@@ -122,7 +129,9 @@ function IdeasBody(): JSX.Element {
         prevRunning.current = status.running
         if (was === undefined || was === status.running) return
         if (status.running) {
-            setAttempt((a) => (a?.kind === "refused" ? null : a))
+            // Only the click that started this run survives; any older sentence
+            // ("Cancelled…", "stopped without a report") would replace "Generating ideas…".
+            setAttempt((a) => (a?.kind === "started" ? a : null))
             return
         }
         const userCancelled = cancelledByUser.current
@@ -188,6 +197,9 @@ function IdeasBody(): JSX.Element {
 
     const onAccepted = (ideaId: string, p: { id: string; name: string }): void =>
         setAcceptedHere((m) => ({ ...m, [ideaId]: p }))
+    const onCardAdded = (ideaId: string, p: { id: string; name: string }): void =>
+        setCardsAdded((m) => ({ ...m, [ideaId]: p }))
+    const readable = dec?.readable !== false
 
     // Loading: say nothing rather than flash "No ideas report yet".
     const ready = status !== null && list !== null && (selId === null || shown !== null)
@@ -196,6 +208,12 @@ function IdeasBody(): JSX.Element {
     const sentence = status ? attemptSentence(attempt, status.claude) : null
     const line = status ? statusLine(status, report, { isLatest, cancelling, now: Date.now() }) : ""
     const later = laterItems(dec?.records ?? [], shown?.id)
+    // A row the user opened stays until the window closes, so deciding on it
+    // (Accept, Dismiss) shows its confirmation instead of the row vanishing.
+    const laterRows = [
+        ...later,
+        ...[...decMap.values()].filter((d) => d.ideaId in laterShown && d.reportId !== shown?.id && !later.includes(d))
+    ]
 
     const statusRow = ready && (
         <div className="ideas-status">
@@ -226,7 +244,7 @@ function IdeasBody(): JSX.Element {
     )
 
     return (
-        <Modal onClose={() => close(false)} className="ideas-modal" labelledBy="ideas-modal-title">
+        <Modal onClose={() => close(false)} className="ideas-modal" labelledBy="ideas-modal-title" initialFocus="dialog">
             <div className="modal-head">
                 <span id="ideas-modal-title">Ideas</span>
                 <div className="ideas-head-controls">
@@ -303,6 +321,9 @@ function IdeasBody(): JSX.Element {
                                     f={f}
                                     decision={decMap.get(f.id)}
                                     acceptedInto={acceptedHere[f.id]}
+                                    cardAdded={cardsAdded[f.id]}
+                                    decisionsReadable={readable}
+                                    onCardAdded={onCardAdded}
                                     onAccepted={onAccepted}
                                     onDecided={refreshDecisions}
                                 />
@@ -311,11 +332,11 @@ function IdeasBody(): JSX.Element {
                     </section>
                 )}
 
-                {ready && dec?.readable && later.length > 0 && (
+                {ready && dec?.readable && laterRows.length > 0 && (
                     <section>
                         <div className="usage-section-title">Saved for later ({later.length})</div>
                         <div className="ideas-later">
-                            {later.map((d) => {
+                            {laterRows.map((d) => {
                                 const entry = list?.find((e) => e.id === d.reportId)
                                 const got = laterShown[d.ideaId]
                                 const f = got && got !== "loading" ? got.finalists.find((x) => x.id === d.ideaId) : undefined
@@ -339,8 +360,12 @@ function IdeasBody(): JSX.Element {
                                             <IdeaCard
                                                 report={got}
                                                 f={f}
-                                                decision={undefined}
+                                                // Collapses only once decided here; the old "later" is why it is listed.
+                                                decision={d.decision === "later" ? undefined : d}
                                                 acceptedInto={acceptedHere[f.id]}
+                                                cardAdded={cardsAdded[f.id]}
+                                                decisionsReadable={readable}
+                                                onCardAdded={onCardAdded}
                                                 allowLater={false}
                                                 onAccepted={onAccepted}
                                                 onDecided={refreshDecisions}

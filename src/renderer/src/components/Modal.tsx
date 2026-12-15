@@ -57,6 +57,7 @@ export function Modal({
     className = "",
     labelledBy,
     backdrop = "modal",
+    initialFocus = "first",
     children
 }: {
     onClose: () => void
@@ -64,6 +65,12 @@ export function Modal({
     labelledBy?: string
     /** Backdrop style: "modal" (centered) or "switcher" (centered-but-top). */
     backdrop?: "modal" | "switcher"
+    /**
+     * "dialog" focuses the dialog itself rather than its first control - for a
+     * modal whose controls arrive asynchronously, where "first" would land on
+     * whatever happened to be rendered at mount (usually the close button).
+     */
+    initialFocus?: "first" | "dialog"
     children: React.ReactNode
 }): JSX.Element {
     const ref = useRef<HTMLDivElement>(null)
@@ -84,7 +91,7 @@ export function Modal({
                       )
                   ).filter((n) => n.offsetParent !== null)
                 : []
-        const first = focusables()[0]
+        const first = initialFocus === "dialog" ? undefined : focusables()[0]
         ;(first ?? el)?.focus()
         const onKey = (e: KeyboardEvent): void => {
             if (e.key === "Escape") {
