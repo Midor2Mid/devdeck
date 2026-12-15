@@ -1,0 +1,230 @@
+import { spawn } from "child_process"
+import type { IdeaModel } from "../shared/ideas"
+import { probeCommand } from "./which"
+import { shellEnv } from "./shellPath"
+
+/**
+ * One isolated, headless `claude -p` process per Ideas agent stage.
+ *
+ * Security shape, and why each piece is here:
+ * - argv is an array and `shell: false`. The `--settings` / `--mcp-config` JSON
+ *   and the empty-string `--tools ""` / `--setting-sources ""` must reach claude
+ *   as distinct argv entries; a shell would re-split or drop them.
+ * - The prompt goes on STDIN, never argv: it embeds transcript text, which is
+ *   untrusted, and a command line is visible to every process and length-capped.
+ * - Isolation (no CLAUDE.md, no memory, no hooks, no MCP, no tools unless the
+ *   Market stage asks for the two web tools) comes from claude's own flags, not
+ *   from inspecting the prompt. `--bare` is NOT used: it skips keychain reads and
+ *   so breaks the user's sign-in.
+ * - The child env is scrubbed (see `childEnv`).
+ */
+
+/** What one agent stage asks of claude. */
+export interface AgentCall {
+    system: string
+    user: string
+    tools: "none" | "web"
+    model: IdeaModel
+    cwd: string
+    timeoutMs: number
+    signal: AbortSignal
+}
+
+/** `detail` is never the prompt: only claude's result text or the tail of its stderr. */
+export type AgentOutcome =
+    | { ok: true; text: string; tokens: number }
+    | { ok: false; reason: "timeout" | "cancelled" | "exit" | "auth" | "envelope"; detail: string }
+
+/** Stdout cap. A runaway child must not grow main's heap without bound. */
+const MAX_STDOUT = 2 * 1024 * 1024
+/** How much stderr tail is kept for `detail`. */
+const STDERR_TAIL = 4096
+
+/**
+ * The verified isolation argument set (claude 2.1.347, 2026-12-15) plus
+ * `autoMemoryEnabled:false`. The canary showed `--setting-sources ""` alone does
+ * NOT stop claude loading the user's per-project auto-memory (MEMORY.md for the
+ * cwd) into context: the "NONE" probe returned the memory index and ~3k tokens.
+ * With the key set it returns NONE and ~650 tokens. Pure. The prompt is deliberately absent: it is written to stdin.
+ */
+export function buildClaudeArgs(c: Pick<AgentCall, "system" | "tools" | "model">): string[] {
+    const args = [
+        "-p",
+        "--output-format", "json",
+        "--model", c.model,
+        "--no-session-persistence",
+        "--setting-sources", "",
+        "--settings", JSON.stringify({ disableAllHooks: true, autoMemoryEnabled: false }),
+        "--strict-mcp-config",
+        "--mcp-config", JSON.stringify({ mcpServers: {} })
+    ]
+    if (c.tools === "web") args.push("--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch")
+    else args.push("--tools", "")
+    args.push("--system-prompt", c.system)
+    return args
+}
+
+/**
+ * The environment the child gets. Ideas uses the user's own claude sign-in only,
+ * so an API key in main's env must not silently switch billing/identity; a
+ * CLAUDE_CODE_* or CLAUDECODE var could re-enable config or nest-session
+ * behaviour; and NODE_TLS_REJECT_UNAUTHORIZED=0 would turn off TLS checks for a
+ * process that carries the user's credentials. Pure; does not mutate `base`.
+ */
+export function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const out: NodeJS.ProcessEnv = { ...base }
+    for (const k of Object.keys(out)) {
+        // Windows env names are case-insensitive, so compare upper-cased.
+        const u = k.toUpperCase()
+        if (
+            u === "NODE_TLS_REJECT_UNAUTHORIZED" ||
+            u === "CLAUDECODE" ||
+            u === "ANTHROPIC_API_KEY" ||
+            u.startsWith("CLAUDE_CODE_")
+        ) {
+            delete out[k]
+        }
+    }
+    return out
+}
+
+const AUTH_RE = /log ?in|auth|credential|\/login/i
+
+/** Parse claude's `--output-format json` envelope. Pure. */
+export function readEnvelope(stdout: string): AgentOutcome {
+    let j: unknown
+    try {
+        j = JSON.parse(stdout)
+    } catch {
+        return { ok: false, reason: "envelope", detail: "claude's output was not JSON" }
+    }
+    if (!j || typeof j !== "object" || Array.isArray(j)) {
+        return { ok: false, reason: "envelope", detail: "claude's output was not a JSON object" }
+    }
+    const o = j as Record<string, unknown>
+    if (typeof o.result !== "string") {
+        return { ok: false, reason: "envelope", detail: "claude's output had no result text" }
+    }
+    if (o.is_error === true) {
+        return { ok: false, reason: AUTH_RE.test(o.result) ? "auth" : "exit", detail: o.result.slice(0, 500) }
+    }
+    const u = (o.usage && typeof o.usage === "object" ? o.usage : {}) as Record<string, unknown>
+    const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0)
+    const tokens =
+        n(u.input_tokens) + n(u.output_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens)
+    return { ok: true, text: o.result, tokens }
+}
+
+/**
+ * Run one agent stage. Resolves exactly once; never rejects.
+ * `spawnFn` is also used for `taskkill`, so a test can observe the kill.
+ */
+export function runAgent(exe: string, call: AgentCall, spawnFn: typeof spawn = spawn): Promise<AgentOutcome> {
+    return new Promise((resolve) => {
+        let done = false
+        let timer: ReturnType<typeof setTimeout> | undefined
+        let stdout = ""
+        let stdoutBytes = 0
+        let overflow = false
+        let stderr = ""
+
+        const finish = (o: AgentOutcome): void => {
+            if (done) return
+            done = true
+            if (timer) clearTimeout(timer)
+            call.signal.removeEventListener("abort", onAbort)
+            resolve(o)
+        }
+
+        if (call.signal.aborted) return resolve({ ok: false, reason: "cancelled", detail: "cancelled before start" })
+
+        let child: ReturnType<typeof spawn>
+        try {
+            child = spawnFn(exe, buildClaudeArgs(call), {
+                cwd: call.cwd,
+                // Second lock on auto-memory, in case the settings key is renamed.
+                env: { ...childEnv(process.env), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+                shell: false,
+                windowsHide: true,
+                stdio: ["pipe", "pipe", "pipe"]
+            })
+        } catch (err) {
+            return resolve({ ok: false, reason: "exit", detail: `could not start claude: ${(err as Error).message}` })
+        }
+
+        const killTree = (): void => {
+            try {
+                if (process.platform === "win32" && child.pid) {
+                    // The CLI can leave children; take the whole tree (tunnel.ts pattern).
+                    // An unhandled 'error' (AV blocking taskkill) would be fatal in main.
+                    spawnFn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
+                } else {
+                    child.kill("SIGKILL")
+                }
+            } catch {
+                /* already gone */
+            }
+        }
+
+        function onAbort(): void {
+            if (done) return
+            killTree()
+            finish({ ok: false, reason: "cancelled", detail: "cancelled" })
+        }
+        call.signal.addEventListener("abort", onAbort, { once: true })
+
+        timer = setTimeout(() => {
+            if (done) return
+            killTree()
+            finish({ ok: false, reason: "timeout", detail: `no result after ${Math.round(call.timeoutMs / 1000)}s` })
+        }, call.timeoutMs)
+
+        child.stdout?.on("data", (b: Buffer | string) => {
+            if (overflow) return
+            const s = b.toString()
+            stdoutBytes += Buffer.byteLength(s)
+            if (stdoutBytes > MAX_STDOUT) {
+                overflow = true
+                killTree()
+                finish({ ok: false, reason: "envelope", detail: "claude's output exceeded 2 MB" })
+                return
+            }
+            stdout += s
+        })
+        child.stderr?.on("data", (b: Buffer | string) => {
+            stderr = (stderr + b.toString()).slice(-STDERR_TAIL)
+        })
+        child.on("error", (err: Error) => {
+            finish({ ok: false, reason: "exit", detail: `could not run claude: ${err.message}` })
+        })
+        child.on("close", (code: number | null) => {
+            if (done) return
+            const env = readEnvelope(stdout)
+            if (env.ok) return finish(env)
+            // A failed run still prints a JSON envelope for auth errors; keep its reason.
+            if (env.reason === "auth") return finish(env)
+            if (code !== 0 && code !== null) {
+                return finish({ ok: false, reason: "exit", detail: `exit ${code}: ${stderr.trim() || env.detail}` })
+            }
+            finish(env.reason === "envelope" && stderr.trim() ? { ...env, detail: `${env.detail}: ${stderr.trim()}` } : env)
+        })
+
+        // The prompt is a keystroke-equivalent into an agent: stdin only, then close.
+        // EPIPE if the child dies early is reported via 'close'/'error', not thrown.
+        child.stdin?.on("error", () => {})
+        child.stdin?.end(call.user)
+    })
+}
+
+/**
+ * Find claude. It must be the native installer's `.exe`: an npm shim (`.cmd` /
+ * `.ps1`) cannot be launched with `shell: false`, and launching it through a
+ * shell would put our argv through cmd.exe quoting. Null when absent or a shim;
+ * the caller says "claude must be the native installer build".
+ */
+export async function resolveClaude(): Promise<string | null> {
+    const env = await shellEnv()
+    const r = await probeCommand("claude", { path: env?.path ?? null, pathext: env?.pathext })
+    if (r.state !== "found" || !r.resolved) return null
+    return /\.exe$/i.test(r.resolved) ? r.resolved : null
+}
