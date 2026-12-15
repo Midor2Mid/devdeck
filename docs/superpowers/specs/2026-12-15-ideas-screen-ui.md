@@ -205,7 +205,7 @@ Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body i
 - Body: `The {section} section of the brief mentioned {names} DevDeck treats
   as private — a project, a folder under ~/.claude/projects, or your own name —
   so the run stopped there. The brief never reached the agents that propose
-  ideas, and nothing went to web search.` `{section}`/`{n}` come from the leak
+  ideas, and nothing went to web search.` `{section}`/`{names}` come from the leak
   stage's note (`usage`, `conversations`, `usage and conversations`).
   `{names}`: count 1 → `a name`; n > 1 → `{n} names`; note unparsable or no
   count → `names`. Section unparsable → `The brief mentioned …` (drop

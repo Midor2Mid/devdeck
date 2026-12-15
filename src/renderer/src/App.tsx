@@ -27,6 +27,7 @@ import { MissionControl } from "./components/MissionControl"
 import { TaskBoard } from "./components/TaskBoard"
 import { ActivityPanel } from "./components/ActivityPanel"
 import { UsagePanel } from "./components/UsagePanel"
+import { IdeasModal } from "./components/IdeasModal"
 import { ProjectEnvModal } from "./components/ProjectEnvModal"
 import { CommandsModal } from "./components/CommandsModal"
 import { ProjectIdentityModal } from "./components/ProjectIdentityModal"
@@ -84,6 +85,7 @@ export function App(): JSX.Element {
     const setShortcutsOpen = useStore((s) => s.setShortcutsOpen)
     const activityOpen = useStore((s) => s.activityOpen)
     const usageOpen = useStore((s) => s.usageOpen)
+    const ideasOpen = useStore((s) => s.ideasOpen)
     const envEditorProject = useStore((s) => s.envEditorProject)
     const commandsEditorProject = useStore((s) => s.commandsEditorProject)
     const identityEditorProject = useStore((s) => s.identityEditorProject)
@@ -646,6 +648,7 @@ export function App(): JSX.Element {
             {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
             {activityOpen && <ActivityPanel />}
             {usageOpen && <UsagePanel />}
+            {ideasOpen && <IdeasModal />}
             {envEditorProject && <ProjectEnvModal />}
             {commandsEditorProject && <CommandsModal />}
             {identityEditorProject && <ProjectIdentityModal />}

@@ -6851,3 +6851,386 @@ button.swatch {
         transition: none;
     }
 }
+
+/* ---------- Ideas report (docs/superpowers/specs/2026-12-15-ideas-screen-ui.md) ----------
+   No new token. Most frames spend NO accent: no agent here is blocked on you,
+   so the only fill is first-run's Generate now (§8), and the partial bar's
+   `Run details` is the notice-bar action ink. State is carried by words, weight
+   and border style - never a hue - because it has to read in every skin. */
+
+/* The NEW word on the deck's More button: the bare-uppercase classification
+   tier in --muted rather than --faint, for the reason `.sb-worktree` documents
+   (--faint on the deck bar's --bg-2 is 4.25:1). DESIGN.md records this as the
+   departure's second use. Not accent, not a dot: a report is a fact. */
+.deck-tool.has-new {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 var(--sp-xs);
+}
+.deck-tool-new {
+    font-size: var(--fs-label);
+    font-weight: 600;
+    letter-spacing: var(--ls-label);
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-left: var(--sp-xs);
+}
+
+.ideas-modal {
+    width: 640px;
+    max-width: 92vw;
+}
+.ideas-head-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-sm);
+    min-width: 0;
+}
+/* Layout only. The global `select` rule and the `[data-style] select` layers
+   own its look; a coloured component selector would win in one skin and lose
+   in another (see the `.usage-run-filter` note). */
+.ideas-picker {
+    max-width: 260px;
+    min-width: 0;
+}
+.ideas-close {
+    display: inline-grid;
+    place-items: center;
+}
+.ideas-body {
+    gap: var(--sp-lg);
+}
+
+.ideas-status {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-md);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.ideas-status > button {
+    margin-left: auto;
+    flex: none;
+}
+/* The answer to a click is read, so it is --text, not the receipt's --muted. */
+.ideas-status-said {
+    color: var(--text);
+}
+/* aria-disabled keeps the reason hoverable (DESIGN.md, Disabled controls), so
+   the disabled form and the withdrawn hover are restored here. */
+.ideas-status > button[aria-disabled="true"],
+.idea-actions .board-btn[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.ideas-status > button[aria-disabled="true"]:hover {
+    border-color: var(--border);
+    color: var(--text);
+}
+.idea-actions .board-btn[aria-disabled="true"]:hover {
+    border-color: var(--border);
+    color: var(--muted);
+}
+
+/* Running: the current stage is weight + the word "now". No glyph on earlier
+   rows - status names only the current stage, so an earlier one is not known
+   to have succeeded - and no spinner, so nothing moves under reduced motion. */
+.ideas-stages {
+    list-style: none;
+    margin: 0;
+    padding-left: var(--sp-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-xs);
+    font-size: var(--fs-sm);
+}
+.ideas-stage.before {
+    color: var(--muted);
+}
+.ideas-stage.current {
+    color: var(--text);
+    font-weight: 600;
+}
+.ideas-stage.after {
+    color: var(--faint);
+}
+.ideas-stage-now {
+    color: var(--faint);
+    font-weight: 400;
+}
+
+/* A notice bar inside a padded body gives back the full-bleed bottom rule and
+   takes the radius (the `.hook-health .notice-bar` precedent); multi-line copy
+   keeps the glyph on the first line. */
+.ideas-body .ideas-notice {
+    align-items: flex-start;
+    border-bottom: none;
+    border-radius: var(--radius, 7px);
+}
+.ideas-notice > svg {
+    margin-top: 2px;
+}
+.ideas-notice-head {
+    font-weight: 600;
+}
+.ideas-notice p {
+    margin: var(--sp-xs) 0 0;
+}
+
+.ideas-first {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-sm);
+}
+.ideas-heading {
+    font-size: var(--fs-title);
+    letter-spacing: var(--ls-title);
+    font-weight: 600;
+}
+.ideas-first-body {
+    margin: 0;
+    max-width: 480px;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.ideas-facts {
+    margin: 0;
+    font-size: var(--fs-sm);
+    color: var(--faint);
+}
+
+.ideas-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-md);
+}
+/* A card on the modal's --bg-2, the `.usage-card` precedent. */
+.idea-card {
+    background: var(--bg);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius, 10px);
+    padding: var(--sp-md) var(--sp-lg);
+    box-shadow: var(--elev-1);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-sm);
+}
+.idea-card-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--sp-sm);
+}
+.idea-rank {
+    flex: none;
+    width: 20px;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+.idea-title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-body);
+    font-weight: 600;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+/* The word carries the ruling; the border style is the second channel. Never
+   --ok for fits: a fit judgment is not a success. */
+.idea-ruling.fits {
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+.idea-ruling.stretches {
+    border-style: dashed;
+    border-color: var(--border-strong);
+    color: var(--muted);
+}
+/* The absence of a judgment, not a weak one: no border at all. */
+.idea-ruling.none {
+    border-color: transparent;
+    color: var(--faint);
+}
+.idea-card-body,
+.idea-decided {
+    min-width: 0;
+}
+.idea-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-sm);
+}
+/* Under the title, past the 20px rank column. */
+.idea-card-body.indent,
+.idea-decided.indent {
+    padding-left: calc(20px + var(--sp-sm));
+}
+.idea-decided {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-sm);
+    font-size: var(--fs-sm);
+    color: var(--text);
+}
+.idea-decided > svg {
+    color: var(--muted);
+    flex: none;
+}
+.idea-class {
+    font-size: var(--fs-micro);
+    font-weight: 600;
+    letter-spacing: var(--ls-label);
+    text-transform: uppercase;
+    color: var(--faint);
+}
+.idea-text,
+.idea-line {
+    font-size: var(--fs-sm);
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.idea-k,
+.idea-muted {
+    color: var(--muted);
+}
+.idea-evidence {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-xs);
+    font-size: var(--fs-sm);
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+.idea-url {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-xs);
+    min-width: 0;
+}
+.idea-url-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+}
+.idea-url-host {
+    color: var(--text);
+}
+.idea-url-path {
+    color: var(--muted);
+}
+.idea-more p {
+    margin: 0 0 var(--sp-xs);
+}
+.idea-more p:last-child {
+    margin-bottom: 0;
+}
+.idea-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-sm);
+    font-size: var(--fs-sm);
+}
+.idea-dismiss {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-xs);
+}
+.idea-dismiss input {
+    border-radius: var(--radius, 6px);
+}
+.idea-hint {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.idea-error {
+    font-size: var(--fs-sm);
+    color: var(--text);
+}
+
+.ideas-disclosure {
+    align-self: stretch;
+}
+.ideas-later {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-sm);
+    font-size: var(--fs-sm);
+}
+.ideas-later-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--sp-xs);
+}
+.ideas-later-title {
+    color: var(--text);
+}
+.ideas-dropped {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-xs);
+    font-size: var(--fs-sm);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.ideas-dropped-title {
+    font-weight: 600;
+    color: var(--text);
+}
+.ideas-label {
+    font-size: var(--fs-label);
+    font-weight: 600;
+    letter-spacing: var(--ls-label);
+    color: var(--faint);
+}
+.ideas-details {
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: 1fr auto auto auto;
+    column-gap: var(--sp-md);
+    row-gap: var(--sp-xs);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+    /* Clear of the body's scrollbar, which sits on the right-aligned column. */
+    padding-right: var(--sp-sm);
+}
+.ideas-details-row {
+    display: contents;
+}
+.ideas-details-row .num {
+    text-align: right;
+}
+/* Weight is the form for a failure; no danger hue, nothing was destroyed. */
+.ideas-details-row .loud {
+    color: var(--text);
+    font-weight: 600;
+}
+.ideas-details-note {
+    grid-column: 1 / -1;
+    padding-left: var(--sp-md);
+    color: var(--muted);
+}
+
+/* Settings -> Ideas. Destructive, not accent: the `.btn-min.danger` ink. */
+.board-btn.ideas-delete-log,
+.board-btn.ideas-delete-log:hover {
+    color: var(--danger-ink);
+}
+.ideas-privacy {
+    margin-top: var(--sp-lg);
+    padding-top: var(--sp-md);
+    border-top: 1px solid var(--border-soft);
+}

@@ -868,6 +868,8 @@ identity:
   0.04, which is a pre-existing property of `--muted` on that ground and must
   not be patched with a literal. The departure is one chip, stated here rather
   than discovered later, and costs no new token.
+  Its **second** use is `.deck-tool-new`, the `NEW` word on the deck's More
+  button while an Ideas report is unread — same bar, same ground, same reason.
 - **Tint fill + weight** — **active segment** (see above).
 - **Accent fill** — Tier 1 of the accent budget: the primary CTA
   (`button-accent`), and `✓ Approve` on a Mission tile or an Overview card,

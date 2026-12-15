@@ -43,6 +43,7 @@ import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
 import { useProbe } from "../useProbe"
 import { rowMark, pathUnreadable, isBlankCommand } from "../probeView"
 import { Modal } from "./Modal"
+import { IdeasSettingsSection } from "./IdeasSettingsSection"
 import { Icon } from "./Icon"
 
 const THEME_LIST = Object.values(THEMES)
@@ -55,6 +56,7 @@ type Section =
     | "editor"
     | "agents"
     | "ai"
+    | "ideas"
     | "snippets"
     | "pipelines"
     | "git"
@@ -72,6 +74,7 @@ const SECTIONS: { key: Section; label: string }[] = [
     { key: "editor", label: "Editor" },
     { key: "agents", label: "Agents" },
     { key: "ai", label: "AI" },
+    { key: "ideas", label: "Ideas" },
     { key: "snippets", label: "Snippets" },
     { key: "pipelines", label: "Pipelines" },
     { key: "git", label: "Git" },
@@ -2859,6 +2862,8 @@ export function SettingsModal(): JSX.Element {
                     )}
 
                     {section === "ai" && <AISection />}
+
+                    {section === "ideas" && <IdeasSettingsSection />}
 
                     {section === "snippets" && <SnippetsSection />}
 

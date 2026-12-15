@@ -341,6 +341,10 @@ interface AppState extends Persisted {
     usageOpen: boolean
     setUsageOpen: (open: boolean) => void
 
+    // Ideas report modal (More -> Ideas)
+    ideasOpen: boolean
+    setIdeasOpen: (open: boolean) => void
+
     // Per-project env-var editor (holds the project id being edited, or null)
     envEditorProject: string | null
     setEnvEditorProject: (projectId: string | null) => void
@@ -2052,6 +2056,7 @@ export const useStore = create<AppState>((set, get) => {
         activity: [],
         activityOpen: false,
         usageOpen: false,
+        ideasOpen: false,
         envEditorProject: null,
         commandsEditorProject: null,
         identityEditorProject: null,
@@ -2775,6 +2780,10 @@ export const useStore = create<AppState>((set, get) => {
         setUsageOpen: (usageOpen) => {
             if (usageOpen) trackIfAllowed("modal.open:usage")
             set({ usageOpen })
+        },
+        setIdeasOpen: (ideasOpen) => {
+            if (ideasOpen) trackIfAllowed("modal.open:ideas")
+            set({ ideasOpen })
         },
         setEnvEditorProject: (envEditorProject) => set({ envEditorProject }),
         setCommandsEditorProject: (commandsEditorProject) => set({ commandsEditorProject }),

@@ -7,6 +7,7 @@ import { contextMenu } from "../contextmenu"
 import { TaskRunner } from "./TaskRunner"
 import { ContextIndex } from "./ContextIndex"
 import { viewKeysLive } from "./ViewKeys"
+import { useIdeasStatus } from "../useIdeasStatus"
 
 /**
  * The deck bar's tools: Scripts, Settings, More.
@@ -27,6 +28,11 @@ export function ToolCluster(): JSX.Element {
     const openSettings = useSettings((s) => s.openSettings)
     const [scriptsOpen, setScriptsOpen] = useState(false)
     const [contextOpen, setContextOpen] = useState(false)
+    // A report is a fact, not an agent blocked on you: the NEW word, never the
+    // accent and never a dot (dots are session status).
+    const ideas = useIdeasStatus()
+    const ideasNew = !!ideas?.unreadReportId
+    const ideasLabel = ideas?.running ? "Ideas — generating" : ideasNew ? "Ideas — new report" : "Ideas"
 
     const overflow = (e: React.MouseEvent): void => {
         const s = useStore.getState()
@@ -41,6 +47,7 @@ export function ToolCluster(): JSX.Element {
                 : []),
             { label: "Agent context files", onClick: () => setContextOpen(true) },
             { label: "AI usage", onClick: () => s.setUsageOpen(true) },
+            { label: ideasLabel, onClick: () => s.setIdeasOpen(true) },
             { label: "Activity", onClick: () => s.setActivityOpen(true) },
             { separator: true },
             { label: "Keyboard shortcuts (F1)", onClick: () => s.setShortcutsOpen(true) }
@@ -88,9 +95,18 @@ export function ToolCluster(): JSX.Element {
                 nothing to hang off. Kept on the More button so it opens where
                 the click was. */}
             <div className="deck-tasks-wrap">
-                <IconButton className="deck-tool" tip="More" tipPos="top" onClick={overflow}>
+                {/* A plain button, not IconButton: the accessible name and the tip
+                    differ while a report is new. */}
+                <button
+                    className={"deck-tool" + (ideasNew ? " has-new" : "")}
+                    aria-label={ideasNew ? "More, new Ideas report" : "More"}
+                    data-tip={ideasNew ? "More — a new Ideas report is ready" : "More"}
+                    data-tip-pos="top"
+                    onClick={overflow}
+                >
                     <Icon name="more" size={16} />
-                </IconButton>
+                    {ideasNew && <span className="deck-tool-new">New</span>}
+                </button>
                 {contextOpen && (
                     <>
                         <div className="menu-backdrop" onClick={() => setContextOpen(false)} />
