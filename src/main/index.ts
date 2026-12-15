@@ -1481,8 +1481,9 @@ function teardown(): void {
     // where the last state is the one worth having next session.
     crashSink.flushSink()
     // In teardown rather than only before-quit, so every way out kills an Ideas
-    // run's claude processes (runAgent's abort path takes the tree).
-    ideas.cancelRun()
+    // run's claude processes. Synchronously: the process exits right after this,
+    // and runAgent's async taskkill would lose that race.
+    ideas.cancelRun({ sync: true })
     ptyMgr.killAll()
     tunnel.stop()
     server.stop()

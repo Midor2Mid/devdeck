@@ -1,4 +1,4 @@
-import { spawn } from "child_process"
+import { spawn, spawnSync } from "child_process"
 import { constants as osConstants, setPriority } from "os"
 import type { IdeaModel } from "../shared/ideas"
 import { probeCommand } from "./which"
@@ -88,11 +88,11 @@ export function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
         if (
             u === "NODE_TLS_REJECT_UNAUTHORIZED" ||
             u === "CLAUDECODE" ||
-            u === "ANTHROPIC_API_KEY" ||
             // Prompts carry transcript text and must go only to Claude through the
-            // user's own sign-in, never to a redirected endpoint or another token.
-            u === "ANTHROPIC_BASE_URL" ||
-            u === "ANTHROPIC_AUTH_TOKEN" ||
+            // user's own sign-in: no other key or token, no redirected endpoint
+            // (base URLs, Bedrock/Vertex URLs), no extra headers. The whole
+            // prefix, not a list: a list misses the next variable claude adds.
+            u.startsWith("ANTHROPIC_") ||
             u.startsWith("CLAUDE_CODE_")
         ) {
             delete out[k]
@@ -126,6 +126,32 @@ export function readEnvelope(stdout: string): AgentOutcome {
     const tokens =
         n(u.input_tokens) + n(u.output_tokens) + n(u.cache_creation_input_tokens) + n(u.cache_read_input_tokens)
     return { ok: true, text: o.result, tokens }
+}
+
+/** Pids of claude processes started by runAgent that have not exited yet. */
+const live = new Set<number>()
+
+/**
+ * Kill every claude tree runAgent started that is still running, synchronously.
+ * For app teardown: the process exits right after teardown returns, and an
+ * async `taskkill` loses that race (the measured note on pty.ts `reapTree`) -
+ * the CLI's own children would then outlive DevDeck. Never throws.
+ */
+export function killAllSync(
+    spawnSyncFn: (cmd: string, args: string[], opts: object) => unknown = spawnSync,
+    killFn: (pid: number, signal: string) => void = (pid, sig) => process.kill(pid, sig)
+): void {
+    for (const pid of [...live]) {
+        try {
+            if (process.platform === "win32") {
+                spawnSyncFn("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true, timeout: 5000 })
+            } else {
+                killFn(pid, "SIGKILL")
+            }
+        } catch {
+            /* already gone, or taskkill refused: keep going with the rest */
+        }
+    }
 }
 
 /**
@@ -171,6 +197,15 @@ export function runAgent(
             })
         } catch (err) {
             return resolve({ ok: false, reason: "exit", detail: `could not start claude: ${(err as Error).message}` })
+        }
+
+        // Tracked until the process actually exits ('close'/'error'), not until
+        // this call resolves: a cancelled child is still dying when finish runs.
+        const pid = child.pid
+        if (pid !== undefined) {
+            live.add(pid)
+            child.on("close", () => live.delete(pid))
+            child.on("error", () => live.delete(pid))
         }
 
         if (call.lowPriority && child.pid !== undefined) {

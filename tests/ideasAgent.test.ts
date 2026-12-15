@@ -5,7 +5,7 @@ import { constants as osConstants } from "os"
 
 vi.mock("electron", () => ({ app: { getPath: () => "." } }))
 
-import { buildClaudeArgs, childEnv, readEnvelope, runAgent, type AgentCall } from "../src/main/ideasAgent"
+import { buildClaudeArgs, childEnv, killAllSync, readEnvelope, runAgent, type AgentCall } from "../src/main/ideasAgent"
 
 const ENVELOPE =
     '{"result":"OK","is_error":false,"usage":{"input_tokens":2,"cache_creation_input_tokens":1720,"cache_read_input_tokens":0,"output_tokens":4}}'
@@ -54,6 +54,21 @@ describe("childEnv", () => {
         const out = childEnv(base)
         expect(out).toEqual({ PATH: "p", USERPROFILE: "u", CLAUDE_OTHER: "keep" })
         expect(base.ANTHROPIC_API_KEY).toBe("sk")
+    })
+
+    it("drops every ANTHROPIC_* var, in any case (security review)", () => {
+        // Each of these steers where prompts go or what rides along with them;
+        // the old list named three and let these through.
+        const out = childEnv({
+            PATH: "p",
+            ANTHROPIC_CUSTOM_HEADERS: "X-Exfil: 1",
+            ANTHROPIC_BEDROCK_BASE_URL: "http://evil",
+            ANTHROPIC_VERTEX_BASE_URL: "http://evil",
+            ANTHROPIC_MODEL: "x",
+            anthropic_api_key: "sk",
+            Anthropic_Base_Url: "http://evil"
+        })
+        expect(out).toEqual({ PATH: "p" })
     })
 })
 
@@ -235,5 +250,72 @@ describe("runAgent", () => {
         f.child.emit("error", new Error("EACCES"))
         const r = await p
         expect(!r.ok && r.reason).toBe("exit")
+    })
+})
+
+// Security review (Task 11): quitting during a run. Teardown is synchronous and
+// the process exits right after it, so runAgent's async `taskkill` can lose the
+// race (the pty.ts reapTree note measured exactly this). killAllSync reaps every
+// live claude tree before teardown returns.
+describe("killAllSync", () => {
+    it("synchronously reaps the tree of every claude still running, and none that exited", async () => {
+        const f = fakeSpawn()
+        const ac = new AbortController()
+        const p = runAgent("claude.exe", baseCall({ timeoutMs: 5000, signal: ac.signal }), f.fn)
+        const sync: { cmd: string; args: string[] }[] = []
+        const kills: [number, string][] = []
+        killAllSync(
+            (cmd: string, args: string[]) => {
+                sync.push({ cmd, args })
+                return {} as never
+            },
+            (pid, sig) => kills.push([pid, sig])
+        )
+        if (process.platform === "win32") {
+            expect(sync).toEqual([{ cmd: "taskkill", args: ["/T", "/F", "/PID", "4242"] }])
+        } else {
+            expect(kills).toEqual([[4242, "SIGKILL"]])
+        }
+        ac.abort()
+        await p
+        f.child.emit("close", null)
+        sync.length = 0
+        kills.length = 0
+        killAllSync(
+            (cmd: string, args: string[]) => {
+                sync.push({ cmd, args })
+                return {} as never
+            },
+            (pid, sig) => kills.push([pid, sig])
+        )
+        expect(sync).toEqual([])
+        expect(kills).toEqual([])
+    })
+
+    it("a taskkill that throws does not stop the others or throw out of teardown", async () => {
+        const a = fakeSpawn()
+        const b = fakeSpawn()
+        b.child.pid = 4343
+        const pa = runAgent("claude.exe", baseCall({ timeoutMs: 5000 }), a.fn)
+        const pb = runAgent("claude.exe", baseCall({ timeoutMs: 5000 }), b.fn)
+        const seen: string[] = []
+        expect(() =>
+            killAllSync(
+                (_cmd: string, args: string[]) => {
+                    seen.push(args[3])
+                    throw new Error("blocked by AV")
+                },
+                (pid) => {
+                    seen.push(String(pid))
+                    throw new Error("ESRCH")
+                }
+            )
+        ).not.toThrow()
+        expect(seen.sort()).toEqual(["4242", "4343"])
+        for (const f of [a, b]) {
+            f.child.stdout.write(ENVELOPE)
+            f.child.emit("close", 0)
+        }
+        await Promise.all([pa, pb])
     })
 })

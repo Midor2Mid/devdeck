@@ -21,7 +21,8 @@ const h = vi.hoisted(() => {
         gitSpawns: [] as { cmd: string; args: string[]; opts: { shell?: boolean } }[],
         git: {} as Record<string, string>,
         extractCalls: 0,
-        folderCalls: 0
+        folderCalls: 0,
+        order: [] as string[]
     }
 })
 
@@ -32,7 +33,8 @@ vi.mock("electron", () => ({
 }))
 vi.mock("../src/main/ideasAgent", () => ({
     runAgent: (exe: string, call: AgentCall) => h.agent!(exe, call),
-    resolveClaude: () => h.resolve()
+    resolveClaude: () => h.resolve(),
+    killAllSync: () => h.order.push("killAllSync")
 }))
 vi.mock("../src/main/ideasGather", () => ({
     readIdeasSettings: () => h.settings,
@@ -514,6 +516,25 @@ describe("startRun (real wiring)", () => {
         expect(cwd).not.toBe("")
         expect(existsSync(cwd)).toBe(false)
         expect(existsSync(join(h.dir, "ideas", "run.lock"))).toBe(false)
+    })
+
+    it("quitting mid-run reaps the claude trees synchronously before aborting (security review)", async () => {
+        h.order = []
+        h.agent = (_exe, call) => {
+            if (stageOf(call) !== "propose-friction") return script().run({ stage: stageOf(call), system: call.system, user: call.user, tools: call.tools })
+            return new Promise((resolve) => {
+                call.signal.addEventListener("abort", () => {
+                    h.order.push("abort")
+                    resolve({ ok: false, reason: "cancelled", detail: "cancelled" })
+                })
+                // What teardown does on every way out.
+                setTimeout(() => cancelRun({ sync: true }), 5)
+            })
+        }
+        expect(startRun("manual")).toEqual({ ok: true })
+        await waitIdle()
+        expect(h.order.slice(0, 2)).toEqual(["killAllSync", "abort"])
+        expect(existsSync(reportsDir()) ? readdirSync(reportsDir()) : []).toEqual([])
     })
 
     it("a leak writes a report whose JSON does not contain the matched term", async () => {

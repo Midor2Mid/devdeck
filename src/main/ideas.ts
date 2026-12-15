@@ -608,8 +608,14 @@ export function decisions(): { readable: boolean; records: DecisionRec[] } {
     return d.ok ? { readable: true, records: d.recs } : { readable: false, records: [] }
 }
 
-/** Cancel the run in flight, if any. Its claude processes are killed by runAgent. */
-export function cancelRun(): void {
+/**
+ * Cancel the run in flight, if any. Its claude processes are killed by
+ * runAgent's abort path (an async `taskkill`). `sync` is for app teardown: the
+ * trees are reaped synchronously first, because the process exits before an
+ * async kill would finish.
+ */
+export function cancelRun(opts: { sync?: boolean } = {}): void {
+    if (opts.sync) agent.killAllSync()
     current?.ac.abort()
 }
 
