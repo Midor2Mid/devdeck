@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { EventEmitter } from "events"
 import { PassThrough } from "stream"
+import { constants as osConstants } from "os"
 
 vi.mock("electron", () => ({ app: { getPath: () => "." } }))
 
@@ -123,6 +124,30 @@ describe("runAgent", () => {
         expect(f.stdinChunks.join("")).toBe("ping-7731")
         expect((c.opts.env as NodeJS.ProcessEnv).ANTHROPIC_API_KEY).toBeUndefined()
         expect((c.opts.env as NodeJS.ProcessEnv).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1")
+    })
+
+    it("lowers the child's priority only when lowPriority is set", async () => {
+        for (const low of [true, false, undefined]) {
+            const f = fakeSpawn()
+            const prio: [number, number][] = []
+            const p = runAgent("claude.exe", baseCall({ timeoutMs: 5000, lowPriority: low }), f.fn, (pid, pr) => {
+                prio.push([pid, pr])
+            })
+            f.child.stdout.write(ENVELOPE)
+            f.child.emit("close", 0)
+            await p
+            expect(prio).toEqual(low ? [[4242, osConstants.priority.PRIORITY_BELOW_NORMAL]] : [])
+        }
+    })
+
+    it("a refused priority change does not fail the stage", async () => {
+        const f = fakeSpawn()
+        const p = runAgent("claude.exe", baseCall({ timeoutMs: 5000, lowPriority: true }), f.fn, () => {
+            throw new Error("EACCES")
+        })
+        f.child.stdout.write(ENVELOPE)
+        f.child.emit("close", 0)
+        expect((await p).ok).toBe(true)
     })
 
     it("times out and kills the tree", async () => {

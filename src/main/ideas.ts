@@ -26,7 +26,7 @@ import { mkdirSync } from "fs"
 import { rm } from "fs/promises"
 import * as agent from "./ideasAgent"
 import type { AgentCall, AgentOutcome } from "./ideasAgent"
-import { extractPrompts, readIdeasSettings, summarizeCrashes, summarizeUsage } from "./ideasGather"
+import { extractPrompts, listFolderTerms, readIdeasSettings, summarizeCrashes, summarizeUsage } from "./ideasGather"
 import { buildTerms, findLeaks } from "./ideasLeak"
 import { briefPrompt, directPrompt, proposePrompt, reviewPrompt, DEVDECK_FEATURES, DEVDECK_IDENTITY } from "./ideasPrompts"
 import { ideaId, parseBrief, parseDirect, parseIdeas, parseReview } from "./ideasParse"
@@ -76,7 +76,8 @@ const LENS_LABEL: Record<Lens, string> = {
 export interface IdeasDeps {
     now(): number
     runAgent: (c: Omit<AgentCall, "signal" | "cwd" | "model" | "timeoutMs">, stage: StageName) => Promise<AgentOutcome>
-    gather(): Promise<{ usage: string; crashes: string; prompts: string; terms: string[] }>
+    /** `note`, when set, is recorded on the gather stage (e.g. a weaker leak check). */
+    gather(): Promise<{ usage: string; crashes: string; prompts: string; terms: string[]; note?: string }>
     settings: IdeasSettings
     decisions: DecisionRec[]
     onStage(s: StageName): void
@@ -109,6 +110,11 @@ function failNote(o: AgentOutcome): string {
         default:
             return "claude exited with an error"
     }
+}
+
+/** The verb for an incomplete line: "timed out" or "failed". The reason itself is in the stage note. */
+function verbFor(o: AgentOutcome): string {
+    return !o.ok && o.reason === "timeout" ? "timed out" : "failed"
 }
 
 function observationsText(obs: Observation[]): string {
@@ -200,7 +206,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
         return finish()
     }
     checkAbort()
-    record("gather", "ok", t0)
+    record("gather", "ok", t0, g.note ? { note: g.note } : undefined)
 
     // 2. Brief, usage section. Without it there is nothing to propose from.
     deps.onStage("brief-usage")
@@ -277,31 +283,44 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
             record(stage, "skipped", deps.now(), { note: "no conversation observations" })
             continue
         }
+        const lensFailed = (verb: string): void => {
+            incomplete.push(
+                lens === "market"
+                    ? `Market research ${verb}, so these ideas come from your own usage only.`
+                    : `The ${LENS_LABEL[lens]} proposer ${verb}, so no ${LENS_LABEL[lens]} ideas are included.`
+            )
+        }
         tasks.push(async () => {
             checkAbort()
             deps.onStage(stage)
             const ts = deps.now()
-            // Market: ONLY the usage section. This is the structural boundary that
-            // keeps conversation-derived text out of the only agent with web access.
-            const prompt =
-                lens === "market"
-                    ? proposePrompt(lens, usageText, DEVDECK_FEATURES, marketDismissed)
-                    : proposePrompt(lens, fullBrief, DEVDECK_FEATURES, decisions)
-            const o = await call(stage, prompt, lens === "market" ? "web" : "none")
-            if (!o.ok) {
-                record(stage, failStatus(o), ts, { note: failNote(o) })
-                const verb = o.reason === "timeout" ? "timed out" : "failed"
-                incomplete.push(
+            // One proposer's unexpected throw must cost that lens, not the run:
+            // pool() would otherwise reject and every other lens's ideas be lost.
+            // Cancellation is the exception and still propagates.
+            try {
+                // Market: ONLY the usage section. This is the structural boundary that
+                // keeps conversation-derived text out of the only agent with web access.
+                const prompt =
                     lens === "market"
-                        ? `Market research ${verb}, so these ideas come from your own usage only.`
-                        : `The ${LENS_LABEL[lens]} proposer ${verb}, so no ${LENS_LABEL[lens]} ideas are included.`
-                )
-                return
+                        ? proposePrompt(lens, usageText, DEVDECK_FEATURES, marketDismissed)
+                        : proposePrompt(lens, fullBrief, DEVDECK_FEATURES, decisions)
+                const o = await call(stage, prompt, lens === "market" ? "web" : "none")
+                if (!o.ok) {
+                    record(stage, failStatus(o), ts, { note: failNote(o) })
+                    lensFailed(verbFor(o))
+                    return
+                }
+                const parsed = parseIdeas(o.text, lens, lens === "market" ? usageIds : allIds)
+                ideasPool.push(...parsed.ideas)
+                dropped.push(...parsed.dropped)
+                record(stage, "ok", ts, { tokens: o.tokens, note: `${parsed.ideas.length} idea(s)` })
+            } catch (err) {
+                if (err instanceof IdeasCancelled) throw err
+                checkAbort()
+                // A fixed note: the error's message could carry text from the run.
+                record(stage, "failed", ts, { note: "stopped with an internal error" })
+                lensFailed("failed")
             }
-            const parsed = parseIdeas(o.text, lens, lens === "market" ? usageIds : allIds)
-            ideasPool.push(...parsed.ideas)
-            dropped.push(...parsed.dropped)
-            record(stage, "ok", ts, { tokens: o.tokens, note: `${parsed.ideas.length} idea(s)` })
         })
     }
     await pool(tasks, PROPOSER_CONCURRENCY)
@@ -329,7 +348,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     } else {
         const note = rv.ok ? (review ? "picked no finalists" : "no usable answer") : failNote(rv)
         record("review", rv.ok ? "failed" : failStatus(rv), t0, { note, tokens: rv.ok ? rv.tokens : undefined })
-        incomplete.push(`The review ${rv.ok ? "failed" : failNote(rv)}, so these ideas are unranked and were not reviewed.`)
+        incomplete.push(`The review ${verbFor(rv)}, so these ideas are unranked and were not reviewed.`)
         picked = ideasPool.slice(0, FINALISTS_MAX).map((i, n) => ({
             ...i,
             rank: n + 1,
@@ -350,7 +369,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     } else {
         const note = dr.ok ? "no usable answer" : failNote(dr)
         record("direct", dr.ok ? "failed" : failStatus(dr), t0, { note, tokens: dr.ok ? dr.tokens : undefined })
-        incomplete.push(`The product direction check ${dr.ok ? "failed" : failNote(dr)}, so these ideas have no ruling.`)
+        incomplete.push(`The product direction check ${verbFor(dr)}, so these ideas have no ruling.`)
     }
     for (const f of ruled ?? picked.map((p) => ({ ...p, ruling: "stretches" as const, rulingNote: p.rulingNote || "no ruling" }))) {
         if (f.ruling === "forbidden") {
@@ -409,12 +428,18 @@ function gitConfig(key: string): Promise<string | undefined> {
  * but cannot be read, this throws: a leak check missing the project names is
  * not one to run a privacy-sensitive pipeline behind.
  */
-async function realGather(now: number, settings: IdeasSettings): Promise<{ usage: string; crashes: string; prompts: string; terms: string[] }> {
+async function realGather(
+    now: number,
+    settings: IdeasSettings
+): Promise<{ usage: string; crashes: string; prompts: string; terms: string[]; note?: string }> {
     const projStore = listProjects()
     if (projStore.unreadable) throw new Error("projects.json unreadable")
-    // With conversations off the text is discarded, and a 0-byte cap stops
-    // extractPrompts at the first prompt; the folder list is still needed.
-    const ex = await extractPrompts(join(homedir(), ".claude", "projects"), now, settings.includeConversations ? undefined : 0)
+    const root = join(homedir(), ".claude", "projects")
+    // Conversations off means the transcripts are not opened at all: the leak
+    // check still needs the folder names, and those come from a directory listing.
+    const ex = settings.includeConversations
+        ? await extractPrompts(root, now)
+        : { text: "", folders: await listFolderTerms(root) }
     const [userName, email] = await Promise.all([gitConfig("user.name"), gitConfig("user.email")])
     const terms = buildTerms({
         projects: projStore.projects.map((p) => ({ name: p.name, path: p.path })),
@@ -425,8 +450,10 @@ async function realGather(now: number, settings: IdeasSettings): Promise<{ usage
     return {
         usage: summarizeUsage(readUsage(now), now),
         crashes: summarizeCrashes(),
-        prompts: settings.includeConversations ? ex.text : "",
-        terms
+        prompts: ex.text,
+        terms,
+        // Said, not hidden: the check is weaker without the user's own name.
+        note: userName && email ? undefined : "git name/email unavailable; leak check used project and folder names only"
     }
 }
 
@@ -488,6 +515,9 @@ export function getStatus(): IdeasStatus {
  * gates the automatic run.
  */
 export function startRun(trigger: "auto" | "manual"): boolean {
+    // The automatic run is below normal priority (spec 5.2); one the user asked
+    // for is not, since they are waiting on it.
+    const lowPriority = trigger === "auto"
     if (current !== null) return false
     if (claudeExe === null) return false
     if (!store.acquireLock()) return false
@@ -514,7 +544,14 @@ export function startRun(trigger: "auto" | "manual"): boolean {
                 decisions: dec.ok ? dec.recs : [],
                 gather: () => realGather(Date.now(), settings),
                 runAgent: (c, stage) =>
-                    agent.runAgent(exe, { ...c, model: settings.model, cwd: work, timeoutMs: timeoutFor(stage), signal: ac.signal }),
+                    agent.runAgent(exe, {
+                        ...c,
+                        model: settings.model,
+                        cwd: work,
+                        timeoutMs: timeoutFor(stage),
+                        signal: ac.signal,
+                        lowPriority
+                    }),
                 onStage: (s) => {
                     run.stage = s
                     broadcast()

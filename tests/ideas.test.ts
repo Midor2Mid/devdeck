@@ -18,7 +18,10 @@ const h = vi.hoisted(() => {
         resolve: async (): Promise<string | null> => "C:/fake/claude.exe",
         prompts: { text: "", folders: [] as string[] },
         settings: { enabled: true, includeConversations: true, includeWeb: true, model: "sonnet" } as IdeasSettings,
-        gitSpawns: [] as { cmd: string; args: string[]; opts: { shell?: boolean } }[]
+        gitSpawns: [] as { cmd: string; args: string[]; opts: { shell?: boolean } }[],
+        git: {} as Record<string, string>,
+        extractCalls: 0,
+        folderCalls: 0
     }
 })
 
@@ -35,7 +38,14 @@ vi.mock("../src/main/ideasGather", () => ({
     readIdeasSettings: () => h.settings,
     summarizeUsage: () => "Usage counts: terminal.open 7d=40",
     summarizeCrashes: () => "Crash log: no errors recorded.",
-    extractPrompts: async () => h.prompts
+    extractPrompts: async () => {
+        h.extractCalls++
+        return h.prompts
+    },
+    listFolderTerms: async () => {
+        h.folderCalls++
+        return h.prompts.folders
+    }
 }))
 vi.mock("child_process", async (orig) => {
     const real = (await orig()) as Record<string, unknown>
@@ -47,7 +57,12 @@ vi.mock("child_process", async (orig) => {
             const { EventEmitter: EE } = require("events")
             const child = new EE() as EventEmitter & { stdout: EventEmitter }
             child.stdout = new EE()
-            setTimeout(() => child.emit("close", 1), 0)
+            // `git config --global <key>`: answer from h.git, else exit 1 (unset).
+            const val = h.git[args[2]]
+            setTimeout(() => {
+                if (val) child.stdout.emit("data", Buffer.from(val + "\n"))
+                child.emit("close", val ? 0 : 1)
+            }, 0)
             return child
         }
     }
@@ -137,6 +152,9 @@ beforeEach(() => {
     h.settings = { enabled: true, includeConversations: true, includeWeb: true, model: "sonnet" }
     h.prompts = { text: "- please restart the dev server", folders: [] }
     h.resolve = async () => "C:/fake/claude.exe"
+    h.git = {}
+    h.extractCalls = 0
+    h.folderCalls = 0
 })
 
 /** Real-wiring agent: maps runAgent(exe, call) onto a script, keyed by the call's system prompt. */
@@ -319,6 +337,30 @@ describe("runIdeas", () => {
         expect(r.stages[0]).toMatchObject({ stage: "gather", status: "failed" })
     })
 
+    it("a proposer that throws costs only its lens, not the run", async () => {
+        const s = script({
+            "propose-friction": () => {
+                throw new Error("boom with private text")
+            }
+        })
+        const r = await runIdeas(deps(s), new AbortController().signal)
+        expect(r.stages.find((st) => st.stage === "propose-friction")).toMatchObject({ status: "failed", note: "stopped with an internal error" })
+        expect(r.incomplete).toContain("The friction proposer failed, so no friction ideas are included.")
+        expect(r.finalists.length).toBeGreaterThan(0)
+        expect(JSON.stringify(r)).not.toContain("private text")
+    })
+
+    it("review and direct failures use timed out / failed wording", async () => {
+        const s = script({
+            review: () => ({ ok: false, reason: "auth", detail: "login" }),
+            direct: () => ({ ok: false, reason: "timeout", detail: "slow" })
+        })
+        const r = await runIdeas(deps(s), new AbortController().signal)
+        expect(r.incomplete).toContain("The review failed, so these ideas are unranked and were not reviewed.")
+        expect(r.incomplete).toContain("The product direction check timed out, so these ideas have no ruling.")
+        expect(r.stages.find((st) => st.stage === "review")?.note).toBe("claude is not signed in")
+    })
+
     it("runs at most 2 proposers at a time", async () => {
         const s = script()
         await runIdeas(deps(s), new AbortController().signal)
@@ -368,6 +410,51 @@ describe("startRun (real wiring)", () => {
         expect(st.unreadReportId).toBe(r.id)
         expect(markReadIpc(r.id)).toBe(true)
         expect(getStatus().unreadReportId).toBeUndefined()
+    })
+
+    it("an auto run asks every agent for low priority; a manual run does not", async () => {
+        for (const trigger of ["auto", "manual"] as const) {
+            const low: (boolean | undefined)[] = []
+            wire(script(), (call) => {
+                low.push(call.lowPriority)
+            })
+            expect(startRun(trigger)).toBe(true)
+            await waitIdle()
+            expect(low.length).toBe(8)
+            expect(low.every((v) => (trigger === "auto" ? v === true : !v))).toBe(true)
+        }
+    })
+
+    it("conversations off: no transcript is read, folder names still feed the leak check", async () => {
+        h.settings = { ...h.settings, includeConversations: false }
+        h.prompts = { text: "- would be private", folders: ["zanzibarcorp"] }
+        wire(script({ "brief-usage": () => ok({ observations: ["mostly works on Zanzibarcorp"] }) }))
+        expect(startRun("manual")).toBe(true)
+        await waitIdle()
+        expect(h.extractCalls).toBe(0)
+        expect(h.folderCalls).toBe(1)
+        const r = getReport(listReports()[0].id)!
+        expect(r.stages.find((st) => st.stage === "leak")?.status).toBe("failed")
+        expect(r.incomplete[0]).toContain("usage")
+    })
+
+    it("notes on the gather stage when git name/email are unavailable, and not when present", async () => {
+        wire(script())
+        startRun("manual")
+        await waitIdle()
+        const first = getReport(listReports()[0].id)!
+        expect(first.stages[0]).toMatchObject({
+            stage: "gather",
+            status: "ok",
+            note: "git name/email unavailable; leak check used project and folder names only"
+        })
+        expect(first.incomplete).toEqual([])
+
+        h.git = { "user.name": "Pat Example", "user.email": "pat@example.com" }
+        startRun("manual")
+        await waitIdle()
+        const second = getReport(listReports()[0].id)!
+        expect(second.stages[0].note).toBeUndefined()
     })
 
     it("a second startRun while running returns false", async () => {

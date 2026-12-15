@@ -162,6 +162,20 @@ function folderTerms(names: string[]): string[] {
     return [...out]
 }
 
+/**
+ * Leak-check terms for every folder under `projectsRoot`, from the folder names
+ * alone: no transcript file is opened. Used when conversations are turned off,
+ * where the leak check still needs the client names but the prompts must not
+ * be read. A missing root gives no terms, as in extractPrompts.
+ */
+export async function listFolderTerms(projectsRoot: string): Promise<string[]> {
+    try {
+        return folderTerms(await readdir(projectsRoot))
+    } catch {
+        return []
+    }
+}
+
 async function readTail(path: string, size: number): Promise<string> {
     const fh = await open(path, "r")
     try {

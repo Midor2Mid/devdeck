@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ entries: null as unknown }))
 vi.mock("electron", () => ({ app: { getPath: () => tmpdir() } }))
 vi.mock("../src/main/crashSink", () => ({ readEntries: () => h.entries }))
 
-import { extractPrompts, summarizeUsage, summarizeCrashes } from "../src/main/ideasGather"
+import { extractPrompts, listFolderTerms, summarizeUsage, summarizeCrashes } from "../src/main/ideasGather"
 import type { UsageLine, UsageEventName } from "../src/shared/usageEvents"
 
 const DAY = 86_400_000
@@ -166,5 +166,21 @@ describe("summarizeCrashes", () => {
         expect(s).toContain("Board")
         expect(s).toContain("boom")
         expect(s).toContain("3")
+    })
+})
+
+describe("listFolderTerms", () => {
+    // Whether a transcript is opened is shown in ideas.test.ts, where the
+    // orchestrator must not call extractPrompts at all with conversations off.
+    it("gives the same folder terms as extractPrompts", async () => {
+        put("C--Users-me-work-acmewidgets", "a.jsonl", [user("hello")])
+        put("C--Users-me-work-zebracorp", "b.jsonl", [user("hi")])
+        const terms = await listFolderTerms(root)
+        expect(terms.sort()).toEqual((await extractPrompts(root, NOW)).folders.sort())
+        expect(terms).toContain("zebracorp")
+    })
+
+    it("a missing root gives no terms", async () => {
+        expect(await listFolderTerms(join(root, "nope"))).toEqual([])
     })
 })

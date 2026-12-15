@@ -1,4 +1,5 @@
 import { spawn } from "child_process"
+import { constants as osConstants, setPriority } from "os"
 import type { IdeaModel } from "../shared/ideas"
 import { probeCommand } from "./which"
 import { shellEnv } from "./shellPath"
@@ -28,6 +29,13 @@ export interface AgentCall {
     cwd: string
     timeoutMs: number
     signal: AbortSignal
+    /**
+     * Run the claude process below normal priority (the automatic daily run,
+     * spec 5.2), so it does not compete with the user's own work. Best-effort:
+     * only the direct child is lowered; anything it spawns inherits that on
+     * Windows, and a refusal is ignored rather than failing the stage.
+     */
+    lowPriority?: boolean
 }
 
 /** `detail` is never the prompt: only claude's result text or the tail of its stderr. */
@@ -123,8 +131,14 @@ export function readEnvelope(stdout: string): AgentOutcome {
 /**
  * Run one agent stage. Resolves exactly once; never rejects.
  * `spawnFn` is also used for `taskkill`, so a test can observe the kill.
+ * `setPriorityFn` is injectable so a test can observe the low-priority call.
  */
-export function runAgent(exe: string, call: AgentCall, spawnFn: typeof spawn = spawn): Promise<AgentOutcome> {
+export function runAgent(
+    exe: string,
+    call: AgentCall,
+    spawnFn: typeof spawn = spawn,
+    setPriorityFn: (pid: number, priority: number) => void = setPriority
+): Promise<AgentOutcome> {
     return new Promise((resolve) => {
         let done = false
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -157,6 +171,14 @@ export function runAgent(exe: string, call: AgentCall, spawnFn: typeof spawn = s
             })
         } catch (err) {
             return resolve({ ok: false, reason: "exit", detail: `could not start claude: ${(err as Error).message}` })
+        }
+
+        if (call.lowPriority && child.pid !== undefined) {
+            try {
+                setPriorityFn(child.pid, osConstants.priority.PRIORITY_BELOW_NORMAL)
+            } catch {
+                /* the process may already be gone, or the OS refused: run at normal priority */
+            }
         }
 
         const killTree = (): void => {
