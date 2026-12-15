@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Ideas: what to build next, from how you actually use DevDeck
+
+- DevDeck keeps a small local log of which screens and actions you use. It is a
+  fixed list of named events, never text you typed. Settings → Ideas can delete
+  it.
+- **Ideas** (deck menu) runs a short pipeline on your own Claude sign-in. An
+  anonymised brief is written from that log, the crash log and, if you allow it,
+  your own recent Claude prompts. Four proposers suggest improvements from
+  different angles, a reviewer checks them against the evidence, and a director
+  picks a shortlist. A run took about 1.5 minutes and 57k tokens in testing. It
+  can run automatically after a working session, at low priority.
+- Each idea can be accepted, saved for later or dismissed. Accept turns it into a
+  Task board card with its notes. Dispatching that card sends only the title.
+  Dismissed ideas are remembered so they don't come back.
+- **Privacy:** before anything else sees the brief, project, folder and personal
+  names in it are replaced with "[name]". An observation that can't be cleaned
+  reliably is dropped, and the report says how many were changed. Only the
+  market agent can use web search, and it sees only the usage part of the brief
+  and your reasons for dismissing earlier market ideas.
+  None of the agents can use your hooks, MCP servers, memory or settings.
+
 ### Reach DevDeck from any network (experimental)
 
 - New **Anywhere (Microsoft Dev Tunnels)** option under Settings → Remote →
