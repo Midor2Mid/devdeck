@@ -25,7 +25,10 @@
 export const VIEW_IDS = ["mission", "tasks", "terminal", "editor", "browser"] as const
 
 /**
- * One per `*Open` modal flag in the renderer store (`usageOpen` -> "usage").
+ * One per `*Open` modal flag in the renderer store: the id is the flag name
+ * minus the `Open` suffix, case kept (`usageOpen` -> "usage", a future
+ * `remoteSettingsOpen` -> "remoteSettings"). tests/track.test.ts derives it
+ * the same way, so a new flag missing here fails that test.
  * "ideas" is listed up front for the Ideas report modal a later task adds.
  */
 export const MODAL_IDS = [

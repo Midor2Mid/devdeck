@@ -3,7 +3,8 @@ import { useStore, MAIN_VIEWS } from "../src/renderer/src/store"
 import { useSettings, type AgentPreset } from "../src/renderer/src/settings"
 import { useConfirm } from "../src/renderer/src/confirm"
 import { track, trackIfAllowed } from "../src/renderer/src/track"
-import { USAGE_EVENTS, isUsageEvent } from "../src/shared/usageEvents"
+import { readFileSync } from "node:fs"
+import { USAGE_EVENTS, PALETTE_IDS, isUsageEvent } from "../src/shared/usageEvents"
 
 const sent: { name: string; n?: number }[] = []
 
@@ -159,12 +160,38 @@ describe("allow-list covers the store", () => {
     it("has modal.open:<id> for every *Open boolean in the store", () => {
         const initial = useStore.getInitialState() as unknown as Record<string, unknown>
         const flags = Object.keys(initial).filter(
-            (k) => /^[a-z]+Open$/.test(k) && typeof initial[k] === "boolean"
+            (k) => /Open$/.test(k) && typeof initial[k] === "boolean"
         )
         expect(flags.length).toBeGreaterThan(5)
         for (const k of flags) {
-            const id = k.slice(0, -"Open".length)
+            // camelCase flags keep their case: remoteSettingsOpen -> "remoteSettings".
+            const id = k.slice(0, -4)
             expect(isUsageEvent(`modal.open:${id}`), `modal ${id}`).toBe(true)
         }
+    })
+})
+
+// The palette builds its commands inside a component's useMemo, so they cannot
+// be imported; the literal `id: "x:y"` entries are read from the source instead.
+// A renamed or added static command that is not in PALETTE_IDS would otherwise
+// silently stop being counted.
+describe("palette ids", () => {
+    const src = readFileSync("src/renderer/src/components/CommandPalette.tsx", "utf8")
+    const literal = [...src.matchAll(/\bid: "([a-z-]+:[a-z-]+)"/g)].map((m) => m[1])
+
+    it("finds the static command ids", () => {
+        expect(literal.length).toBeGreaterThan(15)
+    })
+
+    it("every static id is in PALETTE_IDS (view:* is covered by view.open)", () => {
+        const ids: readonly string[] = PALETTE_IDS
+        for (const id of literal.filter((i) => !i.startsWith("view:")))
+            expect(ids, `palette id ${id}`).toContain(id)
+    })
+
+    it("every PALETTE_IDS entry still exists in the palette", () => {
+        // layout:tabs / layout:grid are built from a literal array ("layout:" + l).
+        for (const id of PALETTE_IDS.filter((i) => i !== "layout:tabs" && i !== "layout:grid"))
+            expect(literal, `palette id ${id}`).toContain(id)
     })
 })
