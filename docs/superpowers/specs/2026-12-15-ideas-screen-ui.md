@@ -38,7 +38,7 @@ classification tier**, not a count, not a dot, not accent.
  deck-tools:  [⌘]  [⚙]  [⋯ NEW]
 ```
 
-- `.deck-tool-new`: `--fs-micro`, weight 600, `letter-spacing: var(--ls-label)`,
+- `.deck-tool-new`: `--fs-label`, weight 600, `letter-spacing: var(--ls-label)`, uppercase,
   `color: var(--muted)`, `margin-left: var(--sp-xs)`. `--muted`, not `--faint`,
   for the reason `.sb-worktree` already documents (`--faint` on the deck bar's
   `--bg-2` is 4.25:1). This is the departure's **second** use; Task 10 adds one
@@ -105,18 +105,27 @@ No `~`: token counts are receipts, and `~` is reserved for attributions.
 in the never-run state, where it is the frame's one `button.accent` (§8).
 Disabled reasons use `aria-disabled` + tip, per DESIGN.md *Disabled controls*:
 
-| Why | Tip |
+| `status.claude` | `Generate now` |
 | --- | --- |
-| claude not found | `Needs Claude Code — claude was not found on your PATH` |
+| `"found"` | enabled |
+| `"unknown"` | **enabled** — main resolves claude when the run starts, and answers `claude-missing` if it isn't there |
+| `"missing"` | `aria-disabled`, tip `Needs Claude Code — claude was not found on your PATH`; a click does nothing but keep the tip (§6 B carries the explanation) |
+
+While `running`, `Generate now` is replaced by `Cancel run`, so it is never shown disabled for that reason.
 
 **Outcomes the line must report** (renderer keeps `lastAttempt` and the
 `latestReportId` it saw at start; the line shows the sentence until the next
 status change, `--text`, no toast — it is the answer to the click):
 
+`generate()` returns `{ ok: true } | { ok: false, reason: "claude-missing" | "running" | "locked" }`
+(today's preload still returns `boolean`; Task 10 builds against this shape — backend change).
+
 | `generate()` / end of run | Sentence |
 | --- | --- |
-| `false`, `claude: "missing"` | → never-run/no-claude state (§6 B) |
-| `false`, otherwise | `Couldn't start: another DevDeck window is already generating ideas.` |
+| `reason: "claude-missing"` | → §6 B with its *after-a-click* sentence |
+| `reason: "running"` | `A run is already going.` (the status flips to running on the next `onChanged`) |
+| `reason: "locked"` | `Couldn't start: another DevDeck window is already generating ideas.` |
+| any other / unexpected answer | `Couldn't start a run.` |
 | run ended, user cancelled | `Cancelled. No report was made.` |
 | run ended, no new report, `claude` now `missing` | → §6 B with its *after-a-click* sentence |
 | run ended, no new report, claude found | `The run stopped without writing a report. DevDeck logged the error name only, so there is nothing more to show.` |
@@ -131,7 +140,7 @@ row `gap: var(--sp-xs)`, `padding-left: var(--sp-md)`.
   Reading local usage and crash data
   Writing the anonymised usage brief
   Writing the anonymised conversations brief
-▌ Checking the briefs for private names              ← now
+  Checking the briefs for private names   now
   Proposing ideas (4 lenses, 2 at a time)
   Reviewing and ranking
   Checking fit with DevDeck
@@ -140,12 +149,12 @@ row `gap: var(--sp-xs)`, `padding-left: var(--sp-md)`.
 | Row | Form |
 | --- | --- |
 | before the current stage | `--muted`, no glyph — **not a check**: status names only the current stage, so an earlier one may have failed or been skipped; the report will say |
-| current | `--text`, weight 600, 2px `--border-strong` left stripe, word `now` after it in `--faint` |
+| current | `--text`, weight 600, word `now` after it in `--faint`. No stripe: DESIGN.md reserves the left stripe for containers |
 | after | `--faint` |
 
 `propose-*` collapse into one row; `brief-conversations` keeps its row even
 when conversations are off (we learn it was skipped from the report). No
-spinner, no pulse: the stripe and weight are static and carry it under
+spinner, no pulse: the word and weight are static and carry it under
 `prefers-reduced-motion`. No elapsed timer (status carries no start time for an
 auto run already in flight; not inventing one).
 
@@ -164,9 +173,11 @@ Resolver, first match wins (pure function `ideasViewState(status, report, lastAt
 | G | partial | finalists > 0 and (`incomplete.length > 0` or a stage failed/timed out) |
 | H | complete | otherwise |
 
-States B–F replace the SHORTLIST section with a **notice bar** (`.notice-bar`,
+States B–E replace the SHORTLIST section with a **notice bar** (`.notice-bar`,
 DESIGN.md: `--bg-2`, 2px `--border-strong` left stripe, `Icon` in `--muted`,
-sentence, one action as `.notice-bar-action` — the frame's one accent ink).
+sentence; **no action** in B–E — the status line's `Generate now` is the frame's
+one way to run again, and a second copy in the bar would be two controls for one act.
+Only G's bar has an action (§6 G), as `.notice-bar-action`.
 Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body in
 `--text` regular, `--fs-sm`. `SAVED FOR LATER`, dropped and run details still render below.
 
@@ -190,29 +201,32 @@ Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body i
 - No action. Copy rule from *Command presence*: "not found on your PATH", never "not installed".
 
 **C · stopped for privacy** — icon `shield`. Reads as the check working, not as breakage:
-- Headline: `Stopped before sharing anything`
-- Body: `The {section} section of the brief mentioned {n} name(s) DevDeck treats
+- Headline: `Stopped before the brief was shared`
+- Body: `The {section} section of the brief mentioned {names} DevDeck treats
   as private — a project, a folder under ~/.claude/projects, or your own name —
   so the run stopped there. The brief never reached the agents that propose
   ideas, and nothing went to web search.` `{section}`/`{n}` come from the leak
   stage's note (`usage`, `conversations`, `usage and conversations`).
+  `{names}`: count 1 → `a name`; n > 1 → `{n} names`; note unparsable or no
+  count → `names`. Section unparsable → `The brief mentioned …` (drop
+  `{section} section of the`) and skip the conversations tip below.
 - Second line (`--muted`): `Briefs aren't kept, so DevDeck can't show which name
   matched. A new run writes a new brief.` If `{section}` includes
   `conversations`, append: `If this keeps happening, turning off Include my
   agent conversations keeps your prompts out of the brief.`
-- Action: `Generate again`. `~/.claude/projects` in `<code>` (mono).
+- `~/.claude/projects` in `<code>` (mono). No action (run again from the status line).
 
 **D · signed out** — icon `user`:
 - Headline: `Claude Code isn't signed in`
 - Body: `Ideas runs use your own claude sign-in, and claude reported that it isn't
-  signed in. Run claude in a terminal and sign in, then generate again.`
-- Action: `Generate again`.
+  signed in. Run claude in a terminal and sign in, then press Generate now.`
+- No action.
 
 **E · failed** — icon `help`:
 - Headline: `This run made no ideas`
 - Body: each `incomplete[]` line as its own `<p>` (main writes them as complete,
   fixed sentences — e.g. `The usage brief failed (timed out), so no ideas were made.`).
-- Action: `Generate again`.
+- No action.
 
 **F · nothing made the shortlist** — not a notice bar (nothing went wrong):
 heading `No idea met the bar this time` (`--fs-title`), body `--muted`:
@@ -323,8 +337,9 @@ aren't blocking anything.
 
   From the Ideas report of {Dec 16, 09:14}.
   ```
-- No title editing at Accept (the board can't rename a card either; the hint
-  line says so rather than promising otherwise).
+- No title editing at Accept, and no copy promising it: the board can't rename
+  a card either. The post-accept line (Decided, below) names the project and
+  says dispatch sends only the title; nothing more is said about titles.
 
 **Later** — `decide("later")`.
 
@@ -363,8 +378,8 @@ While a call is in flight the three buttons are `aria-disabled` (tip `Saving…`
 | Frame | Accent spend |
 | --- | --- |
 | A never run | `Generate now` fill (Tier 1, the frame's one act) |
-| B–E, G | the notice bar's one `.notice-bar-action` ink (B has none) |
-| F, H, running | none |
+| G partial | the notice bar's `Run details` action ink |
+| B–F, H, running | none (the status line's `Generate now` is a ghost) |
 | always | focus rings and hover borders (Tier 3) |
 
 Nothing else: not the `NEW` badge, not the current stage, not the ruling pill,
@@ -372,10 +387,28 @@ not section titles, not the picker.
 
 ## 9. Past reports, Later, dropped, run details
 
-**Past-reports picker** (head): native `<select>` styled as the existing
-settings selects (`--bg-3`, `--border`, `--radius`, `--fs-sm`). Options from
-`ideas.list()`, newest first: `Latest · Dec 16, 09:14 · 3 ideas`, then
-`Dec 15, 09:02 · 0 ideas`. `aria-label` `Report`. Hidden when there are no
+**Past-reports picker** (head): a bare native `<select>` that takes the
+existing global `select` rules and the `[data-style="…"] select` style layers
+as they are — **no `.ideas-modal select` override and no class with its own
+colours**: a component selector out-specifies or loses to the style layers
+unpredictably (see the note near `styles.css` §5570), which is how one select
+ends up wrong in one skin. Only layout (`max-width: 260px`) may be set.
+Options from `ideas.list()`, newest first, `Latest · ` prefixed on the first.
+Each option is `{when} · {outcome}`, the outcome word chosen by the same rule
+as §6's resolver, so a stopped run never reads as "ran, found nothing":
+
+| Report | Option suffix |
+| --- | --- |
+| C stopped for privacy | `stopped for privacy` |
+| D/E failed (incl. signed out) | `failed` |
+| G partial | `{n} ideas, incomplete` |
+| F nothing made it | `no ideas` |
+| H complete | `{n} ideas` (`1 idea`) |
+
+This needs the outcome per report: `ideas.list()` gains `outcome:
+"complete" | "partial" | "stopped" | "failed" | "empty"`, computed in main by a
+resolver in `shared/ideas.ts` that §6's renderer resolver also calls, so the
+picker and the body can't disagree (backend change, with §11). `aria-label` `Report`. Hidden when there are no
 reports. Selecting one loads it; while loading, the body keeps the old report
 (no blank flash). `get` → null: notice `This report couldn't be read.` (icon `help`, no action).
 
@@ -418,20 +451,21 @@ Intro (`.settings-hint`, top): `DevDeck suggests what to build next from how you
 | `Generate automatically` | checkbox (`enabled`) | `About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. Generate now works either way.` |
 | `Model` | select | `Every agent in a run uses this model. Opus uses more of your Claude plan's limits; Haiku less.` |
 | `Include my agent conversations` | checkbox | `Your own prompts from the last 7 days, across all projects. Off: transcripts aren't opened, and the repeated-work lens is skipped.` |
-| `Include web research` | checkbox | `One agent searches the web for competitor and trend ideas. It sees only the usage half of the brief, never your conversations. Off: that lens is skipped.` |
+| `Include web research` | checkbox | `One agent searches the web for competitor and trend ideas. It sees only the usage half of the brief and your reasons for dismissing earlier market ideas — never your conversations. Off: that lens is skipped.` |
 | `Usage log` | `Delete usage log` | — |
 
 Closing statement (`.settings-hint`, after a `--border-soft` rule):
 `What's recorded: counts of which views, panels and commands you open — no
 text, file names or project names — in a file on this machine. What leaves it:
 a run sends that summary, crash messages and, if on, your recent prompts to
-Claude through your own sign-in to write an anonymised brief; only the brief
-reaches the other agents.`
+Claude through your own sign-in to write an anonymised brief. The other agents
+get only that brief, plus the titles of ideas you've decided on and your reasons
+for dismissing them — reasons for market ideas also reach the web-research agent.`
 
 - The privacy statement is the truthful version of parent §5.4's line: raw
   prompts *do* go to Claude (the Brief agent), so "nothing leaves the machine
   except the brief" would be false. `.settings-hint`, `max-width` as set.
-- Model `<select>`: `Sonnet (default)` / `Opus` / `Haiku`.
+- Model: a bare `<select>` on the global `select` rules and style layers, no override (same reason as §9's picker): `Sonnet (default)` / `Opus` / `Haiku`.
 - `Delete usage log`: `.board-btn` with `--danger-ink` text (the `.btn-min.danger`
   pattern; destructive, not accent). Click → `confirm({ title: "Delete the usage
   log?", message: "This removes every recorded count and the daily roll-ups.
@@ -444,9 +478,16 @@ reaches the other agents.`
 The decided-card lines and *Saved for later* need the decisions, and the
 preload has no read for them. Add `ideas.decisions(): Promise<DecisionRec[]>`
 (`ideas:decisions` → `store.loadDecisions()`; `[]` when unreadable, plus a
-`readable: false` flag so the screen can say `Your earlier decisions couldn't be
-read, so ideas you've already decided may show as open.` rather than silently
-showing them open). Task 10 is blocked on this, or adds it.
+`readable: false` flag). Task 10 is blocked on this, or adds it.
+
+When `readable` is false, a `.notice-bar` (icon `help`, no action) renders
+**directly under the status line** (§3 order: status line → this bar → the
+state's own notice bar, if any → shortlist), on every report, and the *Saved
+for later* section is replaced by the same bar's second sentence:
+`Your earlier decisions couldn't be read, so ideas you've already decided may
+show as open. New decisions can't be saved until the file is readable.`
+(Main refuses to overwrite an unreadable `decisions.json`, so `decide` returns
+false and the card shows §7.3's `Couldn't save that decision.`)
 
 ## 12. Deliberately not designed
 
