@@ -135,6 +135,7 @@ and offers nothing else.
   no hooks, plugins, auto-memory or `CLAUDE.md`. Hooks run commands, which
   breaks an anti-goal, and memory text must not reach the Market agent.
 - The cwd is the scratch folder, so no project `CLAUDE.md` is found.
+- **Auto-memory needs its own switch.** `--setting-sources ""` alone still loaded per-project auto-memory (Task 6 canary, 2026-12-15). The runner also sets `autoMemoryEnabled:false` in `--settings` and the env `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`.
 - Sign-in must still work. The builder verifies the exact flags
   (`--setting-sources`, `--settings` with hooks disabled, and so on)
   against the installed CLI version, and pins that check in a test of the

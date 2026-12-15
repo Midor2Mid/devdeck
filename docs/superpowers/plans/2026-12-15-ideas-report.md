@@ -38,7 +38,7 @@ and the Ideas modal.
 - **Agent isolation argument set (verified against `claude` 2.1.347 on
   2026-12-15: sign-in works, about 1.7k tokens of context):**
   - `-p --output-format json --model <model> --no-session-persistence`
-  - `--setting-sources "" --settings {"disableAllHooks":true}`
+  - `--setting-sources "" --settings {"disableAllHooks":true,"autoMemoryEnabled":false}`, plus env `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` (Task 6 canary, 2026-12-15: `--setting-sources ""` alone still loaded per-project auto-memory)
   - `--strict-mcp-config --mcp-config {"mcpServers":{}}`
   - `--tools ""`, or for Market only:
     `--tools WebSearch,WebFetch --allowedTools WebSearch,WebFetch`
