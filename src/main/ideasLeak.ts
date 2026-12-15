@@ -121,10 +121,77 @@ export function buildTerms(input: {
 }
 
 /**
+ * Fold a string into the form both sides are compared in: compatibility forms
+ * collapsed (fullwidth "Ａｃｍｅ" -> "Acme"), invisible format characters removed
+ * (a zero-width space inside a name must not split it), accents stripped
+ * ("Lumière" -> "lumiere", composed or decomposed alike), lowercased.
+ */
+function fold(s: string): string {
+    return s
+        .normalize("NFKC")
+        .replace(/\p{Cf}/gu, "")
+        .normalize("NFKD")
+        .replace(/\p{M}/gu, "")
+        .toLowerCase()
+}
+
+/**
+ * The ASCII view of folded text: every character that is not [a-z0-9] becomes a
+ * space, one for one so positions still line up with the folded text. This is
+ * how Claude Code names its project folders, so a term decoded from a folder
+ * ("lumi" out of "caf--lumi-re" for "café-lumière") is found in a brief that
+ * spells the name properly.
+ */
+function asciiView(folded: string): string {
+    return folded.replace(/[^a-z0-9]/g, " ")
+}
+
+/**
+ * The text as Claude Code would encode it into a folder name, accents NOT
+ * stripped first: "Café Lumière" -> "caf  lumi re". A term decoded from such a
+ * folder ("lumi") only lines up with this view. Positions are approximate
+ * (used for ordering only).
+ */
+function encodedView(text: string): string {
+    return text.normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, " ")
+}
+
+/** A squashed term must be at least this long to be matched across word gaps. */
+const SQUASH_MIN = 6
+/** The most adjacent words joined when looking for a squashed term. */
+const SQUASH_WORDS = 4
+
+/**
+ * Every run of 1..SQUASH_WORDS adjacent ASCII words in the text, joined with no
+ * separator, with the position of its first word. A client folder "AcmeCorp" is
+ * one token ("acmecorp") once lowercased, and a brief writes "Acme Corp",
+ * "Acme-Corp" or "Acme.Corp"; a phrase term "lau choy seng" is written
+ * "LauChoySeng". Comparing squashed forms catches all of them.
+ */
+function squashedRuns(ascii: string): Map<string, number> {
+    const words: { w: string; at: number }[] = []
+    for (const m of ascii.matchAll(/[a-z0-9]+/g)) words.push({ w: m[0], at: m.index ?? 0 })
+    const out = new Map<string, number>()
+    for (let i = 0; i < words.length; i++) {
+        let joined = ""
+        for (let k = i; k < Math.min(words.length, i + SQUASH_WORDS); k++) {
+            joined += words[k].w
+            if (!out.has(joined)) out.set(joined, words[i].at)
+        }
+    }
+    return out
+}
+
+/**
  * Return the terms that appear in `text`, lowercased, deduped, in the order they
  * first appear in the text. Empty text or an empty term list finds nothing.
  * Terms are used as given: filtering (length, generic words) is the job of
  * `buildTerms`, so a caller passing "api" here gets it matched.
+ *
+ * Both sides are folded (see `fold`) and each term is looked for three ways:
+ * as written (word-bounded), in the ASCII view (see `asciiView`), and squashed
+ * across word gaps (see `squashedRuns`). Each extra way can only add a hit:
+ * a false positive stops a run, a false negative ships a client's name.
  *
  * @param text   the brief or any agent output to check
  * @param terms  terms from `buildTerms`
@@ -132,16 +199,40 @@ export function buildTerms(input: {
  */
 export function findLeaks(text: string, terms: string[]): string[] {
     if (!text || terms.length === 0) return []
+    const folded = fold(text)
+    const views = [asciiView(folded), encodedView(text)]
+    let runs: Map<string, number> | null = null
     const hits: { term: string; at: number }[] = []
     const seen = new Set<string>()
     for (const raw of terms) {
         const term = norm(raw)
         if (!term || seen.has(term)) continue
         seen.add(term)
-        const pattern = termPattern(term)
-        if (!pattern) continue
-        const m = pattern.exec(text)
-        if (m) hits.push({ term, at: m.index })
+        const ft = fold(term)
+        let at = Infinity
+        const pattern = termPattern(ft)
+        const m = pattern?.exec(folded)
+        if (m) at = m.index
+        if (!ft.includes("@")) {
+            // The term in the same ASCII view, so both sides lose the same characters.
+            const asciiTerm = asciiView(ft).trim()
+            const ap = asciiTerm ? termPattern(asciiTerm) : null
+            for (const v of views) {
+                const am = ap?.exec(v)
+                if (am && am.index < at) at = am.index
+            }
+            const squashed = ft.replace(/[^a-z0-9]/g, "")
+            if (squashed.length >= SQUASH_MIN) {
+                if (!runs) {
+                    runs = squashedRuns(views[1])
+                    // The folded view wins a tie: its positions are the exact ones.
+                    for (const [k, v] of squashedRuns(views[0])) runs.set(k, v)
+                }
+                const sat = runs.get(squashed)
+                if (sat !== undefined && sat < at) at = sat
+            }
+        }
+        if (at !== Infinity) hits.push({ term, at })
     }
     // Array.prototype.sort is stable, so terms tied on position keep their input order.
     hits.sort((a, b) => a.at - b.at)

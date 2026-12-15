@@ -4,7 +4,7 @@ import { buildTerms, findLeaks } from "../src/main/ideasLeak"
 describe("ideas leak check", () => {
     it("flags a client folder never registered in DevDeck", () => {
         const t = buildTerms({ projects: [], folders: ["LauChoySeng"] })
-        expect(findLeaks("helps LauChoySeng reconcile", t)).toEqual(["lauchoyseng"])
+        expect(findLeaks("helps LauChoySeng reconcile", t)).toEqual(["lauchoyseng", "lau choy seng"])
     })
 
     it("allows DevDeck itself", () => {
@@ -61,14 +61,15 @@ describe("ideas leak check", () => {
     it("adds the split phrase for a camelCase folder and keeps the joined form", () => {
         const t = buildTerms({ projects: [], folders: ["LauChoySeng"] })
         expect(t).toEqual(["lauchoyseng", "lau choy seng"])
-        expect(findLeaks("for Lau Choy-Seng today", t)).toEqual(["lau choy seng"])
-        expect(findLeaks("LauChoySeng itself", t)).toEqual(["lauchoyseng"])
+        // The joined form is found squashed across the gaps too (security review).
+        expect(findLeaks("for Lau Choy-Seng today", t)).toEqual(["lauchoyseng", "lau choy seng"])
+        expect(findLeaks("LauChoySeng itself", t)).toEqual(["lauchoyseng", "lau choy seng"])
     })
 
     it("splits letter-to-digit transitions too", () => {
         const t = buildTerms({ projects: [], folders: ["Client2024"] })
         expect(t).toEqual(["client2024", "client 2024"])
-        expect(findLeaks("Client 2024 invoice", t)).toEqual(["client 2024"])
+        expect(findLeaks("Client 2024 invoice", t)).toEqual(["client2024", "client 2024"])
     })
 
     it("skips an email that has no @", () => {
@@ -93,5 +94,53 @@ describe("ideas leak check", () => {
         expect(findLeaks("some text", [])).toEqual([])
         expect(findLeaks("", [])).toEqual([])
         expect(findLeaks("some text", ["", "---"])).toEqual([])
+    })
+
+    // ---- Security review (Task 11): briefs that spelled a private name in a
+    // form the matcher did not see. Each of these returned [] before the fix.
+    describe("bypass attempts", () => {
+        // folderTerms lowercases folder tokens, so an unregistered client folder
+        // "C--work-AcmeCorp" reaches the check as the single term "acmecorp".
+        const acme = buildTerms({ projects: [], folders: ["acmecorp"] })
+
+        it("a one-token folder name written as two words", () => {
+            for (const brief of ["works on the Acme Corp billing portal", "acme-corp", "Acme.Corp", "ACME_CORP", "acme / corp"]) {
+                expect(findLeaks(brief, acme), brief).toEqual(["acmecorp"])
+            }
+        })
+
+        it("fullwidth and zero-width-split spellings", () => {
+            expect(findLeaks("for ＡｃｍｅＣｏｒｐ today", acme)).toEqual(["acmecorp"])
+            expect(findLeaks("for Acme\u200bCorp today", acme)).toEqual(["acmecorp"])
+            expect(findLeaks("for Ac\u00adme Corp today", acme)).toEqual(["acmecorp"])
+        })
+
+        it("a phrase term written as one camelCase token", () => {
+            const t = buildTerms({ projects: [], folders: ["lau choy seng"] })
+            expect(findLeaks("the LauChoySeng invoices", t)).toEqual(["lau choy seng"])
+        })
+
+        it("the user's name run together", () => {
+            const t = buildTerms({ projects: [], folders: [], userName: "Raymond Tran" })
+            expect(findLeaks("as RaymondTran asked", t)).toContain("raymond tran")
+        })
+
+        it("accents: composed, decomposed and stripped spellings all match", () => {
+            const t = buildTerms({ projects: [{ name: "Café Lumière", path: "D:/Clients/Café Lumière" }], folders: [] })
+            expect(findLeaks("the cafe lumiere menu", t)).toContain("café lumière")
+            expect(findLeaks("the Cafe\u0301 Lumie\u0300re menu", t)).toContain("café lumière")
+        })
+
+        it("a non-ASCII client name decoded from its mangled folder", () => {
+            // Claude Code names the folder for D:\work\café-lumière "D--work-caf--lumi-re".
+            const t = buildTerms({ projects: [], folders: ["lumi", "lumi re", "lumi-re"] })
+            expect(findLeaks("menus for Café Lumière", t).length).toBeGreaterThan(0)
+        })
+
+        it("still word-bounded: no hit inside a longer word or across real words", () => {
+            expect(findLeaks("acmecorporation and an acme of corporate", acme)).toEqual([])
+            const cart = buildTerms({ projects: [{ name: "cart", path: "" }], folders: [] })
+            expect(findLeaks("c art and cartography", cart)).toEqual([])
+        })
     })
 })
