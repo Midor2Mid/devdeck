@@ -13,7 +13,7 @@ import { join } from "path"
 import { readJson } from "./readJson"
 import { settingsPath } from "./settings"
 import { readEntries } from "./crashSink"
-import type { readUsage } from "./usageLog"
+import { oldestUsageAt, type readUsage } from "./usageLog"
 import { MODAL_IDS, VIEW_IDS } from "../shared/usageEvents"
 import { normalizeIdeasSettings, type IdeasSettings } from "../shared/ideas"
 
@@ -43,12 +43,19 @@ function dayKey(t: number): string {
     return new Date(t).toISOString().slice(0, 10)
 }
 
+/** The longest window the summary reports on. */
+const SUMMARY_MAX_DAYS = 30
+
 /**
- * Per-event counts for the last 7 and 30 days, plus the views and modals that
- * were never opened in 30 days. Raw lines cover the recent days and the daily
- * roll-up covers the older ones; both are added so the 30-day figure spans the
- * boundary. Each line counts once (its `n` is a duration for `op.slow`, not a
- * repeat count). Roll-ups are day-granular, so the 30-day edge is by whole day.
+ * Per-event counts for the last 7 days and the summary window, plus the views
+ * and modals never opened in that window. The window is the log's real age
+ * (from its oldest record, rounded up to whole days) capped at 30: a log that
+ * began 3 minutes ago must not be read as "never opened in 30 days", which is
+ * exactly what the subtraction lens acts on. Raw lines cover the recent days
+ * and the daily roll-up covers the older ones; both are added so the window
+ * spans the boundary. Each line counts once (its `n` is a duration for
+ * `op.slow`, not a repeat count). Roll-ups are day-granular, so the 30-day
+ * edge is by whole day.
  */
 export function summarizeUsage(u: ReturnType<typeof readUsage>, now: number): string {
     const c7 = new Map<string, number>()
@@ -68,15 +75,19 @@ export function summarizeUsage(u: ReturnType<typeof readUsage>, now: number): st
             if (day >= dayKey(now - 7 * DAY_MS)) bump(c7, e, n)
         }
     }
-    const out: string[] = ["Usage counts (7 days / 30 days):"]
+    const first = oldestUsageAt(u)
+    if (first === undefined) return "Usage counts: (no usage recorded)"
+    const days = Math.min(SUMMARY_MAX_DAYS, Math.max(1, Math.ceil((now - first) / DAY_MS)))
+    const span = days === 1 ? "the last day" : `the last ${days} days`
+    const out: string[] = [`Usage counts (last 7 days / ${span}; usage recording began ${dayKey(first)}):`]
     const names = [...c30.keys()].sort()
     if (names.length === 0) out.push("(no usage recorded)")
-    for (const e of names) out.push(`${e}: 7d=${c7.get(e) ?? 0}, 30d=${c30.get(e) ?? 0}`)
+    for (const e of names) out.push(`${e}: 7d=${c7.get(e) ?? 0}, ${days}d=${c30.get(e) ?? 0}`)
     const unopened = [
         ...VIEW_IDS.filter((id) => !c30.get(`view.open:${id}`)).map((id) => `view ${id}`),
         ...MODAL_IDS.filter((id) => !c30.get(`modal.open:${id}`)).map((id) => `modal ${id}`)
     ]
-    out.push(`Never opened in 30 days: ${unopened.length ? unopened.join(", ") : "(none)"}`)
+    out.push(`Never opened in ${span}: ${unopened.length ? unopened.join(", ") : "(none)"}`)
     return out.join("\n")
 }
 

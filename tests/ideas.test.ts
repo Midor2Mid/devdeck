@@ -666,9 +666,62 @@ describe("startRun (real wiring)", () => {
     })
 })
 
+/** Plant a usage roll-up whose oldest day is `days` ago, so the log has that age. */
+function plantUsageAge(days: number): void {
+    const day = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
+    writeFileSync(join(h.dir, "usage-daily.json"), JSON.stringify({ [day]: { "view.open:terminal": 1 } }))
+}
+function clearUsageFiles(): void {
+    rmSync(join(h.dir, "usage-daily.json"), { force: true })
+    rmSync(join(h.dir, "usage-events.jsonl"), { force: true })
+}
+const stateJson = (): Record<string, unknown> => JSON.parse(readFileSync(join(h.dir, "ideas", "state.json"), "utf8"))
+
 describe("scheduleAuto", () => {
+    beforeEach(() => clearUsageFiles())
+
+    it("is held while the usage log is under 3 days old and Generate was never pressed", () => {
+        wire(script())
+        plantUsageAge(1)
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+        try {
+            scheduleAuto()
+            vi.advanceTimersByTime(4 * 60_000)
+            expect(getStatus().running).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it("runs on a young log once the user has pressed Generate (the flag persists in state.json)", async () => {
+        wire(script())
+        plantUsageAge(1)
+        mkdirSync(join(h.dir, "ideas"), { recursive: true })
+        writeFileSync(join(h.dir, "ideas", "state.json"), JSON.stringify({ readIds: [], manualGenerated: true }))
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+        try {
+            scheduleAuto()
+            vi.advanceTimersByTime(3 * 60_000 + 1000)
+            expect(getStatus().running).toBe(true)
+        } finally {
+            vi.useRealTimers()
+        }
+        await waitIdle()
+    })
+
+    it("a manual run records that Generate was pressed, and an automatic one does not", async () => {
+        wire(script())
+        expect(startRun("auto")).toEqual({ ok: true })
+        await waitIdle()
+        expect(stateJson().manualGenerated).toBeUndefined()
+        expect(startRun("manual")).toEqual({ ok: true })
+        await waitIdle()
+        expect(stateJson().manualGenerated).toBe(true)
+    })
+
     it("starts 3 minutes after arming when enabled and no run in 20 h; not when disabled or recent", async () => {
         wire(script())
+        plantUsageAge(5)
         h.settings = { ...h.settings, enabled: false }
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
         try {

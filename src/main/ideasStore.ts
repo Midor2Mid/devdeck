@@ -2,7 +2,8 @@
  * On-disk state of the Ideas report, all under `userData/ideas/`:
  * - `reports/<id>.json`: one finished report, written once with atomicWrite
  * - `decisions.json`: the user's accepted / later / dismissed, keyed by idea id
- * - `state.json`: `lastFinishedAt` and the ids of reports the user has read
+ * - `state.json`: `lastFinishedAt`, the ids of reports the user has read, and
+ *   whether the user has ever pressed Generate (it releases the automatic run)
  * - `run.lock`: the pid of the process running a report right now
  * - `work/<id>/`: the scratch cwd each agent runs in (owned by ideas.ts)
  *
@@ -185,6 +186,8 @@ export function saveDecision(rec: DecisionRec): void {
 interface IdeasState {
     lastFinishedAt?: number
     readIds: string[]
+    /** Set once by the first manual Generate; never cleared. */
+    manualGenerated?: true
 }
 
 function loadState(): { ok: true; state: IdeasState } | { ok: false } {
@@ -195,7 +198,8 @@ function loadState(): { ok: true; state: IdeasState } | { ok: false } {
         ok: true,
         state: {
             lastFinishedAt: typeof d.lastFinishedAt === "number" ? d.lastFinishedAt : undefined,
-            readIds: Array.isArray(d.readIds) ? d.readIds.filter(isIdeasId) : []
+            readIds: Array.isArray(d.readIds) ? d.readIds.filter(isIdeasId) : [],
+            ...(d.manualGenerated === true ? { manualGenerated: true as const } : {})
         }
     }
 }
@@ -238,6 +242,20 @@ export function recordFinished(at: number): void {
     updateState((s) => {
         s.lastFinishedAt = at
     })
+}
+
+/** Remember that the user has pressed Generate at least once. */
+export function recordManualGenerate(): void {
+    if (hasManualGenerated()) return
+    updateState((s) => {
+        s.manualGenerated = true
+    })
+}
+
+/** True once the user has pressed Generate. Unreadable state reads as false. */
+export function hasManualGenerated(): boolean {
+    const s = loadState()
+    return s.ok && s.state.manualGenerated === true
 }
 
 /** Ids of reports the user has opened. Unreadable state reads as "all unread". */

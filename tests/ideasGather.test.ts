@@ -152,12 +152,33 @@ describe("summarizeUsage", () => {
             },
             NOW
         )
-        expect(out).toMatch(/view\.open:mission.*7d=2.*30d=6/)
+        // The oldest record is the 2026-11-25 roll-up day: 20.5 days, stated as 21.
+        expect(out).toMatch(/view\.open:mission.*7d=2.*21d=6/)
+        expect(out).toMatch(/never opened in the last 21 days/i)
+        expect(out).not.toMatch(/30 days/)
         const never = out.split("\n").filter((l) => /never opened/i.test(l)).join("\n")
         expect(never).toContain("browser")
         expect(never).toContain("shortcuts")
         expect(never).not.toContain("mission")
         expect(never).not.toContain("usage")
+    })
+    it("states the log's real age: a 3-minute-old log never claims 30 days", () => {
+        const out = summarizeUsage({ lines: [ev("view.open:terminal", NOW - 3 * 60_000)], daily: {} }, NOW)
+        expect(out).toMatch(/never opened in the last day/i)
+        expect(out).not.toMatch(/30 days/)
+    })
+    it("states N days for a younger log and caps the window at 30", () => {
+        expect(summarizeUsage({ lines: [ev("view.open:terminal", NOW - 10 * DAY + 3_600_000)], daily: {} }, NOW)).toMatch(
+            /never opened in the last 10 days/i
+        )
+        expect(summarizeUsage({ lines: [], daily: { "2026-09-01": { ["view.open:editor" as UsageEventName]: 1 } } }, NOW)).toMatch(
+            /never opened in the last 30 days/i
+        )
+    })
+    it("claims nothing about unopened views when no usage is recorded", () => {
+        const out = summarizeUsage({ lines: [], daily: {} }, NOW)
+        expect(out).toContain("(no usage recorded)")
+        expect(out).not.toMatch(/never opened in/i)
     })
     it("ignores daily rollups older than 30 days", () => {
         const out = summarizeUsage({ lines: [], daily: { "2026-10-01": { ["view.open:editor" as UsageEventName]: 9 } } }, NOW)

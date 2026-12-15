@@ -322,6 +322,21 @@ export function readUsage(_now: number = Date.now()): { lines: UsageLine[]; dail
     return { lines, daily }
 }
 
+/**
+ * When the usage log began, as far as it still shows: the earliest raw line or
+ * roll-up day (a day counts from its UTC midnight, the roll-up's own key).
+ * Undefined when nothing is recorded. Pure; takes `readUsage`'s result.
+ */
+export function oldestUsageAt(u: { lines: UsageLine[]; daily: DailyRollup }): number | undefined {
+    let oldest: number | undefined
+    for (const l of u.lines) if (oldest === undefined || l.t < oldest) oldest = l.t
+    for (const day of Object.keys(u.daily)) {
+        const t = Date.parse(`${day}T00:00:00Z`)
+        if (Number.isFinite(t) && (oldest === undefined || t < oldest)) oldest = t
+    }
+    return oldest
+}
+
 /** Delete both files. The user's "forget everything" lane; the log works again afterwards. */
 export function clearUsage(): void {
     for (const f of [eventsFile(), dailyFile()]) {

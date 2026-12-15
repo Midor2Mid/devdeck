@@ -32,7 +32,7 @@ import { buildTerms, findLeaks, redactLeaks } from "./ideasLeak"
 import { briefPrompt, directPrompt, proposePrompt, reviewPrompt, DEVDECK_FEATURES, DEVDECK_IDENTITY } from "./ideasPrompts"
 import { ideaId, parseBrief, parseDirect, parseIdeas, parseReview } from "./ideasParse"
 import { listProjects } from "./projects"
-import { readUsage, track } from "./usageLog"
+import { oldestUsageAt, readUsage, track } from "./usageLog"
 import * as store from "./ideasStore"
 import type {
     Decision,
@@ -64,6 +64,12 @@ function timeoutFor(stage: StageName): number {
 }
 const AUTO_AFTER_MS = 20 * 60 * MIN
 const AUTO_DELAY_MS = 3 * MIN
+/**
+ * The automatic run waits until the usage log covers this much time (or the
+ * user has pressed Generate once): a report built from the first minutes of
+ * logging would read almost every view as unused.
+ */
+const AUTO_MIN_LOG_AGE_MS = 3 * 24 * 60 * MIN
 const PROPOSER_CONCURRENCY = 2
 const FINALISTS_MAX = 5
 const LENSES: readonly Lens[] = ["friction", "manual", "market", "subtraction"]
@@ -564,7 +570,10 @@ export function startRun(trigger: "auto" | "manual"): GenerateResult {
     const ac = new AbortController()
     const run: { ac: AbortController; stage?: StageName } = { ac }
     current = run
-    if (trigger === "manual") track("ideas.generate")
+    if (trigger === "manual") {
+        track("ideas.generate")
+        store.recordManualGenerate()
+    }
     const startedAt = Date.now()
     const workId = store.nextReportId(startedAt)
     const work = join(store.workRoot(), workId)
@@ -656,14 +665,23 @@ export function cancelRun(opts: { sync?: boolean } = {}): void {
     current?.ac.abort()
 }
 
+/** True when the usage log is at least AUTO_MIN_LOG_AGE_MS old, or the user has pressed Generate once. */
+function autoReleased(now: number): boolean {
+    if (store.hasManualGenerated()) return true
+    const first = oldestUsageAt(readUsage(now))
+    return first !== undefined && now - first >= AUTO_MIN_LOG_AGE_MS
+}
+
 /**
- * Arm the automatic run: when the feature is on and the last run finished
- * more than 20 hours ago, start one 3 minutes from now. Re-checked when the
+ * Arm the automatic run: when the feature is on, the last run finished more
+ * than 20 hours ago, and the usage log is at least 3 days old (or the user has
+ * pressed Generate once), start one 3 minutes from now. Re-checked when the
  * timer fires, since the user may have turned it off or run one by hand.
  */
 export function scheduleAuto(): void {
     const due = (): boolean => {
         if (!readIdeasSettings().enabled) return false
+        if (!autoReleased(Date.now())) return false
         const last = store.lastFinishedAt()
         return last === undefined || Date.now() - last > AUTO_AFTER_MS
     }
