@@ -93,6 +93,71 @@ describe("instrumented store actions", () => {
     })
 })
 
+describe("view.open on every real change of the main view", () => {
+    const viewOpens = (): string[] => names().filter((n) => n.startsWith("view.open:"))
+    const P1 = { id: "p1", name: "P1", path: "/repo", addedAt: 1 }
+    const P2 = { id: "p2", name: "P2", path: "/other", addedAt: 2 }
+
+    beforeEach(() => {
+        useStore.setState({
+            view: "mission",
+            termLayout: "tabs",
+            activeId: "p1",
+            projects: [P1, P2],
+            tabsByProject: {},
+            viewByProject: {},
+            activeTabByProject: {},
+            activePaneByProject: {}
+        })
+        sent.length = 0
+    })
+
+    it("newTab from another view counts Terminal once", () => {
+        useStore.getState().newTab("shell")
+        expect(viewOpens()).toEqual(["view.open:terminal"])
+    })
+
+    it("jumpToTerm into another project counts Terminal once", () => {
+        useStore.setState({ tabsByProject: { p2: [{ id: "tab9", name: "x", root: { kind: "leaf", termId: "t9" } }] } })
+        sent.length = 0
+        useStore.getState().jumpToTerm("t9")
+        expect(viewOpens()).toEqual(["view.open:terminal"])
+    })
+
+    it("switching project counts the view it lands on, when that view changes", async () => {
+        useStore.setState({ viewByProject: { p1: "mission", p2: "terminal" } })
+        sent.length = 0
+        await useStore.getState().setActiveProject("p2")
+        expect(viewOpens()).toEqual(["view.open:terminal"])
+    })
+
+    it("pressing the view already shown does not count it again", () => {
+        useStore.getState().setView("terminal")
+        useStore.getState().setView("terminal")
+        useStore.getState().setView("tasks")
+        expect(viewOpens()).toEqual(["view.open:terminal", "view.open:tasks"])
+    })
+
+    it("launch counts the start view, even when it is the default view", async () => {
+        // Every namespace load() touches but this test does not care about is a
+        // no-op: a proxy answers any property path with a callable that does nothing.
+        const noop: unknown = new Proxy(function () {}, { get: () => noop, apply: () => undefined })
+        const orNoop = <T extends object>(o: T): T =>
+            new Proxy(o, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : noop) })
+        const api = (globalThis as unknown as { window: { api: Record<string, object> } }).window.api
+        const real: Record<string, object> = {
+            ...api,
+            projects: { ...api.projects, list: async () => ({ projects: [P1], activeId: "p1" }) },
+            workspace: { ...api.workspace, load: async () => ({ ok: true, data: { view: "mission" } }) }
+        }
+        const wrapped: Record<string, object> = {}
+        for (const [k, v] of Object.entries(real)) wrapped[k] = orNoop(v)
+        ;(globalThis as unknown as { window: unknown }).window = { api: orNoop(wrapped) }
+        await useStore.getState().init()
+        expect(viewOpens()).toEqual(["view.open:mission"])
+    })
+})
+
 function agentPreset(): AgentPreset {
     return {
         id: "claude-ai",
@@ -155,6 +220,13 @@ describe("dispatchBoardTask", () => {
 describe("allow-list covers the store", () => {
     it("has view.open:<id> for every MainView", () => {
         for (const v of MAIN_VIEWS) expect(USAGE_EVENTS, `view ${v}`).toContain(`view.open:${v}`)
+    })
+
+    it("view.open is tracked in exactly one place in the store (the view-change subscriber)", () => {
+        // Paths into a view set `view` directly all over the store; tracking
+        // at each of them is how six of them were missed. One choke point.
+        const src = readFileSync("src/renderer/src/store.ts", "utf8")
+        expect(src.match(/view\.open:/g) ?? []).toHaveLength(1)
     })
 
     it("has modal.open:<id> for every *Open boolean in the store", () => {

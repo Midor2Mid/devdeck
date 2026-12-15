@@ -788,6 +788,18 @@ function writePty(termId: string, data: string): void {
 }
 
 let dataSubscribed = false
+/** init() counts the launch view once, even if it runs twice (StrictMode in dev). */
+let launchViewCounted = false
+
+/**
+ * Count one opening of a main view. The ONLY place `view.open` is tracked:
+ * the subscriber at the bottom of this file calls it on every change of
+ * `view`, and init() on a launch that keeps the default view. Calling it
+ * from individual actions is how six paths into Terminal went uncounted.
+ */
+function trackViewOpen(view: MainView): void {
+    trackIfAllowed(`view.open:${view}`)
+}
 // Bumped on stop / new run; the async runner aborts when its token goes stale.
 let pipelineToken = 0
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -2153,6 +2165,7 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         init: async () => {
+            const viewAtStart = get().view
             if (!dataSubscribed) {
                 window.api.pty.onData(onPtyData)
                 // App-global, not per-pane: TerminalPane's own onExit only fires while a
@@ -2310,6 +2323,13 @@ export const useStore = create<AppState>((set, get) => {
                 termLayout: readTermLayout(w.termLayout),
                 boardTasks: restoreBoardTasks(w.boardTasks)
             })
+            // Launch opens the start view. A start view different from the
+            // default was already counted by the view subscriber; one equal to
+            // it changed nothing, so it is counted here.
+            if (!launchViewCounted) {
+                launchViewCounted = true
+                if (viewAtStart === startView) trackViewOpen(startView)
+            }
             // Only from here on does in-memory state reflect what is on disk, so
             // only from here on may a save run. Set AFTER the set() above and on
             // both the ok and the "missing" paths - a fresh install must still be
@@ -2461,7 +2481,6 @@ export const useStore = create<AppState>((set, get) => {
             // the Terminal key can never land on the cross-project board.
             if (get().termLayout === "overview") set({ termLayout: layoutBeforeLiveBoard })
             set((s) => ({ view, viewByProject: rememberView(s, view) }))
-            trackIfAllowed(`view.open:${view}`)
             if (view === "terminal" && get().activeId) ack(get().activePaneByProject[get().activeId as string])
             persist()
         },
@@ -3991,4 +4010,11 @@ export const useStore = create<AppState>((set, get) => {
             s.setActiveTab(projectId, next.id)
         }
     }
+})
+
+// Every real change of the main view counts as one open, whatever set it:
+// setView, a project switch, a jump to a session, a new tab, Live board,
+// review, reopen, restore. Pressing the view already shown is not a change.
+useStore.subscribe((s, prev) => {
+    if (s.view !== prev.view) trackViewOpen(s.view)
 })
