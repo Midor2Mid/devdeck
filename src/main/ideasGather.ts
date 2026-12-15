@@ -117,13 +117,46 @@ function typedText(row: Record<string, unknown>): string | null {
     return text
 }
 
-/** The raw folder name plus a best-effort project name, for the leak check's term list. */
-function folderTerms(raw: string): string[] {
-    // encodeProjectDir turns every non-alphanumeric into "-" and lowercases, so
-    // the original separators are unrecoverable; the last dash token is the
-    // best guess at the project's folder name ("...-devdeck" -> "devdeck").
-    const last = raw.split("-").filter(Boolean).pop()
-    return last && last !== raw ? [raw, last] : [raw]
+/**
+ * Leak-check terms for every project folder name. encodeProjectDir turns each
+ * non-alphanumeric into "-" and lowercases, so separators are unrecoverable;
+ * instead: split on "-", drop the path prefix the folders share (leading
+ * tokens that are the modal token in at least half of all folders; with one
+ * folder, only a single-letter drive token), then return each remaining token
+ * and the 2- and 3-token suffix phrases joined by "-" and " ". The raw name is
+ * deliberately not returned. Generic words are not filtered here; the leak
+ * check does that by length and stoplist.
+ */
+function folderTerms(names: string[]): string[] {
+    const split = names.map((n) => n.split("-").filter(Boolean).map((t) => t.toLowerCase()))
+    const shared: string[] = []
+    if (split.length >= 2) {
+        for (let i = 0; ; i++) {
+            const tally = new Map<string, number>()
+            for (const t of split) if (i < t.length) tally.set(t[i], (tally.get(t[i]) ?? 0) + 1)
+            let best = ""
+            let bestN = 0
+            for (const [tok, n] of tally) if (n > bestN) [best, bestN] = [tok, n]
+            if (bestN === 0 || bestN * 2 < split.length) break
+            shared.push(best)
+        }
+    }
+    const out = new Set<string>()
+    for (const tokens of split) {
+        let k = 0
+        if (split.length >= 2) {
+            while (k < shared.length && tokens[k] === shared[k]) k++
+        } else if (tokens[0]?.length === 1) k = 1
+        const rest = tokens.slice(k)
+        for (const t of rest) out.add(t)
+        for (const n of [2, 3]) {
+            if (rest.length < n) continue
+            const tail = rest.slice(-n)
+            out.add(tail.join("-"))
+            out.add(tail.join(" "))
+        }
+    }
+    return [...out]
 }
 
 async function readTail(path: string, size: number): Promise<string> {
@@ -142,9 +175,8 @@ async function readTail(path: string, size: number): Promise<string> {
 
 /**
  * The user's typed prompts from Claude Code transcripts modified in the last
- * 7 days, newest first, stopping at `capBytes`. `folders` lists every project
- * folder that had a recent transcript (raw and decoded), whether or not it
- * contributed a prompt: the leak check wants the conservative set.
+ * 7 days, newest first, stopping at `capBytes`. `folders` holds leak-check terms
+ * decoded from EVERY folder under the root, regardless of age.
  */
 export async function extractPrompts(
     projectsRoot: string,
@@ -153,13 +185,15 @@ export async function extractPrompts(
 ): Promise<{ text: string; folders: string[] }> {
     const cutoff = now - PROMPT_WINDOW_DAYS * DAY_MS
     const files: { path: string; mtime: number; size: number }[] = []
-    const folders = new Set<string>()
     let dirs: string[]
     try {
         dirs = await readdir(projectsRoot)
     } catch {
         return { text: "", folders: [] }
     }
+    // Every folder counts for the leak check, however old: a client whose
+    // transcripts are 8 days stale is still a client name. Only prompts are windowed.
+    const folders = folderTerms(dirs)
     for (const dir of dirs) {
         let names: string[]
         try {
@@ -174,7 +208,6 @@ export async function extractPrompts(
                 const st = await stat(path)
                 if (!st.isFile() || st.mtimeMs < cutoff) continue
                 files.push({ path, mtime: st.mtimeMs, size: st.size })
-                for (const t of folderTerms(dir)) folders.add(t)
             } catch {
                 continue
             }
@@ -210,5 +243,5 @@ export async function extractPrompts(
             bytes += size
         }
     }
-    return { text: parts.join(""), folders: [...folders] }
+    return { text: parts.join(""), folders }
 }

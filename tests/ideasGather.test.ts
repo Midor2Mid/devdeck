@@ -58,7 +58,7 @@ describe("extractPrompts", () => {
         const { text, folders } = await extractPrompts(root, NOW)
         expect(text).toContain("fresh prompt")
         expect(text).not.toContain("ancient prompt")
-        expect(folders).not.toContain("d--old")
+        expect(folders).toContain("old")
     })
     it("skips rows older than the window inside a recently touched file", async () => {
         put("d--p", "a.jsonl", [user("stale row", {}, NOW - 9 * DAY), user("live row")])
@@ -78,12 +78,24 @@ describe("extractPrompts", () => {
         expect(Buffer.byteLength(text)).toBeLessThanOrEqual(1000)
         expect(text.length).toBeGreaterThan(0)
     })
-    it("returns the raw folder name and the decoded last segment, deduped", async () => {
-        put("d--personal-products-devdeck", "a.jsonl", [user("hello")])
+    it("decodes client folders, dropping the shared path prefix and the raw name", async () => {
+        for (const f of ["C--Users-me-work-lau-choy-seng", "C--Users-me-work-acme-portal", "C--Users-me-work-devdeck"]) {
+            put(f, "a.jsonl", [user("hello")])
+        }
         const { folders } = await extractPrompts(root, NOW)
-        expect(folders).toContain("d--personal-products-devdeck")
-        expect(folders).toContain("devdeck")
+        for (const t of ["lau", "choy", "seng", "choy seng", "choy-seng", "lau choy seng", "lau-choy-seng", "acme", "portal", "devdeck"]) {
+            expect(folders).toContain(t)
+        }
+        for (const t of ["users", "me", "work", "c"]) expect(folders).not.toContain(t)
+        expect(folders).not.toContain("C--Users-me-work-devdeck")
         expect(new Set(folders).size).toBe(folders.length)
+    })
+    it("with one folder drops only the drive letter", async () => {
+        put("C--Users-me-work-devdeck", "a.jsonl", [user("hello")])
+        const { folders } = await extractPrompts(root, NOW)
+        expect(folders).toContain("users")
+        expect(folders).toContain("devdeck")
+        expect(folders).not.toContain("c")
     })
     it("returns empty for a missing root and tolerates garbage lines", async () => {
         expect(await extractPrompts(join(root, "nope"), NOW)).toEqual({ text: "", folders: [] })
