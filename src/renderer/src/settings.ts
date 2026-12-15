@@ -5,6 +5,7 @@ import type { SplitDir } from "./layout"
 import type { BindMode } from "../../preload/index"
 import type { RoutingRule } from "./routing"
 import { SESSION_ID_RE } from "../../shared/paths"
+import { IDEAS_DEFAULTS, normalizeIdeasSettings, type IdeasSettings } from "../../shared/ideas"
 
 /**
  * How long a paired device may idle before it's dropped - 0 means never.
@@ -455,6 +456,8 @@ export interface AppSettings {
     routingRules: RoutingRule[]
     /** Agent used when no routing rule matches. "" = fall back to agents[0]. */
     defaultAgentId: string
+    /** Ideas report toggles and model. Old settings.json files lack the key and load as IDEAS_DEFAULTS. */
+    ideas: IdeasSettings
 }
 
 function generateToken(): string {
@@ -620,7 +623,8 @@ const DEFAULTS: AppSettings = {
     usageLog: [],
     projectCommands: {},
     routingRules: [],
-    defaultAgentId: ""
+    defaultAgentId: "",
+    ideas: { ...IDEAS_DEFAULTS }
 }
 
 interface SettingsState extends AppSettings {
@@ -671,6 +675,7 @@ interface SettingsState extends AppSettings {
     setProjectCommands: (projectId: string, commands: SavedCommand[]) => void
     setRoutingRules: (rules: RoutingRule[]) => void
     setDefaultAgentId: (id: string) => void
+    setIdeas: (patch: Partial<IdeasSettings>) => void
     resetAll: () => void
     openSettings: (section?: string) => void
     closeSettings: () => void
@@ -734,7 +739,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             console.warn("[settings] save requested before load() completed - dropped")
             return
         }
-        const { terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId } = get()
+        const { terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId, ideas } = get()
         // Re-attach an unconfirmed legacy token so it survives THIS write too
         // - not just the one migration flush() was supposed to make happen.
         // Any other setting changing (a theme tweak, a new snippet) calls
@@ -742,7 +747,7 @@ export const useSettings = create<SettingsState>((set, get) => {
         // no-token `remote` shape to disk and the legacy value would be gone
         // for good on the next launch, with nothing left to retry.
         const remoteOut = unmigratedLegacyToken ? { ...remote, token: unmigratedLegacyToken } : remote
-        window.api.settings.save({ ...retained, terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote: remoteOut, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId })
+        window.api.settings.save({ ...retained, terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote: remoteOut, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId, ideas })
     }
     const persist = (): void => {
         if (persistTimer) clearTimeout(persistTimer)
@@ -968,7 +973,10 @@ export const useSettings = create<SettingsState>((set, get) => {
                     ),
                     projectCommands: raw.projectCommands ?? DEFAULTS.projectCommands,
                     routingRules: raw.routingRules ?? DEFAULTS.routingRules,
-                    defaultAgentId: raw.defaultAgentId ?? DEFAULTS.defaultAgentId
+                    defaultAgentId: raw.defaultAgentId ?? DEFAULTS.defaultAgentId,
+                    // Absent in files written before the Ideas report; normalize also
+                    // repairs a hand-edited bad model or a non-boolean toggle.
+                    ideas: normalizeIdeasSettings(raw.ideas)
                 })
                 // Only from here on does the in-memory state actually reflect
                 // settings.json, so only from here on may a save run at all -
@@ -1129,6 +1137,10 @@ export const useSettings = create<SettingsState>((set, get) => {
         },
         setDefaultAgentId: (defaultAgentId) => {
             set({ defaultAgentId })
+            persist()
+        },
+        setIdeas: (patch) => {
+            set({ ideas: normalizeIdeasSettings({ ...get().ideas, ...patch }) })
             persist()
         },
         resetAll: () => {
