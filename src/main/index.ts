@@ -50,6 +50,7 @@ import * as pr from "./pr"
 import { loadWindowState, saveWindowState } from "./windowState"
 import * as updater from "./updater"
 import * as diagnostics from "./diagnostics"
+import * as usageLog from "./usageLog"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
@@ -1043,6 +1044,15 @@ function registerIpc(): void {
     // empty record, and the UI must render it differently.
     ipcMain.handle("diagnostics:record", () => diagnostics.buildRecord())
 
+    // The payload is unwrapped with `?.` and passed on as `unknown`: usageLog's
+    // `track` is the validator (exact allow-list match, bounded `n`, rate cap),
+    // so a malformed or hostile payload is refused there, not by a destructure
+    // that would throw.
+    ipcMain.on("usageLog:track", (_e, p: { name?: unknown; n?: unknown } | null | undefined) => {
+        usageLog.track(p?.name, p?.n)
+    })
+    ipcMain.handle("usageLog:clear", () => usageLog.clearUsage())
+
     // --- Agent-CLI presence probe (a login-shell PATH walk; see main/shellPath.ts) ---
     // The preset list lives in the renderer, so it comes in over the wire and
     // nothing about its shape is trusted; `probe` sanitises it. Only `runMode:
@@ -1385,6 +1395,12 @@ app.whenReady().then(() => {
     // an installed shortcut carrying this id, so it has to be set for a
     // notification to be shown at all (notify.ts).
     notify.applyAppUserModelId()
+    // Once per launch: trims raw lines past 7 days into the daily roll-up.
+    try {
+        usageLog.rollUp()
+    } catch {
+        // A damaged usage file must not stop the app starting.
+    }
     registerIpc()
     applyNavigationGuards()
     applySecurity()

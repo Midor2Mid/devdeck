@@ -10,8 +10,8 @@
  *
  * **The arrays are hand-written, not derived.** `src/shared` cannot import
  * renderer types. Drift is meant to be caught the other way: a renderer-side test
- * (planned for Task 2 of the Ideas report) should assert the store's views and
- * `*Open` modals are all covered by these arrays.
+ * (tests/track.test.ts) asserts the store's views and `*Open` modals are all
+ * covered by these arrays.
  *
  * **Palette ids are only the stable ones.** The palette also builds ids from
  * runtime data (`new:<agentId>`, `resume:<agentId>`, `ssh:<profileId>`,
@@ -65,8 +65,12 @@ export const PALETTE_IDS = [
     "act:shortcuts"
 ] as const
 
-/** What kind of terminal pane was opened: a plain shell, an agent, or an ssh profile. */
-export const PANE_KINDS = ["shell", "agent", "ssh"] as const
+/**
+ * What kind of terminal pane was opened. An ssh profile is a plain shell pane
+ * that runs an ssh command, so the store cannot tell it from a shell and there
+ * is deliberately no "ssh" kind (it would never be emitted).
+ */
+export const PANE_KINDS = ["shell", "agent"] as const
 
 /** Operations whose slow runs are worth knowing about. `n` carries milliseconds. */
 export const OP_IDS = ["startup", "project.switch", "search"] as const

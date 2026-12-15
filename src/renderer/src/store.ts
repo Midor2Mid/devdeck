@@ -61,6 +61,7 @@ import { agentInitCommand } from "./launchCommand"
 import { recordMru, previousProjectId, orderByMru } from "./projectMru"
 import { parseChecklist, costWindow, type BoardTask, type BoardColumn } from "./board"
 import { confirm } from "./confirm"
+import { trackIfAllowed } from "./track"
 import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal } from "../../shared/attention"
@@ -842,7 +843,7 @@ function omit<T>(rec: Record<string, T>, key: string): Record<string, T> {
 // a real view - reachable from More and the palette - and workspace.json may
 // already hold it for a project. Only a view that no longer EXISTS is dropped
 // here (see `sanitizeViews`).
-const MAIN_VIEWS: readonly MainView[] = ["mission", "tasks", "terminal", "editor", "browser"]
+export const MAIN_VIEWS: readonly MainView[] = ["mission", "tasks", "terminal", "editor", "browser"]
 
 const isMainView = (v: unknown): v is MainView =>
     typeof v === "string" && (MAIN_VIEWS as readonly string[]).includes(v)
@@ -2416,12 +2417,30 @@ export const useStore = create<AppState>((set, get) => {
             }))
         },
 
-        setComposerOpen: (composerOpen) => set({ composerOpen }),
-        setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
-        setExtendOpen: (extendOpen) => set({ extendOpen }),
-        setSearchOpen: (searchOpen) => set({ searchOpen }),
-        setReviewOpen: (reviewOpen) => set({ reviewOpen }),
-        setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
+        setComposerOpen: (composerOpen) => {
+            if (composerOpen) trackIfAllowed("modal.open:composer")
+            set({ composerOpen })
+        },
+        setPaletteOpen: (paletteOpen) => {
+            if (paletteOpen) trackIfAllowed("modal.open:palette")
+            set({ paletteOpen })
+        },
+        setExtendOpen: (extendOpen) => {
+            if (extendOpen) trackIfAllowed("modal.open:extend")
+            set({ extendOpen })
+        },
+        setSearchOpen: (searchOpen) => {
+            if (searchOpen) trackIfAllowed("modal.open:search")
+            set({ searchOpen })
+        },
+        setReviewOpen: (reviewOpen) => {
+            if (reviewOpen) trackIfAllowed("modal.open:review")
+            set({ reviewOpen })
+        },
+        setShortcutsOpen: (shortcutsOpen) => {
+            if (shortcutsOpen) trackIfAllowed("modal.open:shortcuts")
+            set({ shortcutsOpen })
+        },
 
         activeProject: () => get().projects.find((p) => p.id === get().activeId),
 
@@ -2431,6 +2450,7 @@ export const useStore = create<AppState>((set, get) => {
             // the Terminal key can never land on the cross-project board.
             if (get().termLayout === "overview") set({ termLayout: layoutBeforeLiveBoard })
             set((s) => ({ view, viewByProject: rememberView(s, view) }))
+            trackIfAllowed(`view.open:${view}`)
             if (view === "terminal" && get().activeId) ack(get().activePaneByProject[get().activeId as string])
             persist()
         },
@@ -2647,6 +2667,9 @@ export const useStore = create<AppState>((set, get) => {
             const label = "task " + task.title.slice(0, 24)
             const termId = get().newTab(agentId, undefined, label, worktreePath)
             if (!termId) return
+            // After the session exists: a declined confirm or a failed worktree is
+            // not a dispatch.
+            trackIfAllowed("board.dispatch")
             // Re-dispatching displaces the previous pane: the card stops naming it
             // below, so nothing would recognise it as owned when it eventually
             // closes, and it would write a session record over a window the
@@ -2732,9 +2755,15 @@ export const useStore = create<AppState>((set, get) => {
             // setView restores the layout the board replaced.
             get().setView("mission")
         },
-        setActivityOpen: (activityOpen) => set({ activityOpen }),
+        setActivityOpen: (activityOpen) => {
+            if (activityOpen) trackIfAllowed("modal.open:activity")
+            set({ activityOpen })
+        },
         clearActivity: () => set({ activity: [] }),
-        setUsageOpen: (usageOpen) => set({ usageOpen }),
+        setUsageOpen: (usageOpen) => {
+            if (usageOpen) trackIfAllowed("modal.open:usage")
+            set({ usageOpen })
+        },
         setEnvEditorProject: (envEditorProject) => set({ envEditorProject }),
         setCommandsEditorProject: (commandsEditorProject) => set({ commandsEditorProject }),
         setIdentityEditorProject: (identityEditorProject) => set({ identityEditorProject }),
@@ -2750,7 +2779,10 @@ export const useStore = create<AppState>((set, get) => {
             persist()
         },
 
-        setWorktreesOpen: (worktreesOpen) => set({ worktreesOpen }),
+        setWorktreesOpen: (worktreesOpen) => {
+            if (worktreesOpen) trackIfAllowed("modal.open:worktrees")
+            set({ worktreesOpen })
+        },
         openChanges: (cwd, label) => set({ changesTarget: { cwd, label } }),
         closeChanges: () => set({ changesTarget: null }),
 
@@ -3455,6 +3487,9 @@ export const useStore = create<AppState>((set, get) => {
                         cwd || get().projects.find((p) => p.id === projectId)?.path
                     )
             }
+            // ssh profiles open as plain shells (a SHELL tab with an ssh command),
+            // so the store cannot tell them apart and there is no "ssh" kind.
+            trackIfAllowed(isAgentId(agentId) ? "pane.open:agent" : "pane.open:shell")
             persist()
             return termId
         },

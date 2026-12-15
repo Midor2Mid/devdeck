@@ -19,6 +19,7 @@ import { projectContextMenu } from "../projectMenu"
 import { ProjectChip } from "./ProjectChip"
 import { StatusFlag } from "./StatusFlag"
 import { Icon } from "./Icon"
+import { trackIfAllowed } from "../track"
 import type { Project } from "../../../preload/index"
 
 /**
@@ -381,6 +382,9 @@ export function CommandPalette(): JSX.Element {
 
     const exec = (r?: Row): void => {
         if (!r) return
+        // Only the fixed command ids are logged; a session/project row or a
+        // dynamic id (new:<agent>, theme:<id>...) fails the allow-list and is skipped.
+        if (r.kind === "command") trackIfAllowed(`palette.run:${r.id}`)
         r.run()
         close()
     }

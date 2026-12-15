@@ -715,6 +715,16 @@ const api = {
          */
         record: (): Promise<DiagnosticsResult> => ipcRenderer.invoke("diagnostics:record")
     },
+    /**
+     * The local feature-use log (`usage-events.jsonl`). Named `usageLog` because
+     * `usage` is token spend. `track` is fire-and-forget and carries only an
+     * allow-listed name and a number: main validates both and drops the rest.
+     */
+    usageLog: {
+        track: (name: string, n?: number): void => ipcRenderer.send("usageLog:track", { name, n }),
+        /** Delete the log and its roll-ups (Settings > Ideas). */
+        clear: (): Promise<void> => ipcRenderer.invoke("usageLog:clear")
+    },
     usage: {
         tokens: (sinceDays?: number): Promise<UsageSummary> =>
             ipcRenderer.invoke("usage:tokens", sinceDays),
