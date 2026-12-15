@@ -14,6 +14,9 @@ const OBSERVATIONS_PER_SECTION = 25
 const IDEAS_PER_LENS = 8
 const FINALISTS_MAX = 5
 const EVIDENCE_MAX_ITEMS = 10
+const JSON_SCAN_MAX = 200_000
+const JSON_START_ATTEMPTS = 20
+const RAW_IDEAS_MAX = 50
 
 function clip(v: unknown, max: number): string {
     return typeof v === "string" ? v.trim().slice(0, max) : ""
@@ -31,8 +34,11 @@ function isObj(v: unknown): v is Record<string, unknown> {
  */
 export function extractJson(text: string): unknown | undefined {
     if (typeof text !== "string") return undefined
+    // Untrusted output on the main thread: bound the work. Each failed start
+    // rescans to the end, so unbounded input like "{{{{..." would be O(n^2).
+    if (text.length > JSON_SCAN_MAX) text = text.slice(0, JSON_SCAN_MAX)
     let from = 0
-    for (;;) {
+    for (let attempt = 0; attempt < JSON_START_ATTEMPTS; attempt++) {
         const start = text.indexOf("{", from)
         if (start < 0) return undefined
         let depth = 0
@@ -61,6 +67,7 @@ export function extractJson(text: string): unknown | undefined {
         }
         from = start + 1
     }
+    return undefined
 }
 
 /**
@@ -108,7 +115,8 @@ export function parseIdeas(text: string, lens: Lens, validIds: Set<string>): { i
     const j = extractJson(text)
     if (!isObj(j) || !Array.isArray(j.ideas)) return { ideas, dropped }
     const seen = new Set<string>()
-    for (const raw of j.ideas) {
+    // Bound `dropped` too: only the first RAW_IDEAS_MAX entries are looked at.
+    for (const raw of j.ideas.slice(0, RAW_IDEAS_MAX)) {
         if (!isObj(raw)) continue
         const title = clip(raw.title, TITLE_MAX)
         if (!title) continue

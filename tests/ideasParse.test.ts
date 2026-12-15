@@ -22,6 +22,11 @@ describe("extractJson", () => {
     it("skips an unparseable brace group", () => {
         expect(extractJson("{nope} then {\"b\": 2}")).toEqual({ b: 2 })
     })
+    it("is bounded on a huge run of open braces", () => {
+        const t0 = Date.now()
+        expect(extractJson("{".repeat(200_000))).toBeUndefined()
+        expect(Date.now() - t0).toBeLessThan(500)
+    })
     it("returns undefined on garbage", () => {
         expect(extractJson("no json here")).toBeUndefined()
         expect(extractJson("{ unbalanced")).toBeUndefined()
@@ -74,6 +79,11 @@ describe("parseIdeas", () => {
     it("caps at 8 ideas", () => {
         const many = Array.from({ length: 12 }, (_, i) => raw({ title: `idea ${i}` }))
         expect(parseIdeas(ideasJson(...many), "friction", ids).ideas).toHaveLength(8)
+    })
+    it("bounds dropped on a 1000-entry array", () => {
+        const many = Array.from({ length: 1000 }, (_, i) => raw({ title: `idea ${i}`, size: "Z" }))
+        const r = parseIdeas(ideasJson(...many), "friction", ids)
+        expect(r.dropped.length).toBeLessThanOrEqual(50 - r.ideas.length)
     })
     it("unparseable gives nothing", () => {
         expect(parseIdeas("x", "friction", ids)).toEqual({ ideas: [], dropped: [] })
