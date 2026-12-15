@@ -141,7 +141,7 @@ row `gap: var(--sp-xs)`, `padding-left: var(--sp-md)`.
   Reading local usage and crash data
   Writing the anonymised usage brief
   Writing the anonymised conversations brief
-  Checking the briefs for private names   now
+  Removing private names from the briefs  now
   Proposing ideas (4 lenses, 2 at a time)
   Reviewing and ranking
   Checking fit with DevDeck
@@ -167,7 +167,7 @@ Resolver, first match wins (pure function `ideasViewState(status, report, lastAt
 | --- | --- | --- |
 | A | never run | no reports, not running, `claude !== "missing"` |
 | B | no claude | `claude === "missing"` and (no reports, or the last click ended without one) |
-| C | stopped for privacy | report has stage `leak` with status `failed` |
+| C | stopped for privacy (legacy) | report has stage `leak` with status `failed` — only reports written before 2026-12-15 |
 | D | signed out | `finalists.length === 0` and any stage note is `claude is not signed in` |
 | E | failed | `finalists.length === 0` and some stage is `failed` or `timeout` |
 | F | nothing made the shortlist | `finalists.length === 0`, no stage failed/timed out |
@@ -201,7 +201,15 @@ Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body i
   didn't find it on your PATH, so no report was made.` + the same second sentence.
 - No action. Copy rule from *Command presence*: "not found on your PATH", never "not installed".
 
-**C · stopped for privacy** — icon `shield`. Reads as the check working, not as breakage:
+**C · stopped for privacy** — **legacy.** Since 2026-12-15 (user decision after
+a live run in which every run stopped on ordinary-word folder names) the leak
+check redacts and continues: matched names become `[name]`, an observation
+whose match cannot be cut out is dropped, and the leak stage is always `ok`.
+New runs never reach C; it stays so reports already on disk still render.
+The redaction is shown in *Run details* (§9): the leak row is labelled
+`Removing private names from the briefs` and carries the note
+`redacted {N} name(s), dropped {M} observation(s)` when anything was removed.
+Icon `shield`. Reads as the check working, not as breakage:
 - Headline: `Stopped before the brief was shared`
 - Body: `The {section} section of the brief mentioned {names} DevDeck treats
   as private — a project, a folder under ~/.claude/projects, or your own name —
@@ -437,7 +445,8 @@ tabular: stage label (§5 wording; propose rows split per lens:
 `timed out` (`--text`, 600 — weight is the form; no danger hue, nothing was
 destroyed). Note, when present, on its own line under the row, `--muted`
 (e.g. `web research is turned off in Settings`,
-`git name/email unavailable; leak check used project and folder names only`).
+`git name/email unavailable; leak check used project and folder names only`,
+`redacted 2 name(s), dropped 1 observation(s)` on the leak row).
 
 **New icon `shield`** in `Icon.tsx` (24 grid, 1.75 stroke, `currentColor`,
 like the rest): the privacy stop needs a glyph that means *protected*; `pause`

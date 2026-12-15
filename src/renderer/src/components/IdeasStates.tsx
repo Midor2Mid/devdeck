@@ -108,6 +108,8 @@ export function IdeasStateBlock({
                 </NoticeBar>
             )
         case "C": {
+            // Legacy: only a report written before the leak check switched to
+            // redact-and-continue (2026-12-15) reaches this state.
             const leak = report?.stages.find((s) => s?.stage === "leak")
             const { section, names } = leakCopy(leak?.note)
             return (

@@ -6,8 +6,9 @@
  *
  * Privacy boundaries, which are the point of this module:
  * - Raw prompt text reaches only the brief-conversations agent.
- * - Only leak-checked briefs travel further. A leak stops the run, and the
- *   matched term is never stored, logged or shown: only the section and a count.
+ * - Only leak-checked briefs travel further. A matched name is replaced with
+ *   "[name]"; an observation whose match cannot be cut out cleanly is dropped
+ *   whole. The matched term is never stored, logged or shown: only two counts.
  * - The Market agent (the only one with web tools) is given the usage section
  *   and the feature list, and of the past dismissals only those of market-lens
  *   ideas, with any reason that matches a private term left out. That is a
@@ -27,7 +28,7 @@ import { rm } from "fs/promises"
 import * as agent from "./ideasAgent"
 import type { AgentCall, AgentOutcome } from "./ideasAgent"
 import { extractPrompts, listFolderTerms, readIdeasSettings, summarizeCrashes, summarizeUsage } from "./ideasGather"
-import { buildTerms, findLeaks } from "./ideasLeak"
+import { buildTerms, findLeaks, redactLeaks } from "./ideasLeak"
 import { briefPrompt, directPrompt, proposePrompt, reviewPrompt, DEVDECK_FEATURES, DEVDECK_IDENTITY } from "./ideasPrompts"
 import { ideaId, parseBrief, parseDirect, parseIdeas, parseReview } from "./ideasParse"
 import { listProjects } from "./projects"
@@ -259,31 +260,50 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
         }
     }
 
-    // 4. Leak check over both sections. The matched term goes nowhere: not into
-    // a note, a log line, or the report.
+    // 4. Leak check over both sections: redact and continue (user decision
+    // 2026-12-15; stopping on ordinary-word folder names stopped every run).
+    // Each observation has its direct matches replaced with "[name]"; one with a
+    // match only the folded/squashed views see is dropped whole, because that
+    // match has no clean span to cut. Surviving observations keep their ids
+    // (U1, U3...), so a proposer's evidence citations stay consistent and the
+    // valid-id sets below are exactly the survivors. The matched term goes
+    // nowhere: not into a note, a log line, or the report. Only counts do.
     checkAbort()
     deps.onStage("leak")
     t0 = deps.now()
-    const usageText = observationsText(usageObs)
-    const convText = observationsText(convObs)
-    const leaked: string[] = []
-    const usageHits = findLeaks(usageText, g.terms).length
-    const convHits = findLeaks(convText, g.terms).length
-    if (usageHits > 0) leaked.push("usage")
-    if (convHits > 0) leaked.push("conversations")
-    const hits = usageHits + convHits
-    if (hits > 0) {
-        const where = leaked.join(" and ")
-        record("leak", "failed", t0, { note: `${hits} private name(s) in the ${where} section` })
-        incomplete.push(
-            `The ${where} section of the brief mentioned ${hits} name(s) DevDeck treats as private, so the run stopped before any ideas were made.`
-        )
+    let redactedCount = 0
+    let droppedCount = 0
+    const clean = (obs: Observation[]): Observation[] => {
+        const kept: Observation[] = []
+        for (const o of obs) {
+            const r = redactLeaks(o.text, g.terms)
+            if (r.residual) {
+                droppedCount++
+                continue
+            }
+            redactedCount += r.redacted
+            kept.push({ id: o.id, text: r.text })
+        }
+        return kept
+    }
+    const usageClean = clean(usageObs)
+    convObs = clean(convObs)
+    const changed = redactedCount + droppedCount > 0
+    record("leak", "ok", t0, changed ? { note: `redacted ${redactedCount} name(s), dropped ${droppedCount} observation(s)` } : undefined)
+    if (usageClean.length === 0 && usageObs.length > 0) {
+        // Like an empty usage brief: there is nothing to propose from. The brief
+        // stage is marked failed (not the leak stage, which would read as the
+        // legacy "stopped for privacy"), with a fixed note and no term.
+        const bi = stages.findIndex((st) => st.stage === "brief-usage")
+        if (bi >= 0) stages[bi] = { ...stages[bi], status: "failed", note: "nothing left after private names were removed" }
+        incomplete.push("Every observation in the usage brief named something DevDeck treats as private, so no ideas were made.")
         return finish()
     }
-    record("leak", "ok", t0)
+    const usageText = observationsText(usageClean)
+    const convText = observationsText(convObs)
 
     // 5. Proposers, at most 2 at a time.
-    const usageIds = new Set(usageObs.map((o) => o.id))
+    const usageIds = new Set(usageClean.map((o) => o.id))
     const allIds = new Set([...usageIds, ...convObs.map((o) => o.id)])
     const fullBrief = convObs.length > 0 ? `${usageText}\n${convText}` : usageText
     const ideasPool: Idea[] = []

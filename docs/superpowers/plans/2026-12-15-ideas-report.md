@@ -408,8 +408,10 @@ export async function resolveClaude(): Promise<string | null> // probeCommand("c
   1. gather
   2. brief-usage
   3. brief-conversations, if `includeConversations`; otherwise skipped
-  4. leak check over both. A hit means the run stops here; `incomplete`
-     says which section leaked, never the term
+  4. leak check over both. Originally a hit stopped the run. Changed
+     2026-12-15 (user decision, Task 11c): matches are redacted to `[name]`,
+     an observation with a match that cannot be cut out is dropped, ids are
+     not renumbered, and the note counts both, never the term
   5. the 4 proposers, run at most 2 at a time
      - market gets **only `brief.usage`** plus `DEVDECK_FEATURES`, and is
        skipped when `includeWeb` is off
@@ -436,6 +438,8 @@ export async function resolveClaude(): Promise<string | null> // probeCommand("c
     market prompt lacks it)
   - a leak in brief-conversations stops the run, writes a report with no
     finalists and an `incomplete` line, and the term is not in the report
+    (superseded by Task 11c: the run redacts and continues; the term is
+    still never in the report)
   - a proposer timeout gives a partial report naming that lens
   - `includeWeb: false` skips market
   - a second `startRun` while running returns false

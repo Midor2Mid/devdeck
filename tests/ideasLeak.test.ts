@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { buildTerms, findLeaks } from "../src/main/ideasLeak"
+import { buildTerms, findLeaks, redactLeaks } from "../src/main/ideasLeak"
 
 describe("ideas leak check", () => {
     it("flags a client folder never registered in DevDeck", () => {
@@ -141,6 +141,47 @@ describe("ideas leak check", () => {
             expect(findLeaks("acmecorporation and an acme of corporate", acme)).toEqual([])
             const cart = buildTerms({ projects: [{ name: "cart", path: "" }], folders: [] })
             expect(findLeaks("c art and cartography", cart)).toEqual([])
+        })
+    })
+
+    // ---- Task 11c: redact and continue (user decision 2026-12-15).
+    describe("redactLeaks", () => {
+        it("replaces a phrase term across dashes and spaces, and every occurrence", () => {
+            const t = buildTerms({ projects: [], folders: ["lau choy seng"] })
+            const r = redactLeaks("Lau Choy-Seng invoices, then lau  choy_seng again", t)
+            expect(r).toEqual({ text: "[name] invoices, then [name] again", redacted: 2, residual: false })
+        })
+
+        it("leaves non-matches alone, including the term inside a longer word", () => {
+            const t = buildTerms({ projects: [{ name: "cart", path: "" }], folders: ["queue"] })
+            expect(redactLeaks("cartography and a task queue", t)).toEqual({ text: "cartography and a task [name]", redacted: 1, residual: false })
+            expect(redactLeaks("nothing private here", t)).toEqual({ text: "nothing private here", redacted: 0, residual: false })
+        })
+
+        it("replaces the email as a substring", () => {
+            const t = buildTerms({ projects: [], folders: [], email: "pat@example.com" })
+            expect(redactLeaks("mailed x-pat@example.com;", t)).toEqual({ text: "mailed x-[name];", redacted: 1, residual: false })
+        })
+
+        it("replaces the longest term first, so a phrase is not split by its own words", () => {
+            const t = buildTerms({ projects: [], folders: [], userName: "Raymond Tran" })
+            expect(redactLeaks("Raymond Tran and Raymond", t).text).toBe("[name] and [name]")
+        })
+
+        it("reports residual for a match only the squashed view sees", () => {
+            const acme = buildTerms({ projects: [], folders: ["acmecorp"] })
+            const r = redactLeaks("opens the Acme Corp portal", acme)
+            expect(r.residual).toBe(true)
+            expect(r.redacted).toBe(0)
+        })
+
+        it("no residual once every direct match is replaced", () => {
+            const acme = buildTerms({ projects: [], folders: ["acmecorp"] })
+            expect(redactLeaks("opens the AcmeCorp portal", acme)).toEqual({ text: "opens the [name] portal", redacted: 1, residual: false })
+        })
+
+        it("the placeholder word itself is never a term", () => {
+            expect(buildTerms({ projects: [{ name: "name", path: "D:/name" }], folders: ["name"] })).toEqual([])
         })
     })
 })

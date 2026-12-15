@@ -292,6 +292,17 @@ describe("runDetailRows", () => {
         expect(rows[1]).toMatchObject({ label: "Proposing: repeated work", status: "timed out", loud: true, dur: "1m" })
         expect(rows[2]).toMatchObject({ label: "Proposing: market", status: "skipped", note: "web research is turned off in Settings" })
     })
+
+    it("shows the leak stage as name removal, with the redaction counts as its note (Task 11c)", () => {
+        const rows = runDetailRows(report({ stages: [{ stage: "leak", status: "ok", ms: 3, note: "redacted 2 name(s), dropped 1 observation(s)" }] }))
+        expect(rows[0]).toMatchObject({
+            label: "Removing private names from the briefs",
+            status: "done",
+            loud: false,
+            note: "redacted 2 name(s), dropped 1 observation(s)"
+        })
+        expect(stageRows("leak").find((r) => r.state === "current")?.label).toBe("Removing private names from the briefs")
+    })
 })
 
 describe("rank and ruling read stage status, not placeholders", () => {

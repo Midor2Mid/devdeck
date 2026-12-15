@@ -1,8 +1,14 @@
 /**
  * Stage 3 guard of the Ideas report: a deterministic leak check over the briefs
- * the agents write. A run stops if a brief mentions a client or project name,
- * a path segment, or the user's own name or email. No model is involved: the
- * check is a plain string match, so its result is the same every time.
+ * the agents write, for client or project names, path segments, and the user's
+ * own name or email. No model is involved: the check is a plain string match,
+ * so its result is the same every time.
+ *
+ * The run redacts and continues (`redactLeaks`); it does not stop. It used to
+ * stop, fail-closed, and a live run on 2026-12-15 showed every real run
+ * stopping: Claude project folder names include ordinary words ("task",
+ * "queue", "tools", "repo") that any brief uses. The user chose redaction, which
+ * gives the same protection: the matched text never reaches a later agent.
  *
  * Matching rules:
  * - case-insensitive, and a term must sit between non-alphanumeric characters
@@ -22,7 +28,10 @@ const GENERIC = new Set([
     "test", "tests", "demo", "docs", "main", "temp", "project", "projects", "users",
     "admin", "personal",
     "products", "work", "repos", "source", "code", "dev", "git", "github", "desktop",
-    "documents", "downloads", "onedrive", "workspace", "clients"
+    "documents", "downloads", "onedrive", "workspace", "clients",
+    // The redaction placeholder's own word: a folder named "name" would match
+    // every "[name]" redactLeaks writes, and drop every redacted observation.
+    "name"
 ])
 
 /** This app's own name is never a leak: briefs are expected to mention it. */
@@ -191,7 +200,8 @@ function squashedRuns(ascii: string): Map<string, number> {
  * Both sides are folded (see `fold`) and each term is looked for three ways:
  * as written (word-bounded), in the ASCII view (see `asciiView`), and squashed
  * across word gaps (see `squashedRuns`). Each extra way can only add a hit:
- * a false positive stops a run, a false negative ships a client's name.
+ * a false positive costs a word or one observation (see `redactLeaks`), a false
+ * negative ships a client's name.
  *
  * @param text   the brief or any agent output to check
  * @param terms  terms from `buildTerms`
@@ -237,4 +247,44 @@ export function findLeaks(text: string, terms: string[]): string[] {
     // Array.prototype.sort is stable, so terms tied on position keep their input order.
     hits.sort((a, b) => a.at - b.at)
     return hits.map((h) => h.term)
+}
+
+/** What a redacted term is replaced with. Its word is in GENERIC, so it is never a term. */
+const PLACEHOLDER = "[name]"
+
+/**
+ * Replace every direct match of a term in `text` with "[name]", then check
+ * what is left with `findLeaks`.
+ *
+ * Only the plain view is cut out: the term matched case-insensitively,
+ * word-bounded, a phrase across any run of whitespace, "-" or "_", and an email
+ * as a substring (the same rules as findLeaks' first view, on the text as
+ * written). The folded, ASCII and squashed views do not map back to a clean
+ * span of the original text (folding changes lengths; a squashed hit spans
+ * several words and the gaps between them), so a hit that only those views see
+ * is reported as `residual` instead of guessed at. The caller must not pass
+ * residual text on: it drops it.
+ *
+ * Longer terms go first, so "raymond tran" is replaced whole rather than
+ * leaving "[name] tran" for the shorter term to finish.
+ *
+ * @param text   one observation (or any text) to clean
+ * @param terms  terms from `buildTerms`
+ * @returns the cleaned text, how many spans were replaced, and whether a match
+ *   remains that could not be cut out
+ */
+export function redactLeaks(text: string, terms: string[]): { text: string; redacted: number; residual: boolean } {
+    if (!text || terms.length === 0) return { text, redacted: 0, residual: false }
+    const ordered = [...new Set(terms.map(norm).filter(Boolean))].sort((a, b) => b.length - a.length)
+    let out = text
+    let redacted = 0
+    for (const term of ordered) {
+        const p = termPattern(term)
+        if (!p) continue
+        out = out.replace(new RegExp(p.source, "giu"), () => {
+            redacted++
+            return PLACEHOLDER
+        })
+    }
+    return { text: out, redacted, residual: findLeaks(out, terms).length > 0 }
 }

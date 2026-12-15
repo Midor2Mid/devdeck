@@ -260,7 +260,8 @@ export function pickerLabel(e: IdeasListEntry, isLatest: boolean, now: number): 
 
 /**
  * State C's variables from the leak stage note (`"2 private name(s) in the
- * usage section"`). The leaked term itself is never stored, so neither is shown.
+ * usage section"`). State C is legacy: only reports written before the leak
+ * check switched to redact-and-continue (2026-12-15) have a failed leak stage. The leaked term itself is never stored, so neither is shown.
  * `section: null` means the note couldn't be read: the copy drops the section.
  */
 export function leakCopy(note: string | undefined): { section: string | null; names: string } {
@@ -360,7 +361,8 @@ const STAGE_LABEL: Record<string, string> = {
     gather: "Reading local usage and crash data",
     "brief-usage": "Writing the anonymised usage brief",
     "brief-conversations": "Writing the anonymised conversations brief",
-    leak: "Checking the briefs for private names",
+    // Since Task 11c the stage redacts and continues; its note carries the counts.
+    leak: "Removing private names from the briefs",
     propose: "Proposing ideas (4 lenses, 2 at a time)",
     review: "Reviewing and ranking",
     direct: "Checking fit with DevDeck"

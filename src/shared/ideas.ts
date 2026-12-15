@@ -118,7 +118,9 @@ export type ReportOutcome = "complete" | "partial" | "stopped" | "failed" | "emp
 
 /**
  * Classify a report. First match wins:
- * - stopped: the leak stage has status "failed" (nothing was made, on purpose)
+ * - stopped: the leak stage has status "failed" (nothing was made, on purpose).
+ *   Legacy: runs since 2026-12-15 redact and continue, so the leak stage is
+ *   always "ok"; this branch stays for the reports already on disk.
  * - failed: no finalists and a stage failed or timed out (a usage-brief failure
  *   ends the run with no finalists, so it lands here by the general rule)
  * - empty: no finalists and nothing failed (every candidate was dropped)

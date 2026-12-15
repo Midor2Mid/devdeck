@@ -223,31 +223,87 @@ describe("runIdeas", () => {
         expect(seen).toEqual(["brief-conversations"])
     })
 
-    it("a leak in brief-conversations stops the run and never records the term", async () => {
+    // Task 11c: the leak check redacts and continues (user decision 2026-12-15).
+    it("a project-name word is redacted to [name] and the run continues; the term is never recorded", async () => {
         const s = script({
             "brief-conversations": () => ok({ observations: ["works on the Zanzibarcorp billing app every day"] })
         })
         const r = await runIdeas(deps(s, { gather: async () => ({ usage: "u", crashes: "c", prompts: "x", terms: ["zanzibarcorp"] }) }), new AbortController().signal)
-        expect(r.finalists).toEqual([])
-        expect(s.calls.some((c) => c.stage.startsWith("propose-"))).toBe(false)
-        expect(r.incomplete.length).toBe(1)
-        expect(r.incomplete[0]).toContain("conversations")
-        expect(r.stages.find((st) => st.stage === "leak")?.status).toBe("failed")
+        expect(r.finalists.length).toBeGreaterThan(0)
+        expect(r.stages.find((st) => st.stage === "leak")).toMatchObject({ status: "ok", note: "redacted 1 name(s), dropped 0 observation(s)" })
+        expect(reportOutcome(r)).toBe("complete")
+        const friction = s.calls.find((c) => c.stage === "propose-friction")!
+        expect(friction.user).toContain("C1. works on the [name] billing app every day")
+        const later = s.calls.filter((c) => !c.stage.startsWith("brief-"))
+        expect(later.every((c) => !c.user.toLowerCase().includes("zanzibar"))).toBe(true)
         expect(JSON.stringify(r).toLowerCase()).not.toContain("zanzibar")
     })
 
-    it("a usage brief naming an unregistered project folder in another spelling stops the run (security review)", async () => {
-        // folderTerms hands the check "acmecorp" for C--work-AcmeCorp; the brief
-        // writes it as two words with a zero-width space. Passed before the fix.
-        const s = script({ "brief-usage": () => ok({ observations: ["opens the Acme​ Corp portal daily"] }) })
+    it("an observation with a residual-only hit is dropped from every downstream prompt; ids are not renumbered", async () => {
+        // "acmecorp" written as two words with a zero-width space: only the
+        // squashed view sees it, so it cannot be cut out as a span (security review).
+        const s = script({
+            "brief-usage": () => ok({ observations: ["uses the task queue heavily", "opens the Acme\u200b Corp portal daily", "never opens settings"] }),
+            "brief-conversations": () => ok({ observations: ["asks agents to restart the dev server", "the queue stalls on retries"] })
+        })
+        const r = await runIdeas(
+            deps(s, { gather: async () => ({ usage: "u", crashes: "c", prompts: "x", terms: ["acmecorp", "queue"] }) }),
+            new AbortController().signal
+        )
+        expect(r.stages.find((st) => st.stage === "leak")).toMatchObject({ status: "ok", note: "redacted 2 name(s), dropped 1 observation(s)" })
+        const later = s.calls.filter((c) => !c.stage.startsWith("brief-"))
+        expect(later.length).toBeGreaterThan(0)
+        for (const c of later) {
+            expect(c.user.toLowerCase()).not.toContain("acme")
+            expect(c.user).not.toMatch(/\bU2\./)
+            expect(c.user.toLowerCase()).not.toMatch(/\bqueue\b/)
+        }
+        const friction = s.calls.find((c) => c.stage === "propose-friction")!
+        expect(friction.user).toContain("U1. uses the task [name] heavily")
+        expect(friction.user).toContain("U3. never opens settings")
+        expect(friction.user).toContain("C2. the [name] stalls on retries")
+        const market = s.calls.find((c) => c.stage === "propose-market")!
+        expect(market.user).toContain("U3. never opens settings")
+        const json = JSON.stringify(r).toLowerCase()
+        expect(json).not.toContain("acme")
+        expect(json).not.toMatch(/\bqueue\b/)
+    })
+
+    it("an idea citing only a dropped observation is dropped as unsupported", async () => {
+        const s = script({
+            "brief-usage": () => ok({ observations: ["opens the Acme Corp portal", "never opens settings"] }),
+            "propose-friction": () =>
+                ok({ ideas: [{ title: "Portal shortcut", problem: "p", evidence: ["U1"], proposal: "q", size: "S", risk: "r" }] })
+        })
+        const r = await runIdeas(deps(s, { gather: async () => ({ usage: "u", crashes: "c", prompts: "x", terms: ["acmecorp"] }) }), new AbortController().signal)
+        expect(r.finalists.some((f) => f.title === "Portal shortcut")).toBe(false)
+    })
+
+    it("a usage section with every observation dropped fails the run with a plain line", async () => {
+        const s = script({ "brief-usage": () => ok({ observations: ["opens the Acme\u200b Corp portal daily"] }) })
         const r = await runIdeas(
             deps(s, { gather: async () => ({ usage: "u", crashes: "c", prompts: "", terms: ["acmecorp"] }) }),
             new AbortController().signal
         )
         expect(s.calls.some((c) => c.stage.startsWith("propose-"))).toBe(false)
-        expect(r.stages.find((st) => st.stage === "leak")?.status).toBe("failed")
-        expect(r.incomplete[0]).toContain("usage")
+        expect(r.stages.find((st) => st.stage === "leak")).toMatchObject({ status: "ok", note: "redacted 0 name(s), dropped 1 observation(s)" })
+        expect(reportOutcome(r)).toBe("failed")
+        expect(r.incomplete).toEqual(["Every observation in the usage brief named something DevDeck treats as private, so no ideas were made."])
         expect(JSON.stringify(r).toLowerCase()).not.toContain("acme")
+    })
+
+    it("a conversations section with every observation dropped skips the manual lens", async () => {
+        const s = script({ "brief-conversations": () => ok({ observations: ["opens the Acme Corp portal"] }) })
+        const r = await runIdeas(deps(s, { gather: async () => ({ usage: "u", crashes: "c", prompts: "x", terms: ["acmecorp"] }) }), new AbortController().signal)
+        expect(r.stages.find((st) => st.stage === "propose-manual")).toMatchObject({ status: "skipped", note: "no conversation observations" })
+        expect(s.calls.some((c) => c.stage === "propose-manual")).toBe(false)
+        expect(r.finalists.length).toBeGreaterThan(0)
+    })
+
+    it("a clean brief leaves the leak stage ok with no note", async () => {
+        const s = script()
+        const r = await runIdeas(deps(s), new AbortController().signal)
+        expect(r.stages.find((st) => st.stage === "leak")).toEqual({ stage: "leak", status: "ok", ms: expect.any(Number) })
     })
 
     it("a proposer timeout gives a partial report naming that lens", async () => {
@@ -481,8 +537,8 @@ describe("startRun (real wiring)", () => {
         expect(h.extractCalls).toBe(0)
         expect(h.folderCalls).toBe(1)
         const r = getReport(listReports()[0].id)!
-        expect(r.stages.find((st) => st.stage === "leak")?.status).toBe("failed")
-        expect(r.incomplete[0]).toContain("usage")
+        expect(r.stages.find((st) => st.stage === "leak")).toMatchObject({ status: "ok", note: "redacted 1 name(s), dropped 0 observation(s)" })
+        expect(JSON.stringify(r).toLowerCase()).not.toContain("zanzibar")
     })
 
     it("notes on the gather stage when git name/email are unavailable, and not when present", async () => {
@@ -571,18 +627,23 @@ describe("startRun (real wiring)", () => {
         expect(h.extractArgs[3]).toBe(join(h.dir, "ideas", "work"))
     })
 
-    it("a leak writes a report whose JSON does not contain the matched term", async () => {
-        h.prompts = { text: "- fix the invoice export", folders: ["zanzibarcorp"] }
+    it("a redacted run writes a report whose JSON does not contain the matched term", async () => {
+        h.prompts = { text: "- fix the invoice export", folders: ["zanzibarcorp", "acmecorp"] }
         wire(
-            script({ "brief-conversations": () => ok({ observations: ["spends time on Zanzibarcorp invoice exports"] }) })
+            script({
+                "brief-conversations": () =>
+                    ok({ observations: ["spends time on Zanzibarcorp invoice exports", "opens the Acme Corp portal"] })
+            })
         )
         expect(startRun("manual")).toEqual({ ok: true })
         await waitIdle()
         const [entry] = listReports()
-        expect(entry.finalists).toBe(0)
-        const raw = readFileSync(join(reportsDir(), `${entry.id}.json`), "utf8")
-        expect(raw.toLowerCase()).not.toContain("zanzibar")
-        expect(getReport(entry.id)!.incomplete[0]).toContain("conversations")
+        expect(entry.finalists).toBeGreaterThan(0)
+        expect(entry.outcome).toBe("complete")
+        const raw = readFileSync(join(reportsDir(), `${entry.id}.json`), "utf8").toLowerCase()
+        expect(raw).not.toContain("zanzibar")
+        expect(raw).not.toContain("acme")
+        expect(getReport(entry.id)!.stages.find((st) => st.stage === "leak")?.note).toBe("redacted 1 name(s), dropped 1 observation(s)")
     })
 
     it("a lock held by a live process blocks the run; a dead pid's lock is taken", async () => {

@@ -75,7 +75,9 @@ User decisions:
 "works"**
 - A client's name, code, file path or business detail appears in a report,
   in a web search query, or in anything sent to an agent that has web
-  access.
+  access. (The leak check meets this by redacting, not by stopping the run:
+  a run that stops on every ordinary-word folder name never produces
+  anything, which is a failure of its own. See §5.2.)
 - An agent in this pipeline can change a file, run a command or reach the
   network, other than the one research agent's web search.
 - The usage log records free text: typed commands, terminal output, file
@@ -162,9 +164,26 @@ the rate limit while the user works.
      (observations from the transcript extract). The Brief agent produces
      them in two separate calls, so transcript content cannot leak into the
      usage section.
-   - **Leak check, deterministic.** Before the brief is used, main scans it.
-     A match fails the run with a stated reason. The brief is not repaired
-     by hand. The check matches whole words, case-insensitively, against:
+   - **Leak check, deterministic: redact and continue.** Before the brief
+     is used, main scans each observation. A direct match (whole word,
+     case-insensitive, a phrase across spaces, `-` or `_`; the email as a
+     substring) is replaced with `[name]`. An observation whose match only
+     the broadened views see (accent-folded, Claude's folder spelling, or
+     squashed across word gaps) has no clean span to cut, so it is dropped
+     whole. Surviving observations keep their ids (`U1`, `U3`), so evidence
+     citations stay consistent. The leak stage is `ok`, with the note
+     `redacted {N} name(s), dropped {M} observation(s)` when anything
+     changed; the matched term is never stored, logged or shown. If every
+     usage observation is dropped the run cannot propose and fails with a
+     plain `incomplete` line; if every conversations observation is dropped
+     the manual lens is skipped, as for an empty section.
+     (Changed 2026-12-15, user decision after a live run: the check used to
+     fail the run on any match, and every real run stopped, because Claude
+     project folder names include ordinary words such as "task", "queue",
+     "tools", "repo". Redaction gives the same protection, since the matched
+     text never reaches a later agent. Reports written before the change can
+     still show the legacy "stopped" outcome.)
+     The check matches against:
      - every project name, folder name and path in `projects.json`
      - the decoded name of **every folder under `~/.claude/projects`**, so
        clients never registered in DevDeck are covered
@@ -212,8 +231,9 @@ the rate limit while the user works.
 
 **Partial runs.** If any stage fails or times out, the report is still
 written. It names what's missing, for example "market research timed out:
-these ideas come from your own usage only". If the Brief or leak check
-fails, no ideas are produced, and the report says why.
+these ideas come from your own usage only". If the usage Brief fails, or
+the leak check leaves no usage observation, no ideas are produced, and the
+report says why.
 
 ### 5.3 The Ideas screen
 
@@ -290,7 +310,8 @@ the user accepts by keeping the feature on.
 - **Client confidentiality.**
   - Raw transcript text reaches only the Brief agent, which is the same
     exposure as any Claude Code session.
-  - Only the leak-checked brief travels further.
+  - Only the leak-checked brief travels further: matched names replaced
+    with `[name]`, observations with a match that cannot be cut out dropped.
   - Only its usage section reaches the agent with web access. This is a
     structural boundary, not a filter: the conversations section is never
     put into that agent's prompt.
