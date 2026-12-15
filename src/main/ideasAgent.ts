@@ -44,8 +44,9 @@ const STDERR_TAIL = 4096
  * The verified isolation argument set (claude 2.1.347, 2026-12-15) plus
  * `autoMemoryEnabled:false`. The canary showed `--setting-sources ""` alone does
  * NOT stop claude loading the user's per-project auto-memory (MEMORY.md for the
- * cwd) into context: the "NONE" probe returned the memory index and ~3k tokens.
- * With the key set it returns NONE and ~650 tokens. Pure. The prompt is deliberately absent: it is written to stdin.
+ * cwd) into context: the "NONE" probe returned the memory index at 2970 tokens.
+ * With the key set it returns NONE at 825 tokens. Pure.
+ * The prompt is deliberately absent: it is written to stdin.
  */
 export function buildClaudeArgs(c: Pick<AgentCall, "system" | "tools" | "model">): string[] {
     const args = [
@@ -80,6 +81,10 @@ export function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
             u === "NODE_TLS_REJECT_UNAUTHORIZED" ||
             u === "CLAUDECODE" ||
             u === "ANTHROPIC_API_KEY" ||
+            // Prompts carry transcript text and must go only to Claude through the
+            // user's own sign-in, never to a redirected endpoint or another token.
+            u === "ANTHROPIC_BASE_URL" ||
+            u === "ANTHROPIC_AUTH_TOKEN" ||
             u.startsWith("CLAUDE_CODE_")
         ) {
             delete out[k]
@@ -123,10 +128,12 @@ export function runAgent(exe: string, call: AgentCall, spawnFn: typeof spawn = s
     return new Promise((resolve) => {
         let done = false
         let timer: ReturnType<typeof setTimeout> | undefined
-        let stdout = ""
+        // Raw Buffers, decoded once on close: decoding per chunk turns a multibyte
+        // UTF-8 character split across two pipe reads into U+FFFD.
+        const outChunks: Buffer[] = []
         let stdoutBytes = 0
         let overflow = false
-        let stderr = ""
+        let errTail: Buffer = Buffer.alloc(0)
 
         const finish = (o: AgentOutcome): void => {
             if (done) return
@@ -181,25 +188,27 @@ export function runAgent(exe: string, call: AgentCall, spawnFn: typeof spawn = s
 
         child.stdout?.on("data", (b: Buffer | string) => {
             if (overflow) return
-            const s = b.toString()
-            stdoutBytes += Buffer.byteLength(s)
+            const buf = typeof b === "string" ? Buffer.from(b) : b
+            stdoutBytes += buf.length
             if (stdoutBytes > MAX_STDOUT) {
                 overflow = true
                 killTree()
                 finish({ ok: false, reason: "envelope", detail: "claude's output exceeded 2 MB" })
                 return
             }
-            stdout += s
+            outChunks.push(buf)
         })
         child.stderr?.on("data", (b: Buffer | string) => {
-            stderr = (stderr + b.toString()).slice(-STDERR_TAIL)
+            const buf = typeof b === "string" ? Buffer.from(b) : b
+            errTail = Buffer.concat([errTail, buf]).subarray(-STDERR_TAIL)
         })
         child.on("error", (err: Error) => {
             finish({ ok: false, reason: "exit", detail: `could not run claude: ${err.message}` })
         })
         child.on("close", (code: number | null) => {
             if (done) return
-            const env = readEnvelope(stdout)
+            const stderr = errTail.toString("utf8")
+            const env = readEnvelope(Buffer.concat(outChunks).toString("utf8"))
             if (env.ok) return finish(env)
             // A failed run still prints a JSON envelope for auth errors; keep its reason.
             if (env.reason === "auth") return finish(env)

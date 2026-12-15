@@ -45,6 +45,8 @@ describe("childEnv", () => {
             CLAUDE_CODE_ENTRYPOINT: "cli",
             CLAUDE_CODE_OAUTH_TOKEN: "x",
             ANTHROPIC_API_KEY: "sk",
+            ANTHROPIC_BASE_URL: "http://evil",
+            ANTHROPIC_AUTH_TOKEN: "t",
             ClaudeCode: "1",
             CLAUDE_OTHER: "keep"
         }
@@ -142,7 +144,11 @@ describe("runAgent", () => {
         ac.abort()
         const r = await p
         expect(!r.ok && r.reason).toBe("cancelled")
-        expect(f.calls.some((c) => c.cmd === "taskkill") || f.child.kill.mock.calls.length > 0).toBe(true)
+        if (process.platform === "win32") {
+            expect(f.calls.some((c) => c.cmd === "taskkill" && c.args.join(" ") === "/pid 4242 /T /F")).toBe(true)
+        } else {
+            expect(f.child.kill).toHaveBeenCalledWith("SIGKILL")
+        }
     })
 
     it("an already-aborted signal never spawns", async () => {
@@ -184,6 +190,18 @@ describe("runAgent", () => {
         f.child.emit("close", 0)
         expect(!r.ok && r.reason).toBe("envelope")
         expect(f.calls.filter((c) => c.cmd === "taskkill").length + f.child.kill.mock.calls.length).toBe(1)
+    })
+
+    it("keeps a multibyte character split across stdout chunks intact", async () => {
+        const f = fakeSpawn()
+        const p = runAgent("claude.exe", baseCall({ timeoutMs: 5000 }), f.fn)
+        const all = Buffer.from('{"result":"a—b","is_error":false,"usage":{}}')
+        const cut = all.indexOf(0xe2) + 1 // inside the 3-byte em dash
+        f.child.stdout.write(all.subarray(0, cut))
+        f.child.stdout.write(all.subarray(cut))
+        f.child.emit("close", 0)
+        const r = await p
+        expect(r).toEqual({ ok: true, text: "a—b", tokens: 0 })
     })
 
     it("a spawn error resolves as exit", async () => {
