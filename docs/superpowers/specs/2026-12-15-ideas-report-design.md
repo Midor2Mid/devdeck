@@ -123,7 +123,10 @@ User decisions:
 
 **Trigger.** On a launch, if the last finished run is more than 20 hours old
 and the feature is on, start a run **3 minutes after launch**, at low
-priority. Separately, the **Generate now** button on the Ideas screen starts
+priority. The automatic run is **held until the usage log is at least 3 days
+old**, or until the user has pressed Generate now once (a flag kept in
+`ideas/state.json`): a report built from the first minutes of logging would
+read almost every view as unused. (Added in the final review, I2.) Separately, the **Generate now** button on the Ideas screen starts
 a run immediately. Only one run happens at a time, and it can be
 cancelled. Quitting DevDeck kills the run's process tree.
 
@@ -150,8 +153,10 @@ the rate limit while the user works.
 **Stages.**
 
 1. **Gather (deterministic, no agent).** Build three inputs:
-   - a usage summary: 7-day and 30-day counts per event, and features never
-     opened
+   - a usage summary: 7-day counts and counts over the log's real age
+     (from its oldest record, capped at 30 days) per event, and features
+     never opened in that window. The window is stated ("in the last N
+     days"), never assumed to be 30.
    - a crash summary: messages and counts from `crashes.jsonl`
    - a transcript extract: the user's own prompts only, from the last 7
      days, across all projects, capped by size

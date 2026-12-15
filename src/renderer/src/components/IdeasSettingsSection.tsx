@@ -54,7 +54,8 @@ export function IdeasSettingsSection(): JSX.Element {
                     />
                 </div>
                 <p className="settings-hint">
-                    About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. Generate now works
+                    About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. The first one waits
+                    until DevDeck has 3 days of usage to read, unless you press Generate now before then. Generate now works
                     either way.
                 </p>
             </div>

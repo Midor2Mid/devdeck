@@ -463,7 +463,7 @@ Intro (`.settings-hint`, top): `DevDeck suggests what to build next from how you
 
 | Label | Control | Hint (`.settings-hint`) |
 | --- | --- | --- |
-| `Generate automatically` | checkbox (`enabled`) | `About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. Generate now works either way.` |
+| `Generate automatically` | checkbox (`enabled`) | `About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. The first one waits until DevDeck has 3 days of usage to read, unless you press Generate now before then. Generate now works either way.` |
 | `Model` | select | `Every agent in a run uses this model. Opus uses more of your Claude plan's limits; Haiku less.` |
 | `Include my agent conversations` | checkbox | `Your own prompts from the last 7 days, across all projects. Off: transcripts aren't opened, and the repeated-work lens is skipped.` |
 | `Include web research` | checkbox | `One agent searches the web for competitor and trend ideas. It sees only the usage half of the brief and your reasons for dismissing earlier market ideas — never your conversations. Off: that lens is skipped.` |

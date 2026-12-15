@@ -10,11 +10,16 @@
 - **Ideas** (deck menu) runs a short pipeline on your own Claude sign-in. An
   anonymised brief is written from that log, the crash log and, if you allow it,
   your own recent Claude prompts. Four proposers suggest improvements from
-  different angles, a reviewer checks them against the evidence, and a director
-  picks a shortlist. A run took about 1.5 minutes and 57k tokens in testing. It
-  can run automatically after a working session, at low priority.
-- Each idea can be accepted, saved for later or dismissed. Accept turns it into a
-  Task board card with its notes. Dispatching that card sends only the title.
+  different angles, a reviewer checks them against the evidence and picks and
+  ranks a shortlist, and a director rules on whether each one fits DevDeck. A
+  run took about 1.5 minutes and 57k tokens in testing.
+- Automatic runs are **on by default**: about once a day, 3 minutes after
+  DevDeck starts, if the last run is more than 20 hours old, at low priority.
+  The first automatic run waits until DevDeck has recorded 3 days of usage,
+  unless you press Generate now before then. Settings → Ideas turns it off.
+- Each idea can be accepted, saved for later or dismissed. Its evidence shows the
+  anonymised observations it cites. Accept turns it into a Task board card with
+  its notes. Dispatching that card sends only the title.
   Dismissed ideas are remembered so they don't come back.
 - **Privacy:** before anything else sees the brief, project, folder and personal
   names in it are replaced with "[name]". An observation that can't be cleaned
