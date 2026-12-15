@@ -104,6 +104,16 @@ describe("readUsage", () => {
 })
 
 describe("rollUp", () => {
+    it("ignores lines whose t is outside the Date range instead of throwing", () => {
+        writeFileSync(
+            events,
+            '{"e":"view.open:tasks","t":-1e20}\n{"e":"view.open:tasks","t":1e20}\n{"e":"view.open:tasks","t":5}\n'
+        )
+        expect(readUsage().lines).toEqual([{ e: "view.open:tasks", t: 5 }])
+        expect(() => rollUp(Date.UTC(2026, 11, 15))).not.toThrow()
+        expect(readUsage().lines).toEqual([]) // t=5 is folded, then pruned as older than 90 days
+    })
+
     it("folds lines older than 7 days into daily counts and keeps the recent ones", () => {
         const now = Date.UTC(2026, 11, 15, 12)
         const old = Date.UTC(2026, 11, 1, 3)

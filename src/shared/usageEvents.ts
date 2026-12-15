@@ -9,8 +9,9 @@
  * literal array below. Nothing the user typed can be an id.
  *
  * **The arrays are hand-written, not derived.** `src/shared` cannot import
- * renderer types. Drift is caught the other way: a renderer-side test asserts
- * the store's views and `*Open` modals are all covered by these arrays.
+ * renderer types. Drift is meant to be caught the other way: a renderer-side test
+ * (planned for Task 2 of the Ideas report) should assert the store's views and
+ * `*Open` modals are all covered by these arrays.
  *
  * **Palette ids are only the stable ones.** The palette also builds ids from
  * runtime data (`new:<agentId>`, `resume:<agentId>`, `ssh:<profileId>`,

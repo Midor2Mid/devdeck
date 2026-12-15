@@ -94,7 +94,10 @@ function parseLine(line: string): UsageLine | null {
     if (!v || typeof v !== "object") return null
     const o = v as Record<string, unknown>
     if (!isUsageEvent(o.e)) return null
-    if (typeof o.t !== "number" || !Number.isFinite(o.t)) return null
+    // Bounded to the range Date can represent: `toISOString` throws a RangeError
+    // outside +-8.64e15, and a planted line must not be able to make rollUp throw
+    // on every call forever. Negative times are never ours either.
+    if (typeof o.t !== "number" || !Number.isFinite(o.t) || o.t < 0 || o.t > 8.64e15) return null
     if (o.n !== undefined && !validN(o.n)) return null
     // Rebuilt field by field: an extra key on a planted line must not ride along.
     return o.n === undefined ? { e: o.e, t: o.t } : { e: o.e, t: o.t, n: o.n }
