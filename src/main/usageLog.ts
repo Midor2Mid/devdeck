@@ -1,0 +1,283 @@
+/**
+ * The local usage log: an append-only JSONL of allow-listed event names, plus a
+ * daily rollup of the ones old enough to stop being individually interesting.
+ * Both live in the user data directory and never leave the machine; the only
+ * reader is the Ideas report.
+ *
+ * **What is and is not a boundary here.** `track` is the single lane into the
+ * file. It takes a name and a number from a caller that may be a renderer in a
+ * render loop, so it validates both: the name must be *exactly* one of
+ * `USAGE_EVENTS` (an equality check against a closed set, not a pattern over
+ * text), `n` must be a finite number in `[0, 1e7]`, and the timestamp, file
+ * path and line format are main's. There is no way to steer the bytes. This is
+ * an input-shape check, not a security boundary: whoever can call it already has
+ * the app.
+ *
+ * **Append, not rewrite** (same reasoning as `ledger.ts` and `crashSink.ts`): an
+ * append cannot destroy what is already in the file. The one place this module
+ * replaces a file is `rollUp`, which goes through `atomicWrite` and refuses to
+ * run when either file exists and could not be read -- never write over a file
+ * you failed to read.
+ */
+
+import { app } from "electron"
+import { join } from "path"
+import { appendFileSync, readFileSync, rmSync } from "fs"
+import { atomicWrite } from "./atomic"
+import {
+    isUsageEvent,
+    type DailyRollup,
+    type UsageEventName,
+    type UsageLine
+} from "../shared/usageEvents"
+
+/** At most this many accepted events per window, counted per process. */
+export const RATE_MAX = 60
+export const RATE_WINDOW_MS = 10_000
+/** `n` is a magnitude (milliseconds, a count); anything outside this is a bug or an attack. */
+export const N_MAX = 10_000_000
+/** Lines younger than this stay individually readable; older ones are folded into daily counts. */
+export const KEEP_LINES_DAYS = 7
+/** Daily counts older than this are dropped. */
+export const KEEP_DAILY_DAYS = 90
+
+const DAY_MS = 86_400_000
+
+function eventsFile(): string {
+    return join(app.getPath("userData"), "usage-events.jsonl")
+}
+
+function dailyFile(): string {
+    return join(app.getPath("userData"), "usage-daily.json")
+}
+
+/** Test-only: names the store files so a test can plant a torn line directly. */
+export function usagePaths(): { events: string; daily: string } {
+    return { events: eventsFile(), daily: dailyFile() }
+}
+
+// ---------------------------------------------------------------------------
+// Process state
+// ---------------------------------------------------------------------------
+
+let windowStart = 0
+let windowCount = 0
+/** Does the file end in a newline? null = not yet looked. A torn tail must not be appended onto. */
+let endsWithNewline: boolean | null = null
+
+/** Test-only: forget everything this process has learned. */
+export function resetUsageForTest(): void {
+    windowStart = 0
+    windowCount = 0
+    endsWithNewline = null
+}
+
+/** Read a file keeping "absent" distinct from "exists and could not be read". */
+function readRaw(file: string): { ok: true; text: string } | { ok: false; reason: "missing" | "unreadable" } {
+    try {
+        return { ok: true, text: readFileSync(file, "utf8") }
+    } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { ok: false, reason: "missing" }
+        return { ok: false, reason: "unreadable" }
+    }
+}
+
+/** Parse one line into a valid usage line, or null. Applied to every line read back off disk. */
+function parseLine(line: string): UsageLine | null {
+    if (!line.trim()) return null
+    let v: unknown
+    try {
+        v = JSON.parse(line)
+    } catch {
+        return null
+    }
+    if (!v || typeof v !== "object") return null
+    const o = v as Record<string, unknown>
+    if (!isUsageEvent(o.e)) return null
+    if (typeof o.t !== "number" || !Number.isFinite(o.t)) return null
+    if (o.n !== undefined && !validN(o.n)) return null
+    // Rebuilt field by field: an extra key on a planted line must not ride along.
+    return o.n === undefined ? { e: o.e, t: o.t } : { e: o.e, t: o.t, n: o.n }
+}
+
+function validN(n: unknown): n is number {
+    return typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= N_MAX
+}
+
+/**
+ * Record one event. Returns whether it was written, for the tests and for
+ * nothing else: callers are fire-and-forget.
+ *
+ * Validation runs **before** the rate limiter so a flood of junk names cannot
+ * use up the budget of real ones.
+ */
+export function track(name: unknown, n?: unknown, now: number = Date.now()): boolean {
+    if (!isUsageEvent(name)) return false
+    if (n !== undefined && !validN(n)) return false
+    if (now - windowStart >= RATE_WINDOW_MS) {
+        windowStart = now
+        windowCount = 0
+    }
+    if (windowCount >= RATE_MAX) return false
+    windowCount++
+
+    const line: UsageLine = n === undefined ? { e: name, t: now } : { e: name, t: now, n }
+    try {
+        if (endsWithNewline === null) {
+            const raw = readRaw(eventsFile())
+            // Unknown tail: a leading newline costs one blank line the reader
+            // skips, while guessing wrong costs a record.
+            endsWithNewline = raw.ok ? raw.text.length === 0 || raw.text.endsWith("\n") : !raw.ok && raw.reason === "missing"
+        }
+        appendFileSync(eventsFile(), (endsWithNewline ? "" : "\n") + JSON.stringify(line) + "\n")
+        endsWithNewline = true
+        return true
+    } catch (err) {
+        console.error("[usageLog] failed to append:", err)
+        // A throw does not mean nothing was written; terminate any partial line next time.
+        endsWithNewline = false
+        return false
+    }
+}
+
+/** Sanitise a parsed daily file: only allowed names, only non-negative finite counts. */
+function cleanDaily(v: unknown): DailyRollup | null {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null
+    const out: DailyRollup = {}
+    for (const [day, counts] of Object.entries(v as Record<string, unknown>)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue
+        if (!counts || typeof counts !== "object" || Array.isArray(counts)) return null
+        const row: Record<string, number> = {}
+        for (const [name, c] of Object.entries(counts as Record<string, unknown>)) {
+            if (isUsageEvent(name) && typeof c === "number" && Number.isFinite(c) && c >= 0) row[name] = c
+        }
+        out[day] = row as Record<UsageEventName, number>
+    }
+    return out
+}
+
+function dayKey(t: number): string {
+    return new Date(t).toISOString().slice(0, 10)
+}
+
+/**
+ * Fold lines older than `KEEP_LINES_DAYS` into the daily counts and drop daily
+ * counts older than `KEEP_DAILY_DAYS`.
+ *
+ * Refuses when either file exists and could not be read or parsed: folding
+ * without being able to save the fold loses counts, and rewriting over an
+ * unparsed file destroys the only copy. The daily file is written **first**, so
+ * a crash between the two writes double-counts one batch of old lines on the
+ * next run rather than losing them; an over-count of already-old events is the
+ * cheaper error.
+ *
+ * Lines that fail to parse are dropped when the jsonl is rewritten. That is not
+ * a read failure -- the file was read; those lines were never usable.
+ */
+export function rollUp(now: number = Date.now()): void {
+    const rawEvents = readRaw(eventsFile())
+    if (!rawEvents.ok && rawEvents.reason === "unreadable") {
+        console.error("[usageLog] refusing to roll up: usage-events.jsonl exists but could not be read")
+        return
+    }
+    const rawDaily = readRaw(dailyFile())
+    let daily: DailyRollup = {}
+    if (!rawDaily.ok) {
+        if (rawDaily.reason === "unreadable") {
+            console.error("[usageLog] refusing to roll up: usage-daily.json exists but could not be read")
+            return
+        }
+    } else {
+        let parsed: unknown
+        try {
+            parsed = JSON.parse(rawDaily.text)
+        } catch {
+            parsed = null
+        }
+        const cleaned = cleanDaily(parsed)
+        if (!cleaned) {
+            console.error("[usageLog] refusing to roll up: usage-daily.json is not valid")
+            return
+        }
+        daily = cleaned
+    }
+
+    const cutoff = now - KEEP_LINES_DAYS * DAY_MS
+    const kept: UsageLine[] = []
+    let folded = 0
+    let dropped = 0
+    const text = rawEvents.ok ? rawEvents.text : ""
+    for (const raw of text.split("\n")) {
+        if (!raw.trim()) continue
+        const line = parseLine(raw)
+        if (!line) {
+            dropped++
+            continue
+        }
+        if (line.t < cutoff) {
+            const day = (daily[dayKey(line.t)] ??= {} as Record<UsageEventName, number>)
+            day[line.e] = (day[line.e] ?? 0) + 1
+            folded++
+        } else {
+            kept.push(line)
+        }
+    }
+
+    const oldestDay = dayKey(now - KEEP_DAILY_DAYS * DAY_MS)
+    let pruned = 0
+    for (const day of Object.keys(daily)) {
+        if (day < oldestDay) {
+            delete daily[day]
+            pruned++
+        }
+    }
+
+    try {
+        if (folded > 0 || pruned > 0) atomicWrite(dailyFile(), JSON.stringify(daily))
+        if (folded > 0 || dropped > 0) {
+            atomicWrite(eventsFile(), kept.map((l) => JSON.stringify(l)).join("\n") + (kept.length ? "\n" : ""))
+            endsWithNewline = true
+        }
+    } catch (err) {
+        console.error("[usageLog] failed to roll up:", err)
+    }
+}
+
+/**
+ * Everything on disk: the valid lines (oldest first) and the daily counts.
+ * Unreadable or absent files read as empty -- this is for display and the
+ * report, and `rollUp` makes its own decision off a fresh read.
+ */
+export function readUsage(_now: number = Date.now()): { lines: UsageLine[]; daily: DailyRollup } {
+    const lines: UsageLine[] = []
+    const rawEvents = readRaw(eventsFile())
+    if (rawEvents.ok) {
+        for (const raw of rawEvents.text.split("\n")) {
+            const line = parseLine(raw)
+            if (line) lines.push(line)
+        }
+    }
+    let daily: DailyRollup = {}
+    const rawDaily = readRaw(dailyFile())
+    if (rawDaily.ok) {
+        try {
+            daily = cleanDaily(JSON.parse(rawDaily.text)) ?? {}
+        } catch {
+            daily = {}
+        }
+    }
+    return { lines, daily }
+}
+
+/** Delete both files. The user's "forget everything" lane; the log works again afterwards. */
+export function clearUsage(): void {
+    for (const f of [eventsFile(), dailyFile()]) {
+        try {
+            rmSync(f, { force: true })
+        } catch (err) {
+            console.error("[usageLog] failed to clear", f, err)
+        }
+    }
+    endsWithNewline = null
+}
+
