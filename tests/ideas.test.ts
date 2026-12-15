@@ -646,6 +646,14 @@ describe("generate() reason codes", () => {
         expect(getStatus().running).toBe(false)
     })
 
+    it("answers claude-missing, not a rejection, when the lookup throws", async () => {
+        h.resolve = () => {
+            throw new Error("boom")
+        }
+        expect(await generate()).toEqual({ ok: false, reason: "claude-missing" })
+        expect(getStatus().running).toBe(false)
+    })
+
     it("starts when claude is unknown but resolves", async () => {
         wire(script())
         expect(await generate()).toEqual({ ok: true })
@@ -699,7 +707,13 @@ describe("reportOutcome", () => {
     it("stopped: the leak stage is not ok, even with nothing else wrong", () => {
         expect(reportOutcome(base({ finalists: [], stages: [st("brief-usage", "ok"), st("leak", "failed")] }))).toBe("stopped")
     })
-    it("failed: usage brief not ok, or no finalists and a failed stage", () => {
+    it("a skipped leak stage is not stopped", () => {
+        expect(reportOutcome(base({ stages: [st("leak", "skipped")] }))).toBe("complete")
+    })
+    it("finalists + failed usage brief + incomplete line is partial (spec 6 G)", () => {
+        expect(reportOutcome(base({ stages: [st("brief-usage", "failed")], incomplete: ["x"] }))).toBe("partial")
+    })
+    it("failed: usage brief not ok with no finalists, or no finalists and a failed stage", () => {
         expect(reportOutcome(base({ finalists: [], stages: [st("gather", "ok"), st("brief-usage", "failed")] }))).toBe("failed")
         expect(reportOutcome(base({ finalists: [], stages: [st("brief-usage", "ok"), st("leak", "ok"), st("review", "timeout")] }))).toBe("failed")
         expect(reportOutcome(base({ finalists: [], stages: [st("gather", "failed")], incomplete: ["x"] }))).toBe("failed")

@@ -118,9 +118,9 @@ export type ReportOutcome = "complete" | "partial" | "stopped" | "failed" | "emp
 
 /**
  * Classify a report. First match wins:
- * - stopped: the leak check did not pass (nothing was made, on purpose)
- * - failed: the usage brief did not succeed, or there are no finalists and a
- *   stage failed or timed out
+ * - stopped: the leak stage has status "failed" (nothing was made, on purpose)
+ * - failed: no finalists and a stage failed or timed out (a usage-brief failure
+ *   ends the run with no finalists, so it lands here by the general rule)
  * - empty: no finalists and nothing failed (every candidate was dropped)
  * - partial: finalists, but the run recorded incomplete notes or a failed stage
  * - complete: otherwise
@@ -131,9 +131,7 @@ export type ReportOutcome = "complete" | "partial" | "stopped" | "failed" | "emp
 export function reportOutcome(r: IdeasReport): ReportOutcome {
     const status = (s: StageName): StageStatus | undefined => r.stages.find((x) => x?.stage === s)?.status
     const leak = status("leak")
-    if (leak !== undefined && leak !== "ok") return "stopped"
-    const usage = status("brief-usage")
-    if (usage !== undefined && usage !== "ok") return "failed"
+    if (leak === "failed") return "stopped"
     const stageFailed = r.stages.some((x) => x?.status === "failed" || x?.status === "timeout")
     if (r.finalists.length === 0) return stageFailed ? "failed" : "empty"
     return r.incomplete.length > 0 || stageFailed ? "partial" : "complete"

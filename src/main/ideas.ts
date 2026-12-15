@@ -470,8 +470,9 @@ let autoTimer: ReturnType<typeof setTimeout> | null = null
 function resolveClaudeCached(): Promise<string | null> {
     if (claudeExe !== undefined) return Promise.resolve(claudeExe)
     if (!claudeResolving) {
-        claudeResolving = agent
-            .resolveClaude()
+        // Through a .then so a synchronous throw is caught like a rejection.
+        claudeResolving = Promise.resolve()
+            .then(() => agent.resolveClaude())
             .catch(() => null)
             .then((exe) => {
                 claudeExe = exe
@@ -590,7 +591,14 @@ export function startRun(trigger: "auto" | "manual"): GenerateResult {
  */
 export async function generate(): Promise<GenerateResult> {
     if (current !== null) return { ok: false, reason: "running" }
-    if (claudeExe === undefined) await resolveClaudeCached()
+    if (claudeExe === undefined) {
+        try {
+            await resolveClaudeCached()
+        } catch {
+            // A lookup that throws is a claude we cannot find: answer, don't reject.
+            return { ok: false, reason: "claude-missing" }
+        }
+    }
     return startRun("manual")
 }
 
