@@ -48,7 +48,8 @@ export function Disclosure({
 
 const RULING_TIP = "The product-direction reviewer's call on whether this fits DevDeck"
 const NO_RULING_TIP = "No ruling: the product-direction check didn't finish"
-const OBS_TIP = "Numbered observations from this run's anonymised brief. Briefs aren't kept, so only the numbers remain."
+const OBS_TIP = "Numbered observations from this run's anonymised brief. This report didn't keep the brief, so only the numbers remain."
+const OBS_KIND: Record<"usage" | "conversations", string> = { usage: "Usage signal", conversations: "From your conversations" }
 
 function UrlRow({ u }: { u: EvidenceUrl }): JSX.Element {
     const [copy, setCopy] = useState<"idle" | "ok" | "fail">("idle")
@@ -79,14 +80,14 @@ function UrlRow({ u }: { u: EvidenceUrl }): JSX.Element {
     )
 }
 
-function Evidence({ evidence }: { evidence: string[] }): JSX.Element | null {
-    const v = evidenceView(evidence)
+function Evidence({ evidence, brief }: { evidence: string[]; brief: IdeasReport["brief"] }): JSX.Element | null {
+    const v = evidenceView(evidence, brief)
     const runs: React.ReactNode[] = []
     if (v.usage.length) runs.push(<span key="u" tabIndex={0} data-tip={OBS_TIP}>Usage signals {v.usage.join(", ")}</span>)
     if (v.conversations.length)
         runs.push(<span key="c" tabIndex={0} data-tip={OBS_TIP}>From your conversations {v.conversations.join(", ")}</span>)
     v.other.forEach((t, i) => runs.push(<span key={"o" + i}>{t}</span>))
-    if (runs.length === 0 && v.urls.length === 0) return null
+    if (runs.length === 0 && v.urls.length === 0 && v.observed.length === 0) return null
     return (
         <div className="idea-evidence">
             {runs.length > 0 && (
@@ -100,7 +101,16 @@ function Evidence({ evidence }: { evidence: string[] }): JSX.Element | null {
                     ))}
                 </div>
             )}
-            {v.urls.length > 0 && runs.length === 0 && <span className="idea-k">Evidence</span>}
+            {runs.length === 0 && <span className="idea-k">Evidence</span>}
+            {/* Post-redaction brief text, kept in the report: a text node, never markup. */}
+            {v.observed.map((o) => (
+                <div key={o.id} className="idea-line">
+                    <span className="idea-k">
+                        {OBS_KIND[o.kind]} {o.id}:{" "}
+                    </span>
+                    {o.text}
+                </div>
+            ))}
             {v.urls.map((u, i) => (
                 <UrlRow key={i} u={u} />
             ))}
@@ -312,7 +322,7 @@ export function IdeaCard({
                         {f.rulingNote}
                     </div>
                 )}
-                <Evidence evidence={f.evidence} />
+                <Evidence evidence={f.evidence} brief={report.brief} />
                 <Disclosure label="Proposal and risk" open={moreOpen} onToggle={() => setMoreOpen((v) => !v)}>
                     <div className="board-notes-body idea-more">
                         <p>

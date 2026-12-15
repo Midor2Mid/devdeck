@@ -236,6 +236,14 @@ describe("runIdeas", () => {
         expect(friction.user).toContain("C1. works on the [name] billing app every day")
         const later = s.calls.filter((c) => !c.stage.startsWith("brief-"))
         expect(later.every((c) => !c.user.toLowerCase().includes("zanzibar"))).toBe(true)
+        // The report keeps the brief, post-redaction only (I6).
+        expect(r.brief).toEqual({
+            usage: [
+                { id: "U1", text: "uses the terminal heavily" },
+                { id: "U2", text: "never opens settings" }
+            ],
+            conversations: [{ id: "C1", text: "works on the [name] billing app every day" }]
+        })
         expect(JSON.stringify(r).toLowerCase()).not.toContain("zanzibar")
     })
 
@@ -264,6 +272,9 @@ describe("runIdeas", () => {
         expect(friction.user).toContain("C2. the [name] stalls on retries")
         const market = s.calls.find((c) => c.stage === "propose-market")!
         expect(market.user).toContain("U3. never opens settings")
+        // The stored brief is the survivors only, with their original ids.
+        expect(r.brief!.usage.map((o) => o.id)).toEqual(["U1", "U3"])
+        expect(r.brief!.usage[0].text).toBe("uses the task [name] heavily")
         const json = JSON.stringify(r).toLowerCase()
         expect(json).not.toContain("acme")
         expect(json).not.toMatch(/\bqueue\b/)
@@ -643,6 +654,8 @@ describe("startRun (real wiring)", () => {
         const raw = readFileSync(join(reportsDir(), `${entry.id}.json`), "utf8").toLowerCase()
         expect(raw).not.toContain("zanzibar")
         expect(raw).not.toContain("acme")
+        // The redacted observation is stored as redacted; the dropped one is not stored at all.
+        expect(getReport(entry.id)!.brief!.conversations).toEqual([{ id: "C1", text: "spends time on [name] invoice exports" }])
         expect(getReport(entry.id)!.stages.find((st) => st.stage === "leak")?.note).toBe("redacted 1 name(s), dropped 1 observation(s)")
     })
 

@@ -106,6 +106,13 @@ export interface IdeasReport {
     stages: StageResult[]
     incomplete: string[]
     tokens: number
+    /**
+     * The brief's observations AFTER the leak check (redacted, residual hits
+     * dropped, ids kept), so the ids an idea cites as evidence can be read.
+     * Absent on reports written before 2026-12-15 and on runs that ended
+     * before the leak check.
+     */
+    brief?: Brief
 }
 
 /**

@@ -97,6 +97,18 @@ describe("acceptToCard", () => {
         expect(n.indexOf("Evidence:")).toBeLessThan(n.indexOf("From the Ideas report"))
     })
 
+    it("writes each cited observation's text into the notes when the report kept the brief", () => {
+        const brief = { usage: [{ id: "U3", text: "Restarts a dev server by hand most days." }], conversations: [{ id: "C2", text: "Asks the agent to restart [name]." }] }
+        const c = acceptToCard(finalist({ evidence: ["U3", "U7", "C2", "https://example.com/a"] }), report({ brief }))
+        expect(c.notes).toContain(
+            "Evidence:\n" +
+                "- Usage signal U3: Restarts a dev server by hand most days.\n" +
+                "- Usage signal U7\n" +
+                "- From your conversations C2: Asks the agent to restart [name].\n" +
+                "- https://example.com/a\n\n"
+        )
+    })
+
     it("clips the notes to the board's cap", () => {
         const c = acceptToCard(finalist({ problem: "x".repeat(MAX_NOTES_LENGTH * 2) }), report())
         expect(c.notes.length).toBe(MAX_NOTES_LENGTH)
@@ -256,6 +268,21 @@ describe("evidenceView", () => {
         expect(v.conversations).toEqual(["C2"])
         expect(v.urls).toEqual([{ url: "https://example.com/a/b?c=1", host: "example.com", path: "/a/b?c=1" }])
         expect(v.other).toEqual(["javascript:alert(1)", "a note"])
+    })
+    it("attaches the observation text when the report kept the brief; an unknown id stays an id", () => {
+        const brief = { usage: [{ id: "U3", text: "uses the terminal heavily" }], conversations: [{ id: "C2", text: "asks for restarts" }] }
+        const v = evidenceView(["U3", "C2", "U7"], brief)
+        expect(v.observed).toEqual([
+            { id: "U3", kind: "usage", text: "uses the terminal heavily" },
+            { id: "C2", kind: "conversations", text: "asks for restarts" }
+        ])
+        expect(v.usage).toEqual(["U7"])
+        expect(v.conversations).toEqual([])
+    })
+    it("reads a hand-edited brief defensively", () => {
+        const v = evidenceView(["U1"], { usage: [null, { id: "U1", text: 5 }], conversations: "x" } as never)
+        expect(v.observed).toEqual([])
+        expect(v.usage).toEqual(["U1"])
     })
     it("does not treat an unparsable http string as a link", () => {
         expect(evidenceView(["http://"]).urls).toEqual([])

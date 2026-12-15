@@ -10,6 +10,7 @@
  */
 import {
     reportOutcome,
+    type Brief,
     type DecisionRec,
     type Finalist,
     type IdeaModel,
@@ -89,6 +90,25 @@ export const LENS_WORD: Record<Lens, string> = {
 // Accept / Later
 
 /**
+ * The notes' Evidence block. With the report's brief, one line per item and
+ * each cited observation's text, so the card still says what the evidence was
+ * after the report is gone; without it (an older report), the ids as before.
+ */
+function evidenceNotes(ev: string[], brief: Brief | undefined): string {
+    const v = evidenceView(ev, brief)
+    if (v.observed.length === 0) return `Evidence: ${ev.join(", ")}`
+    const text = new Map(v.observed.map((o) => [o.id, o.text]))
+    const lines = ev
+        .filter((e): e is string => typeof e === "string")
+        .map((e) => {
+            const kind = /^U\d+$/.test(e) ? "Usage signal " : /^C\d+$/.test(e) ? "From your conversations " : ""
+            const t = text.get(e)
+            return `- ${kind}${e}${t ? `: ${t}` : ""}`
+        })
+    return ["Evidence:", ...lines].join("\n")
+}
+
+/**
  * The Task-board card an accepted idea becomes. The title is the idea's own,
  * unedited: decisions are keyed by a hash of lens + title, and dispatch sends
  * only the title. Notes are display-only on the card, clipped to the board's cap.
@@ -97,11 +117,11 @@ export const LENS_WORD: Record<Lens, string> = {
  * report on disk may predate that, and the title is typed into an agent on
  * dispatch, so control bytes and a leading CLI sigil must not reach the card.
  */
-export function acceptToCard(f: Finalist, report: Pick<IdeasReport, "finishedAt">): { title: string; notes: string } {
+export function acceptToCard(f: Finalist, report: Pick<IdeasReport, "finishedAt" | "brief">): { title: string; notes: string } {
     const notes = [
         `Problem: ${f.problem}`,
         `Proposal: ${f.proposal}`,
-        `Evidence: ${f.evidence.join(", ")}`,
+        evidenceNotes(f.evidence, report.brief),
         `From the Ideas report of ${fmtAbs(report.finishedAt)}.`
     ].join("\n\n")
     return { title: cleanTitle(f.title), notes: cleanText(notes).slice(0, MAX_NOTES_LENGTH) }
@@ -284,17 +304,53 @@ export interface EvidenceUrl {
     path: string
 }
 
+/** One cited observation whose text the report kept. */
+export interface ObservedEvidence {
+    id: string
+    kind: "usage" | "conversations"
+    text: string
+}
+
+/** id -> text from a report's brief, read defensively: the report is a file on disk. */
+function briefTexts(brief: Brief | undefined): Map<string, string> {
+    const m = new Map<string, string>()
+    if (!brief || typeof brief !== "object") return m
+    for (const section of [brief.usage, brief.conversations]) {
+        if (!Array.isArray(section)) continue
+        for (const o of section) {
+            if (o && typeof o.id === "string" && typeof o.text === "string") m.set(o.id, o.text)
+        }
+    }
+    return m
+}
+
 /**
- * Split an idea's evidence (spec §7.2). Observation ids are kept as ids: the
- * observation text is not in the report. A URL is a link only when it parses
- * as http(s) with a host; anything else, including `javascript:`, is plain text.
+ * Split an idea's evidence (spec §7.2). A cited observation whose text the
+ * report kept (`brief`, reports since 2026-12-15) goes to `observed`; one it
+ * did not keep stays an id in `usage` / `conversations`. A URL is a link only
+ * when it parses as http(s) with a host; anything else, including
+ * `javascript:`, is plain text.
  */
-export function evidenceView(ev: string[]): { usage: string[]; conversations: string[]; urls: EvidenceUrl[]; other: string[] } {
-    const out = { usage: [] as string[], conversations: [] as string[], urls: [] as EvidenceUrl[], other: [] as string[] }
+export function evidenceView(
+    ev: string[],
+    brief?: Brief
+): { observed: ObservedEvidence[]; usage: string[]; conversations: string[]; urls: EvidenceUrl[]; other: string[] } {
+    const out = {
+        observed: [] as ObservedEvidence[],
+        usage: [] as string[],
+        conversations: [] as string[],
+        urls: [] as EvidenceUrl[],
+        other: [] as string[]
+    }
+    const texts = briefTexts(brief)
     for (const e of ev) {
         if (typeof e !== "string") continue
-        if (/^U\d+$/.test(e)) out.usage.push(e)
-        else if (/^C\d+$/.test(e)) out.conversations.push(e)
+        const isU = /^U\d+$/.test(e)
+        const isC = /^C\d+$/.test(e)
+        const text = isU || isC ? texts.get(e) : undefined
+        if (text !== undefined) out.observed.push({ id: e, kind: isU ? "usage" : "conversations", text: cleanText(text) })
+        else if (isU) out.usage.push(e)
+        else if (isC) out.conversations.push(e)
         else if (/^https?:\/\//i.test(e) && parseHttp(e)) out.urls.push(parseHttp(e) as EvidenceUrl)
         else out.other.push(e)
     }

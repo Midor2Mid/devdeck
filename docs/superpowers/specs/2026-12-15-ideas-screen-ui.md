@@ -13,9 +13,9 @@ token.** One new icon (`shield`, §9) and one new IPC read (`ideas.decisions()`,
   blocked on the user, so most frames spend **no** Tier-1 fill (§8).
 - Render agent text as anything but plain text (`white-space: pre-wrap`, React
   text nodes; never `dangerouslySetInnerHTML`, never markdown).
-- Claim to know what it doesn't: the brief's observations are not stored, a
-  stage before the current one is not known to have succeeded, and a missing
-  ruling is not a `stretches`.
+- Claim to know what it doesn't: an older report did not store the brief's
+  observations, a stage before the current one is not known to have
+  succeeded, and a missing ruling is not a `stretches`.
 
 ## 2. Entry point
 
@@ -302,8 +302,13 @@ fits: `--ok` means success, and a fit judgment is not one. Tip on the pill:
 
 ### 7.2 Evidence
 
-The observation behind `U3` is **not in the report**, so the card shows the
-kind and the number, and says plainly that the detail is gone.
+Since the final review (I6), a report keeps the brief's observations **as they
+left the leak check** (`report.brief`: redacted, residual hits dropped, ids
+kept). A cited `U3`/`C2` whose text is in the report gets its own row:
+`Usage signal U3: ` / `From your conversations C2: ` in `--muted`, then the
+observation text in `--text` (`.idea-line`, a React text node). An id whose
+text is not in the report (a report written before this change) shows the
+kind and the number as below, and says plainly that the detail is gone.
 
 `Evidence` label (`--muted`) then runs separated by ` · `, `--fs-sm`:
 
@@ -315,7 +320,7 @@ kind and the number, and says plainly that the detail is gone.
 | anything else | plain text, no link |
 
 Tip on the `U`/`C` groups: `Numbered observations from this run's anonymised
-brief. Briefs aren't kept, so only the numbers remain.` The ids are text, not
+brief. This report didn't keep the brief, so only the numbers remain.` The ids are text, not
 links — a link would promise a destination that doesn't exist. Market-lens
 URLs are agent-chosen pages (the agent only searches and cannot open them): never auto-fetched, never previewed.
 
@@ -342,7 +347,11 @@ aren't blocking anything.
 
   Proposal: {proposal}
 
-  Evidence: {evidence joined with ", "}
+  Evidence: {evidence joined with ", "}      (report without a brief)
+  Evidence:                                  (report with a brief)
+  - Usage signal U3: {observation text}
+  - From your conversations C2: {observation text}
+  - {url or other item}
 
   From the Ideas report of {Dec 16, 09:14}.
   ```
@@ -516,7 +525,8 @@ fails to record.
 
 - **Phone client.** Ideas is a desk-time visit, not a glance; `CLIENT_HTML` has
   its own palette and no board actions.
-- **Evidence detail.** Not stored; inventing a viewer would show nothing true.
+- **Evidence detail beyond the observation text.** The redacted observation is
+  shown inline (§7.2); there is no separate viewer.
 - **Acting on dropped ideas**, un-accepting, deleting reports, editing a title at
   Accept — none has a backing capability or a stated need.
 - **Elapsed time / ETA while running** — no start time for an in-flight auto run.

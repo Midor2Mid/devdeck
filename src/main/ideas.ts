@@ -15,6 +15,8 @@
  *   structural boundary: conversation-derived text is never put in its prompt,
  *   and every other lens's ideas are conversation-derived because they saw the
  *   conversations section.
+ * - The report keeps the brief's observations only as they left the leak
+ *   check (redacted, residual hits dropped), so cited evidence can be read.
  * - Agent failure details (claude's stderr / result text) are not persisted:
  *   stage notes are fixed sentences chosen by reason.
  */
@@ -35,6 +37,7 @@ import { listProjects } from "./projects"
 import { oldestUsageAt, readUsage, track } from "./usageLog"
 import * as store from "./ideasStore"
 import type {
+    Brief,
     Decision,
     DecisionRec,
     Dropped,
@@ -186,6 +189,8 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     const finalists: Finalist[] = []
     const dropped: Dropped[] = []
     let tokens = 0
+    /** Set right after the leak check: only post-redaction text is ever stored. */
+    let brief: Brief | undefined
     const { settings, decisions } = deps
 
     const checkAbort = (): void => {
@@ -200,7 +205,8 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
         dropped,
         stages,
         incomplete,
-        tokens
+        tokens,
+        ...(brief ? { brief } : {})
     })
     const record = (stage: StageName, status: StageStatus, t0: number, extra?: { tokens?: number; note?: string }): void => {
         stages.push({ stage, status, ms: Math.max(0, deps.now() - t0), ...extra })
@@ -294,6 +300,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     }
     const usageClean = clean(usageObs)
     convObs = clean(convObs)
+    brief = { usage: usageClean, conversations: convObs }
     const changed = redactedCount + droppedCount > 0
     record("leak", "ok", t0, changed ? { note: `redacted ${redactedCount} name(s), dropped ${droppedCount} observation(s)` } : undefined)
     if (usageClean.length === 0 && usageObs.length > 0) {
