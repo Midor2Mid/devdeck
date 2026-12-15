@@ -42,6 +42,33 @@ function clipTitle(v: unknown): string {
     return typeof v === "string" ? cleanTitle(v).slice(0, TITLE_MAX).trim() : ""
 }
 
+/**
+ * True for an http(s) URL with a host, by the same test the renderer uses to
+ * show a link: a bare "http://" must not pass the "must cite evidence" gate.
+ */
+function isHttpUrl(s: string): boolean {
+    if (!/^https?:\/\//i.test(s)) return false
+    try {
+        const u = new URL(s)
+        return (u.protocol === "http:" || u.protocol === "https:") && !!u.host
+    } catch {
+        return false
+    }
+}
+
+/**
+ * Replace every idea id (10 hex chars, issued by `ideaId`) that appears in an
+ * agent's free text with that idea's quoted title. The prompts ask for titles;
+ * this is the fallback, because a raw id on a card means nothing to the user.
+ */
+function idsToTitles(text: string, titles: Map<string, string>): string {
+    if (titles.size === 0 || !text) return text
+    return text.replace(/\b[0-9a-f]{10}\b/g, (m) => {
+        const t = titles.get(m)
+        return t === undefined ? m : `"${t}"`
+    })
+}
+
 function isObj(v: unknown): v is Record<string, unknown> {
     return !!v && typeof v === "object" && !Array.isArray(v)
 }
@@ -159,7 +186,7 @@ export function parseIdeas(text: string, lens: Lens, validIds: Set<string>): { i
         const evidence = (Array.isArray(raw.evidence) ? raw.evidence : [])
             .filter((e): e is string => typeof e === "string")
             .map((e) => cleanLine(e))
-            .filter((e) => validIds.has(e) || (lens === "market" && /^https?:\/\//i.test(e)))
+            .filter((e) => validIds.has(e) || (lens === "market" && isHttpUrl(e)))
             .slice(0, EVIDENCE_MAX_ITEMS)
             .map((e) => e.slice(0, 500))
         if (evidence.length === 0) {
@@ -185,7 +212,8 @@ export function parseIdeas(text: string, lens: Lens, validIds: Set<string>): { i
  * Parse the reviewer's picks against the pool. Unknown ids are ignored, at
  * most 5 finalists are kept and re-ranked 1..n in the order returned, and any
  * pool idea the reviewer neither picked nor dropped lands in `dropped` as
- * "not selected" so nothing vanishes silently. Null when nothing parses.
+ * "not selected" so nothing vanishes silently. A pool id inside `why` or a
+ * dropped reason becomes that idea's quoted title. Null when nothing parses.
  */
 export function parseReview(
     text: string,
@@ -194,6 +222,7 @@ export function parseReview(
     const j = extractJson(text)
     if (!isObj(j) || !Array.isArray(j.finalists)) return null
     const byId = new Map(pool.map((i) => [i.id, i]))
+    const titles = new Map(pool.map((i) => [i.id, i.title]))
     const finalists: Omit<Finalist, "ruling" | "rulingNote">[] = []
     const picked = new Set<string>()
     for (const f of j.finalists) {
@@ -202,7 +231,7 @@ export function parseReview(
         const idea = byId.get(f.id)
         if (!idea || picked.has(idea.id)) continue
         picked.add(idea.id)
-        finalists.push({ ...idea, rank: finalists.length + 1, why: clipLine(f.why, FIELD_MAX) })
+        finalists.push({ ...idea, rank: finalists.length + 1, why: idsToTitles(clipLine(f.why, FIELD_MAX), titles) })
     }
     const dropped: Dropped[] = []
     const gone = new Set<string>()
@@ -212,7 +241,7 @@ export function parseReview(
             const idea = byId.get(d.id)
             if (!idea || picked.has(idea.id) || gone.has(idea.id)) continue
             gone.add(idea.id)
-            dropped.push({ id: idea.id, title: idea.title, reason: clipLine(d.reason, FIELD_MAX) || "dropped by reviewer" })
+            dropped.push({ id: idea.id, title: idea.title, reason: idsToTitles(clipLine(d.reason, FIELD_MAX), titles) || "dropped by reviewer" })
         }
     }
     for (const idea of pool) {
@@ -231,15 +260,17 @@ function isRuling(v: unknown): v is Ruling {
  * Attach the director's rulings to the finalists. A finalist with no valid
  * ruling becomes "stretches" / "no ruling returned" rather than being
  * dropped: whether to keep it is the orchestrator's call, not the parser's.
+ * A finalist id inside a note becomes that idea's quoted title.
  * Null only when nothing parses.
  */
 export function parseDirect(text: string, finalists: Finalist[]): Finalist[] | null {
     const j = extractJson(text)
     if (!isObj(j) || !Array.isArray(j.rulings)) return null
+    const titles = new Map(finalists.map((f) => [f.id, f.title]))
     const rulings = new Map<string, { ruling: Ruling; note: string }>()
     for (const r of j.rulings) {
         if (!isObj(r) || typeof r.id !== "string" || !isRuling(r.ruling) || rulings.has(r.id)) continue
-        rulings.set(r.id, { ruling: r.ruling, note: clipLine(r.note, FIELD_MAX) })
+        rulings.set(r.id, { ruling: r.ruling, note: idsToTitles(clipLine(r.note, FIELD_MAX), titles) })
     }
     return finalists.map((f) => {
         const r = rulings.get(f.id)

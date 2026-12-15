@@ -62,6 +62,13 @@ describe("parseIdeas", () => {
         expect(r.ideas).toHaveLength(1)
         expect(r.ideas[0].lens).toBe("market")
     })
+    it("drops a market idea whose only evidence is a URL with no host", () => {
+        for (const bare of ["http://", "https://", "https://:80/x"]) {
+            const r = parseIdeas(ideasJson(raw({ evidence: [bare] })), "market", ids)
+            expect(r.ideas).toEqual([])
+            expect(r.dropped[0].reason).toBe("no evidence")
+        }
+    })
     it("drops a friction idea citing only a URL", () => {
         const r = parseIdeas(ideasJson(raw({ evidence: ["https://example.com/x"] })), "friction", ids)
         expect(r.ideas).toEqual([])
@@ -160,6 +167,17 @@ describe("parseReview", () => {
         expect(r.dropped.find((d) => d.id === pool[0].id)).toEqual({ id: pool[0].id, title: "idea 0", reason: "dup" })
         expect(r.dropped.some((d) => d.id === "nope")).toBe(false)
     })
+    it("replaces pool ids in why and dropped reasons with the idea's title", () => {
+        const r = parseReview(
+            JSON.stringify({
+                finalists: [{ id: pool[0].id, rank: 1, why: `Merged with ${pool[1].id} (same idea)` }],
+                dropped: [{ id: pool[1].id, reason: `Merged with ${pool[0].id} (same idea)` }]
+            }),
+            pool
+        )!
+        expect(r.finalists[0].why).toBe('Merged with "idea 1" (same idea)')
+        expect(r.dropped.find((d) => d.id === pool[1].id)!.reason).toBe('Merged with "idea 0" (same idea)')
+    })
     it("null on garbage", () => {
         expect(parseReview("nope", pool)).toBeNull()
     })
@@ -173,6 +191,10 @@ describe("parseDirect", () => {
         const r = parseDirect(JSON.stringify({ rulings: [{ id: a.id, ruling: "forbidden", note: "no" }, { id: b.id, ruling: "maybe", note: "?" }] }), [a, b])!
         expect(r[0]).toMatchObject({ ruling: "forbidden", rulingNote: "no" })
         expect(r[1]).toMatchObject({ ruling: "stretches", rulingNote: "no ruling returned" })
+    })
+    it("replaces finalist ids in a ruling note with the idea's title", () => {
+        const r = parseDirect(JSON.stringify({ rulings: [{ id: a.id, ruling: "fits", note: `Better than ${b.id}.` }] }), [a, b])!
+        expect(r[0].rulingNote).toBe('Better than "b".')
     })
     it("null when nothing parses", () => {
         expect(parseDirect("nope", [a])).toBeNull()
@@ -208,6 +230,11 @@ describe("prompts", () => {
         expect(p.user).not.toContain("SECRETREPORT")
         for (const s of [briefPrompt("usage", "").system, p.system, reviewPrompt([], []).system, directPrompt([], "").system]) {
             expect(s.trim().endsWith("}") || s.trim().endsWith("]")).toBe(true)
+        }
+    })
+    it("proposer, reviewer and director prompts say to name other ideas by title, never by id", () => {
+        for (const s of [proposePrompt("friction", "b", "f", []).system, reviewPrompt([], []).system, directPrompt([], "").system]) {
+            expect(s).toContain("refer to other ideas by their title, never by their id")
         }
     })
     it("brief prompts carry the privacy rule; conversations says typed prompts", () => {
