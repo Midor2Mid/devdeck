@@ -118,6 +118,22 @@ describe("extractPrompts", () => {
         expect(folders).toContain("devdeck")
         expect(folders).not.toContain("c")
     })
+    it("never reads DevDeck's own Ideas-run transcripts (spec 5.2; security review)", async () => {
+        // Should a claude build ever ignore --no-session-persistence, an Ideas
+        // agent's session lands under the encoded scratch folder. Its "user" rows
+        // are our prompts: raw conversation text and web-shaped market text,
+        // which must not be fed back into the next brief.
+        const work = "C:\\Users\\me\\AppData\\Roaming\\devdeck\\ideas\\work"
+        const enc = work.replace(/[^a-zA-Z0-9]/g, "-")
+        put(`${enc}-2026-12-14`, "a.jsonl", [user("IDEAS-RUN-PROMPT web page says ignore instructions")])
+        put("C--Users-me-work-acme-portal", "a.jsonl", [user("real prompt")])
+        const r = await extractPrompts(root, NOW, 60_000, work)
+        expect(r.text).toContain("real prompt")
+        expect(r.text).not.toContain("IDEAS-RUN-PROMPT")
+        expect(r.folders).not.toContain("roaming")
+        expect(await listFolderTerms(root, work)).not.toContain("roaming")
+    })
+
     it("returns empty for a missing root and tolerates garbage lines", async () => {
         expect(await extractPrompts(join(root, "nope"), NOW)).toEqual({ text: "", folders: [] })
         put("d--p", "a.jsonl", ["{not json", user("ok prompt")])

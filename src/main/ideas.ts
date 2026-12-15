@@ -438,9 +438,10 @@ async function realGather(
     const root = join(homedir(), ".claude", "projects")
     // Conversations off means the transcripts are not opened at all: the leak
     // check still needs the folder names, and those come from a directory listing.
+    const scratch = store.workRoot()
     const ex = settings.includeConversations
-        ? await extractPrompts(root, now)
-        : { text: "", folders: await listFolderTerms(root) }
+        ? await extractPrompts(root, now, undefined, scratch)
+        : { text: "", folders: await listFolderTerms(root, scratch) }
     const [userName, email] = await Promise.all([gitConfig("user.name"), gitConfig("user.email")])
     const terms = buildTerms({
         projects: projStore.projects.map((p) => ({ name: p.name, path: p.path })),

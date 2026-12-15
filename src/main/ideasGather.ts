@@ -168,12 +168,25 @@ function folderTerms(names: string[]): string[] {
  * where the leak check still needs the client names but the prompts must not
  * be read. A missing root gives no terms, as in extractPrompts.
  */
-export async function listFolderTerms(projectsRoot: string): Promise<string[]> {
+export async function listFolderTerms(projectsRoot: string, scratchRoot?: string): Promise<string[]> {
     try {
-        return folderTerms(await readdir(projectsRoot))
+        return folderTerms(withoutScratch(await readdir(projectsRoot), scratchRoot))
     } catch {
         return []
     }
+}
+
+/**
+ * Drop the folders Claude Code would create for DevDeck's own Ideas runs: the
+ * scratch root (`userData/ideas/work`) encoded the way Claude Code names project
+ * folders. Runs use --no-session-persistence, so there should be none; if a
+ * build ever ignores that, those transcripts hold our own prompts (raw
+ * conversation text, web-shaped market text) and must not feed the next brief.
+ */
+function withoutScratch(dirs: string[], scratchRoot?: string): string[] {
+    if (!scratchRoot) return dirs
+    const enc = scratchRoot.replace(/[^a-zA-Z0-9]/g, "-").toLowerCase()
+    return dirs.filter((d) => !d.toLowerCase().startsWith(enc))
 }
 
 async function readTail(path: string, size: number): Promise<string> {
@@ -193,18 +206,20 @@ async function readTail(path: string, size: number): Promise<string> {
 /**
  * The user's typed prompts from Claude Code transcripts modified in the last
  * 7 days, newest first, stopping at `capBytes`. `folders` holds leak-check terms
- * decoded from EVERY folder under the root, regardless of age.
+ * decoded from EVERY folder under the root, regardless of age. Folders of
+ * DevDeck's own Ideas runs (under `scratchRoot`) are skipped for both.
  */
 export async function extractPrompts(
     projectsRoot: string,
     now: number,
-    capBytes = 60_000
+    capBytes = 60_000,
+    scratchRoot?: string
 ): Promise<{ text: string; folders: string[] }> {
     const cutoff = now - PROMPT_WINDOW_DAYS * DAY_MS
     const files: { path: string; mtime: number; size: number }[] = []
     let dirs: string[]
     try {
-        dirs = await readdir(projectsRoot)
+        dirs = withoutScratch(await readdir(projectsRoot), scratchRoot)
     } catch {
         return { text: "", folders: [] }
     }

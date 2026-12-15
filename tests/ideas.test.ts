@@ -22,7 +22,8 @@ const h = vi.hoisted(() => {
         git: {} as Record<string, string>,
         extractCalls: 0,
         folderCalls: 0,
-        order: [] as string[]
+        order: [] as string[],
+        extractArgs: [] as unknown[]
     }
 })
 
@@ -40,7 +41,8 @@ vi.mock("../src/main/ideasGather", () => ({
     readIdeasSettings: () => h.settings,
     summarizeUsage: () => "Usage counts: terminal.open 7d=40",
     summarizeCrashes: () => "Crash log: no errors recorded.",
-    extractPrompts: async () => {
+    extractPrompts: async (...a: unknown[]) => {
+        h.extractArgs = a
         h.extractCalls++
         return h.prompts
     },
@@ -535,6 +537,13 @@ describe("startRun (real wiring)", () => {
         await waitIdle()
         expect(h.order.slice(0, 2)).toEqual(["killAllSync", "abort"])
         expect(existsSync(reportsDir()) ? readdirSync(reportsDir()) : []).toEqual([])
+    })
+
+    it("gather excludes DevDeck's own scratch root from the transcripts it reads", async () => {
+        wire(script())
+        startRun("manual")
+        await waitIdle()
+        expect(h.extractArgs[3]).toBe(join(h.dir, "ideas", "work"))
     })
 
     it("a leak writes a report whose JSON does not contain the matched term", async () => {
