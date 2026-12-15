@@ -90,6 +90,27 @@ describe("extractPrompts", () => {
         expect(folders).not.toContain("C--Users-me-work-devdeck")
         expect(new Set(folders).size).toBe(folders.length)
     })
+    it("two unrelated folders keep all their terms", async () => {
+        put("C--proj-alpha", "a.jsonl", [user("hello")])
+        put("D--other-beta", "a.jsonl", [user("hello")])
+        const { folders } = await extractPrompts(root, NOW)
+        for (const t of ["proj", "alpha", "other", "beta"]) expect(folders).toContain(t)
+    })
+    it("two folders sharing a prefix return both distinguishing tokens", async () => {
+        put("d--old", "a.jsonl", [user("x")], 8)
+        put("d--new", "a.jsonl", [user("x")])
+        const { folders } = await extractPrompts(root, NOW)
+        expect(folders).toContain("old")
+        expect(folders).toContain("new")
+    })
+    it("a folder equal to the shared prefix still returns its last token", async () => {
+        for (const f of ["C--Users-me-work", "C--Users-me-work-acme", "C--Users-me-work-beta"]) {
+            put(f, "a.jsonl", [user("hello")])
+        }
+        const { folders } = await extractPrompts(root, NOW)
+        expect(folders).toContain("work")
+        expect(folders).toContain("acme")
+    })
     it("with one folder drops only the drive letter", async () => {
         put("C--Users-me-work-devdeck", "a.jsonl", [user("hello")])
         const { folders } = await extractPrompts(root, NOW)

@@ -137,7 +137,9 @@ function folderTerms(names: string[]): string[] {
             let best = ""
             let bestN = 0
             for (const [tok, n] of tally) if (n > bestN) [best, bestN] = [tok, n]
-            if (bestN === 0 || bestN * 2 < split.length) break
+            // At least 2 folders AND half of them: with exactly 2 folders a token
+            // in only one would otherwise tie its way into the prefix.
+            if (bestN < 2 || bestN * 2 < split.length) break
             shared.push(best)
         }
     }
@@ -145,7 +147,8 @@ function folderTerms(names: string[]): string[] {
     for (const tokens of split) {
         let k = 0
         if (split.length >= 2) {
-            while (k < shared.length && tokens[k] === shared[k]) k++
+            // Never consume the final token: a folder equal to the prefix keeps its name.
+            while (k < shared.length && k < tokens.length - 1 && tokens[k] === shared[k]) k++
         } else if (tokens[0]?.length === 1) k = 1
         const rest = tokens.slice(k)
         for (const t of rest) out.add(t)
