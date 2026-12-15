@@ -31,6 +31,12 @@ const ALWAYS_ALLOWED = new Set(["devdeck"])
 /** Separators a phrase may use between its words. */
 const SEPARATOR = /[\s_-]+/
 
+/**
+ * Word boundaries inside a camelCase or PascalCase token: lower→Upper ("LauChoy")
+ * and letter→digit ("Client2"). Lookarounds keep the split points in place.
+ */
+const CAMEL_BOUNDARY = /(?<=\p{Ll})(?=\p{Lu})|(?<=\p{L})(?=\p{N})/u
+
 /** Lowercase and trim a candidate; the empty string means "nothing to check". */
 function norm(s: string): string {
     return s.trim().toLowerCase()
@@ -89,6 +95,14 @@ export function buildTerms(input: {
     const add = (s: string): void => {
         const t = norm(s)
         if (keepTerm(t)) out.add(t)
+        // A camelCase folder ("LauChoySeng") is usually written as words in a brief
+        // ("Lau Choy-Seng"), so the split phrase is a term too. Splitting runs on the
+        // original case, before norm lowercases it.
+        const parts = s.trim().split(CAMEL_BOUNDARY)
+        if (parts.length > 1) {
+            const phrase = norm(parts.join(" "))
+            if (keepTerm(phrase)) out.add(phrase)
+        }
     }
     for (const p of input.projects) {
         add(p.name)
@@ -99,8 +113,10 @@ export function buildTerms(input: {
         add(input.userName)
         for (const w of input.userName.split(SEPARATOR)) add(w)
     }
+    // Only a real address is kept: a value without "@" would be matched as a bare
+    // substring, which is a different (and much looser) rule than the one for emails.
     const email = norm(input.email ?? "")
-    if (email) out.add(email)
+    if (email.includes("@")) out.add(email)
     return [...out]
 }
 

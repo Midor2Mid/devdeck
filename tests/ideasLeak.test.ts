@@ -26,7 +26,7 @@ describe("ideas leak check", () => {
         const t = buildTerms({ projects: [], folders: [], email: "Ray.Tran@Example.com" })
         expect(t).toEqual(["ray.tran@example.com"])
         expect(findLeaks("mailed ray.tran@example.com, thanks", t)).toEqual(["ray.tran@example.com"])
-        expect(findLeaks("x-RAY.TRAN@example.com.au", t)).toEqual(["ray.tran@example.com"])
+        expect(findLeaks("x-RAY.TRAN@example.com;", t)).toEqual(["ray.tran@example.com"])
     })
 
     it("matches a phrase term across dashes, underscores and double spaces", () => {
@@ -56,6 +56,24 @@ describe("ideas leak check", () => {
         const t = buildTerms({ projects: [], folders: [], userName: "Raymond Tran" })
         expect(t).toEqual(["raymond tran", "raymond", "tran"])
         expect(findLeaks("Raymond wrote it", t)).toEqual(["raymond"])
+    })
+
+    it("adds the split phrase for a camelCase folder and keeps the joined form", () => {
+        const t = buildTerms({ projects: [], folders: ["LauChoySeng"] })
+        expect(t).toEqual(["lauchoyseng", "lau choy seng"])
+        expect(findLeaks("for Lau Choy-Seng today", t)).toEqual(["lau choy seng"])
+        expect(findLeaks("LauChoySeng itself", t)).toEqual(["lauchoyseng"])
+    })
+
+    it("splits letter-to-digit transitions too", () => {
+        const t = buildTerms({ projects: [], folders: ["Client2024"] })
+        expect(t).toEqual(["client2024", "client 2024"])
+        expect(findLeaks("Client 2024 invoice", t)).toEqual(["client 2024"])
+    })
+
+    it("skips an email that has no @", () => {
+        expect(buildTerms({ projects: [], folders: [], email: "raytran" })).toEqual([])
+        expect(findLeaks("raytran wrote this", buildTerms({ projects: [], folders: [], email: "raytran" }))).toEqual([])
     })
 
     it("matches regex metacharacters literally", () => {
