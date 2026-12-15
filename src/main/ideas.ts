@@ -38,6 +38,7 @@ import type {
     DecisionRec,
     Dropped,
     Finalist,
+    GenerateResult,
     Idea,
     IdeasReport,
     IdeasSettings,
@@ -509,18 +510,19 @@ export function getStatus(): IdeasStatus {
 }
 
 /**
- * Start a run in the background. False when one is already running here, the
- * lock is held by another process, or claude is known to be missing.
- * `ideas:generate` works whether or not the feature is enabled; `enabled` only
- * gates the automatic run.
+ * Start a run in the background. Says why not when it can't: `running` (this
+ * process has one), `claude-missing` (known missing; an unknown claude is let
+ * through and resolved inside the run, which is the auto path), or `locked`
+ * (another process holds run.lock). `ideas:generate` works whether or not the
+ * feature is enabled; `enabled` only gates the automatic run.
  */
-export function startRun(trigger: "auto" | "manual"): boolean {
+export function startRun(trigger: "auto" | "manual"): GenerateResult {
     // The automatic run is below normal priority (spec 5.2); one the user asked
     // for is not, since they are waiting on it.
     const lowPriority = trigger === "auto"
-    if (current !== null) return false
-    if (claudeExe === null) return false
-    if (!store.acquireLock()) return false
+    if (current !== null) return { ok: false, reason: "running" }
+    if (claudeExe === null) return { ok: false, reason: "claude-missing" }
+    if (!store.acquireLock()) return { ok: false, reason: "locked" }
     const ac = new AbortController()
     const run: { ac: AbortController; stage?: StageName } = { ac }
     current = run
@@ -577,7 +579,25 @@ export function startRun(trigger: "auto" | "manual"): boolean {
         }
     })()
     broadcast()
-    return true
+    return { ok: true }
+}
+
+/**
+ * `ideas:generate`: the user's click. If claude has not been looked up yet,
+ * look it up first so the answer is `claude-missing` rather than a run that
+ * silently does nothing. A second click while the lookup is in flight shares
+ * the lookup and the `current` check in startRun then answers `running`.
+ */
+export async function generate(): Promise<GenerateResult> {
+    if (current !== null) return { ok: false, reason: "running" }
+    if (claudeExe === undefined) await resolveClaudeCached()
+    return startRun("manual")
+}
+
+/** `ideas:decisions`: readable=false when decisions.json exists but cannot be read. */
+export function decisions(): { readable: boolean; records: DecisionRec[] } {
+    const d = store.loadDecisions()
+    return d.ok ? { readable: true, records: d.recs } : { readable: false, records: [] }
 }
 
 /** Cancel the run in flight, if any. Its claude processes are killed by runAgent. */

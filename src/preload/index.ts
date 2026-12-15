@@ -27,7 +27,7 @@ import type {
     DiagnosticsResult
 } from "../shared/diagnostics"
 import type { DecisionSnapshot, DecisionView } from "../shared/decision"
-import type { Decision, IdeasReport, IdeasStatus } from "../shared/ideas"
+import type { Decision, DecisionRec, GenerateResult, IdeasListEntry, IdeasReport, IdeasStatus } from "../shared/ideas"
 
 // Re-exported as `RemoteDevice`: the renderer never sees (and never needs to
 // know about) the internal `RemoteDevice` shape that also carries
@@ -728,15 +728,17 @@ const api = {
     },
     /**
      * The Ideas report. Main validates every payload and answers false/null for
-     * a malformed one. `generate` is false when a run is already going, another
-     * DevDeck holds the run lock, or claude is missing. `onChanged` fires on
+     * a malformed one. `generate` says why it did not start: running, locked
+     * (another DevDeck holds the run lock) or claude-missing. `onChanged` fires on
      * every stage change and at the end of a run, with the new status.
      */
     ideas: {
         status: (): Promise<IdeasStatus> => ipcRenderer.invoke("ideas:status"),
-        list: (): Promise<{ id: string; finishedAt: number; finalists: number }[]> => ipcRenderer.invoke("ideas:list"),
+        list: (): Promise<IdeasListEntry[]> => ipcRenderer.invoke("ideas:list"),
         get: (id: string): Promise<IdeasReport | null> => ipcRenderer.invoke("ideas:get", id),
-        generate: (): Promise<boolean> => ipcRenderer.invoke("ideas:generate"),
+        generate: (): Promise<GenerateResult> => ipcRenderer.invoke("ideas:generate"),
+        /** readable=false: decisions.json exists but could not be read (records is then empty). */
+        decisions: (): Promise<{ readable: boolean; records: DecisionRec[] }> => ipcRenderer.invoke("ideas:decisions"),
         cancel: (): Promise<void> => ipcRenderer.invoke("ideas:cancel"),
         decide: (rec: { ideaId: string; reportId: string; title: string; decision: Decision; reason?: string }): Promise<boolean> =>
             ipcRenderer.invoke("ideas:decide", rec),

@@ -108,6 +108,48 @@ export interface IdeasReport {
     tokens: number
 }
 
+/**
+ * What a report amounts to, for the picker's option suffix and the screen's
+ * body (they must not disagree). `empty` is a fifth value beyond the task
+ * brief's four: the UI spec (ideas-screen-ui.md §6 F / §9) needs "ran, found
+ * nothing" distinct from "failed" and "stopped".
+ */
+export type ReportOutcome = "complete" | "partial" | "stopped" | "failed" | "empty"
+
+/**
+ * Classify a report. First match wins:
+ * - stopped: the leak check did not pass (nothing was made, on purpose)
+ * - failed: the usage brief did not succeed, or there are no finalists and a
+ *   stage failed or timed out
+ * - empty: no finalists and nothing failed (every candidate was dropped)
+ * - partial: finalists, but the run recorded incomplete notes or a failed stage
+ * - complete: otherwise
+ * A "skipped" stage is a setting, not a failure, so it never counts. Stage
+ * entries are read defensively: the store only checks that `stages` is an array,
+ * and one hand-edited report must not break the whole list.
+ */
+export function reportOutcome(r: IdeasReport): ReportOutcome {
+    const status = (s: StageName): StageStatus | undefined => r.stages.find((x) => x?.stage === s)?.status
+    const leak = status("leak")
+    if (leak !== undefined && leak !== "ok") return "stopped"
+    const usage = status("brief-usage")
+    if (usage !== undefined && usage !== "ok") return "failed"
+    const stageFailed = r.stages.some((x) => x?.status === "failed" || x?.status === "timeout")
+    if (r.finalists.length === 0) return stageFailed ? "failed" : "empty"
+    return r.incomplete.length > 0 || stageFailed ? "partial" : "complete"
+}
+
+/** The answer to `ideas.generate()`: started, or why not. */
+export type GenerateResult = { ok: true } | { ok: false; reason: "claude-missing" | "running" | "locked" }
+
+/** One entry of `ideas.list()`. */
+export interface IdeasListEntry {
+    id: string
+    finishedAt: number
+    finalists: number
+    outcome: ReportOutcome
+}
+
 export type Decision = "accepted" | "later" | "dismissed"
 export interface DecisionRec {
     ideaId: string

@@ -16,7 +16,8 @@ import { join } from "path"
 import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync, existsSync } from "fs"
 import { atomicWrite } from "./atomic"
 import { readJson } from "./readJson"
-import type { Decision, DecisionRec, IdeasReport } from "../shared/ideas"
+import { reportOutcome } from "../shared/ideas"
+import type { Decision, DecisionRec, IdeasListEntry, IdeasReport } from "../shared/ideas"
 
 /** Report and idea ids: what main issues, and the only shape IPC accepts. */
 const ID_RE = /^[A-Za-z0-9-]+$/
@@ -99,20 +100,20 @@ export function writeReport(report: IdeasReport): void {
 }
 
 /** Reports on disk, newest first. A file that does not parse as a report is skipped. */
-export function listReports(): { id: string; finishedAt: number; finalists: number }[] {
+export function listReports(): IdeasListEntry[] {
     let names: string[]
     try {
         names = readdirSync(reportsDir())
     } catch {
         return []
     }
-    const out: { id: string; finishedAt: number; finalists: number }[] = []
+    const out: IdeasListEntry[] = []
     for (const name of names) {
         const m = REPORT_FILE_RE.exec(name)
         if (!m) continue
         const r = readJson<unknown>(join(reportsDir(), name))
         if (!r.ok || !isReport(r.data)) continue
-        out.push({ id: m[1], finishedAt: r.data.finishedAt, finalists: r.data.finalists.length })
+        out.push({ id: m[1], finishedAt: r.data.finishedAt, finalists: r.data.finalists.length, outcome: reportOutcome(r.data) })
     }
     return out.sort((a, b) => b.finishedAt - a.finishedAt)
 }

@@ -78,12 +78,16 @@ import {
     decideIpc,
     markReadIpc,
     parseDecidePayload,
+    generate,
+    decisions,
     resetIdeasForTest,
     scheduleAuto,
     IdeasCancelled,
     type IdeasDeps
 } from "../src/main/ideas"
 import { ideaId } from "../src/main/ideasParse"
+import { reportOutcome } from "../src/shared/ideas"
+import type { IdeasReport, StageResult } from "../src/shared/ideas"
 import { readUsage } from "../src/main/usageLog"
 
 // ---------------------------------------------------------------------------
@@ -385,7 +389,7 @@ describe("startRun (real wiring)", () => {
         wire(script(), (call, stage) => {
             seen.push({ stage, cwd: call.cwd, timeoutMs: call.timeoutMs, model: call.model, cwdExisted: existsSync(call.cwd) })
         })
-        expect(startRun("manual")).toBe(true)
+        expect(startRun("manual")).toEqual({ ok: true })
         await waitIdle()
         const list = listReports()
         expect(list.length).toBe(1)
@@ -418,7 +422,7 @@ describe("startRun (real wiring)", () => {
             wire(script(), (call) => {
                 low.push(call.lowPriority)
             })
-            expect(startRun(trigger)).toBe(true)
+            expect(startRun(trigger)).toEqual({ ok: true })
             await waitIdle()
             expect(low.length).toBe(8)
             expect(low.every((v) => (trigger === "auto" ? v === true : !v))).toBe(true)
@@ -429,7 +433,7 @@ describe("startRun (real wiring)", () => {
         h.settings = { ...h.settings, includeConversations: false }
         h.prompts = { text: "- would be private", folders: ["zanzibarcorp"] }
         wire(script({ "brief-usage": () => ok({ observations: ["mostly works on Zanzibarcorp"] }) }))
-        expect(startRun("manual")).toBe(true)
+        expect(startRun("manual")).toEqual({ ok: true })
         await waitIdle()
         expect(h.extractCalls).toBe(0)
         expect(h.folderCalls).toBe(1)
@@ -461,8 +465,8 @@ describe("startRun (real wiring)", () => {
         let release!: () => void
         const gate = new Promise<void>((r) => (release = r))
         wire(script(), async () => gate)
-        expect(startRun("manual")).toBe(true)
-        expect(startRun("manual")).toBe(false)
+        expect(startRun("manual")).toEqual({ ok: true })
+        expect(startRun("manual")).toEqual({ ok: false, reason: "running" })
         expect(getStatus().running).toBe(true)
         release()
         await waitIdle()
@@ -470,9 +474,9 @@ describe("startRun (real wiring)", () => {
 
     it("a second report the same day gets id -2", async () => {
         wire(script())
-        expect(startRun("auto")).toBe(true)
+        expect(startRun("auto")).toEqual({ ok: true })
         await waitIdle()
-        expect(startRun("auto")).toBe(true)
+        expect(startRun("auto")).toEqual({ ok: true })
         await waitIdle()
         const ids = listReports().map((r) => r.id).sort()
         expect(ids.length).toBe(2)
@@ -490,7 +494,7 @@ describe("startRun (real wiring)", () => {
                 setTimeout(() => cancelRun(), 5)
             })
         }
-        expect(startRun("manual")).toBe(true)
+        expect(startRun("manual")).toEqual({ ok: true })
         await waitIdle()
         expect(existsSync(reportsDir()) ? readdirSync(reportsDir()) : []).toEqual([])
         expect(cwd).not.toBe("")
@@ -503,7 +507,7 @@ describe("startRun (real wiring)", () => {
         wire(
             script({ "brief-conversations": () => ok({ observations: ["spends time on Zanzibarcorp invoice exports"] }) })
         )
-        expect(startRun("manual")).toBe(true)
+        expect(startRun("manual")).toEqual({ ok: true })
         await waitIdle()
         const [entry] = listReports()
         expect(entry.finalists).toBe(0)
@@ -517,9 +521,9 @@ describe("startRun (real wiring)", () => {
         mkdirSync(join(h.dir, "ideas"), { recursive: true })
         // The test runner's parent is alive and is not us.
         writeFileSync(join(h.dir, "ideas", "run.lock"), String(process.ppid))
-        expect(startRun("manual")).toBe(false)
+        expect(startRun("manual")).toEqual({ ok: false, reason: "locked" })
         writeFileSync(join(h.dir, "ideas", "run.lock"), "999999999")
-        expect(startRun("manual")).toBe(true)
+        expect(startRun("manual")).toEqual({ ok: true })
         await waitIdle()
         expect(listReports().length).toBe(1)
     })
@@ -528,7 +532,7 @@ describe("startRun (real wiring)", () => {
         h.resolve = async () => null
         getStatus()
         await vi.waitFor(() => expect(getStatus().claude).toBe("missing"))
-        expect(startRun("manual")).toBe(false)
+        expect(startRun("manual")).toEqual({ ok: false, reason: "claude-missing" })
     })
 })
 
@@ -607,5 +611,109 @@ describe("ideas IPC payloads", () => {
         writeFileSync(join(h.dir, "ideas", "decisions.json"), "{ torn")
         expect(decideIpc({ ideaId: f.id, reportId: r.id, title: "x", decision: "later" })).toBe(false)
         expect(readFileSync(join(h.dir, "ideas", "decisions.json"), "utf8")).toBe("{ torn")
+    })
+})
+
+describe("generate() reason codes", () => {
+    it("answers running while a run is in flight", async () => {
+        let release!: () => void
+        const gate = new Promise<void>((r) => (release = r))
+        wire(script(), async () => gate)
+        expect(await generate()).toEqual({ ok: true })
+        expect(await generate()).toEqual({ ok: false, reason: "running" })
+        release()
+        await waitIdle()
+    })
+
+    it("answers locked for a foreign live pid's lock, and starts once the lock is stale", async () => {
+        wire(script())
+        mkdirSync(join(h.dir, "ideas"), { recursive: true })
+        writeFileSync(join(h.dir, "ideas", "run.lock"), String(process.ppid))
+        expect(await generate()).toEqual({ ok: false, reason: "locked" })
+        // Refused means nothing started: no run, and the foreign lock is untouched.
+        expect(getStatus().running).toBe(false)
+        expect(readFileSync(join(h.dir, "ideas", "run.lock"), "utf8")).toBe(String(process.ppid))
+        writeFileSync(join(h.dir, "ideas", "run.lock"), "999999999")
+        expect(await generate()).toEqual({ ok: true })
+        await waitIdle()
+    })
+
+    it("resolves an unknown claude before answering, and says claude-missing when it is not there", async () => {
+        h.resolve = async () => null
+        // No getStatus() first: claude is still unknown at click time.
+        expect(await generate()).toEqual({ ok: false, reason: "claude-missing" })
+        expect(getStatus().claude).toBe("missing")
+        expect(getStatus().running).toBe(false)
+    })
+
+    it("starts when claude is unknown but resolves", async () => {
+        wire(script())
+        expect(await generate()).toEqual({ ok: true })
+        await waitIdle()
+        expect(listReports().length).toBe(1)
+    })
+})
+
+describe("decisions()", () => {
+    const file = (): string => join(h.dir, "ideas", "decisions.json")
+    const rec = { ideaId: "abc123", reportId: "2026-12-15", title: "T", decision: "later", at: 5 }
+    it("a missing file is readable and empty", () => {
+        rmSync(file(), { force: true })
+        expect(decisions()).toEqual({ readable: true, records: [] })
+    })
+    it("a garbage file is not readable, with no records", () => {
+        mkdirSync(join(h.dir, "ideas"), { recursive: true })
+        writeFileSync(file(), "{ torn")
+        expect(decisions()).toEqual({ readable: false, records: [] })
+        // Reading must not repair or replace it.
+        expect(readFileSync(file(), "utf8")).toBe("{ torn")
+    })
+    it("a valid file returns its records", () => {
+        mkdirSync(join(h.dir, "ideas"), { recursive: true })
+        writeFileSync(file(), JSON.stringify({ abc123: rec }))
+        expect(decisions()).toEqual({ readable: true, records: [rec] })
+    })
+})
+
+describe("reportOutcome", () => {
+    const st = (stage: StageResult["stage"], status: StageResult["status"]): StageResult => ({ stage, status, ms: 1 })
+    const base = (over: Partial<IdeasReport>): IdeasReport => ({
+        id: "2026-12-15",
+        startedAt: 1,
+        finishedAt: 2,
+        model: "sonnet",
+        finalists: [{ id: "a" } as IdeasReport["finalists"][number]],
+        dropped: [],
+        stages: [st("gather", "ok"), st("brief-usage", "ok"), st("leak", "ok"), st("review", "ok")],
+        incomplete: [],
+        tokens: 0,
+        ...over
+    })
+    it("complete", () => expect(reportOutcome(base({}))).toBe("complete"))
+    it("a skipped stage is a setting, not a failure", () =>
+        expect(reportOutcome(base({ stages: [st("leak", "ok"), st("propose-market", "skipped")] }))).toBe("complete"))
+    it("partial: finalists but incomplete, or a failed stage", () => {
+        expect(reportOutcome(base({ incomplete: ["The review failed"] }))).toBe("partial")
+        expect(reportOutcome(base({ stages: [st("leak", "ok"), st("direct", "timeout")] }))).toBe("partial")
+    })
+    it("stopped: the leak stage is not ok, even with nothing else wrong", () => {
+        expect(reportOutcome(base({ finalists: [], stages: [st("brief-usage", "ok"), st("leak", "failed")] }))).toBe("stopped")
+    })
+    it("failed: usage brief not ok, or no finalists and a failed stage", () => {
+        expect(reportOutcome(base({ finalists: [], stages: [st("gather", "ok"), st("brief-usage", "failed")] }))).toBe("failed")
+        expect(reportOutcome(base({ finalists: [], stages: [st("brief-usage", "ok"), st("leak", "ok"), st("review", "timeout")] }))).toBe("failed")
+        expect(reportOutcome(base({ finalists: [], stages: [st("gather", "failed")], incomplete: ["x"] }))).toBe("failed")
+    })
+    it("empty: no finalists and nothing failed (UI spec 6 F)", () => {
+        expect(reportOutcome(base({ finalists: [], incomplete: ["No proposer returned an idea backed by evidence"] }))).toBe("empty")
+    })
+    it("survives a hand-edited report with junk stage entries", () => {
+        expect(reportOutcome(base({ stages: [null as unknown as StageResult] }))).toBe("complete")
+    })
+    it("list() carries the outcome", async () => {
+        wire(script())
+        startRun("manual")
+        await waitIdle()
+        expect(listReports()[0].outcome).toBe("complete")
     })
 })
