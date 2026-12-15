@@ -255,8 +255,12 @@ A **designer** spec comes before any code (§8). The design must cover:
 - Include agent conversations (default on)
 - Include web research (default on)
 - "Delete usage log"
-- A line saying what's recorded and that nothing leaves the machine, except
-  the anonymised brief, which goes to Claude
+- A line saying what's recorded and what leaves the machine. The usage summary,
+  crash messages and (if included) your recent prompts go to Claude to write
+  the anonymised brief; only that brief goes to the other agents, and only its
+  usage section to the web-research agent. Nothing goes anywhere else.
+  (Corrected 2026-12-15 by the Task 9 design pass: the earlier line claimed
+  only the brief left the machine.)
 
 ## 6. Cost
 
