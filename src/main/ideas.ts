@@ -668,7 +668,7 @@ export function markRead(id: string): void {
 export function parseDecidePayload(p: unknown): Omit<DecisionRec, "at"> | null {
     if (!p || typeof p !== "object" || Array.isArray(p)) return null
     const r = p as Record<string, unknown>
-    if (!store.isIdeasId(r.ideaId) || !store.isIdeasId(r.reportId)) return null
+    if (!store.isIdeaId(r.ideaId) || !store.isReportId(r.reportId)) return null
     if (typeof r.title !== "string" || r.title.length > TITLE_MAX) return null
     if (!DECISIONS.includes(r.decision as Decision)) return null
     if (r.reason !== undefined && (typeof r.reason !== "string" || r.reason.length > REASON_MAX)) return null
@@ -695,7 +695,7 @@ export function decideIpc(p: unknown): boolean {
 
 /** `ideas:markRead`: false for a malformed id or an unknown report. */
 export function markReadIpc(id: unknown): boolean {
-    if (!store.isIdeasId(id)) return false
+    if (!store.isReportId(id)) return false
     const ok = store.markRead(id)
     if (ok) broadcast()
     return ok

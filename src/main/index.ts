@@ -1055,9 +1055,10 @@ function registerIpc(): void {
     ipcMain.handle("usageLog:clear", () => usageLog.clearUsage())
 
     // --- Ideas report (main/ideas.ts) ---
-    // Every payload is shape-checked in ideas.ts (ids: <=64 chars of
-    // [A-Za-z0-9-]; decision from a closed set; bounded reason/title) and a bad
-    // one answers false/null rather than throwing. These are input-shape checks,
+    // Every payload is shape-checked in ideas.ts (ids: exactly the shapes main
+    // issues - report `YYYY-MM-DD[-N]`, idea 10 hex; decision from a closed
+    // set; bounded reason/title) and a bad one answers false/null rather than
+    // throwing. These are input-shape checks,
     // not a security boundary: the renderer already has the app. `generate`
     // works whether or not the feature is enabled; `enabled` gates only the
     // automatic run.

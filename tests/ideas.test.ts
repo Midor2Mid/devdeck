@@ -232,6 +232,20 @@ describe("runIdeas", () => {
         expect(JSON.stringify(r).toLowerCase()).not.toContain("zanzibar")
     })
 
+    it("a usage brief naming an unregistered project folder in another spelling stops the run (security review)", async () => {
+        // folderTerms hands the check "acmecorp" for C--work-AcmeCorp; the brief
+        // writes it as two words with a zero-width space. Passed before the fix.
+        const s = script({ "brief-usage": () => ok({ observations: ["opens the Acme​ Corp portal daily"] }) })
+        const r = await runIdeas(
+            deps(s, { gather: async () => ({ usage: "u", crashes: "c", prompts: "", terms: ["acmecorp"] }) }),
+            new AbortController().signal
+        )
+        expect(s.calls.some((c) => c.stage.startsWith("propose-"))).toBe(false)
+        expect(r.stages.find((st) => st.stage === "leak")?.status).toBe("failed")
+        expect(r.incomplete[0]).toContain("usage")
+        expect(JSON.stringify(r).toLowerCase()).not.toContain("acme")
+    })
+
     it("a proposer timeout gives a partial report naming that lens", async () => {
         const s = script({ "propose-friction": () => ({ ok: false, reason: "timeout", detail: "no result after 360s" }) })
         const r = await runIdeas(deps(s), new AbortController().signal)
@@ -572,7 +586,7 @@ describe("scheduleAuto", () => {
 
 describe("ideas IPC payloads", () => {
     it("rejects malformed decide payloads", () => {
-        const good = { ideaId: "abc123", reportId: "2026-12-15", title: "T", decision: "dismissed", reason: "why" }
+        const good = { ideaId: "abc1234567", reportId: "2026-12-15", title: "T", decision: "dismissed", reason: "why" }
         expect(parseDecidePayload(good)).not.toBeNull()
         for (const bad of [
             null,
@@ -583,7 +597,13 @@ describe("ideas IPC payloads", () => {
             { ...good, decision: "deleted" },
             { ...good, reason: "r".repeat(501) },
             { ...good, title: "t".repeat(201) },
-            { ...good, title: 5 }
+            { ...good, title: 5 },
+            // Security review: only the shapes main issues. These passed the old
+            // [A-Za-z0-9-]{1,64} check; a report id becomes a file name.
+            { ...good, reportId: "CON" },
+            { ...good, reportId: "COM1" },
+            { ...good, ideaId: "ABC1234567" },
+            { ...good, ideaId: "abc123" }
         ]) {
             expect(parseDecidePayload(bad)).toBeNull()
             expect(decideIpc(bad)).toBe(false)
@@ -595,6 +615,12 @@ describe("ideas IPC payloads", () => {
         expect(getReport({})).toBeNull()
         expect(markReadIpc("..\\x")).toBe(false)
         expect(markReadIpc("2099-01-01")).toBe(false)
+        // Windows device names pass a plain [A-Za-z0-9-] check; on Windows 10
+        // "CON.json" / "COM1.json" still open a device. Refused by shape.
+        for (const dev of ["CON", "NUL", "AUX", "PRN", "COM1", "LPT1", "con"]) {
+            expect(getReport(dev)).toBeNull()
+            expect(markReadIpc(dev)).toBe(false)
+        }
     })
 
     it("decide stores the report's title, not the caller's, and only for ideas in that report", async () => {

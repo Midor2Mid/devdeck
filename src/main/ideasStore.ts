@@ -60,6 +60,21 @@ export function isIdeasId(v: unknown): v is string {
     return typeof v === "string" && v.length > 0 && v.length <= ID_MAX && ID_RE.test(v)
 }
 
+/**
+ * Exactly the report ids `nextReportId` issues (`YYYY-MM-DD`, optionally `-N`).
+ * A report id becomes a file name, so the broad id pattern is not enough:
+ * "CON", "NUL", "COM1" pass it, and on Windows 10 `CON.json` / `COM1.json`
+ * still name devices, which a synchronous read on main would open.
+ */
+export function isReportId(v: unknown): v is string {
+    return typeof v === "string" && /^\d{4}-\d{2}-\d{2}(?:-\d{1,6})?$/.test(v)
+}
+
+/** Exactly the idea ids `ideaId` issues: 10 lowercase hex characters. */
+export function isIdeaId(v: unknown): v is string {
+    return typeof v === "string" && /^[0-9a-f]{10}$/.test(v)
+}
+
 // ---------------------------------------------------------------------------
 // Reports
 
@@ -120,7 +135,7 @@ export function listReports(): IdeasListEntry[] {
 
 /** One report, or null. The id is shape-checked, so it cannot name a path outside reports/. */
 export function getReport(id: unknown): IdeasReport | null {
-    if (!isIdeasId(id)) return null
+    if (!isReportId(id)) return null
     const r = readJson<unknown>(join(reportsDir(), `${id}.json`))
     return r.ok && isReport(r.data) ? r.data : null
 }
@@ -233,7 +248,7 @@ export function readIds(): string[] {
 
 /** Mark a report read. False when the report does not exist or state could not be saved. */
 export function markRead(id: unknown): boolean {
-    if (!isIdeasId(id) || !getReport(id)) return false
+    if (!isReportId(id) || !getReport(id)) return false
     return updateState((s) => {
         if (!s.readIds.includes(id)) s.readIds.push(id)
     })
