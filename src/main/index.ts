@@ -51,6 +51,7 @@ import { loadWindowState, saveWindowState } from "./windowState"
 import * as updater from "./updater"
 import * as diagnostics from "./diagnostics"
 import * as usageLog from "./usageLog"
+import * as ideas from "./ideas"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
@@ -1053,6 +1054,21 @@ function registerIpc(): void {
     })
     ipcMain.handle("usageLog:clear", () => usageLog.clearUsage())
 
+    // --- Ideas report (main/ideas.ts) ---
+    // Every payload is shape-checked in ideas.ts (ids: <=64 chars of
+    // [A-Za-z0-9-]; decision from a closed set; bounded reason/title) and a bad
+    // one answers false/null rather than throwing. These are input-shape checks,
+    // not a security boundary: the renderer already has the app. `generate`
+    // works whether or not the feature is enabled; `enabled` gates only the
+    // automatic run.
+    ipcMain.handle("ideas:status", () => ideas.getStatus())
+    ipcMain.handle("ideas:list", () => ideas.listReports())
+    ipcMain.handle("ideas:get", (_e, id: unknown) => ideas.getReport(id))
+    ipcMain.handle("ideas:generate", () => ideas.startRun("manual"))
+    ipcMain.handle("ideas:cancel", () => ideas.cancelRun())
+    ipcMain.handle("ideas:decide", (_e, p: unknown) => ideas.decideIpc(p))
+    ipcMain.handle("ideas:markRead", (_e, id: unknown) => ideas.markReadIpc(id))
+
     // --- Agent-CLI presence probe (a login-shell PATH walk; see main/shellPath.ts) ---
     // The preset list lives in the renderer, so it comes in over the wire and
     // nothing about its shape is trusted; `probe` sanitises it. Only `runMode:
@@ -1439,6 +1455,9 @@ app.whenReady().then(() => {
     // Best-effort check shortly after launch; failures (e.g. private repo) are
     // reported to the renderer but never block startup.
     setTimeout(() => void updater.check(), 4000)
+    // Arms the daily Ideas run (3 minutes after launch, only when enabled and
+    // the last run finished more than 20 hours ago).
+    ideas.scheduleAuto()
     app.on("activate", () => {
         if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })
@@ -1459,6 +1478,9 @@ function teardown(): void {
     // throttle. A loop still spinning when the user quits is exactly the case
     // where the last state is the one worth having next session.
     crashSink.flushSink()
+    // In teardown rather than only before-quit, so every way out kills an Ideas
+    // run's claude processes (runAgent's abort path takes the tree).
+    ideas.cancelRun()
     ptyMgr.killAll()
     tunnel.stop()
     server.stop()

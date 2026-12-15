@@ -29,14 +29,22 @@ import { join } from "node:path"
  *   state of a bridge method kept for a surface that is built but not yet wired.
  *
  * If a group is ever added for a non-renderer consumer, allowlist it here with
- * the reason. An empty allowlist is the honest current state.
+ * the reason. The one current entry is a bridge whose screen has not landed
+ * yet; the "allowlists nothing that is actually reached" case removes it.
  */
 const SRC = join(__dirname, "..", "src")
 const PRELOAD = join(SRC, "preload", "index.ts")
 const RENDERER = join(SRC, "renderer")
 
 /** Groups that exist for something other than the renderer. Add with a reason. */
-const ALLOWED_UNREACHED: string[] = []
+const ALLOWED_UNREACHED: string[] = [
+    // Ideas report: the main side and bridge land first (plan Task 7); the
+    // Ideas screen that calls them is Task 8 of the same branch. Task 8 must
+    // delete this entry - if it is still here after the screen exists, the
+    // allowlist is hiding nothing, and if the screen never lands, the bridge
+    // and the ideas:* handlers should go.
+    "ideas"
+]
 
 /**
  * Top-level groups of the object passed to `contextBridge.exposeInMainWorld`.
