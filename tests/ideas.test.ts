@@ -927,10 +927,10 @@ describe("reportOutcome", () => {
         expect(reportOutcome(base({ incomplete: ["The review failed"] }))).toBe("partial")
         expect(reportOutcome(base({ stages: [st("leak", "ok"), st("direct", "timeout")] }))).toBe("partial")
     })
-    it("stopped: the leak stage is not ok, even with nothing else wrong", () => {
-        expect(reportOutcome(base({ finalists: [], stages: [st("brief-usage", "ok"), st("leak", "failed")] }))).toBe("stopped")
+    it("a legacy report whose leak stage failed (the old stop-on-match check) is failed", () => {
+        expect(reportOutcome(base({ finalists: [], stages: [st("brief-usage", "ok"), st("leak", "failed")] }))).toBe("failed")
     })
-    it("a skipped leak stage is not stopped", () => {
+    it("a skipped leak stage is not a failure", () => {
         expect(reportOutcome(base({ stages: [st("leak", "skipped")] }))).toBe("complete")
     })
     it("finalists + failed usage brief + incomplete line is partial (spec 6 G)", () => {

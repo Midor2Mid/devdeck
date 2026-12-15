@@ -87,7 +87,8 @@ export interface Dropped {
     reason: string
 }
 
-export type StageStatus = "ok" | "failed" | "timeout" | "skipped" | "cancelled"
+/** A cancelled run throws and writes no report, so no stage is ever stored as cancelled. */
+export type StageStatus = "ok" | "failed" | "timeout" | "skipped"
 export interface StageResult {
     stage: StageName
     status: StageStatus
@@ -117,30 +118,25 @@ export interface IdeasReport {
 
 /**
  * What a report amounts to, for the picker's option suffix and the screen's
- * body (they must not disagree). `empty` is a fifth value beyond the task
- * brief's four: the UI spec (ideas-screen-ui.md §6 F / §9) needs "ran, found
- * nothing" distinct from "failed" and "stopped".
+ * body (they must not disagree). `empty` is the UI spec's "ran, found
+ * nothing" (ideas-screen-ui.md §6 F / §9), distinct from "failed".
  */
-export type ReportOutcome = "complete" | "partial" | "stopped" | "failed" | "empty"
+export type ReportOutcome = "complete" | "partial" | "failed" | "empty"
 
 /**
  * Classify a report. First match wins:
- * - stopped: the leak stage has status "failed" (nothing was made, on purpose).
- *   Legacy: runs since 2026-12-15 redact and continue, so the leak stage is
- *   always "ok"; this branch stays for the reports already on disk.
  * - failed: no finalists and a stage failed or timed out (a usage-brief failure
  *   ends the run with no finalists, so it lands here by the general rule)
  * - empty: no finalists and nothing failed (every candidate was dropped)
  * - partial: finalists, but the run recorded incomplete notes or a failed stage
  * - complete: otherwise
- * A "skipped" stage is a setting, not a failure, so it never counts. Stage
+ * A "skipped" stage is a setting, not a failure, so it never counts. A report
+ * from before 2026-12-15 whose leak stage failed (the old stop-on-match check)
+ * has no finalists and a failed stage, so it reads as "failed". Stage
  * entries are read defensively: the store only checks that `stages` is an array,
  * and one hand-edited report must not break the whole list.
  */
 export function reportOutcome(r: IdeasReport): ReportOutcome {
-    const status = (s: StageName): StageStatus | undefined => r.stages.find((x) => x?.stage === s)?.status
-    const leak = status("leak")
-    if (leak === "failed") return "stopped"
     const stageFailed = r.stages.some((x) => x?.status === "failed" || x?.status === "timeout")
     if (r.finalists.length === 0) return stageFailed ? "failed" : "empty"
     return r.incomplete.length > 0 || stageFailed ? "partial" : "complete"

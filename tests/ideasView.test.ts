@@ -6,7 +6,6 @@ import {
     ideasViewState,
     attemptSentence,
     pickerLabel,
-    leakCopy,
     evidenceView,
     stageRows,
     runDetailRows,
@@ -208,9 +207,9 @@ describe("ideasViewState", () => {
         expect(ideasViewState(status({ claude: "unsupported" }), report(), { kind: "no-report" })).toBe("B")
         expect(attemptSentence({ kind: "refused", reason: "claude-unsupported" })).toBeNull()
     })
-    it("C: the leak check stopped the run", () => {
+    it("a pre-2026-12-15 report whose leak check stopped the run reads as failed (E)", () => {
         const r = report({ finalists: [], stages: [ok("gather"), { stage: "leak", status: "failed", ms: 1, note: "2 private name(s) in the usage section" }] })
-        expect(ideasViewState(status(), r, null)).toBe("C")
+        expect(ideasViewState(status(), r, null)).toBe("E")
     })
     it("D: signed out, E: failed, F: empty", () => {
         const signedOut = report({ finalists: [], stages: [{ stage: "brief-usage", status: "failed", ms: 1, note: "claude is not signed in" }] })
@@ -241,29 +240,14 @@ describe("attemptSentence", () => {
 })
 
 describe("pickerLabel", () => {
-    const e = (outcome: "complete" | "partial" | "stopped" | "failed" | "empty", finalists = 3) => ({ id: "x", finishedAt: T0, finalists, outcome })
-    it("uses the shared outcome, so a stopped run never reads as empty", () => {
+    const e = (outcome: "complete" | "partial" | "failed" | "empty", finalists = 3) => ({ id: "x", finishedAt: T0, finalists, outcome })
+    it("uses the shared outcome, so a failed run never reads as empty", () => {
         const w = fmtWhen(T0, 0)
         expect(pickerLabel(e("complete"), true, 0)).toBe(`Latest · ${w} · 3 ideas`)
         expect(pickerLabel(e("complete", 1), false, 0)).toBe(`${w} · 1 idea`)
         expect(pickerLabel(e("partial", 2), false, 0)).toBe(`${w} · 2 ideas, incomplete`)
-        expect(pickerLabel(e("stopped", 0), false, 0)).toBe(`${w} · stopped for privacy`)
         expect(pickerLabel(e("failed", 0), false, 0)).toBe(`${w} · failed`)
         expect(pickerLabel(e("empty", 0), false, 0)).toBe(`${w} · no ideas`)
-    })
-})
-
-describe("leakCopy", () => {
-    it("parses section and count from the leak note", () => {
-        expect(leakCopy("1 private name(s) in the usage section")).toEqual({ section: "usage", names: "a name" })
-        expect(leakCopy("3 private name(s) in the usage and conversations section")).toEqual({
-            section: "usage and conversations",
-            names: "3 names"
-        })
-    })
-    it("degrades honestly when the note can't be read", () => {
-        expect(leakCopy(undefined)).toEqual({ section: null, names: "names" })
-        expect(leakCopy("private name(s) in the conversations section")).toEqual({ section: "conversations", names: "names" })
     })
 })
 

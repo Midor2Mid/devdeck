@@ -181,8 +181,9 @@ the rate limit while the user works.
      fail the run on any match, and every real run stopped, because Claude
      project folder names include ordinary words such as "task", "queue",
      "tools", "repo". Redaction gives the same protection, since the matched
-     text never reaches a later agent. Reports written before the change can
-     still show the legacy "stopped" outcome.)
+     text never reaches a later agent. The legacy "stopped" outcome was
+     removed in the final review: a report from before the change reads as
+     failed.)
      The check matches against:
      - every project name, folder name and path in `projects.json`
      - the decoded name of **every folder under `~/.claude/projects`**, so
@@ -226,7 +227,11 @@ the rate limit while the user works.
      with the app**. The installed app has no repo to read them from.
 5. **Store.** Write `userData/ideas/reports/YYYY-MM-DD.json`. It contains the
    shortlist, the dropped ideas, each stage's status, duration and token
-   count, and an `incomplete[]` list of sentences, as in `diagnostics.ts`.
+   count, an `incomplete[]` list of sentences, as in `diagnostics.ts`, and
+   the brief's observations **as they left the leak check** (`brief`:
+   redacted, residual hits dropped, ids kept), so cited evidence can be read
+   on the card and in an accepted card's notes. Only post-redaction text is
+   stored. (Added in the final review, I6.)
    - User decisions go in `userData/ideas/decisions.json`, keyed by idea id.
 
 **Partial runs.** If any stage fails or times out, the report is still

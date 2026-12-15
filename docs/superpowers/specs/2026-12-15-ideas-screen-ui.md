@@ -4,7 +4,8 @@ Status: design, for Task 10 · 2026-12-15 · parent: `2026-12-15-ideas-report-de
 
 Surface: the **desktop renderer** only. The phone client (`CLIENT_HTML`) gets
 nothing. Every colour, size and space below is an existing token. **No new
-token.** One new icon (`shield`, §9) and one new IPC read (`ideas.decisions()`, §10).
+token.** No new icon (the `shield` once planned for state C went with it) and
+one new IPC read (`ideas.decisions()`, §10).
 
 ## 1. What the screen must never do
 
@@ -57,7 +58,7 @@ classification tier**, not a count, not a dot, not accent.
 ┌ Ideas ───────────────────────── [Latest · Dec 16, 09:14 · 3 ideas ▾] [×] ┐
 ├──────────────────────────────────────────────────────────────────────────┤
 │ Last run Dec 16, 09:14 · 6 agents · 4m · 182k tokens · Sonnet [Generate now]│  ← status line
-│ ▌(notice bar, when the report is partial / failed / stopped)             │
+│ ▌(notice bar, when the report is partial / failed)                       │
 │ SHORTLIST                                                                │
 │ ┌ card 1 ┐ ┌ card 2 ┐ …                                                  │
 │ SAVED FOR LATER (2)                                                      │
@@ -168,16 +169,15 @@ Resolver, first match wins (pure function `ideasViewState(status, report, lastAt
 | --- | --- | --- |
 | A | never run | no reports, not running, claude not `missing`/`unsupported` |
 | B | no claude | `claude` is `missing` or `unsupported` and (no reports, or the last click ended without one) |
-| C | stopped for privacy (legacy) | report has stage `leak` with status `failed` — only reports written before 2026-12-15 |
 | D | signed out | `finalists.length === 0` and any stage note is `claude is not signed in` |
 | E | failed | `finalists.length === 0` and some stage is `failed` or `timeout` |
 | F | nothing made the shortlist | `finalists.length === 0`, no stage failed/timed out |
 | G | partial | finalists > 0 and (`incomplete.length > 0` or a stage failed/timed out) |
 | H | complete | otherwise |
 
-States B–E replace the SHORTLIST section with a **notice bar** (`.notice-bar`,
+States B, D and E replace the SHORTLIST section with a **notice bar** (`.notice-bar`,
 DESIGN.md: `--bg-2`, 2px `--border-strong` left stripe, `Icon` in `--muted`,
-sentence; **no action** in B–E — the status line's `Generate now` is the frame's
+sentence; **no action** in B, D and E — the status line's `Generate now` is the frame's
 one way to run again, and a second copy in the bar would be two controls for one act.
 Only G's bar has an action (§6 G), as `.notice-bar-action`.
 Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body in
@@ -211,29 +211,15 @@ Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body i
   install in a terminal), then restart DevDeck.` A shim main CAN resolve is
   simply `found`.
 
-**C · stopped for privacy** — **legacy.** Since 2026-12-15 (user decision after
-a live run in which every run stopped on ordinary-word folder names) the leak
-check redacts and continues: matched names become `[name]`, an observation
-whose match cannot be cut out is dropped, and the leak stage is always `ok`.
-New runs never reach C; it stays so reports already on disk still render.
-The redaction is shown in *Run details* (§9): the leak row is labelled
-`Removing private names from the briefs` and carries the note
-`redacted {N} name(s), dropped {M} observation(s)` when anything was removed.
-Icon `shield`. Reads as the check working, not as breakage:
-- Headline: `Stopped before the brief was shared`
-- Body: `The {section} section of the brief mentioned {names} DevDeck treats
-  as private — a project, a folder under ~/.claude/projects, or your own name —
-  so the run stopped there. The brief never reached the agents that propose
-  ideas, and nothing went to web search.` `{section}`/`{names}` come from the leak
-  stage's note (`usage`, `conversations`, `usage and conversations`).
-  `{names}`: count 1 → `a name`; n > 1 → `{n} names`; note unparsable or no
-  count → `names`. Section unparsable → `The brief mentioned …` (drop
-  `{section} section of the`) and skip the conversations tip below.
-- Second line (`--muted`): `Briefs aren't kept, so DevDeck can't show which name
-  matched. A new run writes a new brief.` If `{section}` includes
-  `conversations`, append: `If this keeps happening, turning off Include my
-  agent conversations keeps your prompts out of the brief.`
-- `~/.claude/projects` in `<code>` (mono). No action (run again from the status line).
+**C · (removed).** There was a legacy "stopped for privacy" state for reports
+whose leak check stopped the run. Since 2026-12-15 the leak check redacts and
+continues (matched names become `[name]`, an observation whose match cannot be
+cut out is dropped, the leak stage is always `ok`), and the final review removed
+the legacy state along with the `shield` icon: the feature never shipped, so
+only a dev machine could hold such a report, and it now reads as E (failed),
+showing its incomplete lines. The redaction is shown in *Run details* (§9): the
+leak row is labelled `Removing private names from the briefs` and carries the
+note `redacted {N} name(s), dropped {M} observation(s)` when anything was removed.
 
 **D · signed out** — icon `user`:
 - Headline: `Claude Code isn't signed in`
@@ -427,18 +413,17 @@ unpredictably (see the note near `styles.css` §5570), which is how one select
 ends up wrong in one skin. Only layout (`max-width: 260px`) may be set.
 Options from `ideas.list()`, newest first, `Latest · ` prefixed on the first.
 Each option is `{when} · {outcome}`, the outcome word chosen by the same rule
-as §6's resolver, so a stopped run never reads as "ran, found nothing":
+as §6's resolver, so a failed run never reads as "ran, found nothing":
 
 | Report | Option suffix |
 | --- | --- |
-| C stopped for privacy | `stopped for privacy` |
 | D/E failed (incl. signed out) | `failed` |
 | G partial | `{n} ideas, incomplete` |
 | F nothing made it | `no ideas` |
 | H complete | `{n} ideas` (`1 idea`) |
 
 This needs the outcome per report: `ideas.list()` gains `outcome:
-"complete" | "partial" | "stopped" | "failed" | "empty"`, computed in main by a
+"complete" | "partial" | "failed" | "empty"`, computed in main by a
 resolver in `shared/ideas.ts` that §6's renderer resolver also calls, so the
 picker and the body can't disagree (backend change, with §11). `aria-label` `Report`. Hidden when there are no
 reports. Selecting one loads it; while loading, the body keeps the old report
@@ -460,16 +445,13 @@ classification label `FORBIDDEN` + the rest. No actions on dropped ideas.
 **Run details** — same disclosure, collapsed. A 4-column grid, `--fs-sm`,
 tabular: stage label (§5 wording; propose rows split per lens:
 `Proposing: friction` …) · status word · duration · tokens or `—`. Status words:
-`done` (`--muted`), `skipped` (`--muted`), `cancelled` (`--muted`), `failed` /
+`done` (`--muted`), `skipped` (`--muted`), `failed` /
 `timed out` (`--text`, 600 — weight is the form; no danger hue, nothing was
 destroyed). Note, when present, on its own line under the row, `--muted`
 (e.g. `web research is turned off in Settings`,
 `git name/email unavailable; leak check used project and folder names only`,
 `redacted 2 name(s), dropped 1 observation(s)` on the leak row).
 
-**New icon `shield`** in `Icon.tsx` (24 grid, 1.75 stroke, `currentColor`,
-like the rest): the privacy stop needs a glyph that means *protected*; `pause`
-would say *paused* and `help` would say *unknown*. Not a token.
 
 ## 10. Settings → Ideas
 

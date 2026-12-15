@@ -1,6 +1,6 @@
 import { useSettings } from "../settings"
 import { Icon, type IconName } from "./Icon"
-import { clickFoundNoClaude, leakCopy, type Attempt, type ViewState } from "../ideas"
+import { clickFoundNoClaude, type Attempt, type ViewState } from "../ideas"
 import type { IdeasReport, IdeasStatus } from "../../../shared/ideas"
 
 /**
@@ -41,7 +41,7 @@ const NPM_TAIL =
     "DevDeck starts claude without a shell, and couldn't work out how to start this npm install that way. Install the native Claude Code build (run claude install in a terminal), then restart DevDeck."
 
 /**
- * Spec §6's state block for the shown report: A's first-run panel, B–E's
+ * Spec §6's state block for the shown report: A's first-run panel, B/D/E's
  * notice bars, F's "nothing made it" and G's incomplete bar. H draws nothing.
  */
 export function IdeasStateBlock({
@@ -124,27 +124,6 @@ export function IdeasStateBlock({
                     <p>{PATH_TAIL}</p>
                 </NoticeBar>
             )
-        case "C": {
-            // Legacy: only a report written before the leak check switched to
-            // redact-and-continue (2026-12-15) reaches this state.
-            const leak = report?.stages.find((s) => s?.stage === "leak")
-            const { section, names } = leakCopy(leak?.note)
-            return (
-                <NoticeBar icon="shield" head="Stopped before the brief was shared">
-                    <p>
-                        {section ? `The ${section} section of the brief mentioned ` : "The brief mentioned "}
-                        {names} DevDeck treats as private — a project, a folder under <code>~/.claude/projects</code>, or
-                        your own name — so the run stopped there. The brief never reached the agents that propose ideas,
-                        and nothing went to web search.
-                    </p>
-                    <p className="idea-muted">
-                        Briefs aren't kept, so DevDeck can't show which name matched. A new run writes a new brief.
-                        {section?.includes("conversations") &&
-                            " If this keeps happening, turning off Include my agent conversations keeps your prompts out of the brief."}
-                    </p>
-                </NoticeBar>
-            )
-        }
         case "D":
             return (
                 <NoticeBar icon="user" head="Claude Code isn't signed in">

@@ -224,8 +224,11 @@ export function attemptSentence(a: Attempt | null, claude?: IdeasStatus["claude"
     }
 }
 
-/** Spec §6's states; `none` = running with nothing to show yet. */
-export type ViewState = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "none"
+/**
+ * Spec §6's states; `none` = running with nothing to show yet. There is no C:
+ * it was the legacy "stopped for privacy" state, removed in the final review.
+ */
+export type ViewState = "A" | "B" | "D" | "E" | "F" | "G" | "H" | "none"
 
 const SIGNED_OUT = "claude is not signed in"
 
@@ -242,7 +245,7 @@ export function clickFoundNoClaude(a: Attempt | null, claude: IdeasStatus["claud
 }
 
 /**
- * Resolve the shown report's state, first match wins (spec §6). C/E/F/G/H come
+ * Resolve the shown report's state, first match wins (spec §6). E/F/G/H come
  * from the shared `reportOutcome`, so the body can never disagree with the
  * picker; D only refines "failed".
  */
@@ -253,8 +256,6 @@ export function ideasViewState(s: IdeasStatus, shown: IdeasReport | undefined, a
     }
     if (clickFoundNoClaude(a, s.claude)) return "B"
     switch (reportOutcome(shown)) {
-        case "stopped":
-            return "C"
         case "failed":
             return shown.stages.some((x) => x?.note === SIGNED_OUT) ? "D" : "E"
         case "empty":
@@ -271,33 +272,14 @@ export function pickerLabel(e: IdeasListEntry, isLatest: boolean, now: number): 
     const n = e.finalists
     const ideas = `${n} idea${n === 1 ? "" : "s"}`
     const suffix =
-        e.outcome === "stopped"
-            ? "stopped for privacy"
-            : e.outcome === "failed"
-              ? "failed"
-              : e.outcome === "empty"
-                ? "no ideas"
-                : e.outcome === "partial"
-                  ? `${ideas}, incomplete`
-                  : ideas
+        e.outcome === "failed"
+            ? "failed"
+            : e.outcome === "empty"
+              ? "no ideas"
+              : e.outcome === "partial"
+                ? `${ideas}, incomplete`
+                : ideas
     return `${isLatest ? "Latest · " : ""}${fmtWhen(e.finishedAt, now)} · ${suffix}`
-}
-
-/**
- * State C's variables from the leak stage note (`"2 private name(s) in the
- * usage section"`). State C is legacy: only reports written before the leak
- * check switched to redact-and-continue (2026-12-15) have a failed leak stage. The leaked term itself is never stored, so neither is shown.
- * `section: null` means the note couldn't be read: the copy drops the section.
- */
-export function leakCopy(note: string | undefined): { section: string | null; names: string } {
-    if (!note) return { section: null, names: "names" }
-    const sec = /in the (usage and conversations|usage|conversations) section/.exec(note)
-    const cnt = /^(\d+) private/.exec(note)
-    const n = cnt ? Number(cnt[1]) : NaN
-    return {
-        section: sec ? sec[1] : null,
-        names: n === 1 ? "a name" : n > 1 ? `${n} names` : "names"
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -448,7 +430,6 @@ export function stageRows(current: StageName | undefined): { label: string; stat
 const STATUS_WORD: Record<StageStatus, string> = {
     ok: "done",
     skipped: "skipped",
-    cancelled: "cancelled",
     failed: "failed",
     timeout: "timed out"
 }

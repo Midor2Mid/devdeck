@@ -116,8 +116,6 @@ function failNote(o: AgentOutcome): string {
             return "claude is not signed in"
         case "envelope":
             return "claude's answer could not be read"
-        case "cancelled":
-            return "cancelled"
         default:
             return "claude exited with an error"
     }
@@ -305,8 +303,8 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     record("leak", "ok", t0, changed ? { note: `redacted ${redactedCount} name(s), dropped ${droppedCount} observation(s)` } : undefined)
     if (usageClean.length === 0 && usageObs.length > 0) {
         // Like an empty usage brief: there is nothing to propose from. The brief
-        // stage is marked failed (not the leak stage, which would read as the
-        // legacy "stopped for privacy"), with a fixed note and no term.
+        // stage is marked failed (the leak check itself worked), with a fixed
+        // note and no term.
         const bi = stages.findIndex((st) => st.stage === "brief-usage")
         if (bi >= 0) stages[bi] = { ...stages[bi], status: "failed", note: "nothing left after private names were removed" }
         incomplete.push("Every observation in the usage brief named something DevDeck treats as private, so no ideas were made.")
@@ -726,11 +724,6 @@ export function decide(rec: Omit<DecisionRec, "at">): void {
     if (rec.reason) out.reason = rec.reason
     store.saveDecision(out)
     broadcast()
-}
-
-/** Mark a report read. */
-export function markRead(id: string): void {
-    if (store.markRead(id)) broadcast()
 }
 
 /**
