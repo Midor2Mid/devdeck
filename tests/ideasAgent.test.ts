@@ -5,7 +5,61 @@ import { constants as osConstants } from "os"
 
 vi.mock("electron", () => ({ app: { getPath: () => "." } }))
 
-import { buildClaudeArgs, childEnv, killAllSync, readEnvelope, runAgent, type AgentCall } from "../src/main/ideasAgent"
+import {
+    buildClaudeArgs,
+    childEnv,
+    killAllSync,
+    parseNpmShim,
+    readEnvelope,
+    resolveShim,
+    runAgent,
+    type AgentCall
+} from "../src/main/ideasAgent"
+import { join } from "path"
+
+// npm's cmd-shim output, as written for a node bin (the claude-code package).
+const CMD_SHIM = [
+    "@ECHO off",
+    "GOTO start",
+    ":find_dp0",
+    "SET dp0=%~dp0",
+    "EXIT /b",
+    ":start",
+    "SETLOCAL",
+    "CALL :find_dp0",
+    "",
+    'IF EXIST "%dp0%\\node.exe" (',
+    '  SET "_prog=%dp0%\\node.exe"',
+    ") ELSE (",
+    '  SET "_prog=node"',
+    "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+    ")",
+    "",
+    'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+    ""
+].join("\r\n")
+// cmd-shim for a bin that is itself an executable: no node.
+const CMD_SHIM_EXE = [
+    "@ECHO off",
+    "GOTO start",
+    ":find_dp0",
+    "SET dp0=%~dp0",
+    "EXIT /b",
+    ":start",
+    "SETLOCAL",
+    "CALL :find_dp0",
+    '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*',
+    ""
+].join("\r\n")
+const PS1_SHIM = [
+    "#!/usr/bin/env pwsh",
+    "$basedir=Split-Path $MyInvocation.MyCommand.Definition -Parent",
+    'if (Test-Path "$basedir/node$exe") {',
+    '    & "$basedir/node$exe"  "$basedir/node_modules/@anthropic-ai/claude-code/cli.js" $args',
+    "} else {",
+    '    & "node$exe"  "$basedir/node_modules/@anthropic-ai/claude-code/cli.js" $args',
+    "}"
+].join("\n")
 
 const ENVELOPE =
     '{"result":"OK","is_error":false,"usage":{"input_tokens":2,"cache_creation_input_tokens":1720,"cache_read_input_tokens":0,"output_tokens":4}}'
@@ -96,6 +150,59 @@ describe("readEnvelope", () => {
 })
 
 /** A fake child. `taskkill` spawns are recorded and return an emitter. */
+describe("parseNpmShim", () => {
+    it("reads the JS entry of a node cmd shim", () => {
+        expect(parseNpmShim(CMD_SHIM, "cmd")).toBe("node_modules\\@anthropic-ai\\claude-code\\cli.js")
+    })
+    it("reads the target of an executable cmd shim", () => {
+        expect(parseNpmShim(CMD_SHIM_EXE, "cmd")).toBe("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe")
+    })
+    it("reads the JS entry of a ps1 shim, skipping node itself", () => {
+        expect(parseNpmShim(PS1_SHIM, "ps1")).toBe("node_modules/@anthropic-ai/claude-code/cli.js")
+    })
+    it("refuses text it does not recognise, and a target that climbs out", () => {
+        expect(parseNpmShim("@echo off\r\nnode C:\\x\\cli.js %*", "cmd")).toBeNull()
+        expect(parseNpmShim('"%dp0%\\..\\evil\\cli.js" %*', "cmd")).toBeNull()
+        expect(parseNpmShim('"%dp0%\\node_modules\\x\\run.bat" %*', "cmd")).toBeNull()
+    })
+})
+
+describe("resolveShim", () => {
+    const dir = "C:\\npm"
+    const entry = join(dir, "node_modules\\@anthropic-ai\\claude-code\\cli.js")
+    const deps = (files: Record<string, string>, node: string | null = "C:\\Program Files\\nodejs\\node.exe") => ({
+        readFile: async (p: string) => {
+            if (p in files) return files[p]
+            throw new Error("ENOENT")
+        },
+        exists: (p: string) => p in files,
+        findNode: async () => node
+    })
+
+    it("launches node with the shim's entry; node next to the shim wins", async () => {
+        const shim = join(dir, "claude.cmd")
+        expect(await resolveShim(shim, deps({ [shim]: CMD_SHIM, [entry]: "" }))).toEqual({
+            cmd: "C:\\Program Files\\nodejs\\node.exe",
+            args: [entry]
+        })
+        const local = join(dir, "node.exe")
+        expect(await resolveShim(shim, deps({ [shim]: CMD_SHIM, [entry]: "", [local]: "" }))).toEqual({ cmd: local, args: [entry] })
+    })
+
+    it("launches an executable target directly", async () => {
+        const shim = join(dir, "claude.cmd")
+        const exe = join(dir, "node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe")
+        expect(await resolveShim(shim, deps({ [shim]: CMD_SHIM_EXE, [exe]: "" }))).toEqual({ cmd: exe, args: [] })
+    })
+
+    it("is null when the entry is missing, node is not found, or the shim can't be read", async () => {
+        const shim = join(dir, "claude.cmd")
+        expect(await resolveShim(shim, deps({ [shim]: CMD_SHIM }))).toBeNull()
+        expect(await resolveShim(shim, deps({ [shim]: CMD_SHIM, [entry]: "" }, null))).toBeNull()
+        expect(await resolveShim(shim, deps({}))).toBeNull()
+    })
+})
+
 function fakeSpawn() {
     const calls: { cmd: string; args: string[]; opts: Record<string, unknown> }[] = []
     const stdinChunks: string[] = []
@@ -139,6 +246,26 @@ describe("runAgent", () => {
         expect(f.stdinChunks.join("")).toBe("ping-7731")
         expect((c.opts.env as NodeJS.ProcessEnv).ANTHROPIC_API_KEY).toBeUndefined()
         expect((c.opts.env as NodeJS.ProcessEnv).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe("1")
+    })
+
+    it("a resolved shim spawns node + entry with claude's args unchanged, no shell, scrubbed env", async () => {
+        const f = fakeSpawn()
+        const prev = process.env.ANTHROPIC_API_KEY
+        process.env.ANTHROPIC_API_KEY = "sk-test"
+        try {
+            const p = runAgent({ cmd: "C:\\node\\node.exe", args: ["C:\\npm\\cli.js"] }, baseCall({ timeoutMs: 5000 }), f.fn)
+            f.child.stdout.write(ENVELOPE)
+            f.child.emit("close", 0)
+            await p
+        } finally {
+            if (prev === undefined) delete process.env.ANTHROPIC_API_KEY
+            else process.env.ANTHROPIC_API_KEY = prev
+        }
+        const c = f.calls[0]
+        expect(c.cmd).toBe("C:\\node\\node.exe")
+        expect(c.args).toEqual(["C:\\npm\\cli.js", ...buildClaudeArgs(baseCall())])
+        expect(c.opts.shell).toBe(false)
+        expect((c.opts.env as NodeJS.ProcessEnv).ANTHROPIC_API_KEY).toBeUndefined()
     })
 
     it("lowers the child's priority only when lowPriority is set", async () => {

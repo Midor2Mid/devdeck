@@ -147,7 +147,9 @@ export function reportOutcome(r: IdeasReport): ReportOutcome {
 }
 
 /** The answer to `ideas.generate()`: started, or why not. */
-export type GenerateResult = { ok: true } | { ok: false; reason: "claude-missing" | "running" | "locked" }
+export type GenerateResult =
+    | { ok: true }
+    | { ok: false; reason: "claude-missing" | "claude-unsupported" | "running" | "locked" }
 
 /** One entry of `ideas.list()`. */
 export interface IdeasListEntry {
@@ -171,7 +173,8 @@ export interface IdeasStatus {
     running: boolean
     stage?: StageName
     lastFinishedAt?: number
-    claude: "found" | "missing" | "unknown"
+    /** `unsupported`: claude is on PATH (an npm install) but could not be started without a shell. */
+    claude: "found" | "missing" | "unsupported" | "unknown"
     unreadReportId?: string
     latestReportId?: string
 }

@@ -729,7 +729,8 @@ const api = {
     /**
      * The Ideas report. Main validates every payload and answers false/null for
      * a malformed one. `generate` says why it did not start: running, locked
-     * (another DevDeck holds the run lock) or claude-missing. `onChanged` fires on
+     * (another DevDeck holds the run lock), claude-missing or claude-unsupported
+     * (an npm claude DevDeck could not start without a shell). `onChanged` fires on
      * every stage change and at the end of a run, with the new status.
      */
     ideas: {

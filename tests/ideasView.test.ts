@@ -202,6 +202,12 @@ describe("ideasViewState", () => {
         expect(ideasViewState(status({ claude: "missing" }), report(), { kind: "refused", reason: "claude-missing" })).toBe("B")
         expect(ideasViewState(status({ claude: "missing" }), report(), null)).toBe("H")
     })
+    it("B also covers an npm claude that could not be started, before and after a click", () => {
+        expect(ideasViewState(status({ claude: "unsupported" }), undefined, null)).toBe("B")
+        expect(ideasViewState(status({ claude: "unsupported" }), report(), { kind: "refused", reason: "claude-unsupported" })).toBe("B")
+        expect(ideasViewState(status({ claude: "unsupported" }), report(), { kind: "no-report" })).toBe("B")
+        expect(attemptSentence({ kind: "refused", reason: "claude-unsupported" })).toBeNull()
+    })
     it("C: the leak check stopped the run", () => {
         const r = report({ finalists: [], stages: [ok("gather"), { stage: "leak", status: "failed", ms: 1, note: "2 private name(s) in the usage section" }] })
         expect(ideasViewState(status(), r, null)).toBe("C")

@@ -172,7 +172,7 @@ export function findDevdeckProject<P extends { name: string }>(projects: P[]): P
 /** What the renderer remembers about the user's last Generate click. */
 export type Attempt =
     | { kind: "started" }
-    | { kind: "refused"; reason: "claude-missing" | "running" | "locked" | "other" }
+    | { kind: "refused"; reason: "claude-missing" | "claude-unsupported" | "running" | "locked" | "other" }
     | { kind: "cancelled" }
     | { kind: "no-report" }
 
@@ -214,10 +214,10 @@ export function attemptSentence(a: Attempt | null, claude?: IdeasStatus["claude"
         case "cancelled":
             return "Cancelled. No report was made."
         case "no-report":
-            if (claude === "missing") return null
+            if (noClaude(claude)) return null
             return "The run stopped without writing a report. DevDeck logged the error name only, so there is nothing more to show."
         case "refused":
-            if (a.reason === "claude-missing") return null
+            if (a.reason === "claude-missing" || a.reason === "claude-unsupported") return null
             if (a.reason === "running") return "A run is already going."
             if (a.reason === "locked") return "Couldn't start: another DevDeck window is already generating ideas."
             return "Couldn't start a run."
@@ -229,11 +229,16 @@ export type ViewState = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "none"
 
 const SIGNED_OUT = "claude is not signed in"
 
-/** True when the last click ended because claude wasn't found. */
+/** True when claude can't be used: not on PATH, or an npm install DevDeck couldn't start without a shell. */
+export function noClaude(claude: IdeasStatus["claude"] | undefined): boolean {
+    return claude === "missing" || claude === "unsupported"
+}
+
+/** True when the last click ended because claude wasn't found or couldn't be started. */
 export function clickFoundNoClaude(a: Attempt | null, claude: IdeasStatus["claude"]): boolean {
     if (!a) return false
-    if (a.kind === "refused" && a.reason === "claude-missing") return true
-    return a.kind === "no-report" && claude === "missing"
+    if (a.kind === "refused" && (a.reason === "claude-missing" || a.reason === "claude-unsupported")) return true
+    return a.kind === "no-report" && noClaude(claude)
 }
 
 /**
@@ -243,7 +248,7 @@ export function clickFoundNoClaude(a: Attempt | null, claude: IdeasStatus["claud
  */
 export function ideasViewState(s: IdeasStatus, shown: IdeasReport | undefined, a: Attempt | null): ViewState {
     if (!shown) {
-        if (s.claude === "missing" || clickFoundNoClaude(a, s.claude)) return "B"
+        if (noClaude(s.claude) || clickFoundNoClaude(a, s.claude)) return "B"
         return s.running ? "none" : "A"
     }
     if (clickFoundNoClaude(a, s.claude)) return "B"

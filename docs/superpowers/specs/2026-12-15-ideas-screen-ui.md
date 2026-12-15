@@ -111,6 +111,7 @@ Disabled reasons use `aria-disabled` + tip, per DESIGN.md *Disabled controls*:
 | `"found"` | enabled |
 | `"unknown"` | **enabled** — main resolves claude when the run starts, and answers `claude-missing` if it isn't there |
 | `"missing"` | `aria-disabled`, tip `Needs Claude Code — claude was not found on your PATH`; a click does nothing but keep the tip (§6 B carries the explanation) |
+| `"unsupported"` | `aria-disabled`, tip `Needs the native Claude Code build — DevDeck couldn't start your npm install of claude` (§6 B) |
 
 While `running`, `Generate now` is replaced by `Cancel run`, so it is never shown disabled for that reason.
 
@@ -165,8 +166,8 @@ Resolver, first match wins (pure function `ideasViewState(status, report, lastAt
 
 | # | State | Condition |
 | --- | --- | --- |
-| A | never run | no reports, not running, `claude !== "missing"` |
-| B | no claude | `claude === "missing"` and (no reports, or the last click ended without one) |
+| A | never run | no reports, not running, claude not `missing`/`unsupported` |
+| B | no claude | `claude` is `missing` or `unsupported` and (no reports, or the last click ended without one) |
 | C | stopped for privacy (legacy) | report has stage `leak` with status `failed` — only reports written before 2026-12-15 |
 | D | signed out | `finalists.length === 0` and any stage note is `claude is not signed in` |
 | E | failed | `finalists.length === 0` and some stage is `failed` or `timeout` |
@@ -200,6 +201,15 @@ Never `--danger`, never a fade. Headline sentence in `--text` weight 600, body i
 - After a click: `DevDeck looked for claude when you pressed Generate now and
   didn't find it on your PATH, so no report was made.` + the same second sentence.
 - No action. Copy rule from *Command presence*: "not found on your PATH", never "not installed".
+- `claude === "unsupported"` (final review I4): claude IS on PATH as an npm
+  install (`.cmd`/`.ps1` shim) that main could not resolve to a shell-free
+  `node <entry>` launch. Never say "not on your PATH" here. Headline: `claude is
+  installed through npm, and DevDeck couldn't start it.` (after a click: `…
+  couldn't start it when you pressed Generate now, so no report was made.`) /
+  `DevDeck starts claude without a shell, and couldn't work out how to start
+  this npm install that way. Install the native Claude Code build (run claude
+  install in a terminal), then restart DevDeck.` A shim main CAN resolve is
+  simply `found`.
 
 **C · stopped for privacy** — **legacy.** Since 2026-12-15 (user decision after
 a live run in which every run stopped on ordinary-word folder names) the leak

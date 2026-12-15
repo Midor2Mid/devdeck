@@ -28,7 +28,7 @@ import { join } from "path"
 import { mkdirSync } from "fs"
 import { rm } from "fs/promises"
 import * as agent from "./ideasAgent"
-import type { AgentCall, AgentOutcome } from "./ideasAgent"
+import type { AgentCall, AgentOutcome, ClaudeLookup } from "./ideasAgent"
 import { extractPrompts, listFolderTerms, readIdeasSettings, summarizeCrashes, summarizeUsage } from "./ideasGather"
 import { buildTerms, findLeaks, redactLeaks } from "./ideasLeak"
 import { briefPrompt, directPrompt, proposePrompt, reviewPrompt, DEVDECK_FEATURES, DEVDECK_IDENTITY } from "./ideasPrompts"
@@ -513,25 +513,33 @@ async function realGather(
 
 let current: { ac: AbortController; stage?: StageName } | null = null
 /** resolveClaude(), cached for the app session. undefined = not resolved yet. */
-let claudeExe: string | null | undefined
-let claudeResolving: Promise<string | null> | null = null
+let claude: ClaudeLookup | undefined
+let claudeResolving: Promise<ClaudeLookup> | null = null
 let autoTimer: ReturnType<typeof setTimeout> | null = null
 
-function resolveClaudeCached(): Promise<string | null> {
-    if (claudeExe !== undefined) return Promise.resolve(claudeExe)
+/** Never rejects: a lookup that throws is a claude we cannot find. */
+function resolveClaudeCached(): Promise<ClaudeLookup> {
+    if (claude !== undefined) return Promise.resolve(claude)
     if (!claudeResolving) {
         // Through a .then so a synchronous throw is caught like a rejection.
         claudeResolving = Promise.resolve()
             .then(() => agent.resolveClaude())
-            .catch(() => null)
-            .then((exe) => {
-                claudeExe = exe
+            .catch((): ClaudeLookup => ({ state: "missing" }))
+            .then((found) => {
+                claude = found
                 claudeResolving = null
                 broadcast()
-                return exe
+                return found
             })
     }
     return claudeResolving
+}
+
+/** The refusal for a claude known to be unusable, or null. */
+function claudeRefusal(): GenerateResult | null {
+    if (claude?.state === "missing") return { ok: false, reason: "claude-missing" }
+    if (claude?.state === "unsupported") return { ok: false, reason: "claude-unsupported" }
+    return null
 }
 
 function broadcast(): void {
@@ -547,14 +555,14 @@ function broadcast(): void {
 
 /** Running state, current stage, claude presence and which report is new. */
 export function getStatus(): IdeasStatus {
-    if (claudeExe === undefined) void resolveClaudeCached()
+    if (claude === undefined) void resolveClaudeCached()
     const latest = store.listReports()[0]
     const read = store.readIds()
     return {
         running: current !== null,
         stage: current?.stage,
         lastFinishedAt: store.lastFinishedAt(),
-        claude: claudeExe === undefined ? "unknown" : claudeExe ? "found" : "missing",
+        claude: claude === undefined ? "unknown" : claude.state,
         latestReportId: latest?.id,
         unreadReportId: latest && !read.includes(latest.id) ? latest.id : undefined
     }
@@ -562,8 +570,9 @@ export function getStatus(): IdeasStatus {
 
 /**
  * Start a run in the background. Says why not when it can't: `running` (this
- * process has one), `claude-missing` (known missing; an unknown claude is let
- * through and resolved inside the run, which is the auto path), or `locked`
+ * process has one), `claude-missing` / `claude-unsupported` (known missing, or
+ * an npm install that could not be resolved; an unknown claude is let through
+ * and resolved inside the run, which is the auto path), or `locked`
  * (another process holds run.lock). `ideas:generate` works whether or not the
  * feature is enabled; `enabled` only gates the automatic run.
  */
@@ -572,7 +581,8 @@ export function startRun(trigger: "auto" | "manual"): GenerateResult {
     // for is not, since they are waiting on it.
     const lowPriority = trigger === "auto"
     if (current !== null) return { ok: false, reason: "running" }
-    if (claudeExe === null) return { ok: false, reason: "claude-missing" }
+    const refused = claudeRefusal()
+    if (refused) return refused
     if (!store.acquireLock()) return { ok: false, reason: "locked" }
     const ac = new AbortController()
     const run: { ac: AbortController; stage?: StageName } = { ac }
@@ -589,8 +599,9 @@ export function startRun(trigger: "auto" | "manual"): GenerateResult {
         try {
             // Debris from a run that died with the process. Safe: we hold the lock.
             await rm(store.workRoot(), { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {})
-            const exe = await resolveClaudeCached()
-            if (!exe || ac.signal.aborted) return
+            const found = await resolveClaudeCached()
+            if (found.state !== "found" || ac.signal.aborted) return
+            const exe = found.launch
             mkdirSync(work, { recursive: true })
             const settings = readIdeasSettings()
             const dec = store.loadDecisions()
@@ -638,20 +649,14 @@ export function startRun(trigger: "auto" | "manual"): GenerateResult {
 
 /**
  * `ideas:generate`: the user's click. If claude has not been looked up yet,
- * look it up first so the answer is `claude-missing` rather than a run that
- * silently does nothing. A second click while the lookup is in flight shares
+ * look it up first so the answer is `claude-missing` / `claude-unsupported`
+ * rather than a run that silently does nothing. A second click while the lookup is in flight shares
  * the lookup and the `current` check in startRun then answers `running`.
  */
 export async function generate(): Promise<GenerateResult> {
     if (current !== null) return { ok: false, reason: "running" }
-    if (claudeExe === undefined) {
-        try {
-            await resolveClaudeCached()
-        } catch {
-            // A lookup that throws is a claude we cannot find: answer, don't reject.
-            return { ok: false, reason: "claude-missing" }
-        }
-    }
+    // resolveClaudeCached never rejects: a throwing lookup reads as missing.
+    if (claude === undefined) await resolveClaudeCached()
     return startRun("manual")
 }
 
@@ -771,7 +776,7 @@ export function markReadIpc(id: unknown): boolean {
 
 /** Test-only: forget the cached claude lookup and any run state. */
 export function resetIdeasForTest(): void {
-    claudeExe = undefined
+    claude = undefined
     claudeResolving = null
     current = null
     if (autoTimer) clearTimeout(autoTimer)

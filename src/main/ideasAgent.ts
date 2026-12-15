@@ -1,4 +1,7 @@
 import { spawn, spawnSync } from "child_process"
+import { existsSync } from "fs"
+import { readFile } from "fs/promises"
+import { dirname, join } from "path"
 import { constants as osConstants, setPriority } from "os"
 import type { IdeaModel } from "../shared/ideas"
 import { probeCommand } from "./which"
@@ -19,6 +22,22 @@ import { shellEnv } from "./shellPath"
  *   so breaks the user's sign-in.
  * - The child env is scrubbed (see `childEnv`).
  */
+
+/**
+ * How to start claude without a shell: the program, and the arguments that go
+ * before claude's own. The native build is `{ cmd: "...claude.exe", args: [] }`;
+ * an npm install is `{ cmd: "...node.exe", args: ["...cli.js"] }`.
+ */
+export interface ClaudeLaunch {
+    cmd: string
+    args: string[]
+}
+
+/**
+ * What the claude lookup found. `unsupported`: a claude is on PATH (an npm
+ * shim) but DevDeck could not turn it into a shell-free launch.
+ */
+export type ClaudeLookup = { state: "found"; launch: ClaudeLaunch } | { state: "missing" } | { state: "unsupported" }
 
 /** What one agent stage asks of claude. */
 export interface AgentCall {
@@ -160,7 +179,7 @@ export function killAllSync(
  * `setPriorityFn` is injectable so a test can observe the low-priority call.
  */
 export function runAgent(
-    exe: string,
+    exe: string | ClaudeLaunch,
     call: AgentCall,
     spawnFn: typeof spawn = spawn,
     setPriorityFn: (pid: number, priority: number) => void = setPriority
@@ -187,7 +206,10 @@ export function runAgent(
 
         let child: ReturnType<typeof spawn>
         try {
-            child = spawnFn(exe, buildClaudeArgs(call), {
+            // A launch's own args (an npm install's JS entry) go first; claude's
+            // argv follows unchanged, still as an array and still with no shell.
+            const launch: ClaudeLaunch = typeof exe === "string" ? { cmd: exe, args: [] } : exe
+            child = spawnFn(launch.cmd, [...launch.args, ...buildClaudeArgs(call)], {
                 cwd: call.cwd,
                 // Second lock on auto-memory, in case the settings key is renamed.
                 env: { ...childEnv(process.env), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
@@ -283,14 +305,78 @@ export function runAgent(
 }
 
 /**
- * Find claude. It must be the native installer's `.exe`: an npm shim (`.cmd` /
- * `.ps1`) cannot be launched with `shell: false`, and launching it through a
- * shell would put our argv through cmd.exe quoting. Null when absent or a shim;
- * the caller says "claude must be the native installer build".
+ * The target an npm cmd-shim launches, relative to the shim's folder, or null
+ * when the text is not a shim this recognises. Pure.
+ *
+ * npm writes `claude.cmd` / `claude.ps1` with the target quoted after the
+ * shim's own folder: `"%dp0%\<target>" %*` (older shims: `%~dp0`) and
+ * `"$basedir/<target>" $args`. A node bin's shim names node first
+ * (`"%_prog%"`, `"$basedir/node$exe"`), which is skipped. Only a `.js` /
+ * `.cjs` / `.mjs` entry or an `.exe` is accepted, and never a path with a
+ * `..` segment: anything else is not something to start without a shell.
  */
-export async function resolveClaude(): Promise<string | null> {
+export function parseNpmShim(text: string, kind: "cmd" | "ps1"): string | null {
+    const re = kind === "cmd" ? /"%(?:dp0%|~dp0)[\\/]([^"%]+)"\s+%\*/g : /"\$basedir[\\/]([^"$]+)"\s+\$args/g
+    let target: string | null = null
+    for (const m of text.matchAll(re)) target = m[1]
+    if (!target) return null
+    if (target.split(/[\\/]/).includes("..")) return null
+    return /\.(?:c|m)?js$|\.exe$/i.test(target) ? target : null
+}
+
+/** What resolveShim needs from the machine; injectable so a test can use fixture text. */
+export interface ShimDeps {
+    readFile(p: string): Promise<string>
+    exists(p: string): boolean
+    /** node.exe on PATH, or null. */
+    findNode(): Promise<string | null>
+}
+
+/**
+ * Turn an npm shim into a shell-free launch: an `.exe` target runs directly;
+ * a JS entry runs under the node.exe next to the shim (npm's own preference)
+ * or the one on PATH. Null when the shim can't be read or parsed, the target
+ * doesn't exist, or there is no node.exe.
+ */
+export async function resolveShim(shimPath: string, deps: ShimDeps): Promise<ClaudeLaunch | null> {
+    let text: string
+    try {
+        text = await deps.readFile(shimPath)
+    } catch {
+        return null
+    }
+    const target = parseNpmShim(text, /\.ps1$/i.test(shimPath) ? "ps1" : "cmd")
+    if (!target) return null
+    const dir = dirname(shimPath)
+    const entry = join(dir, target)
+    if (!deps.exists(entry)) return null
+    if (/\.exe$/i.test(entry)) return { cmd: entry, args: [] }
+    const local = join(dir, "node.exe")
+    const node = deps.exists(local) ? local : await deps.findNode()
+    return node ? { cmd: node, args: [entry] } : null
+}
+
+/**
+ * Find claude and say how to start it without a shell. The native installer's
+ * `.exe` is launched as is. An npm install (`.cmd` / `.ps1` shim) is resolved
+ * to node + its JS entry, because launching the shim itself would need a shell
+ * and put our argv through cmd.exe quoting. A shim that can't be resolved is
+ * `unsupported`, not `missing`: claude IS on the user's PATH.
+ */
+export async function resolveClaude(): Promise<ClaudeLookup> {
     const env = await shellEnv()
-    const r = await probeCommand("claude", { path: env?.path ?? null, pathext: env?.pathext })
-    if (r.state !== "found" || !r.resolved) return null
-    return /\.exe$/i.test(r.resolved) ? r.resolved : null
+    const which = { path: env?.path ?? null, pathext: env?.pathext }
+    const r = await probeCommand("claude", which)
+    if (r.state !== "found" || !r.resolved) return { state: "missing" }
+    if (/\.exe$/i.test(r.resolved)) return { state: "found", launch: { cmd: r.resolved, args: [] } }
+    if (!/\.(?:cmd|ps1)$/i.test(r.resolved)) return { state: "unsupported" }
+    const launch = await resolveShim(r.resolved, {
+        readFile: (p) => readFile(p, "utf8"),
+        exists: existsSync,
+        findNode: async () => {
+            const n = await probeCommand("node", which)
+            return n.state === "found" && n.resolved && /\.exe$/i.test(n.resolved) ? n.resolved : null
+        }
+    })
+    return launch ? { state: "found", launch } : { state: "unsupported" }
 }

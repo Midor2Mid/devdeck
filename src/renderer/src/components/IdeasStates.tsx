@@ -37,6 +37,8 @@ export function NoticeBar({
 
 const PATH_TAIL =
     "Ideas runs use your own claude sign-in, so DevDeck can't generate a report without it. Once claude is on your PATH, restart DevDeck."
+const NPM_TAIL =
+    "DevDeck starts claude without a shell, and couldn't work out how to start this npm install that way. Install the native Claude Code build (run claude install in a terminal), then restart DevDeck."
 
 /**
  * Spec §6's state block for the shown report: A's first-run panel, B–E's
@@ -95,6 +97,21 @@ export function IdeasStateBlock({
                 </div>
             )
         case "B":
+            // claude IS on PATH as an npm install: never say it isn't.
+            if (claude === "unsupported") {
+                return (
+                    <NoticeBar
+                        icon="help"
+                        head={
+                            clickFoundNoClaude(attempt, claude)
+                                ? "claude is installed through npm, and DevDeck couldn't start it when you pressed Generate now, so no report was made."
+                                : "claude is installed through npm, and DevDeck couldn't start it."
+                        }
+                    >
+                        <p>{NPM_TAIL}</p>
+                    </NoticeBar>
+                )
+            }
             return (
                 <NoticeBar
                     icon="help"

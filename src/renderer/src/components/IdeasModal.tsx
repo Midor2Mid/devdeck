@@ -17,12 +17,14 @@ import {
     runDetailRows,
     stageRows,
     statusLine,
+    noClaude,
     type Attempt
 } from "../ideas"
 import type { DecisionRec, IdeasListEntry, IdeasReport } from "../../../shared/ideas"
 
 const GENERATE_TIP = "Start a run now. It uses up to 8 Claude sessions on your own plan."
 const NO_CLAUDE_TIP = "Needs Claude Code — claude was not found on your PATH"
+const NPM_CLAUDE_TIP = "Needs the native Claude Code build — DevDeck couldn't start your npm install of claude"
 
 /**
  * The Ideas report window (More -> Ideas). The body is private and the export
@@ -159,7 +161,7 @@ function IdeasBody(): JSX.Element {
     const isLatest = !!shown && shown.id === list?.[0]?.id
 
     const generate = async (): Promise<void> => {
-        if (!status || status.running || status.claude === "missing") return
+        if (!status || status.running || noClaude(status.claude)) return
         latestSeen.current = list?.[0]?.id
         setAttempt({ kind: "started" })
         try {
@@ -168,7 +170,10 @@ function IdeasBody(): JSX.Element {
             const reason = r && r.ok === false ? r.reason : undefined
             setAttempt({
                 kind: "refused",
-                reason: reason === "claude-missing" || reason === "running" || reason === "locked" ? reason : "other"
+                reason:
+                    reason === "claude-missing" || reason === "claude-unsupported" || reason === "running" || reason === "locked"
+                        ? reason
+                        : "other"
             })
         } catch {
             setAttempt({ kind: "refused", reason: "other" })
@@ -232,8 +237,14 @@ function IdeasBody(): JSX.Element {
                     <button
                         type="button"
                         className="ideas-generate"
-                        aria-disabled={status.claude === "missing" || undefined}
-                        data-tip={status.claude === "missing" ? NO_CLAUDE_TIP : GENERATE_TIP}
+                        aria-disabled={noClaude(status.claude) || undefined}
+                        data-tip={
+                            status.claude === "missing"
+                                ? NO_CLAUDE_TIP
+                                : status.claude === "unsupported"
+                                  ? NPM_CLAUDE_TIP
+                                  : GENERATE_TIP
+                        }
                         onClick={() => void generate()}
                     >
                         Generate now

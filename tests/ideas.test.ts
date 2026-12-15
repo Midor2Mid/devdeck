@@ -14,7 +14,7 @@ const h = vi.hoisted(() => {
     const path = require("path")
     return {
         dir: fs.mkdtempSync(path.join(os.tmpdir(), "ideas-")) as string,
-        agent: null as null | ((exe: string, call: AgentCall) => Promise<AgentOutcome>),
+        agent: null as null | ((exe: unknown, call: AgentCall) => Promise<AgentOutcome>),
         resolve: async (): Promise<string | null> => "C:/fake/claude.exe",
         prompts: { text: "", folders: [] as string[] },
         settings: { enabled: true, includeConversations: true, includeWeb: true, model: "sonnet" } as IdeasSettings,
@@ -33,8 +33,15 @@ vi.mock("electron", () => ({
     BrowserWindow: { getAllWindows: () => [] }
 }))
 vi.mock("../src/main/ideasAgent", () => ({
-    runAgent: (exe: string, call: AgentCall) => h.agent!(exe, call),
-    resolveClaude: () => h.resolve(),
+    runAgent: (exe: unknown, call: AgentCall) => h.agent!(exe, call),
+    // h.resolve speaks in paths: null = missing, "unsupported" = an npm shim
+    // that could not be resolved. Async, so a synchronous throw rejects.
+    resolveClaude: async () => {
+        const r = await h.resolve()
+        if (r === null) return { state: "missing" }
+        if (r === "unsupported") return { state: "unsupported" }
+        return { state: "found", launch: { cmd: r, args: [] } }
+    },
     killAllSync: () => h.order.push("killAllSync")
 }))
 vi.mock("../src/main/ideasGather", () => ({
@@ -851,6 +858,14 @@ describe("generate() reason codes", () => {
         // No getStatus() first: claude is still unknown at click time.
         expect(await generate()).toEqual({ ok: false, reason: "claude-missing" })
         expect(getStatus().claude).toBe("missing")
+        expect(getStatus().running).toBe(false)
+    })
+
+    it("answers claude-unsupported (not missing) for an npm claude it could not resolve", async () => {
+        h.resolve = async () => "unsupported"
+        expect(await generate()).toEqual({ ok: false, reason: "claude-unsupported" })
+        expect(getStatus().claude).toBe("unsupported")
+        expect(startRun("auto")).toEqual({ ok: false, reason: "claude-unsupported" })
         expect(getStatus().running).toBe(false)
     })
 
