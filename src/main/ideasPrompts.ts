@@ -71,7 +71,7 @@ const LENS_BRIEF: Record<Lens, string> = {
     friction: "Look for FRICTION: repeated workarounds, interruptions, waiting, context loss, things the user does by hand around the app.",
     manual: "Look for MANUAL WORK: sequences the user performs repeatedly that the app could do, automate or remember.",
     market:
-        "Look for MARKET signals: use web search to see what comparable developer tools for agent-driven terminal work are shipping or being asked for. Every idea must cite an http(s) URL you actually opened as evidence.",
+        "Look for MARKET signals: use web search to see what comparable developer tools for agent-driven terminal work are shipping or being asked for. Every idea must cite an http(s) URL that appeared in your search results as evidence. You can only search, not open pages: cite URLs from search results and do not claim to have read a page.",
     subtraction:
         "Look for SUBTRACTION: things DevDeck has or could have that the usage data shows are unused, duplicated or noisy and could be removed or merged."
 }
@@ -85,7 +85,7 @@ export function proposePrompt(
 ): { system: string; user: string } {
     const cite =
         lens === "market"
-            ? "Each idea's evidence is a list of observation ids from the brief (like \"U3\") and/or http(s) URLs you opened."
+            ? "Each idea's evidence is a list of observation ids from the brief (like \"U3\") and/or http(s) URLs from your search results (you cannot open pages, so do not claim to have read one)."
             : "Each idea's evidence is a list of observation ids from the brief (like \"U3\", \"C2\"). Cite only ids that appear in the brief; ideas without a valid id are discarded."
     const system = `You propose improvements to DevDeck, a Windows terminal-first cockpit for coding agents.
 ${LENS_BRIEF[lens]}

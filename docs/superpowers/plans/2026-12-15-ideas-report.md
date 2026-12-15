@@ -41,7 +41,8 @@ and the Ideas modal.
   - `--setting-sources "" --settings {"disableAllHooks":true,"autoMemoryEnabled":false}`, plus env `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` (Task 6 canary, 2026-12-15: `--setting-sources ""` alone still loaded per-project auto-memory)
   - `--strict-mcp-config --mcp-config {"mcpServers":{}}`
   - `--tools ""`, or for Market only:
-    `--tools WebSearch,WebFetch --allowedTools WebSearch,WebFetch`
+    `--tools WebSearch --allowedTools WebSearch` (no WebFetch: its reach to
+    loopback/private addresses could not be established)
   - `--system-prompt <text>`
   - The prompt goes in on stdin. Do **not** use `--bare`, because it skips
     keychain reads, which breaks sign-in.
@@ -350,7 +351,7 @@ export async function resolveClaude(): Promise<string | null> // probeCommand("c
     `["--setting-sources", ""]` and `"--strict-mcp-config"`, and **not**
     `"--bare"`
   - for `tools: "web"`, it contains
-    `["--allowedTools", "WebSearch,WebFetch"]`
+    `["--tools", "WebSearch", "--allowedTools", "WebSearch"]`
   - `readEnvelope` on the real envelope captured 2026-12-15
     (`{"result":"OK","is_error":false,"usage":{"input_tokens":2,"cache_creation_input_tokens":1720,"cache_read_input_tokens":0,"output_tokens":4}}`)
     gives `{ ok: true, text: "OK", tokens: 1726 }`

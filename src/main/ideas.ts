@@ -136,6 +136,22 @@ async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]>
     return out
 }
 
+/** How many dismissed decisions a proposer or reviewer prompt carries. */
+export const MAX_DISMISSED_IN_PROMPT = 30
+
+/**
+ * The newest dismissed decisions (by `at`), capped. decisions.json only grows,
+ * so without a cap every dismissal ever made rides into every prompt: the
+ * prompt grows without bound and old, stale reasons crowd out recent ones.
+ * `keep` filters before the cap, so a lens-specific list gets its own 30.
+ */
+function newestDismissed(decisions: DecisionRec[], keep: (d: DecisionRec) => boolean = () => true): DecisionRec[] {
+    return decisions
+        .filter((d) => d.decision === "dismissed" && keep(d))
+        .sort((a, b) => b.at - a.at)
+        .slice(0, MAX_DISMISSED_IN_PROMPT)
+}
+
 /**
  * The past dismissals the Market agent may see: only ideas that came from the
  * market lens (recognisable because an idea id is a hash of lens + title), and
@@ -143,8 +159,7 @@ async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]>
  * lens's ideas were made with the conversations section in view.
  */
 function marketDismissals(decisions: DecisionRec[], terms: string[]): DecisionRec[] {
-    return decisions
-        .filter((d) => d.decision === "dismissed" && ideaId("market", d.title) === d.ideaId)
+    return newestDismissed(decisions, (d) => ideaId("market", d.title) === d.ideaId)
         .map((d) =>
             d.reason && findLeaks(`${d.title}\n${d.reason}`, terms).length > 0 ? { ...d, reason: undefined } : d
         )
@@ -273,6 +288,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     const fullBrief = convObs.length > 0 ? `${usageText}\n${convText}` : usageText
     const ideasPool: Idea[] = []
     const marketDismissed = marketDismissals(decisions, g.terms)
+    const recentDismissed = newestDismissed(decisions)
     const tasks: (() => Promise<void>)[] = []
     for (const lens of LENSES) {
         const stage: StageName = `propose-${lens}`
@@ -304,7 +320,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
                 const prompt =
                     lens === "market"
                         ? proposePrompt(lens, usageText, DEVDECK_FEATURES, marketDismissed)
-                        : proposePrompt(lens, fullBrief, DEVDECK_FEATURES, decisions)
+                        : proposePrompt(lens, fullBrief, DEVDECK_FEATURES, recentDismissed)
                 const o = await call(stage, prompt, lens === "market" ? "web" : "none")
                 if (!o.ok) {
                     record(stage, failStatus(o), ts, { note: failNote(o) })
@@ -339,7 +355,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     // 6. Review. A failure falls back to the proposers' ideas, unranked.
     deps.onStage("review")
     t0 = deps.now()
-    const rv = await call("review", reviewPrompt(ideasPool, decisions), "none")
+    const rv = await call("review", reviewPrompt(ideasPool, recentDismissed), "none")
     const review = rv.ok ? parseReview(rv.text, ideasPool) : null
     let picked: Finalist[]
     if (review && review.finalists.length > 0) {

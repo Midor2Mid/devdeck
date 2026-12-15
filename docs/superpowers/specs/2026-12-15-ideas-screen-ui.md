@@ -309,7 +309,7 @@ kind and the number, and says plainly that the detail is gone.
 Tip on the `U`/`C` groups: `Numbered observations from this run's anonymised
 brief. Briefs aren't kept, so only the numbers remain.` The ids are text, not
 links — a link would promise a destination that doesn't exist. Market-lens
-URLs are agent-chosen pages: never auto-fetched, never previewed.
+URLs are agent-chosen pages (the agent only searches and cannot open them): never auto-fetched, never previewed.
 
 ### 7.3 Actions and their feedback
 

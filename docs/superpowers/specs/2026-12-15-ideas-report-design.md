@@ -77,7 +77,7 @@ User decisions:
   in a web search query, or in anything sent to an agent that has web
   access.
 - An agent in this pipeline can change a file, run a command or reach the
-  network, other than the one research agent's web search and fetch.
+  network, other than the one research agent's web search.
 - The usage log records free text: typed commands, terminal output, file
   names or project names.
 - Generating a report slows down startup or the user's terminals.
@@ -183,7 +183,9 @@ the rate limit while the user works.
    - **Repeated manual work:** what the transcripts show the user doing by
      hand
    - **Market:** what competitors and trends suggest. This is the **only
-     agent with tools**: `WebSearch` and `WebFetch`. It receives **only the
+     agent with tools**: `WebSearch` only (no `WebFetch`; see §7). It cites
+     URLs from search results and does not claim to have read a page. It
+     receives **only the
      usage section** of the brief and the feature list, never the
      conversations section. Nothing that came from the user's conversations
      can therefore reach a web query, not even a paraphrased client detail
@@ -274,8 +276,11 @@ the user accepts by keeping the feature on.
 - **Agent permissions.** Every agent runs from an empty scratch folder,
   `userData/ideas/work/<run>`, with `--strict-mcp-config` and an empty MCP
   config. Every agent except Market has **no tools at all**. Market gets
-  `WebSearch` and `WebFetch` only, with no Bash, no file reads and no file
-  writes. Inputs go in through the prompt, and outputs come back as JSON on
+  `WebSearch` only, with no Bash, no file reads and no file
+  writes. It has no `WebFetch` because WebFetch's reach to loopback and
+  private addresses could not be established, and a URL deny-list is
+  bypassable (redirects, alternate encodings, DNS), so the agent only
+  searches. (Ruled 2026-12-15.) Inputs go in through the prompt, and outputs come back as JSON on
   stdout.
 - **Untrusted output.** All agent output (including text shaped by web
   pages, which could carry injected text) is parsed against a schema and

@@ -339,6 +339,31 @@ describe("runIdeas", () => {
         expect(by("propose-market")).not.toContain("Kept one")
     })
 
+    it("only the 30 newest dismissals (by at) reach the propose, review and market prompts", async () => {
+        const mk = (lens: "friction" | "market"): DecisionRec[] =>
+            Array.from({ length: 40 }, (_, i) => ({
+                ideaId: ideaId(lens, `${lens}Old${i}x`),
+                reportId: "r",
+                title: `${lens}Old${i}x`,
+                decision: "dismissed" as const,
+                at: i + 1
+            }))
+        // Reversed so the cap cannot be satisfied by array order. One lens per
+        // run: the non-market prompts share a single cap across all lenses.
+        for (const lens of ["friction", "market"] as const) {
+            const s = script()
+            await runIdeas(deps(s, { decisions: mk(lens).reverse() }), new AbortController().signal)
+            const stages: StageName[] = lens === "friction" ? ["propose-friction", "review"] : ["propose-market"]
+            for (const st of stages) {
+                const u = s.calls.find((c) => c.stage === st)!.user
+                expect(u).toContain(`${lens}Old39x`)
+                expect(u).toContain(`${lens}Old10x`)
+                expect(u).not.toContain(`${lens}Old9x`)
+                expect(u).not.toContain(`${lens}Old0x`)
+            }
+        }
+    })
+
     it("a market dismissal reason matching a private term is withheld from market", async () => {
         const decisions: DecisionRec[] = [
             { ideaId: ideaId("market", "Cloud sync"), reportId: "r", title: "Cloud sync", decision: "dismissed", reason: "Zanzibarcorp would hate it", at: 1 }

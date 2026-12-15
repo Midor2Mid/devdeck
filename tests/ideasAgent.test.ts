@@ -29,9 +29,9 @@ describe("buildClaudeArgs", () => {
         expect(a).not.toContain("--allowedTools")
     })
 
-    it("tools web: allows exactly WebSearch and WebFetch", () => {
+    it("tools web: allows exactly WebSearch (no WebFetch)", () => {
         const a = buildClaudeArgs({ tools: "web", model: "haiku", system: "s" })
-        expect(a.join("\u0000")).toContain(["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch"].join("\u0000"))
+        expect(a.join("\u0000")).toContain(["--tools", "WebSearch", "--allowedTools", "WebSearch"].join("\u0000"))
         expect(a).not.toContain("--bare")
     })
 })

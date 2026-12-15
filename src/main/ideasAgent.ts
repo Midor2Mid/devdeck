@@ -67,7 +67,7 @@ export function buildClaudeArgs(c: Pick<AgentCall, "system" | "tools" | "model">
         "--strict-mcp-config",
         "--mcp-config", JSON.stringify({ mcpServers: {} })
     ]
-    if (c.tools === "web") args.push("--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch")
+    if (c.tools === "web") args.push("--tools", "WebSearch", "--allowedTools", "WebSearch")
     else args.push("--tools", "")
     args.push("--system-prompt", c.system)
     return args
