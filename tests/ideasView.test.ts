@@ -260,6 +260,14 @@ describe("evidenceView", () => {
     it("does not treat an unparsable http string as a link", () => {
         expect(evidenceView(["http://"]).urls).toEqual([])
     })
+    it("opens the parsed URL whose host is shown, not the agent's raw string (security review)", () => {
+        // WHATWG reads "\\" as "/", so the shown host is good.example; Open must
+        // send exactly that URL rather than the raw text to ShellExecute.
+        const [u] = evidenceView(["https://good.example\\@evil.example/x"]).urls
+        expect(u.host).toBe("good.example")
+        expect(new URL(u.url).host).toBe(u.host)
+        expect(u.url).toBe("https://good.example/@evil.example/x")
+    })
 })
 
 describe("stageRows", () => {

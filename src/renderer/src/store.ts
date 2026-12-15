@@ -62,6 +62,7 @@ import { recordMru, previousProjectId, orderByMru } from "./projectMru"
 import { parseChecklist, costWindow, restoreBoardTasks, MAX_NOTES_LENGTH, type BoardTask, type BoardColumn } from "./board"
 import { confirm } from "./confirm"
 import { trackIfAllowed } from "./track"
+import { cleanLine } from "../../shared/safeText"
 import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal } from "../../shared/attention"
@@ -2739,7 +2740,10 @@ export const useStore = create<AppState>((set, get) => {
             // above is already `doing` with a cost window open and a ledger line
             // behind it, so a prompt that never landed would leave a permanent
             // record saying it did.
-            await promptWhenReady(termId, task.title)
+            // The title is typed into the CLI raw, then "\r": a control byte in it
+            // (an escape sequence from a hostile idea title, or a hand-edited
+            // workspace.json) would be a keystroke, not text. See shared/safeText.ts.
+            await promptWhenReady(termId, cleanLine(task.title))
             set({ lastAgentTermId: termId })
         },
 

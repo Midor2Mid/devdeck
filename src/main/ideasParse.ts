@@ -6,6 +6,7 @@
  */
 import { createHash } from "node:crypto"
 import type { Dropped, Finalist, Idea, IdeaSize, Lens, Observation, Ruling } from "../shared/ideas"
+import { cleanLine, cleanText, cleanTitle } from "../shared/safeText"
 
 const TITLE_MAX = 120
 const FIELD_MAX = 1200
@@ -18,8 +19,27 @@ const JSON_SCAN_MAX = 200_000
 const JSON_START_ATTEMPTS = 20
 const RAW_IDEAS_MAX = 50
 
+/**
+ * A free-text field (problem, proposal, risk): control and invisible format
+ * characters removed, newlines kept. Model output can be steered by a web page
+ * or a pasted log, and these fields end up in card notes.
+ */
 function clip(v: unknown, max: number): string {
-    return typeof v === "string" ? v.trim().slice(0, max) : ""
+    return typeof v === "string" ? cleanText(v).trim().slice(0, max).trim() : ""
+}
+
+/** A one-line field (an observation, a reviewer's why, a ruling note, an evidence item). */
+function clipLine(v: unknown, max: number): string {
+    return typeof v === "string" ? cleanLine(v).slice(0, max).trim() : ""
+}
+
+/**
+ * An idea title. It becomes a Task-board card title, which dispatch types into
+ * an agent CLI, so it is one line with no control bytes and cannot open with a
+ * CLI sigil ("!" bash mode, "/" a command); see shared/safeText.ts.
+ */
+function clipTitle(v: unknown): string {
+    return typeof v === "string" ? cleanTitle(v).slice(0, TITLE_MAX).trim() : ""
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -91,7 +111,7 @@ export function parseBrief(text: string, prefix: "U" | "C"): Observation[] | nul
     const arr = Array.isArray(j.observations) ? j.observations : []
     const out: Observation[] = []
     for (const o of arr) {
-        const t = clip(o, OBSERVATION_MAX)
+        const t = clipLine(o, OBSERVATION_MAX)
         if (!t) continue
         if (out.length >= OBSERVATIONS_PER_SECTION) break
         out.push({ id: `${prefix}${out.length + 1}`, text: t })
@@ -118,7 +138,7 @@ export function parseIdeas(text: string, lens: Lens, validIds: Set<string>): { i
     // Bound `dropped` too: only the first RAW_IDEAS_MAX entries are looked at.
     for (const raw of j.ideas.slice(0, RAW_IDEAS_MAX)) {
         if (!isObj(raw)) continue
-        const title = clip(raw.title, TITLE_MAX)
+        const title = clipTitle(raw.title)
         if (!title) continue
         const id = ideaId(lens, title)
         const drop = (reason: string): void => {
@@ -138,7 +158,7 @@ export function parseIdeas(text: string, lens: Lens, validIds: Set<string>): { i
         }
         const evidence = (Array.isArray(raw.evidence) ? raw.evidence : [])
             .filter((e): e is string => typeof e === "string")
-            .map((e) => e.trim())
+            .map((e) => cleanLine(e))
             .filter((e) => validIds.has(e) || (lens === "market" && /^https?:\/\//i.test(e)))
             .slice(0, EVIDENCE_MAX_ITEMS)
             .map((e) => e.slice(0, 500))
@@ -182,7 +202,7 @@ export function parseReview(
         const idea = byId.get(f.id)
         if (!idea || picked.has(idea.id)) continue
         picked.add(idea.id)
-        finalists.push({ ...idea, rank: finalists.length + 1, why: clip(f.why, FIELD_MAX) })
+        finalists.push({ ...idea, rank: finalists.length + 1, why: clipLine(f.why, FIELD_MAX) })
     }
     const dropped: Dropped[] = []
     const gone = new Set<string>()
@@ -192,7 +212,7 @@ export function parseReview(
             const idea = byId.get(d.id)
             if (!idea || picked.has(idea.id) || gone.has(idea.id)) continue
             gone.add(idea.id)
-            dropped.push({ id: idea.id, title: idea.title, reason: clip(d.reason, FIELD_MAX) || "dropped by reviewer" })
+            dropped.push({ id: idea.id, title: idea.title, reason: clipLine(d.reason, FIELD_MAX) || "dropped by reviewer" })
         }
     }
     for (const idea of pool) {
@@ -219,7 +239,7 @@ export function parseDirect(text: string, finalists: Finalist[]): Finalist[] | n
     const rulings = new Map<string, { ruling: Ruling; note: string }>()
     for (const r of j.rulings) {
         if (!isObj(r) || typeof r.id !== "string" || !isRuling(r.ruling) || rulings.has(r.id)) continue
-        rulings.set(r.id, { ruling: r.ruling, note: clip(r.note, FIELD_MAX) })
+        rulings.set(r.id, { ruling: r.ruling, note: clipLine(r.note, FIELD_MAX) })
     }
     return finalists.map((f) => {
         const r = rulings.get(f.id)

@@ -88,6 +88,46 @@ describe("parseIdeas", () => {
     it("unparseable gives nothing", () => {
         expect(parseIdeas("x", "friction", ids)).toEqual({ ideas: [], dropped: [] })
     })
+
+    // Security review (Task 11): model output steered by a web page or a pasted log.
+    it("strips control and invisible format characters from every text field", () => {
+        const dirty = "a\u001b[31mb\u0000c\u0007d\u009be\u202ef\u200bg"
+        const r = parseIdeas(
+            ideasJson(raw({ title: dirty, problem: dirty, proposal: `${dirty}\nline two`, risk: dirty, evidence: ["U1", "https://x.example/\u001b]8;;"] })),
+            "market",
+            ids
+        )
+        const i = r.ideas[0]
+        for (const v of [i.title, i.problem, i.proposal, i.risk, ...i.evidence]) {
+            expect(v).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\p{Cf}]/u)
+        }
+        // Newlines survive in the long fields only; a title is one line.
+        expect(i.proposal).toContain("\n")
+        expect(i.title).not.toMatch(/[\r\n\t]/)
+    })
+
+    it("a title cannot start with a command sigil an agent CLI acts on", () => {
+        for (const t of ["!rm -rf ~", "/login", "# remember this", "  \u001b[Z!x", "> quoted", "-- flag"]) {
+            const r = parseIdeas(ideasJson(raw({ title: t })), "friction", ids)
+            expect(r.ideas[0]?.title ?? "", t).toMatch(/^[\p{L}\p{N}]/u)
+        }
+        // Nothing left after stripping: the idea has no title and is skipped.
+        expect(parseIdeas(ideasJson(raw({ title: "!!! \u001b" })), "friction", ids).ideas).toEqual([])
+    })
+
+    it("oversized and deeply nested agent JSON is bounded and never throws", () => {
+        const deep = `{"ideas":[${"[".repeat(150_000)}${"]".repeat(150_000)}]}`
+        expect(() => parseIdeas(deep, "friction", ids)).not.toThrow()
+        expect(parseIdeas(deep, "friction", ids).ideas).toEqual([])
+        const huge = ideasJson(raw({ title: "big", problem: "p".repeat(1_000_000) }))
+        const r = parseIdeas(huge, "friction", ids)
+        // Past the 200k scan bound the object never closes: nothing, rather than a slow parse.
+        expect(r.ideas).toEqual([])
+        const typed = JSON.stringify({ ideas: [{ title: { toString: 1 }, evidence: "U1", size: ["S"] }, 5, null, "x"] })
+        expect(parseIdeas(typed, "friction", ids)).toEqual({ ideas: [], dropped: [] })
+        expect(parseIdeas(JSON.stringify({ ideas: { 0: raw() } }), "friction", ids)).toEqual({ ideas: [], dropped: [] })
+        expect(parseBrief(JSON.stringify({ observations: [{ a: 1 }, 7, "ok"] }), "U")).toEqual([{ id: "U1", text: "ok" }])
+    })
 })
 
 describe("ideaId", () => {

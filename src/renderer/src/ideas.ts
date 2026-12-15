@@ -22,6 +22,7 @@ import {
     type StageStatus
 } from "../../shared/ideas"
 import { MAX_NOTES_LENGTH } from "./board"
+import { cleanText, cleanTitle } from "../../shared/safeText"
 
 // ---------------------------------------------------------------------------
 // Formats
@@ -92,6 +93,9 @@ export const LENS_WORD: Record<Lens, string> = {
  * unedited: decisions are keyed by a hash of lens + title, and dispatch sends
  * only the title. Notes are display-only on the card, clipped to the board's cap.
  * The report date is absolute because the note outlives "today".
+ * Title and notes are cleaned again here (main's parser already does it): a
+ * report on disk may predate that, and the title is typed into an agent on
+ * dispatch, so control bytes and a leading CLI sigil must not reach the card.
  */
 export function acceptToCard(f: Finalist, report: Pick<IdeasReport, "finishedAt">): { title: string; notes: string } {
     const notes = [
@@ -100,7 +104,7 @@ export function acceptToCard(f: Finalist, report: Pick<IdeasReport, "finishedAt"
         `Evidence: ${f.evidence.join(", ")}`,
         `From the Ideas report of ${fmtAbs(report.finishedAt)}.`
     ].join("\n\n")
-    return { title: f.title, notes: notes.slice(0, MAX_NOTES_LENGTH) }
+    return { title: cleanTitle(f.title), notes: cleanText(notes).slice(0, MAX_NOTES_LENGTH) }
 }
 
 /** The newest decision per idea. Main already keeps one per id; this stays right if that ever changes. */
@@ -300,7 +304,9 @@ function parseHttp(s: string): EvidenceUrl | null {
     try {
         const u = new URL(s)
         if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.host) return null
-        return { url: s, host: u.host, path: u.pathname + u.search + u.hash }
+        // Open the parsed href, not the raw string: what is opened must be the
+        // URL whose host is shown, whatever the agent's text did to the parser.
+        return { url: u.href, host: u.host, path: u.pathname + u.search + u.hash }
     } catch {
         return null
     }
