@@ -10,10 +10,13 @@
  * control, DEL and invisible format character (bidi overrides, zero-width
  * characters, the soft hyphen) leaves the escape sequence as inert printable
  * text ("[Z") and nothing that a terminal acts on.
+ *
+ * ZWNJ (U+200C) and ZWJ (U+200D) are kept: they have no terminal meaning, and
+ * removing them alters emoji sequences and Persian/Indic text in every card.
  */
 
-/** C0 controls except tab/newline/CR, DEL, C1 controls, and Unicode format characters. */
-const NOT_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Cf}]/gu
+/** C0 controls except tab/newline/CR, DEL, C1 controls, and Unicode format characters except ZWNJ/ZWJ. */
+const NOT_TEXT = /(?![\u200c\u200d])[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Cf}]/gu
 
 /**
  * Remove non-text characters, keep line structure: CR/CRLF and the Unicode
