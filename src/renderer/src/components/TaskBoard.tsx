@@ -177,6 +177,31 @@ function CardDispatch({
 }
 
 /**
+ * A card's notes behind a disclosure. Collapsed by default and not persisted:
+ * notes are reference material, not the card's identity. Plain React text
+ * (pre-wrap in CSS) - never HTML or markdown, because notes can carry text that
+ * came from a web page. The caret's form (right vs down) and aria-expanded carry
+ * the state, not colour.
+ */
+function CardNotes({ notes }: { notes: string }): JSX.Element {
+    const [open, setOpen] = useState(false)
+    return (
+        <div className="board-card-notes">
+            <button
+                type="button"
+                className="board-btn board-notes-toggle"
+                aria-expanded={open}
+                onClick={() => setOpen((v) => !v)}
+            >
+                <Icon name={open ? "chevronDown" : "chevronRight"} size={11} />
+                Notes
+            </button>
+            {open && <div className="board-notes-body">{notes}</div>}
+        </div>
+    )
+}
+
+/**
  * Per-project task board: create task cards, dispatch one to an agent (in the
  * project itself, or in its own git worktree if you ask for one), and track it
  * across Todo · Doing · Review · Done.
@@ -358,6 +383,7 @@ export function TaskBoard(): JSX.Element {
                                         onDragStart={(e) => e.dataTransfer.setData("text/board-task", t.id)}
                                     >
                                         <div className="board-card-title">{t.title}</div>
+                                        {t.notes && <CardNotes notes={t.notes} />}
                                         <div className="board-card-foot">
                                             {status && (
                                                 <span

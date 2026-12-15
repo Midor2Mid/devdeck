@@ -59,7 +59,7 @@ import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
 import { recordMru, previousProjectId, orderByMru } from "./projectMru"
-import { parseChecklist, costWindow, type BoardTask, type BoardColumn } from "./board"
+import { parseChecklist, costWindow, restoreBoardTasks, MAX_NOTES_LENGTH, type BoardTask, type BoardColumn } from "./board"
 import { confirm } from "./confirm"
 import { trackIfAllowed } from "./track"
 import { routeAgent } from "./routing"
@@ -263,7 +263,12 @@ interface AppState extends Persisted {
     view: MainView
     setView: (view: MainView) => void
     boardTasks: BoardTask[]
-    addBoardTask: (projectId: string, title: string) => void
+    /**
+     * Add card(s) to Todo. Without `notes`, pasted multi-line text splits into one
+     * card per line; with `notes` it is exactly one card (the notes belong to it).
+     * Notes are display-only and never part of a dispatch prompt.
+     */
+    addBoardTask: (projectId: string, title: string, notes?: string) => void
     moveBoardTask: (id: string, column: BoardColumn) => void
     removeBoardTask: (id: string) => void
     /**
@@ -2297,7 +2302,7 @@ export const useStore = create<AppState>((set, get) => {
                 view: startView,
                 viewByProject,
                 termLayout: readTermLayout(w.termLayout),
-                boardTasks: w.boardTasks ?? []
+                boardTasks: restoreBoardTasks(w.boardTasks)
             })
             // Only from here on does in-memory state reflect what is on disk, so
             // only from here on may a save run. Set AFTER the set() above and on
@@ -2455,8 +2460,14 @@ export const useStore = create<AppState>((set, get) => {
             persist()
         },
 
-        addBoardTask: (projectId, title) => {
-            const titles = parseChecklist(title)
+        addBoardTask: (projectId, title, notes) => {
+            const cleanNotes = notes?.trim() ? notes.slice(0, MAX_NOTES_LENGTH) : undefined
+            // A card with notes is one card: splitting its title would orphan the
+            // notes on the first line or copy them onto every one. The title still
+            // collapses to a single line, as dispatch pastes it as one prompt.
+            const titles = cleanNotes
+                ? [title.replace(/\s+/g, " ").trim()].filter(Boolean)
+                : parseChecklist(title)
             if (titles.length === 0) return
             const now = Date.now()
             const created: BoardTask[] = titles.map((t) => ({
@@ -2464,7 +2475,8 @@ export const useStore = create<AppState>((set, get) => {
                 projectId,
                 title: t,
                 column: "todo",
-                createdAt: now
+                createdAt: now,
+                ...(cleanNotes ? { notes: cleanNotes } : {})
             }))
             set((s) => ({ boardTasks: [...s.boardTasks, ...created] }))
             persist()

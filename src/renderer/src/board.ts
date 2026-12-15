@@ -6,6 +6,13 @@ export interface BoardTask {
     /** The task text — sent to the agent verbatim as its prompt on dispatch. */
     title: string
     column: BoardColumn
+    /**
+     * Free text that rides with the card (an accepted idea's problem / proposal /
+     * evidence). Display only: dispatch sends `title` and nothing else, because
+     * notes can carry text shaped by web pages and must never become an agent
+     * prompt without the user retyping it. Rendered as plain text.
+     */
+    notes?: string
     /** Linked agent session once dispatched. */
     termId?: string
     /**
@@ -109,6 +116,27 @@ export function tasksByColumn(tasks: BoardTask[], projectId: string): Record<Boa
         if (t.projectId === projectId) out[t.column].push(t)
     }
     return out
+}
+
+/** Stored notes are clipped to this many characters on add. */
+export const MAX_NOTES_LENGTH = 4000
+
+/**
+ * Cards as read back from workspace.json. Cards written before `notes` existed
+ * pass through unchanged; a `notes` of the wrong type (a hand-edited or
+ * corrupted file) is dropped rather than rendered, since the card is otherwise
+ * fine and the field is optional.
+ */
+export function restoreBoardTasks(raw: unknown): BoardTask[] {
+    if (!Array.isArray(raw)) return []
+    return raw.map((t) => {
+        if (t && typeof t === "object" && "notes" in t && typeof (t as BoardTask).notes !== "string") {
+            const { notes: _dropped, ...rest } = t as BoardTask & { notes: unknown }
+            void _dropped
+            return rest as BoardTask
+        }
+        return t as BoardTask
+    })
 }
 
 /** Split pasted text into task titles, one per non-blank line, stripping list markers. */
