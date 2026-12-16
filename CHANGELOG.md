@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Fixes and hardening
+
+- A board card started with Claude Code or Codex now passes its task on the
+  launch line (`claude 'Task: …'`) instead of typing it in afterwards. In a
+  folder Claude hasn't seen, the task used to land in the "trust this folder"
+  question and be lost; now the question comes first and the task runs once
+  you trust the folder. Other agents still get the task typed, but DevDeck
+  stops and tells you if an approval question appears first.
+- Browser comments: an element pick can no longer be faked or rewritten by the
+  page, and a pick never clears the note you're typing. Page console errors
+  and network addresses sent to an agent are cleaned and length-capped.
+- Changes → Review / Explain only pastes the diff into an agent that accepts
+  pastes safely; otherwise it asks the agent to run `git diff HEAD` itself.
+- Removing a project clears its Browser state. A dev server the Browser
+  started isn't restored as a plain shell after a restart.
+- Ideas: "usage recording began" shows the real start; a failed run says when
+  `NODE_OPTIONS` was not passed to the agents.
+- Board: a finished card no longer picks up a new session after a restart, and
+  a timestamp in the future can't make a card look active forever.
+
 ### Browser: preview your dev server
 
 - The address bar works like a browser's. `localhost:5173`, `127.0.0.1:3000`,
