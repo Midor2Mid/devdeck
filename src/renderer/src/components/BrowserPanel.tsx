@@ -131,14 +131,14 @@ export function BrowserPanel(): JSX.Element {
                     </button>
                 </div>
 
-                {/* Keyed by project: a draft typed in one project never follows into another. */}
                 <BrowserAddress
-                    key={projectId}
+                    projectId={projectId}
                     inputRef={inputRef}
                     pageUrl={pageUrl}
                     overlayUp={!!overlay}
                     recents={recents}
                     pageBlocked={web.pageBlocked}
+                    onClearPageBlocked={web.clearPageBlocked}
                     onNavigate={web.navigate}
                 />
 

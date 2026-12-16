@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react"
 import { Icon } from "./Icon"
 import { resolveInput, BLOCKED_REASON } from "../../../shared/browserInput"
 import { pointerStep, type PointerAt } from "../hoverSelect"
-import { addressView, suggestionRows } from "../browserView"
+import { addressEscape, addressView, suggestionRows } from "../browserView"
 
 // The address field (UI spec §2.3, §3, §8): indicator, combobox with recent
 // suggestions, and the blocked-input message.
@@ -19,15 +19,19 @@ export function selectIfFocused(el: HTMLInputElement): void {
 }
 
 export function BrowserAddress(props: {
+    /** A draft typed in one project never follows into another. */
+    projectId: string
     inputRef: React.RefObject<HTMLInputElement>
     pageUrl: string
     overlayUp: boolean
     recents: readonly string[]
     /** Main refused a non-web page the page itself tried to open. */
     pageBlocked: boolean
+    /** Dismiss the page-blocked note: the user typed in the field or pressed Escape. */
+    onClearPageBlocked: () => void
     onNavigate: (url: string) => void
 }): JSX.Element {
-    const { inputRef, pageUrl, overlayUp, recents, pageBlocked, onNavigate } = props
+    const { projectId, inputRef, pageUrl, overlayUp, recents, pageBlocked, onClearPageBlocked, onNavigate } = props
     // `draft` is what the user typed since focus, null when not editing.
     const [draft, setDraft] = useState<string | null>(null)
     const [focused, setFocused] = useState(false)
@@ -38,6 +42,17 @@ export function BrowserAddress(props: {
     // Hover selects only on a real pointer move (hoverSelect.ts): a list opening
     // under a resting mouse must not steal the keyboard's selection.
     const pointerAt = useRef<PointerAt | null>(null)
+
+    // A project switch drops the draft. Reset here rather than by remounting
+    // (key={projectId}): a remount lost focus if the field had it.
+    const [draftFor, setDraftFor] = useState(projectId)
+    if (draftFor !== projectId) {
+        setDraftFor(projectId)
+        setDraft(null)
+        setListOpen(false)
+        setSel(-1)
+        setInputBlocked(false)
+    }
 
     const rows = useMemo(() => (draft ? suggestionRows(recents, draft) : []), [recents, draft])
     const blocked: null | "input" | "page" = inputBlocked ? "input" : pageBlocked ? "page" : null
@@ -85,9 +100,12 @@ export function BrowserAddress(props: {
             }
         } else if (e.key === "Escape") {
             e.preventDefault()
-            if (listVisible) setListOpen(false)
-            else if (inputBlocked) setInputBlocked(false)
-            else {
+            const act = addressEscape({ listVisible, blocked })
+            if (act === "close-list") setListOpen(false)
+            else if (act === "clear-blocked") {
+                setInputBlocked(false)
+                onClearPageBlocked()
+            } else {
                 setDraft(null)
                 selectIfFocused(e.currentTarget)
             }
@@ -131,6 +149,7 @@ export function BrowserAddress(props: {
                     const v = e.target.value
                     setDraft(v)
                     setInputBlocked(false)
+                    if (pageBlocked) onClearPageBlocked()
                     pointerAt.current = null
                     setSel(-1)
                     setListOpen(v.trim() !== "")

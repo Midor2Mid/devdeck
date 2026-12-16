@@ -20,24 +20,6 @@ interface TipState {
     rect: { left: number; right: number; top: number; bottom: number; width: number; height: number }
 }
 
-/** The element `focusWithoutTip` is focusing right now; its focusin shows no tip. */
-let quietFocus: Element | null = null
-
-/**
- * Focus `el` without opening its tooltip. For focus the APP moves (the Browser
- * panel's waiting screen focusing its primary button): after a keyboard Enter,
- * Chromium counts that programmatic focus as :focus-visible, and the tip would
- * open over the content the screen exists to show. Focus the user moves keeps
- * its tip. The mark lasts until the user's next key or press, not just this
- * call: when focus is coming back from inside a <webview> (or the window is
- * not active) Chromium delivers the focusin later, not during focus().
- */
-export function focusWithoutTip(el: HTMLElement | null): void {
-    if (!el) return
-    quietFocus = el
-    el.focus()
-}
-
 const HOVER_DELAY_MS = 420
 const WARM_WINDOW_MS = 500
 
@@ -107,7 +89,6 @@ export function TooltipLayer(): JSX.Element | null {
         const onFocusIn = (e: FocusEvent): void => {
             const el = (e.target as Element)?.closest?.("[data-tip]")
             if (!el) return
-            if (quietFocus && e.target === quietFocus) return
             try {
                 if ("matches" in el && !el.matches(":focus-visible")) return
             } catch {
@@ -136,7 +117,6 @@ export function TooltipLayer(): JSX.Element | null {
         // and if the press came before the hover delay elapsed it is shown now,
         // which is the only moment it is certainly wanted.
         const onMouseDown = (e: MouseEvent): void => {
-            quietFocus = null
             const el = (e.target as Element)?.closest?.('[data-tip][aria-disabled="true"]')
             if (!el) {
                 hide()
@@ -152,12 +132,7 @@ export function TooltipLayer(): JSX.Element | null {
         window.addEventListener("focusout", onFocusOut)
         window.addEventListener("scroll", hide, true)
         window.addEventListener("mousedown", onMouseDown, true)
-        // A key is the user acting: focus from here on is theirs (focusWithoutTip).
-        const onKeyDown = (): void => {
-            quietFocus = null
-            hide()
-        }
-        window.addEventListener("keydown", onKeyDown, true)
+        window.addEventListener("keydown", hide, true)
         return () => {
             document.removeEventListener("mouseover", onOver)
             document.removeEventListener("mouseout", onOut)
@@ -165,7 +140,7 @@ export function TooltipLayer(): JSX.Element | null {
             window.removeEventListener("focusout", onFocusOut)
             window.removeEventListener("scroll", hide, true)
             window.removeEventListener("mousedown", onMouseDown, true)
-            window.removeEventListener("keydown", onKeyDown, true)
+            window.removeEventListener("keydown", hide, true)
             clearTimeout(timer.current)
         }
     }, [])
