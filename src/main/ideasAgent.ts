@@ -124,6 +124,16 @@ export function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     return out
 }
 
+/**
+ * Did the parent process have a NODE_OPTIONS (any case, non-empty)? childEnv
+ * drops it, so a user who relies on it (`--use-system-ca` behind a TLS-
+ * intercepting proxy) gets an opaque certificate failure; the Ideas run names
+ * it in a failure note instead of leaving that to be guessed.
+ */
+export function hasNodeOptions(base: NodeJS.ProcessEnv): boolean {
+    return Object.keys(base).some((k) => k.toUpperCase() === "NODE_OPTIONS" && !!base[k]?.trim())
+}
+
 const AUTH_RE = /log ?in|auth|credential|\/login/i
 
 /** Parse claude's `--output-format json` envelope. Pure. */

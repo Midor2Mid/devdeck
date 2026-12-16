@@ -8,6 +8,7 @@ vi.mock("electron", () => ({ app: { getPath: () => "." } }))
 import {
     buildClaudeArgs,
     childEnv,
+    hasNodeOptions,
     killAllSync,
     parseNpmShim,
     readEnvelope,
@@ -108,6 +109,13 @@ describe("childEnv", () => {
         const out = childEnv(base)
         expect(out).toEqual({ PATH: "p", USERPROFILE: "u", CLAUDE_OTHER: "keep" })
         expect(base.ANTHROPIC_API_KEY).toBe("sk")
+    })
+
+    it("hasNodeOptions sees NODE_OPTIONS in any case, and ignores an empty one", () => {
+        expect(hasNodeOptions({ NODE_OPTIONS: "--use-system-ca" })).toBe(true)
+        expect(hasNodeOptions({ node_options: "--use-system-ca" })).toBe(true)
+        expect(hasNodeOptions({ NODE_OPTIONS: "  " })).toBe(false)
+        expect(hasNodeOptions({ PATH: "p" })).toBe(false)
     })
 
     it("drops NODE_OPTIONS in any case (node + entry launch would run injected code)", () => {

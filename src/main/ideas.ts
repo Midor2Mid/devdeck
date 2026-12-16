@@ -12,7 +12,7 @@ import { join } from "path"
 import { mkdirSync } from "fs"
 import { rm } from "fs/promises"
 import * as agent from "./ideasAgent"
-import type { ClaudeLookup } from "./ideasAgent"
+import { hasNodeOptions, type ClaudeLookup } from "./ideasAgent"
 import { buildTerms } from "./ideasLeak"
 import { extractPrompts, listFolderTerms, readIdeasSettings, summarizeCrashes, summarizeUsage } from "./ideasGather"
 import { listProjects } from "./projects"
@@ -215,6 +215,7 @@ export function startRun(trigger: "auto" | "manual"): GenerateResult {
             const deps: IdeasDeps = {
                 now: Date.now,
                 settings,
+                nodeOptionsDropped: hasNodeOptions(process.env),
                 decisions: dec.ok ? dec.recs : [],
                 gather: () => realGather(Date.now(), settings),
                 runAgent: (c, stage) =>
