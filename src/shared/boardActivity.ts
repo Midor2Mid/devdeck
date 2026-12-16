@@ -195,7 +195,7 @@ function applyToolResult(s: ActivityState, block: Record<string, unknown>, ts: n
 }
 
 /** Parse one complete transcript line into the state. */
-function applyLine(s: ActivityState, line: string, sinceMs: number): void {
+function applyLine(s: ActivityState, line: string, sinceMs: number, nowMs: number): void {
     // Cheap guard: only tool_use / tool_result lines can matter.
     if (!line.includes("tool_use") && !line.includes("tool_result")) return
     let obj: unknown
@@ -207,15 +207,16 @@ function applyLine(s: ActivityState, line: string, sinceMs: number): void {
     if (typeof obj !== "object" || obj === null) return
     const rec = obj as Record<string, unknown>
     const ts = typeof rec.timestamp === "string" ? Date.parse(rec.timestamp) : NaN
-    if (!Number.isFinite(ts) || ts < sinceMs) return
+    if (!Number.isFinite(ts)) return
+    if (ts < sinceMs) return
     const msg = rec.message
     const content = typeof msg === "object" && msg !== null ? (msg as Record<string, unknown>).content : undefined
     if (!Array.isArray(content)) return
     for (const b of content) {
         if (typeof b !== "object" || b === null) continue
         const block = b as Record<string, unknown>
-        if (rec.type === "assistant" && block.type === "tool_use") applyToolUse(s, block, ts)
-        else if (rec.type === "user" && block.type === "tool_result") applyToolResult(s, block, ts)
+        if (rec.type === "assistant" && block.type === "tool_use") applyToolUse(s, block, Math.min(ts, nowMs))
+        else if (rec.type === "user" && block.type === "tool_result") applyToolResult(s, block, Math.min(ts, nowMs))
     }
 }
 
@@ -223,10 +224,18 @@ function applyLine(s: ActivityState, line: string, sinceMs: number): void {
  * Append a chunk of transcript text and fold its complete lines into the
  * summary. The trailing partial line is carried to the next call. Entries
  * stamped before `sinceMs` are ignored. `updatedAt` comes from the entries
- * themselves, so the same text always yields the same summary. Returns a new
+ * themselves, so the same text always yields the same summary. An entry dated
+ * after `nowMs` (clock skew, bad data) is clamped to it, so it cannot make a
+ * card look live forever or sort first; omit `nowMs` and nothing is clamped
+ * (tests, replays). Returns a new
  * state; the input is not mutated.
  */
-export function feedActivity(state: ActivityState, chunk: string, sinceMs: number): ActivityState {
+export function feedActivity(
+    state: ActivityState,
+    chunk: string,
+    sinceMs: number,
+    nowMs: number = Infinity
+): ActivityState {
     const next: ActivityState = {
         summary: { ...state.summary },
         files: new Set(state.files),
@@ -245,6 +254,6 @@ export function feedActivity(state: ActivityState, chunk: string, sinceMs: numbe
     const tail = lines.pop() ?? ""
     if (tail.length > MAX_CARRY) next.skip = true
     else next.carry = tail
-    for (const line of lines) applyLine(next, line, sinceMs)
+    for (const line of lines) applyLine(next, line, sinceMs, nowMs)
     return next
 }

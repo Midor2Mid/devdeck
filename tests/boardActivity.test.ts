@@ -33,6 +33,14 @@ function feed(lines: string[], since = T0): ActivityState {
 }
 
 describe("feedActivity", () => {
+    it("clamps an entry dated after now to now", () => {
+        const now = T0 + 5000
+        const s = feedActivity(emptyActivity(), use("t1", "Edit", { file_path: "a.ts" }, 10 * 86_400_000) + "\n", T0, now)
+        expect(s.summary.updatedAt).toBe(now)
+        const r = feedActivity(s, result("t1", false, 20 * 86_400_000) + "\n", T0, now)
+        expect(r.summary.updatedAt).toBe(now)
+    })
+
     it("Edit then Write counts edits and distinct files", () => {
         const s = feed([
             use("t1", "Edit", { file_path: "C:\\x\\src\\board.ts" }),
