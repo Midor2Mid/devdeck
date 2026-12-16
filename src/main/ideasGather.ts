@@ -13,7 +13,7 @@ import { join } from "path"
 import { readJson } from "./readJson"
 import { settingsPath } from "./settings"
 import { readEntries } from "./crashSink"
-import { oldestUsageAt, type readUsage } from "./usageLog"
+import { usageBeganAt, type readUsage } from "./usageLog"
 import { MODAL_IDS, VIEW_IDS } from "../shared/usageEvents"
 import { normalizeIdeasSettings, type IdeasSettings } from "../shared/ideas"
 
@@ -75,7 +75,7 @@ export function summarizeUsage(u: ReturnType<typeof readUsage>, now: number): st
             if (day >= dayKey(now - 7 * DAY_MS)) bump(c7, e, n)
         }
     }
-    const first = oldestUsageAt(u)
+    const first = usageBeganAt(u)
     if (first === undefined) return "Usage counts: (no usage recorded)"
     const days = Math.min(SUMMARY_MAX_DAYS, Math.max(1, Math.ceil((now - first) / DAY_MS)))
     const span = days === 1 ? "the last day" : `the last ${days} days`

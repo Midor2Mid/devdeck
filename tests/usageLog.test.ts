@@ -16,16 +16,18 @@ vi.mock("electron", () => ({
     app: { getPath: () => h.dir }
 }))
 
-import { track, rollUp, readUsage, clearUsage, resetUsageForTest, MAX_EVENTS_BYTES } from "../src/main/usageLog"
+import { track, rollUp, readUsage, clearUsage, resetUsageForTest, usageBeganAt, MAX_EVENTS_BYTES } from "../src/main/usageLog"
 import { USAGE_EVENTS, isUsageEvent } from "../src/shared/usageEvents"
 
 const events = join(h.dir, "usage-events.jsonl")
 const daily = join(h.dir, "usage-daily.json")
+const first = join(h.dir, "usage-first.json")
 const DAY = 86_400_000
 
 beforeEach(() => {
     rmSync(events, { recursive: true, force: true })
     rmSync(daily, { recursive: true, force: true })
+    rmSync(first, { recursive: true, force: true })
     resetUsageForTest()
 })
 
@@ -243,3 +245,44 @@ describe("clearUsage", () => {
     })
 })
 
+
+describe("the true first-record time", () => {
+    it("is written once, by the first accepted event, and survives roll-up pruning", () => {
+        const t0 = Date.UTC(2026, 0, 5, 12)
+        expect(track("view.open:tasks", undefined, t0)).toBe(true)
+        track("view.open:tasks", undefined, t0 + 1000)
+        expect(JSON.parse(readFileSync(first, "utf8")).firstAt).toBe(t0)
+        // 200 days on, the first record has been rolled up and then pruned away.
+        rollUp(t0 + 200 * DAY)
+        const u = readUsage()
+        expect(u.lines.length).toBe(0)
+        expect(Object.keys(u.daily).length).toBe(0)
+        expect(usageBeganAt(u)).toBe(t0)
+    })
+    it("is not overwritten by a later process", () => {
+        track("view.open:tasks", undefined, 5_000_000)
+        resetUsageForTest()
+        track("view.open:tasks", undefined, 9_000_000)
+        expect(usageBeganAt(readUsage())).toBe(5_000_000)
+    })
+    it("an old install with records and no marker gets the oldest record, not now", () => {
+        const old = Date.UTC(2026, 0, 1, 8)
+        writeFileSync(events, JSON.stringify({ e: "view.open:tasks", t: old }) + "\n")
+        expect(usageBeganAt(readUsage())).toBe(old)
+        track("view.open:tasks", undefined, old + 40 * DAY)
+        expect(JSON.parse(readFileSync(first, "utf8")).firstAt).toBe(old)
+    })
+    it("falls back to the oldest record when the marker is unreadable, and never rewrites it", () => {
+        writeFileSync(first, "{not json")
+        track("view.open:tasks", undefined, 7_000_000)
+        expect(readFileSync(first, "utf8")).toBe("{not json")
+        expect(usageBeganAt(readUsage())).toBe(7_000_000)
+    })
+    it("is undefined with nothing recorded, and clearUsage forgets it", () => {
+        expect(usageBeganAt(readUsage())).toBeUndefined()
+        track("view.open:tasks", undefined, 7_000_000)
+        clearUsage()
+        expect(existsSync(first)).toBe(false)
+        expect(usageBeganAt(readUsage())).toBeUndefined()
+    })
+})

@@ -162,6 +162,10 @@ describe("summarizeUsage", () => {
         expect(never).not.toContain("mission")
         expect(never).not.toContain("usage")
     })
+    it("reports the true first-record time when given one, even after pruning", () => {
+        const out = summarizeUsage({ lines: [ev("view.open:terminal", NOW - DAY)], daily: {}, firstAt: Date.UTC(2026, 5, 1) }, NOW)
+        expect(out).toContain("usage recording began 2026-06-01")
+    })
     it("states the log's real age: a 3-minute-old log never claims 30 days", () => {
         const out = summarizeUsage({ lines: [ev("view.open:terminal", NOW - 3 * 60_000)], daily: {} }, NOW)
         expect(out).toMatch(/never opened in the last day/i)

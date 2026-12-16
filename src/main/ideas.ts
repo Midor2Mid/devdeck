@@ -16,7 +16,7 @@ import type { ClaudeLookup } from "./ideasAgent"
 import { buildTerms } from "./ideasLeak"
 import { extractPrompts, listFolderTerms, readIdeasSettings, summarizeCrashes, summarizeUsage } from "./ideasGather"
 import { listProjects } from "./projects"
-import { oldestUsageAt, readUsage, track } from "./usageLog"
+import { usageBeganAt, readUsage, track } from "./usageLog"
 import * as store from "./ideasStore"
 import type {
     Decision,
@@ -287,7 +287,7 @@ export function cancelRun(opts: { sync?: boolean } = {}): void {
 /** True when the usage log is at least AUTO_MIN_LOG_AGE_MS old, or the user has pressed Generate once. */
 function autoReleased(now: number): boolean {
     if (store.hasManualGenerated()) return true
-    const first = oldestUsageAt(readUsage(now))
+    const first = usageBeganAt(readUsage(now))
     return first !== undefined && now - first >= AUTO_MIN_LOG_AGE_MS
 }
 
