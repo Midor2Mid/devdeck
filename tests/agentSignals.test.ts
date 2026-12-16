@@ -1,3 +1,4 @@
+import { stubApi, clearApi } from "./helpers/stubApi"
 import { describe, expect, it, afterEach } from "vitest"
 import {
     newPathsSince,
@@ -34,14 +35,12 @@ describe("newPathsSince", () => {
 
 /** Stub the slice of window.api that captureBaseline reads. */
 function stubGitChanges(changes: () => Promise<{ path: string }[]>): void {
-    ;(globalThis as unknown as { window: unknown }).window = {
-        api: { git: { changes } }
-    }
+    stubApi({ git: { changes } })
 }
 
 describe("captureBaseline", () => {
     afterEach(() => {
-        delete (globalThis as unknown as { window?: unknown }).window
+        clearApi()
     })
 
     it("records the baseline on a successful read", async () => {
@@ -83,7 +82,7 @@ describe("captureBaseline", () => {
 
 describe("captureBaseline invalidates before it reads (fail-closed rebase)", () => {
     afterEach(() => {
-        delete (globalThis as unknown as { window?: unknown }).window
+        clearApi()
     })
 
     it("drops the previous baseline when the re-capture rejects", async () => {
@@ -148,7 +147,7 @@ describe("captureBaseline invalidates before it reads (fail-closed rebase)", () 
 
 describe("a capture that resolves too late", () => {
     afterEach(() => {
-        delete (globalThis as unknown as { window?: unknown }).window
+        clearApi()
     })
 
     it("does not resurrect a session that was forgotten mid-read", async () => {
@@ -206,7 +205,7 @@ describe("a capture that resolves too late", () => {
  */
 describe("ensureBaseline", () => {
     afterEach(() => {
-        delete (globalThis as unknown as { window?: unknown }).window
+        clearApi()
     })
 
     it("captures for a session that has no baseline", async () => {
@@ -265,7 +264,7 @@ describe("ensureBaseline", () => {
 
 describe("adoptBaseline", () => {
     afterEach(() => {
-        delete (globalThis as unknown as { window?: unknown }).window
+        clearApi()
     })
 
     it("records the paths the caller already fetched", () => {

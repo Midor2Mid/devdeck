@@ -1,3 +1,4 @@
+import { stubApi, clearApi } from "./helpers/stubApi"
 import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
 import { useSettings, type AgentPreset } from "../src/renderer/src/settings"
@@ -13,47 +14,45 @@ const worktreeAdd = vi.fn<(path: string, title: string) => Promise<{ ok: boolean
 let loadData: unknown = null
 
 /** Only the namespaces init() and these paths touch, as in tests/paneHold.test.ts. */
-function stubApi(): void {
-    ;(globalThis as unknown as { window: unknown }).window = {
-        api: {
-            pty: {
-                onData: (): (() => void) => (): void => undefined,
-                onExit: (): (() => void) => (): void => undefined,
-                kill: (): void => undefined,
-                input: (): void => undefined,
-                // whenReady's deadline fallback: an empty buffer is "never spoke".
-                buffer: async (): Promise<{ buffer: string; exitCode: number | undefined }> => ({
-                    buffer: "",
-                    exitCode: undefined
-                })
-            },
-            notify: {
-                state: async () => ({ supported: true, error: null }),
-                attention: async () => ({ supported: true, error: null }),
-                onActivate: (): (() => void) => (): void => undefined
-            },
-            attention: { onDeclared: (): (() => void) => (): void => undefined },
-            triggers: { onFired: (): (() => void) => (): void => undefined },
-            projects: {
-                setActive: async (): Promise<void> => undefined,
-                list: async () => ({
-                    projects: [{ id: "p1", name: "P1", path: "/repo", addedAt: 1 }],
-                    activeId: "p1"
-                })
-            },
-            workspace: {
-                load: async () =>
-                    loadData === null
-                        ? { ok: false as const, reason: "missing" as const }
-                        : { ok: true as const, data: loadData },
-                save
-            },
-            settings: { save: (): void => undefined },
-            ledger: { append: (): void => undefined, read: async (): Promise<unknown[]> => [] },
-            git: { changes: async (): Promise<{ path: string }[]> => [], worktreeAdd },
-            boardActivity: { watch, onChanged: (): (() => void) => (): void => undefined }
-        }
-    }
+function installStub(): void {
+    stubApi({
+        pty: {
+            onData: (): (() => void) => (): void => undefined,
+            onExit: (): (() => void) => (): void => undefined,
+            kill: (): void => undefined,
+            input: (): void => undefined,
+            // whenReady's deadline fallback: an empty buffer is "never spoke".
+            buffer: async (): Promise<{ buffer: string; exitCode: number | undefined }> => ({
+                buffer: "",
+                exitCode: undefined
+            })
+        },
+        notify: {
+            state: async () => ({ supported: true, error: null }),
+            attention: async () => ({ supported: true, error: null }),
+            onActivate: (): (() => void) => (): void => undefined
+        },
+        attention: { onDeclared: (): (() => void) => (): void => undefined },
+        triggers: { onFired: (): (() => void) => (): void => undefined },
+        projects: {
+            setActive: async (): Promise<void> => undefined,
+            list: async () => ({
+                projects: [{ id: "p1", name: "P1", path: "/repo", addedAt: 1 }],
+                activeId: "p1"
+            })
+        },
+        workspace: {
+            load: async () =>
+                loadData === null
+                    ? { ok: false as const, reason: "missing" as const }
+                    : { ok: true as const, data: loadData },
+            save
+        },
+        settings: { save: (): void => undefined },
+        ledger: { append: (): void => undefined, read: async (): Promise<unknown[]> => [] },
+        git: { changes: async (): Promise<{ path: string }[]> => [], worktreeAdd },
+        boardActivity: { watch, onChanged: (): (() => void) => (): void => undefined }
+    })
 }
 
 function preset(id: string, command: string): AgentPreset {
@@ -92,7 +91,7 @@ const SUMMARY: ActivitySummary = {
 let realDispatch: ReturnType<typeof useStore.getState>["dispatchBoardTask"]
 
 beforeAll(async () => {
-    stubApi()
+    installStub()
     await useStore.getState().init()
     realDispatch = useStore.getState().dispatchBoardTask
 })
