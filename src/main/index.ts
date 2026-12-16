@@ -324,6 +324,16 @@ function applyWebviewSchemeGuard(contents: Electron.WebContents): void {
             if (!contents.isDestroyed()) contents.stop()
         })
     })
+    // Backstop for the race the deferred stop leaves open, and it is not
+    // theoretical: a renderer loadURL("data:text/html,hi") committed before the
+    // stop ran (run-app, 2026-12-16). Replace any non-web page that committed.
+    // Also deferred, for the same reason as the stop.
+    contents.on("did-navigate", (_event, url) => {
+        if (browserProbe.isAllowedTopLevel(url)) return
+        setImmediate(() => {
+            if (!contents.isDestroyed()) contents.loadURL("about:blank")
+        })
+    })
     // Keys typed inside the page go to the guest, never the renderer's window
     // listeners, so the panel's two shortcuts are forwarded from here. Every
     // other key is left to the page (see browserKeys.ts).

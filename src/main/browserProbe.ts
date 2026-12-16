@@ -30,6 +30,12 @@ export const PROBE_INTERVAL_MS = 1500
 export const PROBE_TIMEOUT_MS = 1000
 /** A wait stops by itself after 10 minutes without an answer. */
 export const PROBE_GIVE_UP_MS = 600000
+/**
+ * A name lookup that has not answered after this long counts as "unresolved".
+ * Without it a hung resolver would hold the per-webview lookup queue forever,
+ * and every later wait for that webview would sit behind it.
+ */
+export const LOOKUP_TIMEOUT_MS = 5000
 
 /** One resolved address, the shape `dns.promises.lookup(name, { all: true })` returns. */
 export interface ResolvedAddress {
@@ -152,7 +158,7 @@ export function startWait(
     onUp: () => void,
     opts: ProbeDeps = {}
 ): StartWaitResult {
-    stopWait(webContentsId)
+    cancelWait(webContentsId)
     let parsed: URL
     try {
         if (typeof url !== "string") return { ok: false, reason: "bad-url" }
@@ -175,7 +181,7 @@ export function startWait(
     waits.set(webContentsId, wait)
     const live = (): boolean => !wait.stopped && waits.get(webContentsId) === wait
     const end = (reason: WaitEndReason): void => {
-        stopWait(webContentsId)
+        cancelWait(webContentsId)
         opts.onEnd?.(reason)
     }
 
@@ -184,7 +190,15 @@ export function startWait(
         if (net.isIP(host)) return isLoopbackOrPrivate(host) ? { ok: true, addrs: [host] } : { ok: false, reason: "public" }
         let addrs: ResolvedAddress[]
         try {
-            addrs = await lookup(host)
+            let timer: ReturnType<typeof setTimeout> | undefined
+            const timedOut = new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error("lookup timed out")), LOOKUP_TIMEOUT_MS)
+            })
+            try {
+                addrs = await Promise.race([lookup(host), timedOut])
+            } finally {
+                clearTimeout(timer)
+            }
         } catch {
             return { ok: false, reason: "unresolved" }
         }
@@ -229,7 +243,7 @@ export function startWait(
             void Promise.all(attempts).then((results) => {
                 inFlight = false
                 if (!results.some(Boolean) || !live()) return
-                stopWait(webContentsId)
+                cancelWait(webContentsId)
                 onUp()
             })
         }, PROBE_INTERVAL_MS)
@@ -237,13 +251,27 @@ export function startWait(
     return { ok: true }
 }
 
-/** Stops the wait for one webview, if any. */
-export function stopWait(webContentsId: number): void {
+/**
+ * Ends a wait but leaves the lookup queue alone: startWait calls this before
+ * queueing its own lookup, and dropping the queue there would let a renderer
+ * re-sending waitStart run lookups side by side.
+ */
+function cancelWait(webContentsId: number): void {
     const wait = waits.get(webContentsId)
     if (!wait) return
     wait.stopped = true
     if (wait.timer) clearInterval(wait.timer)
     waits.delete(webContentsId)
+}
+
+/**
+ * Stops the wait for one webview, if any (Stop waiting, navigation away, the
+ * webview destroyed). Also forgets its pending lookup, so the next wait for
+ * this webview does not queue behind a resolver that is still out.
+ */
+export function stopWait(webContentsId: number): void {
+    cancelWait(webContentsId)
+    lookups.delete(webContentsId)
 }
 
 /** Stops every wait (app quit). */

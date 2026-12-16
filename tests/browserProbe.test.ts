@@ -7,7 +7,8 @@ import {
     isLoopbackOrPrivate,
     PROBE_INTERVAL_MS,
     PROBE_TIMEOUT_MS,
-    PROBE_GIVE_UP_MS
+    PROBE_GIVE_UP_MS,
+    LOOKUP_TIMEOUT_MS
 } from "../src/main/browserProbe"
 
 type Addr = { address: string; family: number }
@@ -297,6 +298,44 @@ describe("startWait (fix round 1)", () => {
         expect(lookup).toHaveBeenLastCalledWith("c.test")
         await vi.advanceTimersByTimeAsync(1500)
         expect(onUp).toHaveBeenCalledTimes(1)
+    })
+
+    it("a lookup that never answers ends as unresolved after 5000 ms and frees the queue", async () => {
+        expect(LOOKUP_TIMEOUT_MS).toBe(5000)
+        const lookup = vi
+            .fn()
+            .mockReturnValueOnce(new Promise<Addr[]>(() => {}))
+            .mockResolvedValue([{ address: "127.0.0.1", family: 4 }])
+        const connect = vi.fn(async () => true)
+        const onEnd = vi.fn()
+        startWait(5, "http://hung.test:3000", vi.fn(), { connect, lookup, onEnd })
+        await flush()
+        await vi.advanceTimersByTimeAsync(4999)
+        expect(onEnd).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(onEnd).toHaveBeenCalledWith("unresolved")
+        expect(connect).not.toHaveBeenCalled()
+        const onUp = vi.fn()
+        startWait(5, "http://next.test:3000", onUp, { connect, lookup })
+        await flush()
+        expect(lookup).toHaveBeenLastCalledWith("next.test")
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(onUp).toHaveBeenCalledTimes(1)
+    })
+
+    it("stopWait forgets a hung lookup, so the next wait looks up at once", async () => {
+        const lookup = vi
+            .fn()
+            .mockReturnValueOnce(new Promise<Addr[]>(() => {}))
+            .mockResolvedValue([{ address: "127.0.0.1", family: 4 }])
+        const connect = vi.fn(async () => true)
+        startWait(6, "http://hung.test:3000", vi.fn(), { connect, lookup })
+        await flush()
+        stopWait(6)
+        startWait(6, "http://next.test:3000", vi.fn(), { connect, lookup })
+        await flush()
+        expect(lookup).toHaveBeenCalledTimes(2)
+        expect(lookup).toHaveBeenLastCalledWith("next.test")
     })
 
     it("probes 0.0.0.0 as 127.0.0.1", async () => {
