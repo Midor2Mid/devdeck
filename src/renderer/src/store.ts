@@ -17,6 +17,7 @@ import {
 } from "./layout"
 import type { PipelineRun, PipelineStepState } from "./pipeline"
 import { runnableSteps, sessionPlan, resolveTarget, failTarget, RUN_STEP_CAP } from "./pipeline"
+import { promptGate, PROMPT_SETTLE_MS, TRUST_HOLD_MS, TAIL_BYTES } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
 import { WaitingNotices, waitingText } from "./waitingNotice"
@@ -381,7 +382,7 @@ interface AppState extends Persisted {
      * that spawns a session and then types into it needs the same answer, and
      * the alternative each one reached for was a hard-coded sleep.
      */
-    whenReady: (termId: string, opts?: { settleMs?: number; timeoutMs?: number }) => Promise<boolean>
+    whenReady: (termId: string, opts?: { settleMs?: number; timeoutMs?: number; liveOnly?: boolean }) => Promise<boolean>
 
     flush: () => void
     termLayout: TermLayout
@@ -1499,7 +1500,14 @@ export const useStore = create<AppState>((set, get) => {
      * been marked dispatched, given a cost window, and appended to a ledger that
      * ships no way to retract a line.
      */
-    const readyWaiters = new Map<string, Set<() => void>>()
+    const readyWaiters = new Map<string, Set<(replay: boolean) => void>>()
+
+    /**
+     * Rolling tail of each session's LIVE output (never a replay), with a running
+     * byte total so a caller can ask "what arrived since I looked" - a short
+     * answer to a dialog must not be read together with the dialog it answers.
+     */
+    const liveTails = new Map<string, { text: string; total: number }>()
 
     /**
      * Resolve once this session looks ready for a prompt: its first byte, then a
@@ -1513,7 +1521,7 @@ export const useStore = create<AppState>((set, get) => {
      */
     const whenReady = (
         termId: string,
-        opts?: { settleMs?: number; timeoutMs?: number }
+        opts?: { settleMs?: number; timeoutMs?: number; liveOnly?: boolean }
     ): Promise<boolean> => {
         const settleMs = opts?.settleMs ?? 300
         const timeoutMs = opts?.timeoutMs ?? 2800
@@ -1530,7 +1538,9 @@ export const useStore = create<AppState>((set, get) => {
                 }
                 resolve(ok)
             }
-            const onByte = (): void => {
+            const onByte = (replay: boolean): void => {
+                // A resent transcript is not the CLI speaking now.
+                if (replay && opts?.liveOnly) return
                 sawByte = true
                 if (settle) clearTimeout(settle)
                 settle = setTimeout(() => finish(true), settleMs)
@@ -1577,16 +1587,56 @@ export const useStore = create<AppState>((set, get) => {
         text: string,
         encode?: (text: string) => string
     ): Promise<boolean> => {
-        const ready = await whenReady(termId)
-        if (!ready) {
-            pushActivity(
-                "attention",
-                termId,
-                "printed nothing before the prompt was sent — it may not have been received"
-            )
+        // The first byte is not readiness: in a folder the CLI has not seen, it is
+        // a trust dialog, and a task typed into it is lost. So wait for output to
+        // settle, read what it settled on, and hold while that is a dialog.
+        let heldAt = 0
+        let seenTotal = 0
+        for (;;) {
+            const ready = await whenReady(termId, {
+                settleMs: PROMPT_SETTLE_MS,
+                liveOnly: true,
+                // While holding for a trust answer the wait is the hold, not the
+                // silent-CLI deadline.
+                ...(heldAt ? { timeoutMs: Math.max(TRUST_HOLD_MS - (Date.now() - heldAt), 0) } : {})
+            })
+            const tail = liveTails.get(termId)
+            const total = tail?.total ?? 0
+            // After a hold, judge only what arrived since the dialog was seen: a
+            // short answer must not be read together with the dialog it answers.
+            // No new output at all means the dialog is still what is showing.
+            const newBytes = total - seenTotal
+            const view = !heldAt ? (tail?.text ?? "") : newBytes > 0 ? (tail?.text ?? "").slice(-newBytes) : ""
+            if ((heldAt && newBytes <= 0) || promptGate(view) === "trust") {
+                if (!heldAt) {
+                    heldAt = Date.now()
+                    pushActivity(
+                        "attention",
+                        termId,
+                        "waiting for you to trust this folder — the task will be sent after"
+                    )
+                }
+                seenTotal = total
+                if (Date.now() - heldAt >= TRUST_HOLD_MS) {
+                    pushActivity(
+                        "attention",
+                        termId,
+                        "task not sent — the folder was never trusted; send it from the card"
+                    )
+                    return false
+                }
+                continue
+            }
+            if (!ready) {
+                pushActivity(
+                    "attention",
+                    termId,
+                    "printed nothing before the prompt was sent — it may not have been received"
+                )
+            }
+            writePty(termId, encode ? encode(text) : text + "\r")
+            return ready
         }
-        writePty(termId, encode ? encode(text) : text + "\r")
-        return ready
     }
 
     /**
@@ -1606,8 +1656,15 @@ export const useStore = create<AppState>((set, get) => {
     const onPtyData = ({ id, data, replay }: { id: string; data: string; replay?: boolean }): void => {
         // Ahead of everything, including the agent gate: readiness is about the
         // shell having started, and a plain shell tab waits on it too.
+        if (!replay) {
+            const prev = liveTails.get(id)
+            liveTails.set(id, {
+                text: ((prev?.text ?? "") + data).slice(-TAIL_BYTES),
+                total: (prev?.total ?? 0) + data.length
+            })
+        }
         const waiting = readyWaiters.get(id)
-        if (waiting) for (const w of [...waiting]) w()
+        if (waiting) for (const w of [...waiting]) w(!!replay)
         // Backstop, ahead of the agent-only gate below: any output at all means
         // this id is alive right now, whether that's an ordinary respawn-in-place
         // or a stale exit event for a session a restart already replaced (I3) -

