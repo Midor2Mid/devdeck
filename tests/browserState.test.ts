@@ -11,6 +11,7 @@ import {
 import { SEARCH_URL } from "../src/shared/browserInput"
 
 let ptyExit: (e: { id: string; exitCode: number; stale?: boolean }) => void = () => undefined
+let ptyData: (e: { id: string; data: string }) => void = () => undefined
 let saved: unknown = null
 /** Held open by a test to write state while projects.remove is in flight. */
 let removeGate: Promise<void> = Promise.resolve()
@@ -22,7 +23,10 @@ function stubApi(): void {
     ;(globalThis as unknown as { window: unknown }).window = {
         api: {
             pty: {
-                onData: (): (() => void) => (): void => undefined,
+                onData: (fn: (e: { id: string; data: string }) => void): (() => void) => {
+                    ptyData = fn
+                    return (): void => undefined
+                },
                 onExit: (
                     fn: (e: { id: string; exitCode: number; stale?: boolean }) => void
                 ): (() => void) => {
@@ -335,6 +339,36 @@ describe("browser state in the store", () => {
         expect(w.tabsByProject.p1.map((t) => t.root.termId)).toEqual(["tOld"])
         // In memory it is still there this run.
         expect(useStore.getState().tabsByProject.p1).toHaveLength(2)
+    })
+
+    it("a user's own tab that Start adopted keeps its place in the saved layout", () => {
+        seed()
+        useStore.setState((s) => ({
+            termAgents: { ...s.termAgents, tMine: SHELL },
+            termInit: { tMine: "npm run dev" },
+            tabsByProject: {
+                p1: [...s.tabsByProject.p1, { id: "tabM", name: "my shell", root: leaf("tMine") }]
+            }
+        }))
+        useStore.getState().noteSpawnAttempt("tMine")
+        // It has printed something, so it is not a never-started tab.
+        ptyData({ id: "tMine", data: "$ " })
+        vi.useFakeTimers()
+        try {
+            expect(useStore.getState().startDevServer("p1", "npm run dev")).toBe("tMine")
+            // Adoption alone does not save; any persisted change does.
+            useStore.getState().setBrowserUrl("p1", "http://localhost:1/")
+            vi.advanceTimersByTime(1000)
+        } finally {
+            vi.useRealTimers()
+        }
+        const w = saved as {
+            termInit: Record<string, string>
+            tabsByProject: Record<string, { root: { termId?: string } }[]>
+        }
+        expect(w.tabsByProject.p1.map((t) => t.root.termId)).toEqual(["tOld", "tMine"])
+        // Its command is still not saved: a restart must not re-run it.
+        expect(w.termInit.tMine).toBeUndefined()
     })
 
     it("removing a project drops its browser state and dev-server record", async () => {

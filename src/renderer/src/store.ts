@@ -1073,6 +1073,12 @@ export const useStore = create<AppState>((set, get) => {
      * devServerTerm: it is still in its tab, and a restore must not re-run it.
      */
     const devPanesThisRun = new Set<string>()
+    /**
+     * The subset of devPanesThisRun that startDevServer created itself. Only
+     * these are left out of the saved layout; a user's own tab that Start
+     * adopted keeps its place and is saved (without its command) as a shell.
+     */
+    const devPanesSpawned = new Set<string>()
     const recordDevPane = (projectId: string, termId: string): void => {
         devPanesThisRun.add(termId)
         if (get().devServerTerm[projectId] !== termId)
@@ -1111,7 +1117,7 @@ export const useStore = create<AppState>((set, get) => {
                     // A dev-server pane is transient and saved without its
                     // command, so it would restore as a plain shell still titled
                     // "dev server N". Not restored at all: Start brings it back.
-                    pruneNeverStarted(tabs, new Set([...neverStarted, ...devPanesThisRun]))
+                    pruneNeverStarted(tabs, new Set([...neverStarted, ...devPanesSpawned]))
                 ])
             ),
             activeTabByProject: s.activeTabByProject,
@@ -2514,6 +2520,7 @@ export const useStore = create<AppState>((set, get) => {
                     window.api.pty.kill(termId)
                     forget(termId)
                     devPanesThisRun.delete(termId)
+                    devPanesSpawned.delete(termId)
                 }
             }
             const tabsByProject = { ...get().tabsByProject }
@@ -3878,6 +3885,7 @@ export const useStore = create<AppState>((set, get) => {
             if (!shell) return null
             const termId = get().newTab(SHELL, cmd, "dev server", path, undefined, { background: true })
             if (!termId) return null
+            devPanesSpawned.add(termId)
             // Spawned now: a background tab's pane does not mount, so waiting
             // for TerminalPane would run nothing while the panel said it was
             // running (final review C1). When the pane does mount, its own
