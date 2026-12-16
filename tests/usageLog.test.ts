@@ -281,7 +281,9 @@ describe("the true first-record time", () => {
         expect(readFileSync(first, "utf8")).toBe(before)
         expect(usageBeganAt(readUsage())).toBe(1000)
     })
-    it("never writes over a marker it could not read (a directory at its path)", () => {
+    // Behaviour only: a write onto a directory fails and is swallowed either way, so this does
+    // not prove the "unreadable" guard; it pins that recording survives and falls back.
+    it("keeps recording and falls back to the oldest record when a directory sits at the marker path", () => {
         mkdirSync(first)
         expect(track("view.open:tasks", undefined, 7_000_000)).toBe(true)
         expect(statSync(first).isDirectory()).toBe(true)
