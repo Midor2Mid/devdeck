@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+### Browser: preview your dev server
+
+- The address bar works like a browser's. `localhost:5173`, `127.0.0.1:3000`,
+  private network addresses and names like `myapp.test` open over http. Other
+  domains open over https, and anything else is a Google search. Recent
+  addresses you actually loaded are suggested as you type.
+- Addresses that aren't web pages (`file:`, `javascript:` and the like) are
+  refused, typed or from a link on a page, and the field says so.
+- Next to the address, **Local** marks a page on this machine or network, a
+  lock marks https, and **Not secure** marks any other http page.
+- If a local address doesn't answer yet, a waiting screen replaces the error.
+  It checks every 1.5 seconds for up to 10 minutes and loads the page by itself
+  as soon as the server comes up. If the wait ran out while you were in another
+  view, it tries once more when you come back to Browser.
+- **Start dev server** on the waiting screen runs the project's dev script
+  (from `package.json`, or a command you set) in a new terminal tab, without
+  leaving Browser or changing the tab you were on in Terminal. Once it is
+  running, the button becomes **Show dev server terminal**.
+- The dev server tab doesn't start by itself when DevDeck reopens. It comes back
+  as a plain shell, and the waiting screen offers Start again.
+- Each project remembers its own page, including one it is still waiting on.
+- Ctrl+L focuses the address bar. In the Browser view, Ctrl+Shift+R reloads
+  without the cache.
+- **The Browser panel now uses its own session, so you have to sign in to
+  sites again.** Cookies and site data from earlier browsing are not carried
+  over.
+
 ### Ideas: what to build next, from how you actually use DevDeck
 
 - DevDeck keeps a small local log of which screens and actions you use. It is a
