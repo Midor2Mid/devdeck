@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
+import { focusWithoutTip } from "./Tooltip"
 import { collectLeaves } from "../layout"
 import {
     commandError,
@@ -20,7 +21,9 @@ import {
 function useTakeFocus(target: React.RefObject<HTMLButtonElement>): void {
     useEffect(() => {
         const a = document.activeElement
-        if (!a || a === document.body || a.tagName === "WEBVIEW") target.current?.focus()
+        // Without its tip: focus the app moves is not a request to read one,
+        // and the tip would cover the "still checking" line (design review I3).
+        if (!a || a === document.body || a.tagName === "WEBVIEW") focusWithoutTip(target.current)
         // Only on appearance: a re-render must not pull focus back.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -103,14 +106,19 @@ export function WaitOverlay(props: {
         else if (which === "primary") primaryRef.current?.focus()
     }, [field])
 
+    // startDevServer answers null when it refused (an invalid command, or a
+    // project that is not the active one); saying nothing would look like a
+    // click that did not register.
+    const [startFailed, setStartFailed] = useState(false)
     const start = (cmd: string): void => {
-        startDevServer(projectId, cmd)
+        setStartFailed(startDevServer(projectId, cmd) === null)
     }
 
     const onPrimary = (): void => {
         if (dev === "D0") return
         if (dev === "D3" && aliveId) return jumpToTerm(aliveId)
         if (dev === "D2") {
+            setStartFailed(false)
             setField({ from: "set", value: "", error: null })
             return
         }
@@ -118,10 +126,20 @@ export function WaitOverlay(props: {
     }
 
     const openChange = (): void => {
+        setStartFailed(false)
         setField({ from: "change", value: typeof command === "string" ? command : "", error: null })
     }
 
     const { title, body } = waitCopy(phase, url)
+    const noteText: React.ReactNode = startFailed ? (
+        "DevDeck couldn't start the dev server here. Check the command and try again."
+    ) : dev === "D3" ? (
+        <>
+            <code>{aliveCmd || command}</code> is running in a terminal.
+        </>
+    ) : dev === "D4" ? (
+        "The dev server terminal has exited. Its output is still in the terminal."
+    ) : null
     const canChange = typeof command === "string" && !field
 
     // Clearing the field is allowed only where something takes its place.
@@ -286,15 +304,14 @@ export function WaitOverlay(props: {
                     </>
                 )}
 
-                <div role="status" aria-live="polite">
-                    {dev === "D3" && (
-                        <p className="browser-wait-note">
-                            <code>{aliveCmd || command}</code> is running in a terminal.
-                        </p>
-                    )}
+                {/* Only the sentence is live; the D4 button sits after it, outside the region. */}
+                <div className={"browser-wait-note" + (noteText ? "" : " is-empty")}>
+                    <span role="status" aria-live="polite">
+                        {noteText}
+                    </span>
                     {dev === "D4" && (
-                        <p className="browser-wait-note">
-                            The dev server terminal has exited. Its output is still in the terminal.{" "}
+                        <>
+                            {" "}
                             <button
                                 className="browser-wait-quiet browser-wait-change"
                                 aria-label="Show dev server terminal"
@@ -303,7 +320,7 @@ export function WaitOverlay(props: {
                             >
                                 Show terminal
                             </button>
-                        </p>
+                        </>
                     )}
                 </div>
             </div>

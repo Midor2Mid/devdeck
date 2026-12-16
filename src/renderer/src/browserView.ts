@@ -243,3 +243,43 @@ export function commandError(text: string): string | null {
     if (text.length > MAX_DEV_COMMAND_LENGTH) return "Keep the command under 500 characters."
     return null
 }
+
+/** Probe all-clears in a row whose reload still failed before the panel stops waiting. */
+export const MAX_UP_FAILURES = 3
+
+/**
+ * What a waiting-type failure does next. `afterProbeUp` is true when the load
+ * that failed was the reload the probe's all-clear triggered. A port that
+ * accepts TCP but never serves a page (-324) would otherwise loop forever:
+ * probe up, reload, fail, a fresh 10-minute wait. Main's waitStart takes no
+ * start time, so the cycles are counted here and, past the cap, the error
+ * screen shows the real failure instead. Any other failure (a new navigation,
+ * Retry now) starts the count again.
+ */
+export function waitAfterFailure(
+    upFailures: number,
+    afterProbeUp: boolean
+): { upFailures: number; giveUp: boolean } {
+    if (!afterProbeUp) return { upFailures: 0, giveUp: false }
+    const next = upFailures + 1
+    return { upFailures: next, giveUp: next >= MAX_UP_FAILURES }
+}
+
+/**
+ * What the address field shows (spec §2.3). The indicator describes the
+ * LOADED page, so it is absent while focused (the text is the user's) and
+ * while an overlay is up (nothing loaded). With no indicator to state the
+ * scheme, an overlay's URL is shown in full.
+ */
+export function addressView(f: {
+    pageUrl: string
+    draft: string | null
+    focused: boolean
+    overlayUp: boolean
+}): { text: string; indicator: Indicator } {
+    const full = f.pageUrl === "about:blank" ? "" : f.pageUrl
+    if (f.draft !== null) return { text: f.draft, indicator: null }
+    if (f.focused) return { text: full, indicator: null }
+    if (f.overlayUp) return { text: full, indicator: null }
+    return { text: displayUrl(f.pageUrl), indicator: securityIndicator(f.pageUrl) }
+}

@@ -11,7 +11,10 @@ import {
     waitCopy,
     errorLabel,
     devServerState,
-    commandError
+    commandError,
+    waitAfterFailure,
+    MAX_UP_FAILURES,
+    addressView
 } from "../src/renderer/src/browserView"
 
 describe("securityIndicator", () => {
@@ -249,5 +252,56 @@ describe("commandError", () => {
     it("refuses more than 500 characters", () => {
         expect(commandError("x".repeat(500))).toBeNull()
         expect(commandError("x".repeat(501))).toBe("Keep the command under 500 characters.")
+    })
+})
+
+describe("waitAfterFailure", () => {
+    // An address that accepts the TCP connect but never serves a page (-324)
+    // turns probe-up -> load -> fail -> re-arm into a loop that restarts the
+    // 10-minute clock forever. Main's waitStart cannot carry a start time, so
+    // the renderer counts the cycles instead.
+    it("waits again after an ordinary failure, and resets the count", () => {
+        expect(waitAfterFailure(2, false)).toEqual({ upFailures: 0, giveUp: false })
+    })
+
+    it("counts a failure that follows the probe's all-clear", () => {
+        expect(waitAfterFailure(0, true)).toEqual({ upFailures: 1, giveUp: false })
+        expect(waitAfterFailure(1, true)).toEqual({ upFailures: 2, giveUp: false })
+    })
+
+    it(`gives up after ${MAX_UP_FAILURES} all-clears in a row that did not load`, () => {
+        expect(waitAfterFailure(MAX_UP_FAILURES - 1, true)).toEqual({
+            upFailures: MAX_UP_FAILURES,
+            giveUp: true
+        })
+    })
+})
+
+describe("addressView", () => {
+    const base = { draft: null, focused: false, overlayUp: false }
+
+    it("shows the short form and the indicator for a loaded page", () => {
+        expect(addressView({ ...base, pageUrl: "https://github.com/foo" })).toEqual({
+            text: "github.com/foo",
+            indicator: "secure"
+        })
+    })
+
+    it("claims nothing about a page that failed to load, and shows its full URL", () => {
+        // The lock said "Loaded over https" beside "This page couldn't load".
+        expect(addressView({ ...base, overlayUp: true, pageUrl: "https://nosuch.example/" })).toEqual({
+            text: "https://nosuch.example/",
+            indicator: null
+        })
+        expect(addressView({ ...base, overlayUp: true, pageUrl: "http://myapp.test:3000/" }).indicator).toBeNull()
+    })
+
+    it("shows the full URL while focused and the draft while editing, with no indicator", () => {
+        expect(addressView({ ...base, focused: true, pageUrl: "http://localhost:3000/" })).toEqual({
+            text: "http://localhost:3000/",
+            indicator: null
+        })
+        expect(addressView({ ...base, focused: true, draft: "loc", pageUrl: "http://localhost:3000/" }).text).toBe("loc")
+        expect(addressView({ ...base, focused: true, pageUrl: "about:blank" }).text).toBe("")
     })
 })
