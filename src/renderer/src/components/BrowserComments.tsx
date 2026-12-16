@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import { Modal } from "./Modal"
-import type { PickedElement, WebviewEl } from "./useBrowserWebview"
+import type { PickedElement } from "../../../shared/browserPick"
+import { judgePick } from "../browserPickFlow"
+import { composeFeedback } from "../browserFeedback"
+import type { WebviewEl } from "./useBrowserWebview"
 
 // Comment mode: pick an element in the page, write a note, send the notes (with
 // console problems, failed requests and a screenshot) to the agent.
@@ -25,10 +28,88 @@ export function useBrowserComments(
     const [sent, setSent] = useState(false)
     const modeRef = useRef(commentMode)
     modeRef.current = commentMode
+    // Set by hand as well as from state: an answer can arrive before the
+    // render that would copy `pending` here.
+    const pendingRef = useRef(pending)
+    pendingRef.current = pending
+    const showPending = (p: PickedElement | null): void => {
+        pendingRef.current = p
+        setPending(p)
+    }
+
+    // Picking is one-shot: each window.api.browser.pick call runs the picker
+    // (in an isolated world, in main) until ONE trusted click, Escape or a
+    // cancel. `seq` names the latest call; an answer to an older one is dropped
+    // (judgePick). `idle` is true when no call is in flight. `navigating` lets
+    // a null caused by navigation wait for the next dom-ready instead of
+    // switching mode off.
+    const seq = useRef(0)
+    const idle = useRef(true)
+    const navigating = useRef(false)
+
+    const wcId = (): number => {
+        try {
+            return wvRef.current?.getWebContentsId() ?? -1
+        } catch {
+            return -1
+        }
+    }
+
+    const startPick = (): void => {
+        const mine = ++seq.current
+        const id = wcId()
+        // Not attached yet: dom-ready starts it.
+        if (id < 0) {
+            idle.current = true
+            return
+        }
+        idle.current = false
+        window.api.browser.pick(id).then(
+            (raw) => onAnswer(mine, raw),
+            () => onAnswer(mine, null)
+        )
+    }
+
+    const stopPick = (): void => {
+        seq.current++
+        idle.current = true
+        const id = wcId()
+        if (id >= 0) void window.api.browser.pickCancel(id).catch(() => undefined)
+    }
+
+    const onAnswer = (mine: number, raw: unknown): void => {
+        if (mine === seq.current) idle.current = true
+        const d = judgePick(
+            {
+                mine,
+                current: seq.current,
+                mode: modeRef.current,
+                navigating: navigating.current,
+                editing: pendingRef.current !== null
+            },
+            raw
+        )
+        if (d.kind === "accept") {
+            // One pick per comment: nothing listens while the modal is open,
+            // so a stray click behind it cannot wipe the note. Adding or
+            // cancelling the comment starts the next pick (resumePick).
+            showPending(d.picked)
+            setNote("")
+        } else if (d.kind === "off") {
+            setMode(false)
+        }
+    }
 
     const setMode = (on: boolean): void => {
         setCommentMode(on)
-        wvRef.current?.executeJavaScript(`window.__ddCommentOn=${on}`).catch(() => undefined)
+        modeRef.current = on
+        if (on && pendingRef.current === null) startPick()
+        else if (!on) stopPick()
+    }
+
+    /** The open comment was added or cancelled: pick again if mode is still on. */
+    const resumePick = (): void => {
+        if (modeRef.current && pendingRef.current === null) startPick()
     }
 
     // The page's unsent comments belong to the project they were made in. One
@@ -42,68 +123,51 @@ export function useBrowserComments(
         byProject.current[prev] = comments
         shownFor.current = projectId
         setComments(byProject.current[projectId] ?? [])
-        setPending(null)
+        // An open comment belonged to the previous project's page. Comment
+        // mode ends too: waiting for dom-ready to restart the picker left mode
+        // showing on with nothing listening when the new project's page did
+        // not navigate (review N3). setMode(false) also cancels a pending pick.
+        showPending(null)
+        setNote("")
+        if (modeRef.current) setMode(false)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectId])
 
     const addComment = (): void => {
         if (!pending) return
         setComments((c) => [...c, { ...pending, id: crypto.randomUUID(), note: note.trim() }])
-        setPending(null)
+        showPending(null)
         setNote("")
+        resumePick()
     }
 
     const sendToAI = async (lastAgent: string | null | undefined): Promise<void> => {
         if (!comments.length || !lastAgent || sent) return
-        const byUrl: Record<string, PageComment[]> = {}
-        for (const c of comments) (byUrl[c.url] = byUrl[c.url] ?? []).push(c)
-        let text = "Feedback from the browser:\n"
-        for (const [url, list] of Object.entries(byUrl)) {
-            text += `\nPage: ${url}\n`
-            list.forEach((c, i) => {
-                text += `  ${i + 1}. [${c.selector}] "${c.text}"${c.note ? " - " + c.note : ""}\n`
-            })
-        }
-
-        // Recent console errors/warnings (level >= 2).
-        const problems = (consoleRef.current ?? []).filter((l) => l.level >= 2).slice(-15)
-        if (problems.length) {
-            text += "\nConsole errors/warnings:\n"
-            problems.forEach((l) => (text += `  - ${l.message}\n`))
-        }
-
-        // Network: summary + any failed / non-2xx requests.
+        let net: Awaited<ReturnType<typeof window.api.browser.netGet>> | null = null
         try {
             const id = wvRef.current?.getWebContentsId() ?? -1
-            if (id >= 0) {
-                const net = await window.api.browser.netGet(id)
-                const bad = net.filter((r) => r.failed || r.status >= 400)
-                if (net.length) {
-                    text += `\nNetwork: ${net.length} requests, ${bad.length} failed/4xx/5xx\n`
-                    bad.slice(-15).forEach((r) => {
-                        text += `  - ${r.method} ${r.failed ? "FAILED" : r.status} ${r.url}\n`
-                    })
-                }
-            }
+            if (id >= 0) net = await window.api.browser.netGet(id)
         } catch {
             /* network capture is best-effort */
         }
 
         // Capture a screenshot, save it into the project, reference its path.
+        let screenshot: string | null = null
         try {
             const img = await wvRef.current?.capturePage()
-            if (img) {
-                const path = await window.api.browser.saveShot(projectPath, img.toDataURL())
-                if (path) text += `\nScreenshot: ${path}\n`
-            }
+            if (img) screenshot = (await window.api.browser.saveShot(projectPath, img.toDataURL())) || null
         } catch {
             /* screenshot is best-effort */
         }
 
+        // Almost all of this is page-authored; composeFeedback cleans and caps
+        // every item before it can be typed into the agent's pty.
+        const text = composeFeedback({ comments, console: consoleRef.current ?? [], net, screenshot })
+
         // sendToAgent returns false when there is no agent session to send to.
         // Ignoring it cleared the user's typed comments into the void and showed
         // "sent".
-        if (!sendToAgent(text + "\n")) return
+        if (!sendToAgent(text)) return
         setSent(true)
         setTimeout(() => setSent(false), 1500)
         setComments([])
@@ -116,11 +180,23 @@ export function useBrowserComments(
         comments,
         removeComment: (id: string): void => setComments((cs) => cs.filter((x) => x.id !== id)),
         pending,
-        pick: (p: PickedElement): void => {
-            setPending(p)
-            setNote("")
+        onNavStart: (): void => {
+            navigating.current = true
         },
-        cancelPending: (): void => setPending(null),
+        /** A new document: its isolated world has no picker, so start one if mode is on. */
+        onDomReady: (): void => {
+            navigating.current = false
+            if (modeRef.current && pendingRef.current === null) startPick()
+        },
+        /** A navigation that never committed still ends here: pick again if nothing is listening. */
+        onLoadStop: (): void => {
+            navigating.current = false
+            if (modeRef.current && pendingRef.current === null && idle.current) startPick()
+        },
+        cancelPending: (): void => {
+            showPending(null)
+            resumePick()
+        },
         note,
         setNote,
         addComment,

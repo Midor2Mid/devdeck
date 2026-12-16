@@ -37,16 +37,17 @@ export function BrowserPanel(): JSX.Element {
         selectIfFocused(el)
     }
 
-    // The two hooks need each other (an overlay switches comment mode off; the
-    // injected script reads comment mode), so they meet through this ref.
+    // The two hooks need each other (an overlay switches comment mode off; a
+    // new document restarts the picker), so they meet through this ref.
     const commentsRef = useRef<ReturnType<typeof useBrowserComments> | null>(null)
     const web = useBrowserWebview(projectId, {
-        onPick: (p) => commentsRef.current?.pick(p),
+        onNavStart: () => commentsRef.current?.onNavStart(),
+        onDomReady: () => commentsRef.current?.onDomReady(),
+        onLoadStop: () => commentsRef.current?.onLoadStop(),
         onOverlay: () => {
             if (commentsRef.current?.commentOn()) commentsRef.current.setMode(false)
         },
-        onPageKey: (action) => (action === "focus-address" ? focusAddress() : web.hardReload()),
-        commentOn: () => commentsRef.current?.commentOn() ?? false
+        onPageKey: (action) => (action === "focus-address" ? focusAddress() : web.hardReload())
     })
     const c = useBrowserComments(projectId, web.wvRef, web.consoleRef)
     commentsRef.current = c

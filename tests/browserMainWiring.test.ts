@@ -59,6 +59,34 @@ describe("main wiring", () => {
         expect(MAIN).toMatch(/ipcMain\.handle\("browser:netDetach", \(e, id: unknown\) => net\.detach\(e\.sender, id\)\)/)
     })
 
+    it("the pick IPC handlers are the owner-checked factory", () => {
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:pick", \(e, id: unknown\) => picker\.pick\(e\.sender, id\)\)/)
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:pickCancel", \(e, id: unknown\) => picker\.cancel\(e\.sender, id\)\)/)
+    })
+
+    it("nothing in the renderer runs script in the page's main world any more", () => {
+        const HOOK = code("../src/renderer/src/components/useBrowserWebview.ts")
+        const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
+        expect(HOOK).not.toMatch(/executeJavaScript\(/)
+        expect(COMMENTS).not.toMatch(/executeJavaScript\(/)
+        expect(HOOK).not.toMatch(/DDCOMMENT|__ddInit/)
+    })
+
+    it("a project switch ends comment mode instead of leaving it on with no picker (N3)", () => {
+        const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
+        const effect = COMMENTS.match(/const shownFor = useRef\(projectId\)[\s\S]*?\}, \[projectId\]\)/)?.[0] ?? ""
+        expect(effect).toMatch(/showPending\(null\)/)
+        expect(effect).toMatch(/setNote\(""\)/)
+        expect(effect).toMatch(/if \(modeRef\.current\) setMode\(false\)/)
+    })
+
+    it("the agent prompt from the browser is composed only by composeFeedback", () => {
+        const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
+        expect(COMMENTS).toMatch(/const text = composeFeedback\(/)
+        expect(COMMENTS.match(/sendToAgent\(/g)?.length).toBe(1)
+        expect(COMMENTS).toMatch(/sendToAgent\(text\)/)
+    })
+
     it("the about:blank backstop drains its promise", () => {
         expect(MAIN).toMatch(/contents\.loadURL\("about:blank"\)\.catch\(/)
     })

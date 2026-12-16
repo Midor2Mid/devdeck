@@ -1,3 +1,4 @@
+import { stubApi, clearApi } from "./helpers/stubApi"
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest"
 import { useStore } from "../src/renderer/src/store"
 import { useSettings } from "../src/renderer/src/settings"
@@ -35,59 +36,58 @@ let askedFor: string[] = []
 let ptyData: (e: { id: string; data: string }) => void = () => undefined
 
 /** Only the namespaces this path touches, as in tests/ledgerSites.test.ts. */
-function stubApi(): void {
-    ;(globalThis as unknown as { window: unknown }).window = {
-        api: {
-            pty: {
-                onData: (fn: (e: { id: string; data: string }) => void): (() => void) => {
-                    ptyData = fn
-                    return (): void => undefined
-                },
-                onExit: (): (() => void) => (): void => undefined,
-                kill: (): void => undefined,
-                input: (): void => undefined
+function installStub(): void {
+    stubApi({
+        pty: {
+            onData: (fn: (e: { id: string; data: string }) => void): (() => void) => {
+                ptyData = fn
+                return (): void => undefined
             },
-            // Desktop notifications are main's now (src/main/notify.ts); the
-            // renderer only subscribes to a click on one. `init()` throws without
-            // it, and these stubs are untyped casts, so nothing else would notice.
-            notify: {
-                state: async (): Promise<{ supported: boolean; error: string | null }> => ({
-                    supported: true,
-                    error: null
-                }),
-                attention: async (): Promise<{ supported: boolean; error: string | null }> => ({
-                    supported: true,
-                    error: null
-                }),
-                onActivate: (): (() => void) => (): void => undefined
-            },
-            // CLI-declared attention signals (src/shared/attention.ts). Subscribed
-            // unconditionally in init(), like onData, so a stub without it throws.
-            attention: { onDeclared: (): (() => void) => (): void => undefined },
-            triggers: { onFired: (): (() => void) => (): void => undefined },
-            projects: {
-                list: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
-                    projects: [],
-                    activeId: null
-                })
-            },
-            workspace: {
-                // `Loaded<unknown>`: "missing" is a fresh install, which is what
-                // these suites want. Returning null here would now leave the store
-                // gated and silently non-persisting.
-                load: async () => ({ ok: false as const, reason: "missing" as const }),
-                save: (): void => undefined
-            },
-            settings: { save: (): void => undefined },
-            ledger: { append: (): void => undefined, read: async (): Promise<unknown[]> => [] },
-            git: {
-                changes: (cwd: string): Promise<{ path: string }[]> => {
-                    askedFor.push(cwd)
-                    return gitChanges(cwd)
-                }
+            onExit: (): (() => void) => (): void => undefined,
+            kill: (): void => undefined,
+            input: (): void => undefined
+        },
+        // Desktop notifications are main's now (src/main/notify.ts); the
+        // renderer only subscribes to a click on one. `init()` throws without
+        // it. stubApi types these stubs against the preload api, so a renamed
+        // method fails typecheck; a missing one still only shows up here.
+        notify: {
+            state: async (): Promise<{ supported: boolean; error: string | null }> => ({
+                supported: true,
+                error: null
+            }),
+            attention: async (): Promise<{ supported: boolean; error: string | null }> => ({
+                supported: true,
+                error: null
+            }),
+            onActivate: (): (() => void) => (): void => undefined
+        },
+        // CLI-declared attention signals (src/shared/attention.ts). Subscribed
+        // unconditionally in init(), like onData, so a stub without it throws.
+        attention: { onDeclared: (): (() => void) => (): void => undefined },
+        triggers: { onFired: (): (() => void) => (): void => undefined },
+        projects: {
+            list: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
+                projects: [],
+                activeId: null
+            })
+        },
+        workspace: {
+            // `Loaded<unknown>`: "missing" is a fresh install, which is what
+            // these suites want. Returning null here would now leave the store
+            // gated and silently non-persisting.
+            load: async () => ({ ok: false as const, reason: "missing" as const }),
+            save: (): void => undefined
+        },
+        settings: { save: (): void => undefined },
+        ledger: { append: (): void => undefined, read: async (): Promise<unknown[]> => [] },
+        git: {
+            changes: (cwd: string): Promise<{ path: string }[]> => {
+                askedFor.push(cwd)
+                return gitChanges(cwd)
             }
         }
-    }
+    })
 }
 
 const tick = (ms = 0): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -142,7 +142,7 @@ function seedSession(opts: { isolated?: boolean } = {}): void {
 
 describe("a dispatched card reaching review", () => {
     beforeAll(async () => {
-        stubApi()
+        installStub()
         // init() is what registers onPtyData; the store guards it with a
         // module-level flag, so this runs once for the file.
         await useStore.getState().init()
