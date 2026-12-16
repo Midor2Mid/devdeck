@@ -69,6 +69,16 @@ function idsToTitles(text: string, titles: Map<string, string>): string {
     })
 }
 
+/**
+ * A model's free-text field with ids swapped for titles, bounded by FIELD_MAX
+ * AFTER the swap: a 10-char id becomes a quoted title of up to TITLE_MAX+2, so
+ * clipping first and substituting second could push the result past the cap.
+ * The pre-clip keeps the substitution's work bounded on hostile input.
+ */
+function titledLine(v: unknown, titles: Map<string, string>): string {
+    return idsToTitles(clipLine(v, FIELD_MAX), titles).slice(0, FIELD_MAX).trim()
+}
+
 function isObj(v: unknown): v is Record<string, unknown> {
     return !!v && typeof v === "object" && !Array.isArray(v)
 }
@@ -231,7 +241,7 @@ export function parseReview(
         const idea = byId.get(f.id)
         if (!idea || picked.has(idea.id)) continue
         picked.add(idea.id)
-        finalists.push({ ...idea, rank: finalists.length + 1, why: idsToTitles(clipLine(f.why, FIELD_MAX), titles) })
+        finalists.push({ ...idea, rank: finalists.length + 1, why: titledLine(f.why, titles) })
     }
     const dropped: Dropped[] = []
     const gone = new Set<string>()
@@ -241,7 +251,7 @@ export function parseReview(
             const idea = byId.get(d.id)
             if (!idea || picked.has(idea.id) || gone.has(idea.id)) continue
             gone.add(idea.id)
-            dropped.push({ id: idea.id, title: idea.title, reason: idsToTitles(clipLine(d.reason, FIELD_MAX), titles) || "dropped by reviewer" })
+            dropped.push({ id: idea.id, title: idea.title, reason: titledLine(d.reason, titles) || "dropped by reviewer" })
         }
     }
     for (const idea of pool) {
@@ -270,7 +280,7 @@ export function parseDirect(text: string, finalists: Finalist[]): Finalist[] | n
     const rulings = new Map<string, { ruling: Ruling; note: string }>()
     for (const r of j.rulings) {
         if (!isObj(r) || typeof r.id !== "string" || !isRuling(r.ruling) || rulings.has(r.id)) continue
-        rulings.set(r.id, { ruling: r.ruling, note: idsToTitles(clipLine(r.note, FIELD_MAX), titles) })
+        rulings.set(r.id, { ruling: r.ruling, note: titledLine(r.note, titles) })
     }
     return finalists.map((f) => {
         const r = rulings.get(f.id)

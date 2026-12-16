@@ -146,6 +146,21 @@ describe("ideaId", () => {
 })
 
 describe("parseReview", () => {
+    it("keeps why and reason within FIELD_MAX after ids become titles", () => {
+        const long = idea("L".repeat(120))
+        const other = idea("other")
+        const ids = Array(100).fill(long.id).join(" ")
+        const r = parseReview(
+            JSON.stringify({
+                finalists: [{ id: other.id, rank: 1, why: ids }],
+                dropped: [{ id: long.id, reason: ids }]
+            }),
+            [long, other]
+        )!
+        expect(r.finalists[0].why.length).toBeLessThanOrEqual(1200)
+        expect(r.finalists[0].why).toContain("L")
+        expect(r.dropped.find((d) => d.id === long.id)!.reason.length).toBeLessThanOrEqual(1200)
+    })
     const pool = Array.from({ length: 8 }, (_, i) => idea(`idea ${i}`))
     it("keeps 5 of 7 named finalists, ranked 1..5", () => {
         const r = parseReview(JSON.stringify({ finalists: pool.slice(0, 7).map((p, i) => ({ id: p.id, rank: 9 - i, why: "w" })) }), pool)!
