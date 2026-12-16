@@ -15,6 +15,12 @@ export const SEARCH_URL = "https://www.google.com/search?q="
 /** Shown when the input names a non-web scheme. */
 export const BLOCKED_REASON = "DevDeck's browser only opens web addresses."
 
+/** Known non-web schemes, blocked even when shaped like "user:pass@host". */
+const NON_WEB_SCHEMES = new Set([
+    "mailto", "tel", "sms", "javascript", "data", "file", "vbscript",
+    "blob", "ftp", "ws", "wss", "chrome", "about"
+])
+
 const LOCAL_SUFFIXES = [".localhost", ".test", ".local", ".internal", ".lan", ".home.arpa"]
 
 /** Parses a dotted-quad IPv4 into octets, or null if it is not one. */
@@ -26,24 +32,43 @@ function parseIPv4(host: string): number[] | null {
 }
 
 /**
+ * Normalises a bare host the way the WHATWG URL parser (what the webview uses)
+ * will read it, so "010.0.0.1" (octal), "127.1" and "2130706433" are judged by
+ * the address they actually reach. Returns lowercase, no brackets, no trailing
+ * dot; null when it is not a plain host.
+ */
+function normalizeHost(host: string): string | null {
+    let h = host.trim().toLowerCase()
+    if (!h || /[\s/?#@\\]/.test(h)) return null
+    if (!h.startsWith("[") && h.includes(":")) h = `[${h}]`
+    try {
+        h = new URL(`http://${h}`).hostname
+    } catch {
+        return null
+    }
+    if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1)
+    return h.endsWith(".") ? h.slice(0, -1) : h || null
+}
+
+/**
  * True for hosts that mean "this machine or this network": localhost, loopback,
- * private IPv4 ranges, [::1], and dev-ish suffixes. The host has no port; IPv6
- * may be bracketed or bare. A bare single-label name is NOT local on its own
- * (it only counts when typed with a port; see resolveInput).
+ * private IPv4 ranges, [::1], and dev-ish suffixes. Expects a hostname without
+ * a port (IPv6 bracketed or bare); it is normalised through the URL parser
+ * first, so numeric/octal/hex forms are judged by what they resolve to. Fails
+ * closed: anything unparseable is not local. A bare single-label name is NOT
+ * local on its own (it only counts with a port; see resolveInput).
  */
 export function isLocalHost(host: string): boolean {
-    let h = host.trim().toLowerCase()
-    if (h.startsWith("[") && h.endsWith("]")) h = h.slice(1, -1)
-    if (h.endsWith(".")) h = h.slice(0, -1)
+    const h = normalizeHost(host)
     if (!h) return false
-    if (h === "localhost" || h === "::1" || h === "0:0:0:0:0:0:0:1") return true
+    if (h === "localhost" || h === "::1") return true
     const ip = parseIPv4(h)
     if (ip) {
         const [a, b] = ip
         return (
             a === 127 ||
             a === 10 ||
-            (a === 0 && ip.every((o) => o === 0)) ||
+            ip.every((o) => o === 0) ||
             (a === 172 && b >= 16 && b <= 31) ||
             (a === 192 && b === 168)
         )
@@ -77,7 +102,8 @@ function classifyAuthority(authority: string): "local" | "domain" | null {
     if (isLocalHost(host)) return "local"
     // A bare name is only an address when a port says so ("myapp:8080").
     if (hasPort && !host.includes(".") && !host.startsWith("[")) return "local"
-    if (parseIPv4(host)) return "domain"
+    const norm = normalizeHost(host)
+    if (norm && parseIPv4(norm)) return "domain"
     // A dot and a final label of 2+ letters.
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host)) return "domain"
     return null
@@ -96,20 +122,20 @@ export function resolveInput(text: string): ResolvedInput | null {
     // Explicit scheme. "host:3000" and "user:pass@host" are not schemes.
     const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(input)
     if (scheme) {
+        const name = scheme[1].toLowerCase()
+        if (input.toLowerCase() === "about:blank") return { kind: "url", url: "about:blank" }
+        if (NON_WEB_SCHEMES.has(name)) return { kind: "blocked", reason: BLOCKED_REASON }
         const rest = input.slice(scheme[0].length)
         const isHostPort = /^\d+(?:[/?#]|$)/.test(rest)
         const isUserInfo = /^[^\s/?#@]*@[^\s/?#@]/.test(rest)
         if (!isHostPort && !isUserInfo) {
-            const name = scheme[1].toLowerCase()
             if (name === "http" || name === "https") {
                 try {
-                    new URL(input)
-                    return { kind: "url", url: input }
+                    return { kind: "url", url: new URL(input).href }
                 } catch {
                     return search()
                 }
             }
-            if (input.toLowerCase() === "about:blank") return { kind: "url", url: "about:blank" }
             return { kind: "blocked", reason: BLOCKED_REASON }
         }
     }

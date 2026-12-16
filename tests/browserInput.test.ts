@@ -20,7 +20,7 @@ describe("resolveInput", () => {
         ["myapp:8080", "http://myapp:8080"],
         ["example.com", "https://example.com"],
         ["https://x.dev/a?b=c", "https://x.dev/a?b=c"],
-        ["http://example.com", "http://example.com"],
+        ["http://example.com", "http://example.com/"],
         ["about:blank", "about:blank"],
         ["user:pass@example.com", "https://user:pass@example.com"],
         ["  localhost:3000  ", "http://localhost:3000"],
@@ -52,6 +52,28 @@ describe("resolveInput", () => {
         }
     )
 
+    it.each(["JaVaScRiPt:alert(1)", "  javascript:alert(1)", "javascript:alert(1)@evil.com", "mailto:x", "mailto:a@b.com", "ABOUT:settings"])(
+        "blocks %s (case, padding, userinfo shape)",
+        (input) => {
+            expect(resolveInput(input)).toEqual({ kind: "blocked", reason: BLOCKED_REASON })
+        }
+    )
+
+    it("allows ABOUT:BLANK and searches a scheme split by a tab", () => {
+        expect(resolveInput("ABOUT:BLANK")).toEqual({ kind: "url", url: "about:blank" })
+        expect(resolveInput("java\tscript:alert(1)")?.kind).toBe("search")
+    })
+
+    it("judges numeric hosts by what the URL parser reads", () => {
+        // Octal 010 is 8.x (public): https, never cleartext http.
+        expect(resolveInput("010.0.0.1")).toEqual({ kind: "url", url: "https://010.0.0.1" })
+        expect(resolveInput("012.0.0.1")).toEqual({ kind: "url", url: "http://012.0.0.1" })
+        expect(resolveInput("0177.0.0.1")).toEqual({ kind: "url", url: "http://0177.0.0.1" })
+        expect(resolveInput("127.1")).toEqual({ kind: "url", url: "http://127.1" })
+        expect(resolveInput("0x7f.1")).toEqual({ kind: "url", url: "http://0x7f.1" })
+        expect(resolveInput("2130706433:3000")).toEqual({ kind: "url", url: "http://2130706433:3000" })
+    })
+
     it("returns null for empty input", () => {
         expect(resolveInput("  ")).toBeNull()
         expect(resolveInput("")).toBeNull()
@@ -66,11 +88,12 @@ describe("isLocalHost", () => {
     it.each([
         "localhost", "LOCALHOST", "api.localhost", "127.0.0.1", "127.9.9.9", "0.0.0.0",
         "::1", "[::1]", "10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.0.1",
+        "012.0.0.1", "0177.0.0.1", "2130706433", "0x7f.1", "127.1", "localhost.",
         "a.test", "a.local", "a.internal", "a.lan", "a.home.arpa"
     ])("%s is local", (h) => expect(isLocalHost(h)).toBe(true))
 
     it.each([
-        "example.com", "10.example.com", "172.15.0.1", "172.32.0.1", "192.169.0.1",
+        "010.0.0.1", "example.com", "10.example.com", "a/b", "localhost/x", "127.0.0.1@evil.com", "172.15.0.1", "172.32.0.1", "192.169.0.1",
         "8.8.8.8", "myapp", "notlocalhost", "1.2.3", "300.1.1.1", ""
     ])("%s is not local", (h) => expect(isLocalHost(h)).toBe(false))
 })
