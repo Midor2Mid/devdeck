@@ -25,10 +25,15 @@ export interface PickState {
     mode: boolean
     /** A main-frame cross-document navigation started and its dom-ready has not come. */
     navigating: boolean
+    /**
+     * A comment is open in the modal. Its element and typed note belong to the
+     * user: a late pick must not replace the one or clear the other (review I1).
+     */
+    editing: boolean
 }
 
 export function judgePick(s: PickState, raw: unknown): PickDecision {
-    if (s.mine !== s.current || !s.mode) return { kind: "ignore" }
+    if (s.mine !== s.current || !s.mode || s.editing) return { kind: "ignore" }
     const picked = validatePick(raw)
     if (picked) return { kind: "accept", picked }
     return s.navigating ? { kind: "wait" } : { kind: "off" }

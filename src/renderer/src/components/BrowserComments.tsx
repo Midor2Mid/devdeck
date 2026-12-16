@@ -27,6 +27,14 @@ export function useBrowserComments(
     const [sent, setSent] = useState(false)
     const modeRef = useRef(commentMode)
     modeRef.current = commentMode
+    // Set by hand as well as from state: an answer can arrive before the
+    // render that would copy `pending` here.
+    const pendingRef = useRef(pending)
+    pendingRef.current = pending
+    const showPending = (p: PickedElement | null): void => {
+        pendingRef.current = p
+        setPending(p)
+    }
 
     // Picking is one-shot: each window.api.browser.pick call runs the picker
     // (in an isolated world, in main) until ONE trusted click, Escape or a
@@ -71,14 +79,21 @@ export function useBrowserComments(
     const onAnswer = (mine: number, raw: unknown): void => {
         if (mine === seq.current) idle.current = true
         const d = judgePick(
-            { mine, current: seq.current, mode: modeRef.current, navigating: navigating.current },
+            {
+                mine,
+                current: seq.current,
+                mode: modeRef.current,
+                navigating: navigating.current,
+                editing: pendingRef.current !== null
+            },
             raw
         )
         if (d.kind === "accept") {
-            setPending(d.picked)
+            // One pick per comment: nothing listens while the modal is open,
+            // so a stray click behind it cannot wipe the note. Adding or
+            // cancelling the comment starts the next pick (resumePick).
+            showPending(d.picked)
             setNote("")
-            // Mode is still on, so start the next pick.
-            startPick()
         } else if (d.kind === "off") {
             setMode(false)
         }
@@ -87,8 +102,13 @@ export function useBrowserComments(
     const setMode = (on: boolean): void => {
         setCommentMode(on)
         modeRef.current = on
-        if (on) startPick()
-        else stopPick()
+        if (on && pendingRef.current === null) startPick()
+        else if (!on) stopPick()
+    }
+
+    /** The open comment was added or cancelled: pick again if mode is still on. */
+    const resumePick = (): void => {
+        if (modeRef.current && pendingRef.current === null) startPick()
     }
 
     // The page's unsent comments belong to the project they were made in. One
@@ -102,15 +122,17 @@ export function useBrowserComments(
         byProject.current[prev] = comments
         shownFor.current = projectId
         setComments(byProject.current[projectId] ?? [])
-        setPending(null)
+        // The project's page loads next; its dom-ready restarts the picker.
+        showPending(null)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectId])
 
     const addComment = (): void => {
         if (!pending) return
         setComments((c) => [...c, { ...pending, id: crypto.randomUUID(), note: note.trim() }])
-        setPending(null)
+        showPending(null)
         setNote("")
+        resumePick()
     }
 
     const sendToAI = async (lastAgent: string | null | undefined): Promise<void> => {
@@ -182,14 +204,17 @@ export function useBrowserComments(
         /** A new document: its isolated world has no picker, so start one if mode is on. */
         onDomReady: (): void => {
             navigating.current = false
-            if (modeRef.current) startPick()
+            if (modeRef.current && pendingRef.current === null) startPick()
         },
         /** A navigation that never committed still ends here: pick again if nothing is listening. */
         onLoadStop: (): void => {
             navigating.current = false
-            if (modeRef.current && idle.current) startPick()
+            if (modeRef.current && pendingRef.current === null && idle.current) startPick()
         },
-        cancelPending: (): void => setPending(null),
+        cancelPending: (): void => {
+            showPending(null)
+            resumePick()
+        },
         note,
         setNote,
         addComment,
