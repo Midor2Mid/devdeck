@@ -640,7 +640,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // destroyed the record of why the process died.
             const heldFor = useStore.getState().paneHold[termId]
             if (!heldFor) {
-                spawn(initialCommand)
+                // A fresh pane whose first prompt travels as the agent's launch
+                // argument starts with that line once; every later spawn (restart,
+                // remount) uses the stored command, so the task is never replayed.
+                spawn(useStore.getState().takeLaunchCommand(termId) ?? initialCommand)
             } else if (
                 heldFor === "resume" &&
                 isAgentPane &&
