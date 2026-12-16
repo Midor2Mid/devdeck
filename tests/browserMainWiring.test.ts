@@ -59,6 +59,19 @@ describe("main wiring", () => {
         expect(MAIN).toMatch(/ipcMain\.handle\("browser:netDetach", \(e, id: unknown\) => net\.detach\(e\.sender, id\)\)/)
     })
 
+    it("the pick IPC handlers are the owner-checked factory", () => {
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:pick", \(e, id: unknown\) => picker\.pick\(e\.sender, id\)\)/)
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:pickCancel", \(e, id: unknown\) => picker\.cancel\(e\.sender, id\)\)/)
+    })
+
+    it("nothing in the renderer runs script in the page's main world any more", () => {
+        const HOOK = code("../src/renderer/src/components/useBrowserWebview.ts")
+        const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
+        expect(HOOK).not.toMatch(/executeJavaScript\(/)
+        expect(COMMENTS).not.toMatch(/executeJavaScript\(/)
+        expect(HOOK).not.toMatch(/DDCOMMENT|__ddInit/)
+    })
+
     it("the about:blank backstop drains its promise", () => {
         expect(MAIN).toMatch(/contents\.loadURL\("about:blank"\)\.catch\(/)
     })

@@ -18,6 +18,7 @@ import type { BadgeState } from "../main/badge"
 import type { DeclaredSignal } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
+import type { PickedElement } from "../shared/browserPick"
 import type { ActivitySummary } from "../shared/boardActivity"
 import type { ProbeReport, ProbeRequest, ProbeResult, ProbeState } from "../shared/probe"
 import type {
@@ -905,6 +906,14 @@ const api = {
         netGet: (id: number): Promise<{ method: string; url: string; status: number; type: string; failed: boolean }[]> =>
             ipcRenderer.invoke("browser:netGet", id),
         netDetach: (id: number): Promise<void> => ipcRenderer.invoke("browser:netDetach", id),
+        /**
+         * Comment mode: pick one element in webview `wcId`. Resolves with the first
+         * trusted click's element (validated by main), or null on Escape, cancel,
+         * navigation or an id this window does not host.
+         */
+        pick: (wcId: number): Promise<PickedElement | null> => ipcRenderer.invoke("browser:pick", wcId),
+        /** Ends a pending pick in webview `wcId` (its promise resolves null). */
+        pickCancel: (wcId: number): Promise<void> => ipcRenderer.invoke("browser:pickCancel", wcId),
         /** Starts polling a local URL for webview `wcId`; main refuses non-local hosts. */
         waitStart: (
             wcId: number,

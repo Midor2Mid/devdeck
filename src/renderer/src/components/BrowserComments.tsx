@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import { Modal } from "./Modal"
-import { acceptPick, arm, armStatement, disarm, type PickGate, type PickedElement } from "../browserPick"
+import type { PickedElement } from "../../../shared/browserPick"
+import { judgePick } from "../browserPickFlow"
 import type { WebviewEl } from "./useBrowserWebview"
 
 // Comment mode: pick an element in the page, write a note, send the notes (with
@@ -27,18 +28,67 @@ export function useBrowserComments(
     const modeRef = useRef(commentMode)
     modeRef.current = commentMode
 
-    // Pick mode's gate: the nonce minted for this activation (browserPick). A
-    // page cannot learn it, so it cannot forge a pick; it rotates after every
-    // accepted pick so a nonce a page captured from a real one is already dead.
-    const gateRef = useRef<PickGate>(disarm())
-    const pushGate = (g: PickGate): void => {
-        gateRef.current = g
-        wvRef.current?.executeJavaScript(armStatement(g.nonce)).catch(() => undefined)
+    // Picking is one-shot: each window.api.browser.pick call runs the picker
+    // (in an isolated world, in main) until ONE trusted click, Escape or a
+    // cancel. `seq` names the latest call; an answer to an older one is dropped
+    // (judgePick). `idle` is true when no call is in flight. `navigating` lets
+    // a null caused by navigation wait for the next dom-ready instead of
+    // switching mode off.
+    const seq = useRef(0)
+    const idle = useRef(true)
+    const navigating = useRef(false)
+
+    const wcId = (): number => {
+        try {
+            return wvRef.current?.getWebContentsId() ?? -1
+        } catch {
+            return -1
+        }
+    }
+
+    const startPick = (): void => {
+        const mine = ++seq.current
+        const id = wcId()
+        // Not attached yet: dom-ready starts it.
+        if (id < 0) {
+            idle.current = true
+            return
+        }
+        idle.current = false
+        window.api.browser.pick(id).then(
+            (raw) => onAnswer(mine, raw),
+            () => onAnswer(mine, null)
+        )
+    }
+
+    const stopPick = (): void => {
+        seq.current++
+        idle.current = true
+        const id = wcId()
+        if (id >= 0) void window.api.browser.pickCancel(id).catch(() => undefined)
+    }
+
+    const onAnswer = (mine: number, raw: unknown): void => {
+        if (mine === seq.current) idle.current = true
+        const d = judgePick(
+            { mine, current: seq.current, mode: modeRef.current, navigating: navigating.current },
+            raw
+        )
+        if (d.kind === "accept") {
+            setPending(d.picked)
+            setNote("")
+            // Mode is still on, so start the next pick.
+            startPick()
+        } else if (d.kind === "off") {
+            setMode(false)
+        }
     }
 
     const setMode = (on: boolean): void => {
         setCommentMode(on)
-        pushGate(on ? arm(crypto.randomUUID()) : disarm())
+        modeRef.current = on
+        if (on) startPick()
+        else stopPick()
     }
 
     // The page's unsent comments belong to the project they were made in. One
@@ -126,14 +176,18 @@ export function useBrowserComments(
         comments,
         removeComment: (id: string): void => setComments((cs) => cs.filter((x) => x.id !== id)),
         pending,
-        armCode: (): string => armStatement(gateRef.current.nonce),
-        pick: (message: string): void => {
-            const r = acceptPick(gateRef.current, message)
-            if (!r.picked) return
-            setPending(r.picked)
-            setNote("")
-            // The pick spent this activation; mode is still on, so start the next.
-            pushGate(modeRef.current ? arm(crypto.randomUUID()) : r.gate)
+        onNavStart: (): void => {
+            navigating.current = true
+        },
+        /** A new document: its isolated world has no picker, so start one if mode is on. */
+        onDomReady: (): void => {
+            navigating.current = false
+            if (modeRef.current) startPick()
+        },
+        /** A navigation that never committed still ends here: pick again if nothing is listening. */
+        onLoadStop: (): void => {
+            navigating.current = false
+            if (modeRef.current && idle.current) startPick()
         },
         cancelPending: (): void => setPending(null),
         note,

@@ -8,7 +8,7 @@ import {
     waitAfterFailure,
     type WaitPhase
 } from "../browserView"
-import { HOOK_KEY, PICK_PREFIX, type PickedElement } from "../browserPick"
+import type { PickedElement } from "../../../shared/browserPick"
 
 // The Browser panel's <webview> lifecycle: navigation state, the waiting and
 // error overlays, and the probe that ends a wait. Split out of BrowserPanel so
@@ -30,7 +30,6 @@ export interface WebviewEl extends HTMLElement {
     openDevTools(): void
     closeDevTools(): void
     isDevToolsOpened(): boolean
-    executeJavaScript(code: string): Promise<unknown>
     capturePage(): Promise<{ toDataURL(): string }>
 }
 
@@ -40,22 +39,12 @@ export type Overlay =
 
 export type { PickedElement }
 
-// Injected into every page. Picking is armed only through the hidden hook with
-// the renderer's per-activation nonce, kept in this closure: nothing on window
-// says whether comment mode is on, and a pick without the nonce is refused by
-// the renderer (browserPick.acceptPick). Reports clicks via console-message.
-const INJECT = `(function(){
-  if(window.__ddInit) return; window.__ddInit=true;
-  var nonce=null;
-  Object.defineProperty(window,${JSON.stringify(HOOK_KEY)},{value:function(n){ nonce=(typeof n==='string')?n:null; },enumerable:false});
-  var log=console.log.bind(console);
-  var hl=document.createElement('div');
-  hl.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #b8895c;background:rgba(184,137,92,.12);display:none;border-radius:3px';
-  document.documentElement.appendChild(hl);
-  function sel(el){ if(el.id) return '#'+el.id; var path=[]; while(el&&el.nodeType===1&&path.length<5){ var n=el.tagName.toLowerCase(); if(typeof el.className==='string'&&el.className.trim()){ var c=el.className.trim().split(/\\s+/)[0]; if(c) n+='.'+c; } var p=el.parentNode; if(p&&p.children){ var sibs=[].filter.call(p.children,function(s){return s.tagName===el.tagName;}); if(sibs.length>1) n+=':nth-of-type('+(sibs.indexOf(el)+1)+')'; } path.unshift(n); el=p; } return path.join(' > '); }
-  document.addEventListener('mousemove',function(e){ if(nonce===null){hl.style.display='none';return;} var el=e.target; if(!el||el===hl) return; var r=el.getBoundingClientRect(); hl.style.display='block'; hl.style.left=r.left+'px'; hl.style.top=r.top+'px'; hl.style.width=r.width+'px'; hl.style.height=r.height+'px'; },true);
-  document.addEventListener('click',function(e){ if(nonce===null) return; e.preventDefault(); e.stopPropagation(); var el=e.target; var payload={nonce:nonce,selector:sel(el),tag:el.tagName.toLowerCase(),text:(el.innerText||'').trim().slice(0,120),url:location.href}; log(${JSON.stringify(PICK_PREFIX)}+JSON.stringify(payload)); },true);
-})();`
+// Comment mode's picker is not injected from here: main runs it in an isolated
+// world (src/main/browserPicker.ts, window.api.browser.pick). Nothing in this
+// file runs script in the page's main world, where the page could hook it.
+
+/** Longest console message kept for the agent payload (composeFeedback caps it again). */
+const CONSOLE_KEEP = 2000
 
 /** How long the "a link tried to open a non-web address" note stays up by itself. */
 const PAGE_BLOCKED_MS = 6000
@@ -66,14 +55,16 @@ function isNonWeb(url: string): boolean {
 }
 
 export interface WebviewCallbacks {
-    /** A console message that looks like a pick: the raw text, judged by browserPick. */
-    onPick: (message: string) => void
+    /** A main-frame, cross-document navigation started: a pending pick is about to end. */
+    onNavStart: () => void
+    /** A document is ready: comment mode survives navigation, so a pick starts again. */
+    onDomReady: () => void
+    /** Loading stopped (also after a navigation that never committed). */
+    onLoadStop: () => void
     /** An overlay went up: comment mode must switch off (spec §7.7). */
     onOverlay: () => void
     /** Ctrl+L / Ctrl+Shift+R pressed inside the page (forwarded by main). */
     onPageKey: (action: "focus-address" | "hard-reload") => void
-    /** The statement that re-arms the picker in a freshly injected page (comment mode survives navigation). */
-    armCode: () => string
 }
 
 export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks) {
@@ -177,17 +168,13 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
                     /* ignore */
                 }
             }
-            wv.executeJavaScript(INJECT).catch(() => undefined)
-            wv.executeJavaScript(cb.current.armCode()).catch(() => undefined)
+            cb.current.onDomReady()
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const onConsole = (e: any): void => {
-            if (typeof e.message === "string" && e.message.startsWith(PICK_PREFIX)) {
-                cb.current.onPick(e.message)
-                return
-            }
-            // Collect page console output (capped) for the AI payload.
-            consoleRef.current.push({ level: e.level ?? 0, message: String(e.message ?? "") })
+            // Collect page console output (capped) for the AI payload. It is
+            // page-authored: composeFeedback cleans it before any prompt.
+            consoleRef.current.push({ level: e.level ?? 0, message: String(e.message ?? "").slice(0, CONSOLE_KEEP) })
             if (consoleRef.current.length > 80) consoleRef.current.shift()
         }
         const onStartLoading = (): void => {
@@ -197,6 +184,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         const onStopLoading = (): void => {
             setLoading(false)
             syncNav()
+            cb.current.onLoadStop()
             endChecking()
             // A reload of an unchanged title fires no page-title-updated, so the
             // title cleared at did-start-navigation is read back here. Chromium
@@ -210,7 +198,10 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const onStartNav = (e: any): void => {
             // A stale title must never sit beside a new address.
-            if (e.isMainFrame && !e.isInPlace) setTitle("")
+            if (e.isMainFrame && !e.isInPlace) {
+                setTitle("")
+                cb.current.onNavStart()
+            }
         }
         // Electron reports an error page through did-fail-load, never here, so
         // this is a real commit: the one moment an overlay may close (§5.2).

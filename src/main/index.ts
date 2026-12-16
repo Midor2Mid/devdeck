@@ -65,6 +65,7 @@ import * as notify from "./notify"
 import * as badge from "./badge"
 import { configureBrowserSession, guardWebviewAttach, isAllowedCommit, netHandlers, ownWebview as ownedGuest } from "./browserSession"
 import { BROWSER_PARTITION } from "../shared/browserSession"
+import { pickHandlers } from "./browserPicker"
 
 let mainWindow: BrowserWindow | null = null
 /** Latched once the user has confirmed a close, or a quit is already running. */
@@ -1366,6 +1367,13 @@ function registerIpc(): void {
     ipcMain.handle("browser:netAttach", (e, id: unknown) => net.attach(e.sender, id))
     ipcMain.handle("browser:netGet", (e, id: unknown) => net.get(e.sender, id))
     ipcMain.handle("browser:netDetach", (e, id: unknown) => net.detach(e.sender, id))
+
+    // --- Browser: comment mode's element picker (isolated world, see browserPicker.ts) ---
+    // Owner-checked in pickHandlers (an addressing check); what stops a page
+    // forging a pick is the isolated world and the isTrusted rule.
+    const picker = pickHandlers((id) => webContents.fromId(id) ?? undefined)
+    ipcMain.handle("browser:pick", (e, id: unknown) => picker.pick(e.sender, id))
+    ipcMain.handle("browser:pickCancel", (e, id: unknown) => picker.cancel(e.sender, id))
 
     // --- Browser: wait for a local dev server to answer (§5.3) ---
     // A closed pane must not leave its probe running for the rest of 10 minutes.

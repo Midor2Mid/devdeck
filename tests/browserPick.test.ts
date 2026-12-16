@@ -1,64 +1,59 @@
 import { describe, it, expect } from "vitest"
-import { acceptPick, arm, disarm, PICK_PREFIX, type PickGate } from "../src/renderer/src/browserPick"
+import { validatePick, PICK_CAP } from "../src/shared/browserPick"
 
-const msg = (nonce: unknown, over: Record<string, unknown> = {}): string =>
-    PICK_PREFIX +
-    JSON.stringify({ nonce, selector: "div > a", tag: "a", text: "hello", url: "https://x.test/", ...over })
+const good = { selector: "div > a", tag: "a", text: "hello", url: "https://x.test/" }
 
-describe("acceptPick", () => {
-    it("accepts a pick carrying the activation's nonce, once", () => {
-        const g = arm("n1")
-        const r = acceptPick(g, msg("n1"))
-        expect(r.picked).toEqual({ selector: "div > a", tag: "a", text: "hello", url: "https://x.test/" })
-        // The same message again (a page replaying a captured pick) is refused.
-        expect(acceptPick(r.gate, msg("n1")).picked).toBeNull()
+describe("validatePick", () => {
+    it("accepts a well-formed pick unchanged", () => {
+        expect(validatePick({ ...good })).toEqual(good)
     })
 
-    it("refuses a pick while pick mode is off", () => {
-        expect(acceptPick(disarm(), msg("n1")).picked).toBeNull()
-        expect(acceptPick(disarm(arm("n1")), msg("n1")).picked).toBeNull()
-    })
-
-    it("refuses a forged pick with no or the wrong nonce, and stays armed", () => {
-        const g = arm("n1")
-        for (const bad of [undefined, "", "n2", 1, null]) {
-            const r = acceptPick(g, msg(bad))
-            expect(r.picked).toBeNull()
-            expect(r.gate).toBe(g)
+    it("refuses anything that is not a plain object", () => {
+        for (const bad of [null, undefined, "DDCOMMENT:{}", 1, true, [good], () => good]) {
+            expect(validatePick(bad)).toBeNull()
         }
-        expect(acceptPick(g, PICK_PREFIX + "{not json").picked).toBeNull()
-        expect(acceptPick(g, "DDCOMMENT:" + JSON.stringify({ selector: "x" })).picked).toBeNull()
-        expect(acceptPick(g, msg("n1")).picked).not.toBeNull()
     })
 
-    it("a new activation gets a fresh nonce; the old one no longer works", () => {
-        const g2 = arm("n2")
-        expect(acceptPick(g2, msg("n1")).picked).toBeNull()
-        expect(acceptPick(g2, msg("n2")).picked).not.toBeNull()
+    it("refuses non-string fields instead of coercing them", () => {
+        expect(validatePick({ ...good, selector: { toString: () => "x" } })).toBeNull()
+        expect(validatePick({ ...good, selector: ["x"] })).toBeNull()
+        expect(validatePick({ ...good, text: 5 })).toBeNull()
+        expect(validatePick({ ...good, url: null })).toBeNull()
+        expect(validatePick({ selector: "x" })).toBeNull()
     })
 
-    it("treats every field as untrusted text: controls stripped, lengths capped, tag shape checked", () => {
-        const g: PickGate = arm("n")
-        const r = acceptPick(
-            g,
-            msg("n", {
-                selector: "a\u001b[Zb\n" + "x".repeat(500),
-                text: "hi\r\n\u202ethere" + "y".repeat(500),
-                tag: "A><script>",
-                url: "https://x.test/\u0007" + "z".repeat(900)
-            })
-        ).picked!
-        expect(r.selector).not.toMatch(/[\u0000-\u001f]/)
-        expect(r.selector.length).toBeLessThanOrEqual(200)
-        expect(r.text).not.toMatch(/[\u0000-\u001f\u202e]/)
-        expect(r.text.length).toBeLessThanOrEqual(120)
-        expect(r.tag).toBe("")
-        expect(r.url.length).toBeLessThanOrEqual(500)
-        expect(r.url).not.toMatch(/\u0007/)
+    it("refuses a selector that cleans to nothing", () => {
+        expect(validatePick({ ...good, selector: "" })).toBeNull()
+        expect(validatePick({ ...good, selector: "\u001b\u0003‮ \n" })).toBeNull()
     })
 
-    it("refuses a pick whose fields are not strings", () => {
-        expect(acceptPick(arm("n"), msg("n", { selector: { a: 1 } })).picked).toBeNull()
-        expect(acceptPick(arm("n"), msg("n", { selector: "" })).picked).toBeNull()
+    it("strips control, escape and bidi characters and keeps one line", () => {
+        const r = validatePick({
+            selector: "a\u001b[Zb\nc",
+            tag: "a",
+            text: "hi\r\n‮there\u0003\u001b[201~",
+            url: "https://x.test/\u0007\u009b"
+        })!
+        expect(r.selector).toBe("a[Zb c")
+        expect(r.text).toBe("hi there[201~")
+        expect(r.url).toBe("https://x.test/")
+    })
+
+    it("caps every field", () => {
+        const r = validatePick({
+            selector: "s".repeat(5000),
+            tag: "a",
+            text: "t".repeat(5000),
+            url: "https://x.test/" + "u".repeat(10_000)
+        })!
+        expect(r.selector.length).toBe(PICK_CAP.selector)
+        expect(r.text.length).toBe(PICK_CAP.text)
+        expect(r.url.length).toBe(PICK_CAP.url)
+    })
+
+    it("blanks a tag that is not a plain tag name", () => {
+        expect(validatePick({ ...good, tag: "A><script>" })!.tag).toBe("")
+        expect(validatePick({ ...good, tag: 7 })!.tag).toBe("")
+        expect(validatePick({ ...good, tag: "my-el" })!.tag).toBe("my-el")
     })
 })
