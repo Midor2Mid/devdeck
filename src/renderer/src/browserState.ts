@@ -99,16 +99,18 @@ export function setCurrentUrl(entry: BrowserEntry | undefined, url: string): Bro
 }
 
 /**
- * `termInit` as saved to disk: without the dev-server panes' commands, so a
- * restored dev-server pane opens as a plain shell instead of re-running a dev
- * script that may have changed since (security review, ruling in progress.md).
- * Returns the same object when there is nothing to drop.
+ * `termInit` as saved to disk: without the commands of every pane that was a
+ * dev-server pane this run (not only the current one: a pane replaced by a
+ * second Start is still in its tab), so a restored dev-server pane opens as a
+ * plain shell instead of re-running a dev script that may have changed since
+ * (security review, ruling in progress.md). Returns the same object when there
+ * is nothing to drop.
  */
 export function withoutDevServerInit(
     termInit: Record<string, string>,
-    devServerTerm: Record<string, string>
+    devPanes: Iterable<string>
 ): Record<string, string> {
-    const drop = Object.values(devServerTerm).filter((id) => id in termInit)
+    const drop = [...devPanes].filter((id) => id in termInit)
     if (!drop.length) return termInit
     const out = { ...termInit }
     for (const id of drop) delete out[id]

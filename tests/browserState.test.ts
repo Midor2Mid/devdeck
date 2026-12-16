@@ -287,6 +287,39 @@ describe("browser state in the store", () => {
         expect(useStore.getState().termInit[id!]).toBe("npm run dev")
     })
 
+    it("a dev pane replaced by a second Start is saved without its command too", () => {
+        seed()
+        vi.useFakeTimers()
+        let a: string | null = null
+        let b: string | null = null
+        try {
+            a = useStore.getState().startDevServer("p1", "npm run dev")
+            // A's shell exits: it is held for restart and stays in its tab.
+            ptyExit({ id: a!, exitCode: 1 })
+            b = useStore.getState().startDevServer("p1", "npm run dev")
+            vi.advanceTimersByTime(1000)
+        } finally {
+            vi.useRealTimers()
+        }
+        expect(a).not.toBeNull()
+        expect(b).not.toBe(a)
+        expect(useStore.getState().tabsByProject.p1.some((t) => t.root.kind === "leaf" && t.root.termId === a)).toBe(
+            true
+        )
+        const w = saved as { termInit: Record<string, string> }
+        expect(w.termInit[a!]).toBeUndefined()
+        expect(w.termInit[b!]).toBeUndefined()
+    })
+
+    it("a pane's first spawn attempt is a store update, so liveness readers re-render", () => {
+        seed()
+        const before = useStore.getState().spawnSeq
+        useStore.getState().noteSpawnAttempt("tFresh")
+        expect(useStore.getState().spawnSeq).toBe(before + 1)
+        useStore.getState().noteSpawnAttempt("tFresh")
+        expect(useStore.getState().spawnSeq).toBe(before + 1)
+    })
+
     it("setBrowserCurrent moves the current page without touching recents", () => {
         seed()
         const st = useStore.getState()
@@ -313,7 +346,7 @@ describe("browserState pure helpers", () => {
 
     it("withoutDevServerInit drops only the dev-server panes' commands", () => {
         const init = { a: "npm run dev", b: "ssh box", c: "pnpm dev" }
-        expect(withoutDevServerInit(init, { p1: "a", p2: "c" })).toEqual({ b: "ssh box" })
-        expect(withoutDevServerInit(init, {})).toBe(init)
+        expect(withoutDevServerInit(init, ["a", "c", "gone"])).toEqual({ b: "ssh box" })
+        expect(withoutDevServerInit(init, [])).toBe(init)
     })
 })

@@ -53,6 +53,8 @@ export function WaitOverlay(props: {
     const recorded = useStore((s) => s.devServerTerm[projectId])
     const tabs = useStore((s) => s.tabsByProject[projectId]) ?? NO_TABS
     const devServerAlive = useStore((s) => s.devServerAlive)
+    // Subscribed only to re-render when a pane gets its process.
+    useStore((s) => s.spawnSeq)
     const startDevServer = useStore((s) => s.startDevServer)
     const setDevCommand = useStore((s) => s.setDevCommand)
     const jumpToTerm = useStore((s) => s.jumpToTerm)

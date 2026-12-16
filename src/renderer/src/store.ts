@@ -728,6 +728,8 @@ interface AppState extends Persisted {
      * first version of this filter did nothing at all.
      */
     noteSpawnAttempt: (id: string) => void
+    /** Bumped on each pane's first spawn attempt this run, so liveness readers re-render. */
+    spawnSeq: number
     openWorkspacePreset: (presetId: string) => void
     deleteWorkspacePreset: (presetId: string) => void
 
@@ -1065,6 +1067,17 @@ export const useStore = create<AppState>((set, get) => {
      * "it has a tab and no recorded exit" is not the same as "it is running".
      */
     const spawnedThisRun = new Set<string>()
+    /**
+     * Every pane recorded or adopted as a dev-server pane this run. Saved
+     * without its command even after a later Start replaced it in
+     * devServerTerm: it is still in its tab, and a restore must not re-run it.
+     */
+    const devPanesThisRun = new Set<string>()
+    const recordDevPane = (projectId: string, termId: string): void => {
+        devPanesThisRun.add(termId)
+        if (get().devServerTerm[projectId] !== termId)
+            set((s) => ({ devServerTerm: { ...s.devServerTerm, [projectId]: termId } }))
+    }
     // Debounced disk persistence - coalesces bursts (e.g. composer keystrokes).
     let persistTimer: ReturnType<typeof setTimeout> | null = null
     // Card activity has its own, much longer timer: main pushes every 2 s while
@@ -1085,7 +1098,7 @@ export const useStore = create<AppState>((set, get) => {
             termAgents: s.termAgents,
             // The Browser's dev-server pane comes back as a plain shell: a
             // restart must not re-run a dev script nobody clicked Start for.
-            termInit: withoutDevServerInit(s.termInit, s.devServerTerm),
+            termInit: withoutDevServerInit(s.termInit, devPanesThisRun),
             termCwd: s.termCwd,
             termNames: s.termNames,
             termShells: s.termShells,
@@ -2197,6 +2210,7 @@ export const useStore = create<AppState>((set, get) => {
         boardPrefs: {},
         browserState: {},
         devServerTerm: {},
+        spawnSeq: 0,
         startingCards: {},
         failedStarts: {},
         activity: [],
@@ -2295,7 +2309,11 @@ export const useStore = create<AppState>((set, get) => {
 
         noteSpawnAttempt: (id) => {
             neverStarted.delete(id)
+            if (spawnedThisRun.has(id)) return
             spawnedThisRun.add(id)
+            // A store update, not just the module set: the waiting screen's
+            // devServerAlive must re-read when a pane gets its process.
+            set((s) => ({ spawnSeq: s.spawnSeq + 1 }))
         },
 
         init: async () => {
@@ -3830,8 +3848,7 @@ export const useStore = create<AppState>((set, get) => {
             if (!cmd) return null
             const alive = get().devServerAlive(projectId, cmd)
             if (alive) {
-                if (get().devServerTerm[projectId] !== alive)
-                    set((s) => ({ devServerTerm: { ...s.devServerTerm, [projectId]: alive } }))
+                recordDevPane(projectId, alive)
                 return alive
             }
             // newTab spawns into the active project; starting another project's
@@ -3865,7 +3882,7 @@ export const useStore = create<AppState>((set, get) => {
             }
             // Recorded synchronously: a second click lands on this pane, which
             // has no exit yet, so it reads as alive while the server boots.
-            set((s) => ({ devServerTerm: { ...s.devServerTerm, [projectId]: termId } }))
+            recordDevPane(projectId, termId)
             return termId
         },
 
