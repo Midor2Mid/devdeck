@@ -26,6 +26,11 @@ export interface ActivitySummary {
     lastCheck: "passed" | "failed" | null
     /** True when the transcript was too large to read in full (set by the watcher). */
     partial: boolean
+    /**
+     * Timestamp of the latest counted transcript entry (epoch ms), never the
+     * time it was read: a rebuild after a restart must give the same value, or
+     * the frozen "took" figure on a filed card would grow with every launch.
+     */
     updatedAt: number
 }
 
@@ -136,6 +141,10 @@ function commandWords(cmd: string): string {
     let rest = cleanLine(cmd.slice(0, MAX_CMD))
     for (let m = CMD_PREFIX.exec(rest); m; m = CMD_PREFIX.exec(rest)) rest = rest.slice(m[0].length)
     const [first = "", second = ""] = rest.trim().split(" ")
+    // A quoted program path can hold a space ("C:\Users\Jane Doe\..."), so its
+    // first word ends mid-path and its basename would be a directory name. A
+    // leading "-" is a wrapper's flag (`sudo -u alice`), not a program.
+    if (/^["'-]/.test(first)) return "a command"
     const program = basename(first)
     if (!PROGRAM_RE.test(program)) return "a command"
     return SUBCOMMAND_RE.test(second) ? `${program} ${second}` : program
@@ -145,8 +154,8 @@ function str(v: unknown): string {
     return typeof v === "string" ? v : ""
 }
 
-/** Apply one tool_use block to the (already cloned) state. */
-function applyToolUse(s: ActivityState, block: Record<string, unknown>, now: number): void {
+/** Apply one tool_use block, stamped `ts` in the transcript, to the (already cloned) state. */
+function applyToolUse(s: ActivityState, block: Record<string, unknown>, ts: number): void {
     const name = str(block.name)
     const input = typeof block.input === "object" && block.input !== null ? (block.input as Record<string, unknown>) : {}
     const sum = s.summary
@@ -172,21 +181,21 @@ function applyToolUse(s: ActivityState, block: Record<string, unknown>, now: num
     } else {
         sum.lastAction = action("Using", name)
     }
-    sum.updatedAt = now
+    sum.updatedAt = ts
 }
 
 /** Apply one tool_result block: only a test/build result changes `lastCheck`. */
-function applyToolResult(s: ActivityState, block: Record<string, unknown>, now: number): void {
+function applyToolResult(s: ActivityState, block: Record<string, unknown>, ts: number): void {
     const id = str(block.tool_use_id)
     const call = s.pending.get(id)
     if (!call) return
     s.pending.delete(id)
     if (call.check) s.summary.lastCheck = block.is_error === true ? "failed" : "passed"
-    s.summary.updatedAt = now
+    s.summary.updatedAt = ts
 }
 
 /** Parse one complete transcript line into the state. */
-function applyLine(s: ActivityState, line: string, sinceMs: number, now: number): void {
+function applyLine(s: ActivityState, line: string, sinceMs: number): void {
     // Cheap guard: only tool_use / tool_result lines can matter.
     if (!line.includes("tool_use") && !line.includes("tool_result")) return
     let obj: unknown
@@ -205,18 +214,19 @@ function applyLine(s: ActivityState, line: string, sinceMs: number, now: number)
     for (const b of content) {
         if (typeof b !== "object" || b === null) continue
         const block = b as Record<string, unknown>
-        if (rec.type === "assistant" && block.type === "tool_use") applyToolUse(s, block, now)
-        else if (rec.type === "user" && block.type === "tool_result") applyToolResult(s, block, now)
+        if (rec.type === "assistant" && block.type === "tool_use") applyToolUse(s, block, ts)
+        else if (rec.type === "user" && block.type === "tool_result") applyToolResult(s, block, ts)
     }
 }
 
 /**
  * Append a chunk of transcript text and fold its complete lines into the
  * summary. The trailing partial line is carried to the next call. Entries
- * stamped before `sinceMs` are ignored. Returns a new state; the input is
- * not mutated.
+ * stamped before `sinceMs` are ignored. `updatedAt` comes from the entries
+ * themselves, so the same text always yields the same summary. Returns a new
+ * state; the input is not mutated.
  */
-export function feedActivity(state: ActivityState, chunk: string, sinceMs: number, now: number): ActivityState {
+export function feedActivity(state: ActivityState, chunk: string, sinceMs: number): ActivityState {
     const next: ActivityState = {
         summary: { ...state.summary },
         files: new Set(state.files),
@@ -235,6 +245,6 @@ export function feedActivity(state: ActivityState, chunk: string, sinceMs: numbe
     const tail = lines.pop() ?? ""
     if (tail.length > MAX_CARRY) next.skip = true
     else next.carry = tail
-    for (const line of lines) applyLine(next, line, sinceMs, now)
+    for (const line of lines) applyLine(next, line, sinceMs)
     return next
 }

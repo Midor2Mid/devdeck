@@ -71,7 +71,6 @@ let inflight: Promise<void> | null = null
 /** Latched by stopAll (quit): a watch list arriving during teardown must not re-arm the interval. */
 let stopped = false
 let root = join(homedir(), ".claude", "projects")
-let now: () => number = Date.now
 let cap = REBUILD_CAP
 
 function newRec(entry: WatchEntry): Rec {
@@ -121,14 +120,13 @@ export function parseWatchList(v: unknown): WatchEntry[] | null {
 /**
  * Reconcile the watched set: new cards start (and rebuild on the next tick),
  * removed cards stop, unchanged cards keep their offset. The 2 s interval runs
- * only while the list is non-empty. `root`, `now` and `cap` are test seams.
+ * only while the list is non-empty. `root` and `cap` are test seams.
  */
 export function setWatchList(
     entries: WatchEntry[],
-    opts: { root?: string; now?: () => number; cap?: number } = {}
+    opts: { root?: string; cap?: number } = {}
 ): void {
     if (opts.root !== undefined) root = opts.root
-    if (opts.now !== undefined) now = opts.now
     if (opts.cap !== undefined) cap = opts.cap
     if (stopped) return
     const next = new Map<string, Rec>()
@@ -170,7 +168,6 @@ export function __resetForTest(): void {
     stopped = false
     listeners.length = 0
     root = join(homedir(), ".claude", "projects")
-    now = Date.now
     cap = REBUILD_CAP
 }
 
@@ -253,7 +250,7 @@ function feed(rec: Rec, text: string): void {
         text = text.slice(nl + 1)
         rec.skipLine = false
     }
-    if (text) rec.state = feedActivity(rec.state, text, rec.entry.dispatchedAt, now())
+    if (text) rec.state = feedActivity(rec.state, text, rec.entry.dispatchedAt)
 }
 
 /** Read whatever is new in the record's file since its offset. */

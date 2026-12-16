@@ -22,7 +22,6 @@ vi.mock("../src/main/agentSessions", () => ({
 import { setWatchList, tick, stopAll, onActivity, parseWatchList, __resetForTest } from "../src/main/boardActivity"
 
 const T0 = Date.parse("2026-12-16T10:00:00.000Z")
-const NOW = T0 + 60_000
 
 function iso(ms: number): string {
     return new Date(ms).toISOString()
@@ -51,8 +50,8 @@ let cwd: string
 let dir: string
 let pushes: Array<[string, ActivitySummary]>
 
-function opts(extra: Record<string, unknown> = {}): { root: string; now: () => number } {
-    return { root, now: () => NOW, ...extra }
+function opts(extra: Record<string, unknown> = {}): { root: string } {
+    return { root, ...extra }
 }
 function transcript(id: string, body: string, folder = dir): string {
     const f = join(folder, id + ".jsonl")

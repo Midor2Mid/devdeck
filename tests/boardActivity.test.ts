@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
     emptyActivity,
     feedActivity,
@@ -29,7 +29,7 @@ function result(id: string, isError: boolean, offsetMs = 2000): string {
 }
 
 function feed(lines: string[], since = T0): ActivityState {
-    return feedActivity(emptyActivity(), lines.join("\n") + "\n", since, T0 + 9000)
+    return feedActivity(emptyActivity(), lines.join("\n") + "\n", since)
 }
 
 describe("feedActivity", () => {
@@ -42,7 +42,8 @@ describe("feedActivity", () => {
         expect(s.files).toBe(1)
         expect(s.lastAction).toBe("Editing board.ts")
         expect(s.phase).toBe("editing")
-        expect(s.updatedAt).toBe(T0 + 9000)
+        // The last entry's own timestamp, not when it was read.
+        expect(s.updatedAt).toBe(T0 + 1000)
     })
 
     it("Bash npm test with is_error false -> lastCheck passed, phase testing", () => {
@@ -90,9 +91,9 @@ describe("feedActivity", () => {
     it("partial trailing line is carried, not counted", () => {
         const line = use("t1", "Edit", { file_path: "/a/b.ts" })
         const half = Math.floor(line.length / 2)
-        const a = feedActivity(emptyActivity(), line.slice(0, half), T0, T0 + 5000)
+        const a = feedActivity(emptyActivity(), line.slice(0, half), T0)
         expect(a.summary.edits).toBe(0)
-        const b = feedActivity(a, line.slice(half) + "\n", T0, T0 + 6000)
+        const b = feedActivity(a, line.slice(half) + "\n", T0)
         expect(b.summary.edits).toBe(1)
         expect(b.carry).toBe("")
     })
@@ -150,6 +151,12 @@ describe("feedActivity", () => {
         expect(la("git status")).toBe("Running git status")
         expect(la("C:\\tools\\bin\\node.exe build")).toBe("Running node.exe build")
         expect(la('"weird prog" x')).toBe("Running a command")
+        // A quoted program path with a space must not surface a directory name,
+        // and a wrapper's flag is not a program.
+        expect(la('"C:\\Users\\Jane Doe\\bin\\x.exe" run')).toBe("Running a command")
+        expect(la("'/home/jane doe/bin/x' run")).toBe("Running a command")
+        expect(la("sudo -u alice ls")).toBe("Running a command")
+        expect(la("-rf x")).toBe("Running a command")
         expect(la("")).toBe("Running a command")
     })
 
@@ -159,7 +166,7 @@ describe("feedActivity", () => {
     })
 
     it("drops the carry of a single unterminated line over 2 MB", () => {
-        const s = feedActivity(emptyActivity(), "x".repeat(2_000_001), T0, T0 + 1)
+        const s = feedActivity(emptyActivity(), "x".repeat(2_000_001), T0)
         expect(s.carry).toBe("")
         expect(s.summary.edits).toBe(0)
     })
@@ -167,7 +174,7 @@ describe("feedActivity", () => {
     it("does not mutate its input state", () => {
         const before = feed([use("t1", "Bash", { command: "npm test" })])
         const snap = JSON.stringify([before.summary, [...before.files], [...before.pending], before.carry])
-        feedActivity(before, result("t1", true) + "\n" + use("t2", "Edit", { file_path: "/a/b.ts" }) + "\n{part", T0, T0 + 5)
+        feedActivity(before, result("t1", true) + "\n" + use("t2", "Edit", { file_path: "/a/b.ts" }) + "\n{part", T0)
         expect(JSON.stringify([before.summary, [...before.files], [...before.pending], before.carry])).toBe(snap)
     })
 
@@ -224,28 +231,28 @@ describe("hostile transcript text", () => {
         // as if it were a whole line - so whatever an oversized entry ended
         // with was counted as a tool call.
         let s = emptyActivity()
-        s = feedActivity(s, '{"type":"user","pad":"' + "a".repeat(2_000_001), T0, T0)
-        s = feedActivity(s, use("forged", "Edit", { file_path: "forged.ts" }) + "\n", T0, T0)
+        s = feedActivity(s, '{"type":"user","pad":"' + "a".repeat(2_000_001), T0)
+        s = feedActivity(s, use("forged", "Edit", { file_path: "forged.ts" }) + "\n", T0)
         expect(s.summary.edits).toBe(0)
         expect(s.summary.lastAction).toBe("")
         // The next real line after the oversized one is still read.
-        s = feedActivity(s, use("real", "Edit", { file_path: "real.ts" }) + "\n", T0, T0)
+        s = feedActivity(s, use("real", "Edit", { file_path: "real.ts" }) + "\n", T0)
         expect(s.summary.edits).toBe(1)
         expect(s.summary.lastAction).toBe("Editing real.ts")
     })
 
     it("the skip survives a chunk with no newline at all", () => {
         let s = emptyActivity()
-        s = feedActivity(s, "a".repeat(2_000_001), T0, T0)
-        s = feedActivity(s, "b".repeat(1000), T0, T0)
-        s = feedActivity(s, use("forged", "Edit", { file_path: "forged.ts" }) + "\n", T0, T0)
+        s = feedActivity(s, "a".repeat(2_000_001), T0)
+        s = feedActivity(s, "b".repeat(1000), T0)
+        s = feedActivity(s, use("forged", "Edit", { file_path: "forged.ts" }) + "\n", T0)
         expect(s.summary.edits).toBe(0)
     })
 
     it("feedActivity does not mutate its input while skipping", () => {
-        const a = feedActivity(emptyActivity(), "a".repeat(2_000_001), T0, T0)
+        const a = feedActivity(emptyActivity(), "a".repeat(2_000_001), T0)
         const before = JSON.stringify({ ...a, files: [...a.files], pending: [...a.pending] })
-        feedActivity(a, "tail\n", T0, T0)
+        feedActivity(a, "tail\n", T0)
         expect(JSON.stringify({ ...a, files: [...a.files], pending: [...a.pending] })).toBe(before)
     })
 })
@@ -268,9 +275,32 @@ describe("lastAction always passes its own validator", () => {
     it("a cut that lands on a space or inside a surrogate pair still validates", () => {
         // "Editing " is 8 chars; put a space, then an emoji, across the 60-char cut.
         for (const name of ["a".repeat(51) + " b.ts", "a".repeat(51) + "\u{1F600}x.ts", "a".repeat(52) + "\u{1F600}.ts"]) {
-            const s = feedActivity(emptyActivity(), use("e", "Edit", { file_path: name }) + "\n", T0, T0)
+            const s = feedActivity(emptyActivity(), use("e", "Edit", { file_path: name }) + "\n", T0)
             expect(s.summary.lastAction.length).toBeLessThanOrEqual(60)
             expect(isActivitySummary(s.summary)).toBe(true)
         }
+    })
+})
+
+describe("updatedAt is the transcript's time, not the read time", () => {
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    it("a tool_result stamps updatedAt with its own timestamp", () => {
+        const s = feed([use("t1", "Bash", { command: "npm test" }, 1000), result("t1", false, 4000)]).summary
+        expect(s.updatedAt).toBe(T0 + 4000)
+    })
+
+    it("re-feeding the same lines later gives the same updatedAt", () => {
+        const lines = [use("t1", "Edit", { file_path: "a.ts" }, 1000), use("t2", "Bash", { command: "ls" }, 7000)]
+        vi.useFakeTimers({ toFake: ["Date"] })
+        vi.setSystemTime(T0 + 10_000)
+        const first = feed(lines).summary.updatedAt
+        // A restart an hour later rebuilds from the same transcript.
+        vi.setSystemTime(T0 + 3_600_000)
+        const again = feed(lines).summary.updatedAt
+        expect(first).toBe(T0 + 7000)
+        expect(again).toBe(first)
     })
 })
