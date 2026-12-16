@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { diffPrompt } from "../src/renderer/src/diffai"
+import { diffPrompt, sanitizeDiff } from "../src/renderer/src/diffai"
 
 const DIFF = "diff --git a/x.ts b/x.ts\n+const a = 1"
 
@@ -51,5 +51,21 @@ describe("cross-agent handoff framing", () => {
         const p = diffPrompt("review", DIFF, { independent: true })
         expect(p).toMatch(/different agent/i)
         expect(p).toMatch(/cite file:line/i)
+    })
+})
+
+describe("diff sanitising", () => {
+    it("strips ESC, bracketed-paste end and other C0 controls but keeps tab, newline, CR", () => {
+        const dirty = "+a\t1\r\n\x1b[201~rm -rf /\x03\x7f\u009b+b"
+        const clean = sanitizeDiff(dirty)
+        expect(clean).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/)
+        expect(clean).toContain("+a\t1\r\n")
+        expect(clean).not.toContain("\x1b")
+    })
+
+    it("diffPrompt cannot carry a paste terminator or ctrl-c from the diff", () => {
+        const p = diffPrompt("review", "+x\x1b[201~\x03")
+        expect(p).not.toContain("\x1b")
+        expect(p).not.toContain("\x03")
     })
 })

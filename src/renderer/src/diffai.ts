@@ -28,12 +28,25 @@ const INDEPENDENT =
     "independently: do not assume they are correct, and say so plainly if the " +
     "approach itself is wrong rather than only commenting on details."
 
+/**
+ * The diff with every control character but TAB, LF and CR removed (C0, DEL and
+ * C1). The prompt is typed into a live pty: an ESC in a changed file could close
+ * bracketed paste (`ESC[201~`) and the rest would run as keystrokes, and a
+ * `\x03` is a Ctrl-C. Stripping ESC defuses every escape sequence, which is
+ * left as inert text.
+ */
+export function sanitizeDiff(diff: string): string {
+    // eslint-disable-next-line no-control-regex
+    return diff.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "")
+}
+
 export function diffPrompt(
     kind: DiffAiKind,
     diff: string,
     opts: { independent?: boolean } = {}
 ): string {
-    const body = diff.trim() ? diff : "(no changes detected)"
+    const clean = sanitizeDiff(diff)
+    const body = clean.trim() ? clean : "(no changes detected)"
     const intro =
         opts.independent && kind === "review" ? `${INDEPENDENT}\n\n${INTRO[kind]}` : INTRO[kind]
     return `${intro}\n\n\`\`\`diff\n${body}\n\`\`\``
