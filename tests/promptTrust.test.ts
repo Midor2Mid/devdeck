@@ -6,6 +6,7 @@ import { stubApi } from "./helpers/stubApi"
 
 const TERM = "t-trust"
 let ptyData: (e: { id: string; data: string; replay?: boolean }) => void = () => undefined
+let ptyExit: (e: { id: string; exitCode: number }) => void = () => undefined
 let inputs: { id: string; data: string }[] = []
 
 const DIALOG = "\x1b[2J\x1b[1mDo you trust the files in this folder?\x1b[0m\r\n 1. Yes, proceed\r\n 2. No, exit"
@@ -18,7 +19,10 @@ function install(): void {
                 ptyData = fn
                 return (): void => undefined
             },
-            onExit: () => (): void => undefined,
+            onExit: (fn: typeof ptyExit) => {
+                ptyExit = fn
+                return (): void => undefined
+            },
             kill: (): void => undefined,
             input: (id: string, data: string): void => {
                 inputs.push({ id, data })
@@ -150,6 +154,26 @@ describe("promptWhenReady and the trust dialog", () => {
             await done
             expect(sent(/correctness/i)).toBe(1)
             expect(acts(/printed nothing/)).toBe(1)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it("frees the dead session's tail, so output after an exit is judged on its own", async () => {
+        vi.useFakeTimers()
+        try {
+            seed()
+            const { done, term } = await start("correctness")
+            ptyData({ id: term, data: DIALOG })
+            await vi.advanceTimersByTimeAsync(PROMPT_SETTLE_MS + 100)
+            expect(sent(/correctness/i)).toBe(0)
+            // The process dies and the pane respawns in place; its first output is
+            // shorter than the dialog the freed tail held.
+            ptyExit({ id: term, exitCode: 1 })
+            ptyData({ id: term, data: "> " })
+            await vi.advanceTimersByTimeAsync(PROMPT_SETTLE_MS + 100)
+            await done
+            expect(sent(/correctness/i)).toBe(1)
         } finally {
             vi.useRealTimers()
         }

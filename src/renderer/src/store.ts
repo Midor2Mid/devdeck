@@ -1602,6 +1602,8 @@ export const useStore = create<AppState>((set, get) => {
             })
             const tail = liveTails.get(termId)
             const total = tail?.total ?? 0
+            // A freed tail (exit/close) restarts the count from zero.
+            if (total < seenTotal) seenTotal = 0
             // After a hold, judge only what arrived since the dialog was seen: a
             // short answer must not be read together with the dialog it answers.
             // No new output at all means the dialog is still what is showing.
@@ -1987,6 +1989,7 @@ export const useStore = create<AppState>((set, get) => {
         screenAt.delete(termId)
         evidenceInFlight.delete(termId)
         forgetTail(termId)
+        liveTails.delete(termId)
         forgetSignals(termId)
         clearExit(termId)
         const closingAgent = get().termAgents[termId] ?? SHELL
@@ -2421,6 +2424,8 @@ export const useStore = create<AppState>((set, get) => {
                     // self-healing lie (cleared by the next output, in onPtyData),
                     // not the bug this guards.
                     if (stale) return
+                    // The corpse's output is not what a respawn in this id will say.
+                    liveTails.delete(id)
                     // Hold the pane. Without this, the next remount spawns a fresh
                     // shell over the corpse - the pane is unmounted whenever its tab
                     // is not the active one, so with several terminals open that is
