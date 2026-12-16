@@ -6,12 +6,14 @@
  * what the panel asks for), so this module is a network primitive a caller can
  * aim. What keeps it from being a port scanner of the internet:
  *
- *  - The host must pass `isLocalHost` here in main, not just in the renderer.
+ *  - The host must pass `isLocalHost` here in main, not just in the renderer,
+ *    or be a single-label name with an explicit port (`myapp:8080`).
  *  - A name is resolved ONCE, every returned address must be loopback/private,
  *    and the probe then connects to that resolved IP. Re-resolving per attempt
  *    would let a DNS answer flip to a public address after the check (rebinding).
  *  - It is a bare TCP connect: nothing is written, the socket is destroyed the
- *    moment it connects. One target per webview, 1500 ms apart, 10 minutes max.
+ *    moment it connects. One target per webview, 1500 ms apart, 10 minutes max,
+ *    and at most one DNS lookup in flight per webview.
  *
  * What this does NOT do: it cannot stop a caller from probing the user's own LAN
  * (10/8, 192.168/16 are "local" by the product's definition). That is accepted -
@@ -35,12 +37,22 @@ export interface ResolvedAddress {
     family: number
 }
 
-/** Injection points for tests; production uses the real clock, net and dns. */
+/** Why a wait ended without the address answering. */
+export type WaitEndReason = "timeout" | "unresolved" | "public"
+
+/** Injection points for tests, plus the end notification; production uses the real clock, net and dns. */
 export interface ProbeDeps {
     now?: () => number
     /** Resolves true when a TCP connection to host:port opened within timeoutMs. */
     connect?: (host: string, port: number, timeoutMs: number) => Promise<boolean>
     lookup?: (name: string) => Promise<ResolvedAddress[]>
+    /**
+     * Called once when the wait ends without success: 10 minutes ran out
+     * ("timeout"), the name did not resolve ("unresolved"), or it resolved to
+     * any address that is not loopback/private ("public"). Not called when the
+     * wait is stopped or replaced, and not after `onUp`.
+     */
+    onEnd?: (reason: WaitEndReason) => void
 }
 
 /** Result of asking for a wait. */
@@ -52,6 +64,13 @@ interface Wait {
 }
 
 const waits = new Map<number, Wait>()
+
+/**
+ * The newest lookup started for each webview. A new wait waits for it to settle
+ * before resolving its own name, so a renderer re-sending waitStart cannot
+ * stack concurrent DNS lookups; a wait replaced while queued never looks up.
+ */
+const lookups = new Map<number, Promise<unknown>>()
 
 /** Parses an IPv4 dotted quad strictly; null if it is not one. */
 function ipv4Octets(ip: string): number[] | null {
@@ -118,9 +137,14 @@ async function dnsLookup(name: string): Promise<ResolvedAddress[]> {
  * Starts waiting for `url` (the page the webview failed to load) to answer, for
  * the webview `webContentsId`. Any earlier wait for that webview is stopped
  * first, including when this one is refused. `onUp` fires at most once, on the
- * first successful connect; the wait then ends. Refuses non-http(s) URLs
- * ("bad-url") and hosts that fail `isLocalHost` ("not-local"). A name that
- * resolves to any public address is accepted here but never probed.
+ * first successful connect; the wait then ends. `opts.onEnd` reports a wait
+ * that ended without success.
+ *
+ * Refuses non-http(s) URLs ("bad-url"). The host must pass `isLocalHost`, or be
+ * a single-label name with an explicit port (`myapp:8080`) - the address bar's
+ * own definition of local; anything else is "not-local". A name (either kind)
+ * is accepted here but probed only if EVERY address it resolves to is
+ * loopback/private.
  */
 export function startWait(
     webContentsId: number,
@@ -139,7 +163,8 @@ export function startWait(
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return { ok: false, reason: "bad-url" }
     // The URL parser has already normalised numeric/octal forms; strip IPv6 brackets.
     const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1")
-    if (!host || !isLocalHost(host)) return { ok: false, reason: "not-local" }
+    const singleLabelWithPort = !!host && !host.includes(".") && !net.isIP(host) && parsed.port !== ""
+    if (!host || !(isLocalHost(host) || singleLabelWithPort)) return { ok: false, reason: "not-local" }
     const port = parsed.port ? Number(parsed.port) : parsed.protocol === "https:" ? 443 : 80
 
     const now = opts.now ?? Date.now
@@ -148,46 +173,67 @@ export function startWait(
     const started = now()
     const wait: Wait = { timer: null, stopped: false }
     waits.set(webContentsId, wait)
-
-    const resolveTarget = async (): Promise<string | null> => {
-        if (net.isIP(host)) return isLoopbackOrPrivate(host) ? host : null
-        const addrs = await lookup(host)
-        if (!Array.isArray(addrs) || addrs.length === 0) return null
-        // Every address, not just the first: a name answering with a mix is not
-        // a local name, and the OS might pick the public one on a later connect.
-        if (!addrs.every((a) => a && isLoopbackOrPrivate(a.address))) return null
-        return addrs[0].address
+    const live = (): boolean => !wait.stopped && waits.get(webContentsId) === wait
+    const end = (reason: WaitEndReason): void => {
+        stopWait(webContentsId)
+        opts.onEnd?.(reason)
     }
 
-    void resolveTarget()
-        .catch(() => null)
-        .then((target) => {
-            if (wait.stopped || waits.get(webContentsId) !== wait) return
-            if (!target) {
-                // Unresolvable or not local: nothing to probe. The renderer's
-                // own 10-minute screen still tells the user it stopped.
-                stopWait(webContentsId)
+    type Target = { ok: true; addrs: string[] } | { ok: false; reason: "unresolved" | "public" }
+    const resolveTarget = async (): Promise<Target> => {
+        if (net.isIP(host)) return isLoopbackOrPrivate(host) ? { ok: true, addrs: [host] } : { ok: false, reason: "public" }
+        let addrs: ResolvedAddress[]
+        try {
+            addrs = await lookup(host)
+        } catch {
+            return { ok: false, reason: "unresolved" }
+        }
+        if (!Array.isArray(addrs) || addrs.length === 0) return { ok: false, reason: "unresolved" }
+        // Every address, not just the first: a name answering with a mix is not
+        // a local name, and the OS might pick the public one on a later connect.
+        if (!addrs.every((a) => a && isLoopbackOrPrivate(a.address))) return { ok: false, reason: "public" }
+        return { ok: true, addrs: addrs.map((a) => a.address) }
+    }
+
+    const previous = lookups.get(webContentsId)
+    const resolved = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() =>
+        live() ? resolveTarget() : null
+    )
+    lookups.set(webContentsId, resolved)
+    void resolved.finally(() => {
+        if (lookups.get(webContentsId) === resolved) lookups.delete(webContentsId)
+    })
+
+    void resolved.then((target) => {
+        if (!target || !live()) return
+        if (!target.ok) {
+            end(target.reason)
+            return
+        }
+        // 0.0.0.0 means "this machine" to a server binding it, but connecting to
+        // it is not portable (Windows refuses); 127.0.0.1 reaches the same listener.
+        const addrs = [...new Set(target.addrs.map((a) => (a === "0.0.0.0" ? "127.0.0.1" : a)))]
+        let inFlight = false
+        wait.timer = setInterval(() => {
+            if (!live()) return
+            if (now() - started >= PROBE_GIVE_UP_MS) {
+                end("timeout")
                 return
             }
-            let inFlight = false
-            wait.timer = setInterval(() => {
-                if (wait.stopped) return
-                if (now() - started >= PROBE_GIVE_UP_MS) {
-                    stopWait(webContentsId)
-                    return
-                }
-                if (inFlight) return
-                inFlight = true
-                void connect(target, port, PROBE_TIMEOUT_MS)
-                    .catch(() => false)
-                    .then((up) => {
-                        inFlight = false
-                        if (!up || wait.stopped || waits.get(webContentsId) !== wait) return
-                        stopWait(webContentsId)
-                        onUp()
-                    })
-            }, PROBE_INTERVAL_MS)
-        })
+            if (inFlight) return
+            inFlight = true
+            // Every resolved address, in parallel: on Windows `localhost` lists
+            // ::1 first, and a dev server bound only to 127.0.0.1 must still count
+            // (Chromium falls back across addresses, so it would load the page).
+            const attempts = addrs.map((a) => connect(a, port, PROBE_TIMEOUT_MS).catch(() => false))
+            void Promise.all(attempts).then((results) => {
+                inFlight = false
+                if (!results.some(Boolean) || !live()) return
+                stopWait(webContentsId)
+                onUp()
+            })
+        }, PROBE_INTERVAL_MS)
+    })
     return { ok: true }
 }
 
@@ -203,6 +249,9 @@ export function stopWait(webContentsId: number): void {
 /** Stops every wait (app quit). */
 export function stopAllWaits(): void {
     for (const id of [...waits.keys()]) stopWait(id)
+    // A lookup still pending is now orphaned (its wait is stopped); forgetting it
+    // keeps a hung resolver from queueing the next wait behind it.
+    lookups.clear()
 }
 
 /**

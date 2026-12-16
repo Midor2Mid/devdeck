@@ -52,7 +52,7 @@ describe("resolveInput", () => {
         }
     )
 
-    it.each(["JaVaScRiPt:alert(1)", "  javascript:alert(1)", "javascript:alert(1)@evil.com", "mailto:x", "mailto:a@b.com", "ABOUT:settings"])(
+    it.each(["JaVaScRiPt:alert(1)", "  javascript:alert(1)", "javascript:alert(1)@example.com", "mailto:x", "mailto:a@example.com", "ABOUT:settings"])(
         "blocks %s (case, padding, userinfo shape)",
         (input) => {
             expect(resolveInput(input)).toEqual({ kind: "blocked", reason: BLOCKED_REASON })
@@ -103,7 +103,7 @@ describe("isLocalHost", () => {
     ])("%s is local", (h) => expect(isLocalHost(h)).toBe(true))
 
     it.each([
-        "010.0.0.1", "example.com", "10.example.com", "a/b", "localhost/x", "127.0.0.1@evil.com", "172.15.0.1", "172.32.0.1", "192.169.0.1",
+        "010.0.0.1", "example.com", "10.example.com", "a/b", "localhost/x", "127.0.0.1@example.com", "172.15.0.1", "172.32.0.1", "192.169.0.1",
         "8.8.8.8", "myapp", "notlocalhost", "1.2.3", "300.1.1.1", ""
     ])("%s is not local", (h) => expect(isLocalHost(h)).toBe(false))
 })

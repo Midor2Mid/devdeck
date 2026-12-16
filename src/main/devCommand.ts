@@ -4,8 +4,8 @@
  *
  * The renderer sends only a project id. The path is looked up in main's own
  * registry (`projects.ts`) so a renderer cannot point this at an arbitrary
- * folder. Exactly one file is read, `<path>/package.json` (bounded by size);
- * the lockfiles are only `stat`ed for existence.
+ * folder. Exactly one file is read, `<path>/package.json` (lstat'ed, so never
+ * through a link, and read with a byte cap); the lockfiles are only `stat`ed.
  *
  * The returned `command` is built from fixed strings only (the manager prefix
  * and one of the three script NAMES) - never from a script's body - so nothing
@@ -47,6 +47,27 @@ export function isNonLocalPath(p: string): boolean {
     return /^[\\/]{2}/.test(p) || !isAbsolute(p)
 }
 
+/**
+ * Reads at most MAX + 1 bytes, so a file that grew after the lstat is detected
+ * (null) without ever being buffered whole.
+ */
+async function readBounded(file: string): Promise<string | null> {
+    const handle = await fsp.open(file, "r")
+    try {
+        const buf = Buffer.alloc(MAX_PACKAGE_JSON_BYTES + 1)
+        let total = 0
+        while (total < buf.length) {
+            const { bytesRead } = await handle.read(buf, total, buf.length - total, total)
+            if (bytesRead === 0) break
+            total += bytesRead
+        }
+        if (total > MAX_PACKAGE_JSON_BYTES) return null
+        return buf.subarray(0, total).toString("utf8")
+    } finally {
+        await handle.close()
+    }
+}
+
 async function exists(file: string): Promise<boolean> {
     try {
         return (await fsp.stat(file)).isFile()
@@ -69,11 +90,13 @@ export async function readDevCommand(projectId: string): Promise<DevCommand | nu
 
     let scripts: Record<string, unknown>
     try {
-        const st = await fsp.stat(pkgFile)
+        // lstat, not stat: a symlink (or junction) named package.json could point
+        // anywhere on disk, and following it is reading a file the project does
+        // not hold. Refused rather than resolved.
+        const st = await fsp.lstat(pkgFile)
         if (!st.isFile() || st.size > MAX_PACKAGE_JSON_BYTES) return null
-        const text = await fsp.readFile(pkgFile, "utf8")
-        // Re-check after reading: the file can grow between stat and read.
-        if (Buffer.byteLength(text, "utf8") > MAX_PACKAGE_JSON_BYTES) return null
+        const text = await readBounded(pkgFile)
+        if (text === null) return null
         const pkg: unknown = JSON.parse(text)
         if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) return null
         const s = (pkg as { scripts?: unknown }).scripts

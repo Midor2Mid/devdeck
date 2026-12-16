@@ -14,7 +14,7 @@ type Addr = { address: string; family: number }
 
 /** Lets pending promise callbacks (lookup, connect) run under fake timers. */
 async function flush(): Promise<void> {
-    for (let i = 0; i < 5; i++) await Promise.resolve()
+    for (let i = 0; i < 20; i++) await Promise.resolve()
 }
 
 function deps(opts: { up?: () => boolean; addrs?: Addr[] } = {}) {
@@ -182,6 +182,132 @@ describe("startWait", () => {
         startWait(1, "http://example.com", vi.fn(), d)
         await vi.advanceTimersByTimeAsync(5000)
         expect(d.connect).not.toHaveBeenCalled()
+    })
+})
+
+describe("startWait (fix round 1)", () => {
+    it("tries every resolved address each tick: ::1 first, only 127.0.0.1 listening", async () => {
+        const connect = vi.fn(async (host: string) => host === "127.0.0.1")
+        const lookup = vi.fn(async () => [
+            { address: "::1", family: 6 },
+            { address: "127.0.0.1", family: 4 }
+        ])
+        const onUp = vi.fn()
+        startWait(1, "http://localhost:3000", onUp, { connect, lookup })
+        await flush()
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(connect).toHaveBeenCalledWith("::1", 3000, 1000)
+        expect(connect).toHaveBeenCalledWith("127.0.0.1", 3000, 1000)
+        expect(onUp).toHaveBeenCalledTimes(1)
+    })
+
+    it("accepts a single-label host with a port when it resolves private", async () => {
+        const d = deps({ up: () => true, addrs: [{ address: "10.0.0.5", family: 4 }] })
+        const onUp = vi.fn()
+        expect(startWait(1, "http://myapp:8080/", onUp, d)).toEqual({ ok: true })
+        await flush()
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(d.lookup).toHaveBeenCalledWith("myapp")
+        expect(d.connect).toHaveBeenCalledWith("10.0.0.5", 8080, 1000)
+        expect(onUp).toHaveBeenCalledTimes(1)
+    })
+
+    it("a single-label host with a port that resolves public is not probed", async () => {
+        const d = deps({ up: () => true, addrs: [{ address: "8.8.4.4", family: 4 }] })
+        const onEnd = vi.fn()
+        expect(startWait(1, "http://myapp:8080/", vi.fn(), { ...d, onEnd })).toEqual({ ok: true })
+        await flush()
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(d.connect).not.toHaveBeenCalled()
+        expect(onEnd).toHaveBeenCalledWith("public")
+    })
+
+    it("a single-label host without a port is not local", () => {
+        const d = deps()
+        expect(startWait(1, "http://myapp/", vi.fn(), d)).toEqual({ ok: false, reason: "not-local" })
+    })
+
+    it("onEnd reports timeout after 600000 ms, once", async () => {
+        const onEnd = vi.fn()
+        const onUp = vi.fn()
+        startWait(1, "http://localhost:3000", onUp, { ...deps(), onEnd })
+        await flush()
+        await vi.advanceTimersByTimeAsync(599000)
+        expect(onEnd).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(onEnd).toHaveBeenCalledTimes(1)
+        expect(onEnd).toHaveBeenCalledWith("timeout")
+        await vi.advanceTimersByTimeAsync(30000)
+        expect(onEnd).toHaveBeenCalledTimes(1)
+        expect(onUp).not.toHaveBeenCalled()
+    })
+
+    it("onEnd reports unresolved for a failed or empty lookup", async () => {
+        const failing = { connect: vi.fn(async () => true), lookup: vi.fn(async () => Promise.reject(new Error("ENOTFOUND"))) }
+        const onEnd1 = vi.fn()
+        startWait(1, "http://nothing.test:3000", vi.fn(), { ...failing, onEnd: onEnd1 })
+        const onEnd2 = vi.fn()
+        startWait(2, "http://empty.test:3000", vi.fn(), { ...deps({ addrs: [] }), onEnd: onEnd2 })
+        await flush()
+        expect(onEnd1).toHaveBeenCalledWith("unresolved")
+        expect(onEnd2).toHaveBeenCalledWith("unresolved")
+        expect(failing.connect).not.toHaveBeenCalled()
+    })
+
+    it("onEnd reports public for a name with a public address", async () => {
+        const onEnd = vi.fn()
+        startWait(1, "http://myapp.test:8080", vi.fn(), { ...deps({ addrs: [{ address: "8.8.8.8", family: 4 }] }), onEnd })
+        await flush()
+        expect(onEnd).toHaveBeenCalledWith("public")
+    })
+
+    it("onEnd is not called on success, stop or replacement", async () => {
+        const onEnd = vi.fn()
+        startWait(1, "http://localhost:3000", vi.fn(), { ...deps({ up: () => true }), onEnd })
+        startWait(2, "http://localhost:3001", vi.fn(), { ...deps(), onEnd })
+        startWait(3, "http://localhost:3002", vi.fn(), { ...deps(), onEnd })
+        startWait(3, "http://localhost:3003", vi.fn(), deps())
+        await flush()
+        stopWait(2)
+        await vi.advanceTimersByTimeAsync(1500)
+        stopAllWaits()
+        await vi.advanceTimersByTimeAsync(700000)
+        expect(onEnd).not.toHaveBeenCalled()
+    })
+
+    it("does not start a new lookup while one is pending for the same webview", async () => {
+        let release: (a: Addr[]) => void = () => {}
+        const lookup = vi
+            .fn()
+            .mockReturnValueOnce(new Promise<Addr[]>((r) => (release = r)))
+            .mockResolvedValue([{ address: "127.0.0.1", family: 4 }])
+        const connect = vi.fn(async () => true)
+        const onUp = vi.fn()
+        startWait(4, "http://a.test:3000", vi.fn(), { connect, lookup })
+        await flush() // a's lookup is now in flight
+        expect(lookup).toHaveBeenCalledWith("a.test")
+        startWait(4, "http://b.test:3000", vi.fn(), { connect, lookup })
+        startWait(4, "http://c.test:3000", onUp, { connect, lookup })
+        await flush()
+        expect(lookup).toHaveBeenCalledTimes(1)
+        release([{ address: "127.0.0.1", family: 4 }])
+        await flush()
+        // b was replaced while queued, so only c looks up.
+        expect(lookup).toHaveBeenCalledTimes(2)
+        expect(lookup).toHaveBeenLastCalledWith("c.test")
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(onUp).toHaveBeenCalledTimes(1)
+    })
+
+    it("probes 0.0.0.0 as 127.0.0.1", async () => {
+        const d = deps({ up: () => true, addrs: [{ address: "0.0.0.0", family: 4 }] })
+        startWait(1, "http://0.0.0.0:3000", vi.fn(), d)
+        startWait(2, "http://zero.test:3001", vi.fn(), d)
+        await flush()
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(d.connect).toHaveBeenCalledWith("127.0.0.1", 3000, 1000)
+        expect(d.connect).toHaveBeenCalledWith("127.0.0.1", 3001, 1000)
+        expect(d.connect).not.toHaveBeenCalledWith("0.0.0.0", expect.anything(), expect.anything())
     })
 })
 

@@ -77,6 +77,38 @@ describe("readDevCommand", () => {
         expect(await readDevCommand(big.id)).toBeNull()
     })
 
+    it("a package.json that is a symlink is refused, not followed", async (ctx) => {
+        const target = mkdtempSync(join(tmpdir(), "devcmd-t-"))
+        const real = join(target, "package.json")
+        writeFileSync(real, pkg({ dev: "vite" }))
+        const p = project({})
+        try {
+            fs.symlinkSync(real, join(p.path, "package.json"), "file")
+        } catch {
+            ctx.skip() // creating file symlinks needs Developer Mode / admin on Windows
+        }
+        expect(await readDevCommand(p.id)).toBeNull()
+    })
+
+    it("a package.json that is a directory junction is refused", async () => {
+        const target = mkdtempSync(join(tmpdir(), "devcmd-j-"))
+        const p = project({})
+        fs.symlinkSync(target, join(p.path, "package.json"), "junction")
+        expect(await readDevCommand(p.id)).toBeNull()
+    })
+
+    it("a file that grows past the cap after lstat is not read whole", async () => {
+        const p = project({ "package.json": pkg({ dev: "vite" }) })
+        const realLstat = fs.promises.lstat
+        vi.spyOn(fs.promises, "lstat").mockImplementation(async (f, o) => {
+            const st = await realLstat(f as string, o as undefined)
+            // Grow the file between the size check and the read.
+            writeFileSync(join(p.path, "package.json"), " ".repeat(MAX_PACKAGE_JSON_BYTES + 10))
+            return st
+        })
+        expect(await readDevCommand(p.id)).toBeNull()
+    })
+
     it("malformed JSON gives null", async () => {
         const bad = project({ "package.json": "{ scripts: { dev: " })
         expect(await readDevCommand(bad.id)).toBeNull()
@@ -99,16 +131,17 @@ describe("readDevCommand", () => {
         const p = project({ "package.json": pkg({ dev: "vite" }), "yarn.lock": "secret-ish" })
         const read = vi.spyOn(fs.promises, "readFile")
         const stat = vi.spyOn(fs.promises, "stat")
+        const lstat = vi.spyOn(fs.promises, "lstat")
         const open = vi.spyOn(fs.promises, "open")
         expect(await readDevCommand(p.id)).toEqual({ script: "dev", command: "yarn dev" })
-        expect(read).toHaveBeenCalledTimes(1)
-        expect(resolve(String(read.mock.calls[0][0]))).toBe(resolve(join(p.path, "package.json")))
-        expect(open).not.toHaveBeenCalled()
+        const pkgPath = resolve(join(p.path, "package.json"))
+        expect(open).toHaveBeenCalledTimes(1)
+        expect(resolve(String(open.mock.calls[0][0]))).toBe(pkgPath)
+        expect(read).not.toHaveBeenCalled()
+        expect(lstat.mock.calls.map((c) => resolve(String(c[0])))).toEqual([pkgPath])
         // The lockfiles are only stat'ed, and only by their fixed names in the root.
-        const allowed = ["package.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].map((n) =>
-            resolve(join(p.path, n))
-        )
-        for (const call of stat.mock.calls) expect(allowed).toContain(resolve(String(call[0])))
+        const locks = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].map((n) => resolve(join(p.path, n)))
+        for (const call of stat.mock.calls) expect(locks).toContain(resolve(String(call[0])))
     })
 
     it("UNC, device and relative paths count as non-local", async () => {

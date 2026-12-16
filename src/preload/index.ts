@@ -919,6 +919,26 @@ const api = {
             ipcRenderer.on("browser:waitUp", handler)
             return () => ipcRenderer.removeListener("browser:waitUp", handler)
         },
+        /** Fires when a wait ends without the address answering. Returns an unsubscribe. */
+        onWaitEnd: (cb: (wcId: number, reason: "timeout" | "unresolved" | "public") => void): (() => void) => {
+            const handler = (
+                _e: Electron.IpcRendererEvent,
+                wcId: number,
+                reason: "timeout" | "unresolved" | "public"
+            ): void => cb(wcId, reason)
+            ipcRenderer.on("browser:waitEnd", handler)
+            return () => ipcRenderer.removeListener("browser:waitEnd", handler)
+        },
+        /** Ctrl+L / Ctrl+Shift+R pressed inside webview `wcId`. Returns an unsubscribe. */
+        onKey: (cb: (wcId: number, action: "focus-address" | "hard-reload") => void): (() => void) => {
+            const handler = (
+                _e: Electron.IpcRendererEvent,
+                wcId: number,
+                action: "focus-address" | "hard-reload"
+            ): void => cb(wcId, action)
+            ipcRenderer.on("browser:key", handler)
+            return () => ipcRenderer.removeListener("browser:key", handler)
+        },
         /** The project's dev-server script and command ("npm run dev"), or null. Main looks up the path by id. */
         devCommand: (projectId: string): Promise<{ script: string; command: string } | null> =>
             ipcRenderer.invoke("browser:devCommand", projectId)

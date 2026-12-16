@@ -37,6 +37,7 @@ import * as skills from "./skills"
 import * as browserNet from "./browserNet"
 import * as browserProbe from "./browserProbe"
 import { readDevCommand } from "./devCommand"
+import { matchBrowserKey } from "./browserKeys"
 import * as aikeys from "./aikeys"
 import * as gitpat from "./gitpat"
 import * as projectenv from "./projectenv"
@@ -315,8 +316,24 @@ function applyWebviewSchemeGuard(contents: Electron.WebContents): void {
     contents.on("did-start-navigation", (event) => {
         if (!event.isMainFrame || event.isSameDocument) return
         if (browserProbe.isAllowedTopLevel(event.url)) return
+        // Deferred: a synchronous stop() inside this event froze the whole app
+        // (main and renderer) in a run-app check on 2026-12-16. Without this
+        // hook a renderer `loadURL("file:///...")` DID load the file; will-navigate
+        // never sees loadURL/src changes, so the hook is needed.
+        setImmediate(() => {
+            if (!contents.isDestroyed()) contents.stop()
+        })
+    })
+    // Keys typed inside the page go to the guest, never the renderer's window
+    // listeners, so the panel's two shortcuts are forwarded from here. Every
+    // other key is left to the page (see browserKeys.ts).
+    contents.on("before-input-event", (event, input) => {
+        const action = matchBrowserKey(input)
+        if (!action) return
+        const host = contents.hostWebContents
+        if (!host || host.isDestroyed()) return
         event.preventDefault()
-        contents.stop()
+        host.send("browser:key", contents.id, action)
     })
 }
 
@@ -1329,20 +1346,43 @@ function registerIpc(): void {
     // ADDRESSING check (it keeps one window from steering another's probe), not
     // a security boundary: the boundary is browserProbe's own local-only rule,
     // which holds whatever id is sent.
-    const ownWebview = (sender: Electron.WebContents, wcId: unknown): boolean => {
-        if (typeof wcId !== "number" || !Number.isInteger(wcId)) return false
+    const ownWebview = (sender: Electron.WebContents, wcId: unknown): Electron.WebContents | null => {
+        if (typeof wcId !== "number" || !Number.isInteger(wcId)) return null
         const wc = webContents.fromId(wcId)
-        return !!wc && wc.getType() === "webview" && wc.hostWebContents === sender
+        if (!wc || wc.getType() !== "webview" || wc.hostWebContents?.id !== sender.id) return null
+        return wc
     }
+    // A closed pane must not leave its probe running for the rest of 10 minutes.
+    // One listener per webview, however many waits it starts.
+    const waitWatched = new Set<number>()
     ipcMain.handle("browser:waitStart", (e, wcId: unknown, url: unknown): browserProbe.StartWaitResult => {
-        if (!ownWebview(e.sender, wcId)) return { ok: false, reason: "bad-url" }
-        const id = wcId as number
-        return browserProbe.startWait(id, url as string, () => {
-            if (!e.sender.isDestroyed()) e.sender.send("browser:waitUp", id)
-        })
+        const wc = ownWebview(e.sender, wcId)
+        if (!wc) return { ok: false, reason: "bad-url" }
+        const id = wc.id
+        if (!waitWatched.has(id)) {
+            waitWatched.add(id)
+            wc.once("destroyed", () => {
+                waitWatched.delete(id)
+                browserProbe.stopWait(id)
+            })
+        }
+        const sender = e.sender
+        return browserProbe.startWait(
+            id,
+            url as string,
+            () => {
+                if (!sender.isDestroyed()) sender.send("browser:waitUp", id)
+            },
+            {
+                onEnd: (reason) => {
+                    if (!sender.isDestroyed()) sender.send("browser:waitEnd", id, reason)
+                }
+            }
+        )
     })
-    ipcMain.handle("browser:waitStop", (_e, wcId: unknown) => {
-        if (typeof wcId === "number") browserProbe.stopWait(wcId)
+    ipcMain.handle("browser:waitStop", (e, wcId: unknown) => {
+        const wc = ownWebview(e.sender, wcId)
+        if (wc) browserProbe.stopWait(wc.id)
     })
     // --- Browser: the project's dev-server command (§5.4); path from main's registry ---
     ipcMain.handle("browser:devCommand", (_e, projectId: unknown) =>
