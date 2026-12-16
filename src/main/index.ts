@@ -63,7 +63,7 @@ import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
 import * as notify from "./notify"
 import * as badge from "./badge"
-import { configureBrowserSession, hardenWebviewPreferences } from "./browserSession"
+import { configureBrowserSession, guardWebviewAttach } from "./browserSession"
 import { BROWSER_PARTITION } from "../shared/browserSession"
 
 let mainWindow: BrowserWindow | null = null
@@ -299,11 +299,7 @@ function applyNavigationGuards(): void {
         // forced onto the browser partition with no preload, whatever the
         // renderer's attributes said.
         contents.on("will-attach-webview", (event, prefs, params) => {
-            if (params.src && !browserProbe.isAllowedTopLevel(params.src)) {
-                event.preventDefault()
-                return
-            }
-            hardenWebviewPreferences(prefs)
+            if (!guardWebviewAttach(prefs, params)) event.preventDefault()
         })
     })
 }

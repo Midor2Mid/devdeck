@@ -1,5 +1,6 @@
 import type { Session, WebPreferences } from "electron"
 import { BROWSER_PARTITION } from "../shared/browserSession"
+import { isAllowedTopLevel } from "./browserProbe"
 
 /**
  * Configures the Browser panel's partition session. Call once, after app ready.
@@ -20,21 +21,48 @@ export function configureBrowserSession(ses: Session): void {
     ses.protocol.handle("file", () => new Response(null, { status: 403 }))
 }
 
+/** Attach-time preferences as `will-attach-webview` hands them over, including
+ *  the internal fields a `<webview>` attribute becomes. */
+export type WebviewAttachPrefs = WebPreferences & { preloadURL?: string; disablePopups?: boolean }
+
 /**
  * Rewrites a webview's attach-time preferences in place (the object
  * `will-attach-webview` hands main is the one the guest is created from).
  * Forced regardless of what the renderer asked for, so a compromised renderer
  * cannot attach a guest on the default session (file: allowed, the app's own
- * storage) or with a preload (node-adjacent code inside a browsed page).
- * `preloadURL` is what a `<webview preload>` attribute becomes; `preload` is
- * the BrowserWindow spelling - both are removed.
+ * storage), with a preload (node-adjacent code inside a browsed page), or with
+ * same-origin off (`disablewebsecurity`, `webpreferences="webSecurity=no"`,
+ * `enableblinkfeatures`). `preloadURL` is what a `<webview preload>` attribute
+ * becomes; `preload` is the BrowserWindow spelling - both are removed.
+ * `disablePopups` is what Electron derives from the `allowpopups` attribute
+ * BEFORE this event fires, so clearing the attribute alone would not stick;
+ * window.open in the guest is meant to be a no-op.
  */
-export function hardenWebviewPreferences(prefs: WebPreferences & { preloadURL?: string }): void {
+export function hardenWebviewPreferences(prefs: WebviewAttachPrefs): void {
     delete prefs.preload
     delete prefs.preloadURL
+    delete prefs.enableBlinkFeatures
     prefs.partition = BROWSER_PARTITION
     prefs.nodeIntegration = false
     prefs.nodeIntegrationInSubFrames = false
     prefs.contextIsolation = true
     prefs.sandbox = true
+    prefs.webSecurity = true
+    prefs.allowRunningInsecureContent = false
+    prefs.experimentalFeatures = false
+    prefs.webviewTag = false
+    prefs.disablePopups = true
+}
+
+/**
+ * The whole `will-attach-webview` decision. Returns false when the guest must
+ * not attach (a non-web `src`: the first URL never passes through
+ * will-navigate, so this is the only place to refuse it). Otherwise hardens
+ * `prefs` in place, drops `allowpopups` from `params`, and returns true.
+ */
+export function guardWebviewAttach(prefs: WebviewAttachPrefs, params: Record<string, string>): boolean {
+    if (params.src && !isAllowedTopLevel(params.src)) return false
+    delete params.allowpopups
+    hardenWebviewPreferences(prefs)
+    return true
 }
