@@ -1,0 +1,195 @@
+/**
+ * Live activity for a Task-board card, summarised from an agent's transcript.
+ *
+ * Pure: no electron, no fs. A main-process watcher feeds it chunks of
+ * transcript text (JSONL) and pushes the resulting `ActivitySummary` to the
+ * renderer. Only counts, a phase and a short `lastAction` leave this module:
+ * never a full path, never command arguments past the first two words, never
+ * agent prose.
+ */
+import { cleanLine } from "./safeText"
+
+/** What the agent is doing now. `thinking` is derived by the UI from a stale `updatedAt`, never set here. */
+export type ActivityPhase = "reading" | "editing" | "testing" | "running" | "thinking"
+
+/** The data a card shows. */
+export interface ActivitySummary {
+    phase: ActivityPhase
+    /** A verb plus a basename or the command's first two words; <= 60 chars. */
+    lastAction: string
+    edits: number
+    commands: number
+    reads: number
+    /** Distinct files edited. */
+    files: number
+    /** Result of the latest test/build command, or null if none finished yet. */
+    lastCheck: "passed" | "failed" | null
+    /** True when the transcript was too large to read in full (set by the watcher). */
+    partial: boolean
+    updatedAt: number
+}
+
+/** The internal accumulator behind a summary. */
+export interface ActivityState {
+    summary: ActivitySummary
+    /** Distinct edited file paths (internal; only the count is exposed). */
+    files: Set<string>
+    /** tool_use id -> whether that call was a test/build command. */
+    pending: Map<string, { check: boolean }>
+    /** Trailing text of the last chunk that did not end in a newline. */
+    carry: string
+}
+
+const PHASES: readonly string[] = ["reading", "editing", "testing", "running", "thinking"]
+const MAX_ACTION = 60
+/** A line this long without a newline is not a line we want to keep buffering. */
+const MAX_CARRY = 2_000_000
+
+const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"])
+const SHELL_TOOLS = new Set(["Bash", "PowerShell"])
+const READ_TOOLS = new Set(["Read", "Grep", "Glob"])
+
+/** A command (or a segment after `&&`, `;`, `|`) that runs tests, a build or a typecheck. */
+const CHECK_RE =
+    /(?:^|[;&|]\s*)(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|typecheck)|npx\s+(?:vitest|jest|tsc)|pytest|go\s+test|cargo\s+(?:test|build)|dotnet\s+(?:test|build))(?![\w-])/
+
+/** An empty accumulator. */
+export function emptyActivity(): ActivityState {
+    return {
+        summary: { phase: "reading", lastAction: "", edits: 0, commands: 0, reads: 0, files: 0, lastCheck: null, partial: false, updatedAt: 0 },
+        files: new Set(),
+        pending: new Map(),
+        carry: ""
+    }
+}
+
+/** True for a test, build or typecheck command. */
+export function isCheckCommand(cmd: string): boolean {
+    return CHECK_RE.test(cmd.trim())
+}
+
+/** Validator for persisted summaries. */
+export function isActivitySummary(v: unknown): v is ActivitySummary {
+    if (typeof v !== "object" || v === null) return false
+    const o = v as Record<string, unknown>
+    const count = (x: unknown): boolean => typeof x === "number" && Number.isInteger(x) && x >= 0
+    return (
+        typeof o.phase === "string" &&
+        PHASES.includes(o.phase) &&
+        typeof o.lastAction === "string" &&
+        count(o.edits) &&
+        count(o.commands) &&
+        count(o.reads) &&
+        count(o.files) &&
+        (o.lastCheck === "passed" || o.lastCheck === "failed" || o.lastCheck === null) &&
+        typeof o.partial === "boolean" &&
+        typeof o.updatedAt === "number" &&
+        Number.isFinite(o.updatedAt)
+    )
+}
+
+/** Last path segment, splitting on both slashes. */
+function basename(p: string): string {
+    const parts = p.split(/[\\/]/).filter(Boolean)
+    return parts.length ? parts[parts.length - 1] : ""
+}
+
+/** Verb + text, cleaned and capped. */
+function action(verb: string, rest: string): string {
+    return cleanLine(rest ? `${verb} ${rest}` : verb).slice(0, MAX_ACTION)
+}
+
+/** First two words of a command, with a directory stripped from the first. */
+function commandWords(cmd: string): string {
+    const words = cleanLine(cmd).split(" ").filter(Boolean).slice(0, 2)
+    if (words.length) words[0] = basename(words[0]) || words[0]
+    return words.join(" ")
+}
+
+function str(v: unknown): string {
+    return typeof v === "string" ? v : ""
+}
+
+/** Apply one tool_use block to the (already cloned) state. */
+function applyToolUse(s: ActivityState, block: Record<string, unknown>, now: number): void {
+    const name = str(block.name)
+    const input = typeof block.input === "object" && block.input !== null ? (block.input as Record<string, unknown>) : {}
+    const sum = s.summary
+    if (EDIT_TOOLS.has(name)) {
+        const path = str(input.file_path) || str(input.notebook_path)
+        sum.edits++
+        if (path) s.files.add(path)
+        sum.files = s.files.size
+        sum.phase = "editing"
+        sum.lastAction = action("Editing", basename(path))
+    } else if (SHELL_TOOLS.has(name)) {
+        const cmd = str(input.command)
+        const check = isCheckCommand(cmd)
+        sum.commands++
+        sum.phase = check ? "testing" : "running"
+        sum.lastAction = action("Running", commandWords(cmd))
+        if (typeof block.id === "string") s.pending.set(block.id, { check })
+    } else if (READ_TOOLS.has(name)) {
+        sum.reads++
+        sum.phase = "reading"
+        // Only Read names a file; a Grep/Glob pattern could be anything.
+        sum.lastAction = name === "Read" ? action("Reading", basename(str(input.file_path))) : "Searching"
+    } else {
+        sum.lastAction = action("Using", name)
+    }
+    sum.updatedAt = now
+}
+
+/** Apply one tool_result block: only a test/build result changes `lastCheck`. */
+function applyToolResult(s: ActivityState, block: Record<string, unknown>, now: number): void {
+    const id = str(block.tool_use_id)
+    const call = s.pending.get(id)
+    if (!call) return
+    s.pending.delete(id)
+    if (call.check) s.summary.lastCheck = block.is_error === true ? "failed" : "passed"
+    s.summary.updatedAt = now
+}
+
+/** Parse one complete transcript line into the state. */
+function applyLine(s: ActivityState, line: string, sinceMs: number, now: number): void {
+    if (!line.trim()) return
+    let obj: unknown
+    try {
+        obj = JSON.parse(line)
+    } catch {
+        return
+    }
+    if (typeof obj !== "object" || obj === null) return
+    const rec = obj as Record<string, unknown>
+    const ts = typeof rec.timestamp === "string" ? Date.parse(rec.timestamp) : NaN
+    if (!Number.isFinite(ts) || ts < sinceMs) return
+    const msg = rec.message
+    const content = typeof msg === "object" && msg !== null ? (msg as Record<string, unknown>).content : undefined
+    if (!Array.isArray(content)) return
+    for (const b of content) {
+        if (typeof b !== "object" || b === null) continue
+        const block = b as Record<string, unknown>
+        if (rec.type === "assistant" && block.type === "tool_use") applyToolUse(s, block, now)
+        else if (rec.type === "user" && block.type === "tool_result") applyToolResult(s, block, now)
+    }
+}
+
+/**
+ * Append a chunk of transcript text and fold its complete lines into the
+ * summary. The trailing partial line is carried to the next call. Entries
+ * stamped before `sinceMs` are ignored. Returns a new state; the input is
+ * not mutated.
+ */
+export function feedActivity(state: ActivityState, chunk: string, sinceMs: number, now: number): ActivityState {
+    const next: ActivityState = {
+        summary: { ...state.summary },
+        files: new Set(state.files),
+        pending: new Map(state.pending),
+        carry: ""
+    }
+    const lines = (state.carry + chunk).split("\n")
+    const tail = lines.pop() ?? ""
+    next.carry = tail.length > MAX_CARRY ? "" : tail
+    for (const line of lines) applyLine(next, line, sinceMs, now)
+    return next
+}
