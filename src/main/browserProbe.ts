@@ -36,6 +36,13 @@ export const PROBE_GIVE_UP_MS = 600000
  * and every later wait for that webview would sit behind it.
  */
 export const LOOKUP_TIMEOUT_MS = 5000
+/**
+ * At most this many resolved addresses are probed. A name a browsed page picked
+ * (x.lan) can resolve, on a network whose DNS the user does not control, to
+ * hundreds of private addresses; probing them all is a LAN sweep every tick.
+ * Real dev names answer with one or two (localhost: ::1 and 127.0.0.1).
+ */
+export const MAX_PROBE_ADDRESSES = 4
 
 /** One resolved address, the shape `dns.promises.lookup(name, { all: true })` returns. */
 export interface ResolvedAddress {
@@ -226,7 +233,10 @@ export function startWait(
         }
         // 0.0.0.0 means "this machine" to a server binding it, but connecting to
         // it is not portable (Windows refuses); 127.0.0.1 reaches the same listener.
-        const addrs = [...new Set(target.addrs.map((a) => (a === "0.0.0.0" ? "127.0.0.1" : a)))]
+        const addrs = [...new Set(target.addrs.map((a) => (a === "0.0.0.0" ? "127.0.0.1" : a)))].slice(
+            0,
+            MAX_PROBE_ADDRESSES
+        )
         let inFlight = false
         wait.timer = setInterval(() => {
             if (!live()) return

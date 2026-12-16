@@ -8,7 +8,8 @@ import {
     PROBE_INTERVAL_MS,
     PROBE_TIMEOUT_MS,
     PROBE_GIVE_UP_MS,
-    LOOKUP_TIMEOUT_MS
+    LOOKUP_TIMEOUT_MS,
+    MAX_PROBE_ADDRESSES
 } from "../src/main/browserProbe"
 
 type Addr = { address: string; family: number }
@@ -376,5 +377,22 @@ describe("isAllowedTopLevel", () => {
         expect(isAllowedTopLevel("devtools://devtools")).toBe(false)
         expect(isAllowedTopLevel("")).toBe(false)
         expect(isAllowedTopLevel("not a url")).toBe(false)
+    })
+})
+
+describe("startWait (security review)", () => {
+    // Exploit: a browsed page navigates to a local-suffix name (x.lan); on a
+    // network whose DNS answers it with hundreds of private A records, every
+    // 1.5 s tick opened one socket per record for 10 minutes - a LAN sweep the
+    // page started and the user never asked for.
+    it("connects to at most MAX_PROBE_ADDRESSES addresses per tick, however many resolve", async () => {
+        const addrs = Array.from({ length: 250 }, (_, i) => ({ address: `10.0.${i >> 8}.${i & 255}`, family: 4 }))
+        const d = deps({ addrs })
+        startWait(1, "http://x.lan:3000", vi.fn(), d)
+        await flush()
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(MAX_PROBE_ADDRESSES).toBeLessThanOrEqual(8)
+        expect(d.connect.mock.calls.length).toBeLessThanOrEqual(MAX_PROBE_ADDRESSES)
+        expect(d.connect).toHaveBeenCalledWith("10.0.0.0", 3000, 1000)
     })
 })
