@@ -2516,10 +2516,6 @@ export const useStore = create<AppState>((set, get) => {
                     devPanesThisRun.delete(termId)
                 }
             }
-            const browserState = { ...get().browserState }
-            delete browserState[id]
-            const devServerTerm = { ...get().devServerTerm }
-            delete devServerTerm[id]
             const tabsByProject = { ...get().tabsByProject }
             delete tabsByProject[id]
             const activeTabByProject = { ...s.activeTabByProject }
@@ -2532,9 +2528,17 @@ export const useStore = create<AppState>((set, get) => {
                 activeId: store.activeId,
                 tabsByProject,
                 activeTabByProject,
-                activePaneByProject,
-                browserState,
-                devServerTerm
+                activePaneByProject
+            })
+            // Functional, and after the await: another project's Browser panel
+            // may have written its own entry while the IPC was in flight, and a
+            // snapshot taken before it would put the old one back.
+            set((cur) => {
+                const browserState = { ...cur.browserState }
+                delete browserState[id]
+                const devServerTerm = { ...cur.devServerTerm }
+                delete devServerTerm[id]
+                return { browserState, devServerTerm }
             })
             persist()
         },

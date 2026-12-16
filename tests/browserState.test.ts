@@ -12,6 +12,8 @@ import { SEARCH_URL } from "../src/shared/browserInput"
 
 let ptyExit: (e: { id: string; exitCode: number; stale?: boolean }) => void = () => undefined
 let saved: unknown = null
+/** Held open by a test to write state while projects.remove is in flight. */
+let removeGate: Promise<void> = Promise.resolve()
 /** Every pty.create the store asked for, in order. */
 const created: { id: string; initialCommand?: string; cwd?: string; shell?: unknown; projectId?: string }[] = []
 
@@ -51,10 +53,10 @@ function stubApi(): void {
                     projects: [],
                     activeId: null
                 }),
-                remove: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
-                    projects: [],
-                    activeId: null
-                })
+                remove: async (): Promise<{ projects: unknown[]; activeId: string | null }> => {
+                    await removeGate
+                    return { projects: [], activeId: null }
+                }
             },
             workspace: {
                 // An older workspace.json: everything but browserState, which must
@@ -350,6 +352,29 @@ describe("browser state in the store", () => {
         expect(s.devServerTerm.p1).toBeUndefined()
         expect(s.browserState.p2).toBeDefined()
         expect(s.devServerTerm.p2).toBe("tOther")
+    })
+
+    it("removing a project keeps what another project wrote during the IPC", async () => {
+        seed()
+        useStore.setState({
+            browserState: { p1: { url: "http://localhost:3000/", recents: [] } },
+            devServerTerm: { p1: "tA" }
+        })
+        let release: () => void = () => undefined
+        removeGate = new Promise<void>((r) => (release = r))
+        const pending = useStore.getState().removeProject("p1")
+        // Another project's panel writes while the remove is awaiting main.
+        useStore.setState((s) => ({
+            browserState: { ...s.browserState, p2: { url: "http://localhost:4000/", recents: [] } },
+            devServerTerm: { ...s.devServerTerm, p2: "tB" }
+        }))
+        release()
+        await pending
+        removeGate = Promise.resolve()
+        const s = useStore.getState()
+        expect(s.browserState.p1).toBeUndefined()
+        expect(s.browserState.p2?.url).toBe("http://localhost:4000/")
+        expect(s.devServerTerm.p2).toBe("tB")
     })
 
     it("a pane's first spawn attempt is a store update, so liveness readers re-render", () => {
