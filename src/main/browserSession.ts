@@ -96,3 +96,39 @@ export function ownWebview(
     if (!wc || wc.getType() !== "webview" || wc.hostWebContents?.id !== sender.id) return null
     return wc
 }
+
+/** The slice of browserNet the net handlers use; a parameter so tests can record calls. */
+export interface NetPort {
+    attach(id: number): void
+    getRecent(id: number): unknown[]
+    detach(id: number): void
+}
+
+/**
+ * The browser:net* handlers, each gated by `ownWebview` and acting on the
+ * RESOLVED webContents id, never on the raw argument. An unowned id answers as
+ * "nothing captured" (get) or does nothing (attach, detach).
+ */
+export function netHandlers(
+    fromId: (id: number) => WebContents | undefined,
+    net: NetPort
+): {
+    attach(sender: { id: number }, id: unknown): void
+    get(sender: { id: number }, id: unknown): unknown[]
+    detach(sender: { id: number }, id: unknown): void
+} {
+    return {
+        attach(sender, id) {
+            const wc = ownWebview(sender, id, fromId)
+            if (wc) net.attach(wc.id)
+        },
+        get(sender, id) {
+            const wc = ownWebview(sender, id, fromId)
+            return wc ? net.getRecent(wc.id) : []
+        },
+        detach(sender, id) {
+            const wc = ownWebview(sender, id, fromId)
+            if (wc) net.detach(wc.id)
+        }
+    }
+}
