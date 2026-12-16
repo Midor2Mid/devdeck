@@ -283,3 +283,21 @@ export function addressView(f: {
     if (f.overlayUp) return { text: full, indicator: null }
     return { text: displayUrl(f.pageUrl), indicator: securityIndicator(f.pageUrl) }
 }
+
+/** Where a newly shown overlay puts keyboard focus: on itself, or nowhere new. */
+export type OverlayFocus = "overlay" | "keep"
+
+/**
+ * Focus for an overlay that just appeared, given the tag of the element that
+ * had focus. A browsed page can raise the waiting screen whenever it likes (it
+ * navigates itself to a closed local port), and focus in the page means the
+ * user is typing there. Moving that focus onto "Start dev server" let the next
+ * Space run the project's dev script (run-app, 2026-12-17). So focus from the
+ * page, or from nowhere, goes to the overlay itself - inert, announced, one Tab
+ * from its first control - and never to a control. Focus elsewhere in the app
+ * (the address bar) is the user's and stays.
+ */
+export function overlayFocusTarget(activeTag: string | null | undefined): OverlayFocus {
+    if (!activeTag || activeTag === "BODY" || activeTag === "WEBVIEW") return "overlay"
+    return "keep"
+}

@@ -14,7 +14,8 @@ import {
     commandError,
     waitAfterFailure,
     MAX_UP_FAILURES,
-    addressView
+    addressView,
+    overlayFocusTarget
 } from "../src/renderer/src/browserView"
 
 describe("securityIndicator", () => {
@@ -303,5 +304,27 @@ describe("addressView", () => {
         })
         expect(addressView({ ...base, focused: true, draft: "loc", pageUrl: "http://localhost:3000/" }).text).toBe("loc")
         expect(addressView({ ...base, focused: true, pageUrl: "about:blank" }).text).toBe("")
+    })
+})
+
+describe("overlayFocusTarget (security: a page raises these overlays at will)", () => {
+    // Exploit, run-app 2026-12-17: a browsed page set location to
+    // http://localhost:59999/ while the user typed in it; the wait overlay moved
+    // focus from the <webview> to "Start dev server", and the user's next Space
+    // ran the project's dev script. Focus that was in the page may only move to
+    // the overlay itself, never to one of its controls.
+    it("moves focus from the page to the inert overlay, not a control", () => {
+        expect(overlayFocusTarget("WEBVIEW")).toBe("overlay")
+    })
+
+    it("moves focus from nowhere to the inert overlay, not a control", () => {
+        expect(overlayFocusTarget("BODY")).toBe("overlay")
+        expect(overlayFocusTarget(null)).toBe("overlay")
+        expect(overlayFocusTarget(undefined)).toBe("overlay")
+    })
+
+    it("leaves focus that is elsewhere in the app (the address bar) alone", () => {
+        expect(overlayFocusTarget("INPUT")).toBe("keep")
+        expect(overlayFocusTarget("BUTTON")).toBe("keep")
     })
 })

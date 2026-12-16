@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
-import { focusWithoutTip } from "./Tooltip"
 import { collectLeaves } from "../layout"
 import {
     commandError,
     devServerState,
+    overlayFocusTarget,
     waitCopy,
     type CodeText,
     type WaitPhase
@@ -15,15 +15,13 @@ import {
 // opaque ground so Chromium's own error page never shows through.
 
 /**
- * Focus the overlay's first control only when focus was on the page or
- * nowhere. Someone typing in the address bar keeps their caret (§5.4).
+ * Takes focus onto the overlay itself (never one of its controls) when focus
+ * was on the page or nowhere; see `overlayFocusTarget` for why a control is
+ * never the target. Someone typing in the address bar keeps their caret (§5.4).
  */
-function useTakeFocus(target: React.RefObject<HTMLButtonElement>): void {
+function useTakeFocus(target: React.RefObject<HTMLDivElement>): void {
     useEffect(() => {
-        const a = document.activeElement
-        // Without its tip: focus the app moves is not a request to read one,
-        // and the tip would cover the "still checking" line (design review I3).
-        if (!a || a === document.body || a.tagName === "WEBVIEW") focusWithoutTip(target.current)
+        if (overlayFocusTarget(document.activeElement?.tagName) === "overlay") target.current?.focus()
         // Only on appearance: a re-render must not pull focus back.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
@@ -96,7 +94,8 @@ export function WaitOverlay(props: {
     const changeRef = useRef<HTMLButtonElement>(null)
     const inputRef = useRef<HTMLInputElement>(null)
     const restoreFocus = useRef<"primary" | "change" | null>(null)
-    useTakeFocus(primaryRef)
+    const rootRef = useRef<HTMLDivElement>(null)
+    useTakeFocus(rootRef)
 
     useEffect(() => {
         if (field) return
@@ -188,7 +187,7 @@ export function WaitOverlay(props: {
 
     return (
         <div className="browser-overlay">
-            <div className="browser-wait">
+            <div className="browser-wait" ref={rootRef} tabIndex={-1}>
                 <div role="status" aria-live="polite">
                     <h2 className="browser-wait-title">
                         <Coded t={title} />
@@ -391,10 +390,11 @@ export function ErrorOverlay(props: {
 }): JSX.Element {
     const { url, label, checking, onRetry } = props
     const retryRef = useRef<HTMLButtonElement>(null)
-    useTakeFocus(retryRef)
+    const rootRef = useRef<HTMLDivElement>(null)
+    useTakeFocus(rootRef)
     return (
         <div className="browser-overlay">
-            <div className="browser-wait">
+            <div className="browser-wait" ref={rootRef} tabIndex={-1}>
                 <div role="status" aria-live="polite">
                     <h2 className="browser-wait-title">
                         This page couldn't load (<code>{label}</code>)

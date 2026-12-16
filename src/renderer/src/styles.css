@@ -4300,6 +4300,11 @@ input.browser-url:focus-visible {
     align-items: flex-start;
     text-align: left;
 }
+/* Focus lands on the overlay itself (never a control) when it appears; it is
+   inert, so it shows no ring - Tab moves on to the first control. */
+.browser-wait:focus {
+    outline: none;
+}
 .browser-wait-title {
     font-size: var(--fs-title);
     font-weight: 600;
