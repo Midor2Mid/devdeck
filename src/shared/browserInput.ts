@@ -142,12 +142,18 @@ export function resolveInput(text: string): ResolvedInput | null {
 
     // A host-like prefix (ended by / ? # or the end) wins over whitespace, so
     // "localhost:3000/path?q=a b" is a URL; "react hooks" and "foo.com bar" search.
-    const prefix = /^[^\s/?#]+(?=[/?#]|$)/.exec(input)
+    // A backslash is a path separator to the URL parser ("evil.com\\@localhost"
+    // is host evil.com), so it never belongs in a host-like prefix.
+    const prefix = /^[^\s/?#\\]+(?=[/?#]|$)/.exec(input)
     const kind = prefix ? classifyAuthority(prefix[0]) : null
     if (!kind) return search()
     const candidate = (kind === "local" ? "http://" : "https://") + input
     try {
         const parsed = new URL(candidate)
+        // Belt and braces: the host the URL parser reads must agree with the
+        // kind we chose, else the http-vs-https decision was made on a lie.
+        const local = isLocalHost(parsed.hostname) || (kind === "local" && !parsed.hostname.includes("."))
+        if (local !== (kind === "local")) return search()
         // Keep what was typed unless whitespace needs encoding.
         return { kind: "url", url: /\s/.test(input) ? parsed.href : candidate }
     } catch {

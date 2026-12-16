@@ -74,6 +74,16 @@ describe("resolveInput", () => {
         expect(resolveInput("2130706433:3000")).toEqual({ kind: "url", url: "http://2130706433:3000" })
     })
 
+    it.each(["evil.com\\@localhost", "evil.com\\@127.0.0.1:3000", "localhost\\@evil.com"])(
+        "searches %s (backslash in the host part never makes a URL)",
+        (input) => {
+            expect(resolveInput(input)).toEqual({
+                kind: "search",
+                url: SEARCH_URL + encodeURIComponent(input)
+            })
+        }
+    )
+
     it("returns null for empty input", () => {
         expect(resolveInput("  ")).toBeNull()
         expect(resolveInput("")).toBeNull()
