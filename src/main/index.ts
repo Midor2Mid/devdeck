@@ -63,7 +63,7 @@ import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
 import * as notify from "./notify"
 import * as badge from "./badge"
-import { configureBrowserSession, guardWebviewAttach, isAllowedCommit } from "./browserSession"
+import { configureBrowserSession, guardWebviewAttach, isAllowedCommit, ownWebview as ownedGuest } from "./browserSession"
 import { BROWSER_PARTITION } from "../shared/browserSession"
 
 let mainWindow: BrowserWindow | null = null
@@ -337,7 +337,8 @@ function applyWebviewSchemeGuard(contents: Electron.WebContents): void {
     contents.on("did-navigate", (_event, url) => {
         if (isAllowedCommit(url, contents.getURL())) return
         setImmediate(() => {
-            if (!contents.isDestroyed()) contents.loadURL("about:blank")
+            // Drained: an aborted load rejects, and an unhandled rejection lands in the crash log.
+            if (!contents.isDestroyed()) contents.loadURL("about:blank").catch(() => {})
         })
     })
     // Keys typed inside the page go to the guest, never the renderer's window
@@ -1352,22 +1353,22 @@ function registerIpc(): void {
         }
     )
 
+    // `wcId` must name a <webview> hosted by the calling window. That is an
+    // ADDRESSING check (it keeps one window from steering another's probe or
+    // attaching the debugger to some other webContents), not the probe's
+    // security boundary: that is browserProbe's own local-only rule.
+    const ownWebview = (sender: Electron.WebContents, wcId: unknown): Electron.WebContents | null =>
+        ownedGuest(sender, wcId, (id) => webContents.fromId(id))
+
     // --- Browser network capture (CDP on the webview's webContents) ---
-    ipcMain.handle("browser:netAttach", (_e, id: number) => browserNet.attach(id))
+    ipcMain.handle("browser:netAttach", (e, id: unknown) => {
+        const wc = ownWebview(e.sender, id)
+        if (wc) browserNet.attach(wc.id)
+    })
     ipcMain.handle("browser:netGet", (_e, id: number) => browserNet.getRecent(id))
     ipcMain.handle("browser:netDetach", (_e, id: number) => browserNet.detach(id))
 
     // --- Browser: wait for a local dev server to answer (§5.3) ---
-    // `wcId` must name a <webview> hosted by the calling window. That is an
-    // ADDRESSING check (it keeps one window from steering another's probe), not
-    // a security boundary: the boundary is browserProbe's own local-only rule,
-    // which holds whatever id is sent.
-    const ownWebview = (sender: Electron.WebContents, wcId: unknown): Electron.WebContents | null => {
-        if (typeof wcId !== "number" || !Number.isInteger(wcId)) return null
-        const wc = webContents.fromId(wcId)
-        if (!wc || wc.getType() !== "webview" || wc.hostWebContents?.id !== sender.id) return null
-        return wc
-    }
     // A closed pane must not leave its probe running for the rest of 10 minutes.
     // One listener per webview, however many waits it starts.
     const waitWatched = new Set<number>()

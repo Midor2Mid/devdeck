@@ -1,4 +1,4 @@
-import type { Session, WebPreferences } from "electron"
+import type { Session, WebContents, WebPreferences } from "electron"
 import { BROWSER_PARTITION } from "../shared/browserSession"
 import { isAllowedTopLevel } from "./browserProbe"
 
@@ -78,4 +78,21 @@ export function guardWebviewAttach(prefs: WebviewAttachPrefs, params: Record<str
     delete params.allowpopups
     hardenWebviewPreferences(prefs)
     return true
+}
+
+/**
+ * The <webview> `wcId` names, if it is hosted by `sender`; else null.
+ *
+ * An ADDRESSING check: it keeps one window from steering another's probe or
+ * debugger. `fromId` is `webContents.fromId`, passed in so this stays testable.
+ */
+export function ownWebview(
+    sender: { id: number },
+    wcId: unknown,
+    fromId: (id: number) => WebContents | undefined
+): WebContents | null {
+    if (typeof wcId !== "number" || !Number.isInteger(wcId)) return null
+    const wc = fromId(wcId)
+    if (!wc || wc.getType() !== "webview" || wc.hostWebContents?.id !== sender.id) return null
+    return wc
 }

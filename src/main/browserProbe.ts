@@ -200,6 +200,8 @@ export function startWait(
             let timer: ReturnType<typeof setTimeout> | undefined
             const timedOut = new Promise<never>((_, reject) => {
                 timer = setTimeout(() => reject(new Error("lookup timed out")), LOOKUP_TIMEOUT_MS)
+                // Cleared in finally anyway; this only keeps a hung lookup from delaying quit.
+                timer.unref()
             })
             try {
                 addrs = await Promise.race([lookup(host), timedOut])
