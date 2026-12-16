@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import {
     launchShellOf,
     withInitialPrompt,
+    cardLaunchPrompt,
     MAX_LAUNCH_PROMPT
 } from "../src/shared/launchPrompt"
 
@@ -93,39 +94,66 @@ describe("withInitialPrompt", () => {
     })
 
     it("keeps every attack inside one POSIX argument, text unchanged", () => {
-        for (const a of [...ATTACKS, "%PATH%", "&calc", "a | b > c"]) {
+        for (const a of [...ATTACKS, "50% of %PATH%", "a &calc", "a | b > c", 'say "hi" !']) {
             const line = withInitialPrompt("claude", a, "posix")
             expect(line, a).not.toBeNull()
             expect(posixArg(line as string, "claude"), a).toBe(a)
         }
     })
 
-    it("refuses what cmd.exe would act on, and anything a .cmd shim behind PowerShell would", () => {
-        for (const a of ['say "hi"', "%PATH%", "wow!", "a&calc", "a|b", "a>b", "a<b", "a^b", "(x)"])
-            expect(withInitialPrompt("claude", a, "cmd"), a).toBeNull()
-        // PowerShell passes an argument with no whitespace to cmd.exe unquoted.
-        for (const a of ['say "hi"', "%PATH%", "wow!", "&calc", "a|b", "x^y"])
-            expect(withInitialPrompt("claude", a, "pwsh"), a).toBeNull()
-        // ...and double-quotes one with whitespace, where these are inert.
-        expect(withInitialPrompt("claude", "a & b (c)", "pwsh")).toBe("claude 'a & b (c)'")
-        expect(withInitialPrompt("claude", "$(calc)", "pwsh")).toBeNull()
+    // R1: `claude [options] [command] [prompt]` - one token is argv a CLI may
+    // read as a subcommand (`claude update`, `codex logout`) or an option.
+    it("refuses a one-word or option-shaped prompt on every shell", () => {
+        for (const shell of ["pwsh", "posix", "cmd"] as const) {
+            for (const a of ["update", "logout", "doctor", "e", "-p evil", "--dangerously-skip-permissions now"])
+                expect(withInitialPrompt("claude", a, shell), `${shell}: ${a}`).toBeNull()
+        }
     })
 
-    it("refuses an unknown shell, an empty or oversized prompt, and an option-shaped one", () => {
-        expect(withInitialPrompt("claude", "hi", "unknown")).toBeNull()
+    // R2: a card's ordinary punctuation must not push a known CLI onto the typed
+    // path, so what cmd.exe would act on becomes a fullwidth look-alike.
+    it("maps what cmd.exe would act on to look-alikes on PowerShell, instead of refusing", () => {
+        expect(withInitialPrompt("claude", "Task: 100% done!", "pwsh")).toBe("claude 'Task: 100\uff05 done\uff01'")
+        expect(withInitialPrompt("claude", 'Task: say "hi"', "pwsh")).toBe("claude 'Task: say \uff02hi\uff02'")
+        // Inert inside the double quotes PowerShell adds for an argument with spaces.
+        expect(withInitialPrompt("claude", "a & b (c)", "pwsh")).toBe("claude 'a & b (c)'")
+    })
+
+    it("maps every cmd.exe metacharacter to a look-alike on cmd", () => {
+        expect(withInitialPrompt("codex", 'Task: say "hi" 100% done! a&b|c<d>e^f (g)', "cmd")).toBe(
+            'codex "Task: say \uff02hi\uff02 100\uff05 done\uff01 a\uff06b\uff5cc\uff1cd\uff1ee\uff3ef \uff08g\uff09"'
+        )
+    })
+
+    it("turns a trailing backslash into a look-alike on Windows shells, where it would escape the quote", () => {
+        expect(withInitialPrompt("claude", "path C:\\dir\\", "cmd")).toBe('claude "path C:\\dir\uff3c"')
+        expect(withInitialPrompt("claude", "path C:\\dir\\", "pwsh")).toBe("claude 'path C:\\dir\uff3c'")
+        expect(withInitialPrompt("claude", "path C:\\dir\\", "posix")).toBe("claude 'path C:\\dir\\'")
+    })
+
+    it("refuses an unknown shell, and an empty or oversized prompt", () => {
+        expect(withInitialPrompt("claude", "hi there", "unknown")).toBeNull()
         expect(withInitialPrompt("claude", "  \u0007 ", "pwsh")).toBeNull()
-        expect(withInitialPrompt("claude", "x".repeat(MAX_LAUNCH_PROMPT + 1), "posix")).toBeNull()
-        expect(withInitialPrompt("claude", "x".repeat(MAX_LAUNCH_PROMPT), "posix")).not.toBeNull()
-        expect(withInitialPrompt("claude", "--dangerously-skip-permissions", "posix")).toBeNull()
-        expect(withInitialPrompt("", "hi", "posix")).toBeNull()
+        const big = "x ".repeat(MAX_LAUNCH_PROMPT)
+        expect(withInitialPrompt("claude", big.slice(0, MAX_LAUNCH_PROMPT + 1) + "y", "posix")).toBeNull()
+        expect(withInitialPrompt("claude", big.slice(0, MAX_LAUNCH_PROMPT - 1) + "y", "posix")).not.toBeNull()
+        expect(withInitialPrompt("", "hi there", "posix")).toBeNull()
     })
 
     it("flattens to one line and drops controls before quoting", () => {
         expect(withInitialPrompt("claude", "a\r\nb\x1b[Zc", "posix")).toBe("claude 'a b[Zc'")
     })
+})
 
-    it("refuses a trailing backslash on Windows shells, where it would escape the closing quote", () => {
-        expect(withInitialPrompt("claude", "path C:\\dir\\", "cmd")).toBeNull()
-        expect(withInitialPrompt("claude", "path C:\\dir\\", "pwsh")).toBeNull()
+describe("cardLaunchPrompt", () => {
+    it("always gives several words that cannot start with a dash", () => {
+        for (const t of ["update", "logout", "-p evil", "100% done!", 'say "hi"', ""]) {
+            const p = cardLaunchPrompt(t)
+            expect(p.startsWith("Task: "), t).toBe(true)
+            for (const shell of ["pwsh", "posix", "cmd"] as const)
+                if (t) expect(withInitialPrompt("claude", p, shell), `${shell}: ${t}`).not.toBeNull()
+        }
+        expect(cardLaunchPrompt("update")).toBe("Task: update")
+        expect(withInitialPrompt("claude", cardLaunchPrompt("-p evil"), "posix")).toBe("claude 'Task: -p evil'")
     })
 })

@@ -11,8 +11,8 @@
  * takes the prompt with it.
  *
  * The line is typed into a shell, so the prompt is quoted for THAT shell, and a
- * prompt this module cannot quote with certainty is refused (`null`). The
- * caller then falls back to the typed path, which fails closed on its own.
+ * prompt this module cannot carry with certainty is refused (`null`). The
+ * caller then starts the agent without it and says so; it does not type it.
  */
 import { cleanLine } from "./safeText"
 
@@ -38,12 +38,31 @@ export function launchShellOf(file: string | undefined): LaunchShell {
 }
 
 /**
- * Characters cmd.exe acts on. `%` and `!` expand even inside double quotes and
- * `"` ends the quoting, so they are refused anywhere; the rest are only safe
- * inside quotes.
+ * Characters cmd.exe acts on, and the fullwidth look-alike each becomes on a
+ * Windows shell. `%` and `!` expand even inside double quotes and `"` ends the
+ * quoting; the rest act only outside quotes. Mapped rather than refused (R2):
+ * "Fix the Save button!" is an ordinary card, and refusing it sent a known CLI
+ * back to the typed path, which cannot see a late trust dialog. The agent reads
+ * the look-alike as the same punctuation; the card itself is unchanged.
  */
-const CMD_ALWAYS = /["%!]/
-const CMD_UNQUOTED = /[\^&|<>()]/
+const CMD_LOOKALIKE: Record<string, string> = {
+    '"': "＂",
+    "%": "％",
+    "!": "！",
+    "^": "＾",
+    "&": "＆",
+    "|": "｜",
+    "<": "＜",
+    ">": "＞",
+    "(": "（",
+    ")": "）"
+}
+const lookalike = (p: string, chars: RegExp): string =>
+    p
+        .replace(chars, (c) => CMD_LOOKALIKE[c])
+        // A trailing backslash escapes the closing double quote for the C
+        // runtime's argv parser on Windows, gluing the quote into the text.
+        .replace(/\\$/, "＼")
 
 /**
  * PowerShell's own single-quote characters: the three typographic ones end a
@@ -53,35 +72,41 @@ const CMD_UNQUOTED = /[\^&|<>()]/
 const PWSH_QUOTES = /[‘’‚‛]/g
 
 /**
+ * A board card's launch prompt. The prefix guarantees several words and no
+ * leading dash, so a card titled "update" or "-p x" is a prompt, never the
+ * agent's subcommand or option (R1).
+ */
+export function cardLaunchPrompt(title: string): string {
+    return `Task: ${cleanLine(title)}`
+}
+
+/**
  * `cmd` with `prompt` appended as one quoted argument, or `null` when the
- * prompt cannot be carried safely in this shell (the caller types it instead).
+ * prompt cannot be carried safely in this shell.
  *
- * `null` also for: an empty prompt, one over MAX_LAUNCH_PROMPT, and one that
- * starts with `-` - the agent would parse it as an option, and a card titled
- * `--dangerously-skip-permissions` must not become one.
+ * `null` for: an unknown shell, an empty prompt, one over MAX_LAUNCH_PROMPT, and
+ * one that is a single word or starts with `-`. Those last two are argv the CLI
+ * may read as a subcommand (`claude update`, `codex logout`) or an option, which
+ * no quoting prevents; callers with a title use `cardLaunchPrompt`.
  */
 export function withInitialPrompt(cmd: string, prompt: string, shell: LaunchShell): string | null {
     const base = cmd.trim()
     const p = cleanLine(prompt)
-    if (!base || !p || p.length > MAX_LAUNCH_PROMPT || p.startsWith("-")) return null
-    // A trailing backslash escapes the closing double quote for the C runtime's
-    // argv parser on Windows, gluing the quote into the text.
-    const endsInBackslash = p.endsWith("\\")
+    if (!base || !p || p.length > MAX_LAUNCH_PROMPT) return null
+    if (!/\s/.test(p) || p.startsWith("-")) return null
     switch (shell) {
         case "pwsh": {
             // Single quotes: no $ or backtick expansion inside. But `claude` is
             // often an npm `.cmd` shim, and PowerShell hands its argument to
-            // cmd.exe - double-quoted only when it contains whitespace. So
-            // cmd's rules apply to the text as well.
-            if (endsInBackslash || CMD_ALWAYS.test(p)) return null
-            if (!/\s/.test(p) && CMD_UNQUOTED.test(p)) return null
-            return `${base} '${p.replace(PWSH_QUOTES, "'").replace(/'/g, "''")}'`
+            // cmd.exe in double quotes (the prompt always has whitespace), so
+            // what cmd expands even inside quotes is mapped too.
+            const safe = lookalike(p, /["%!]/g)
+            return `${base} '${safe.replace(PWSH_QUOTES, "'").replace(/'/g, "''")}'`
         }
         case "posix":
             return `${base} '${p.replace(/'/g, "'\\''")}'`
         case "cmd":
-            if (endsInBackslash || CMD_ALWAYS.test(p) || CMD_UNQUOTED.test(p)) return null
-            return `${base} "${p}"`
+            return `${base} "${lookalike(p, /["%!^&|<>()]/g)}"`
         default:
             return null
     }
