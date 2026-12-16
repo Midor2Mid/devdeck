@@ -13,6 +13,14 @@ describe("promptGate", () => {
         expect(promptGate("1. Yes,\x1b[1CI\x1b[1Ctrust\x1b[1Cthis\x1b[1Cfolder")).toBe("trust")
         expect(promptGate("Allow Claude to work in this folder?")).toBe("trust")
     })
+    it("recognises the dialog as the installed Claude Code actually paints it (captured 2026-12-17)", () => {
+        // Verbatim bytes from a real first launch in an unseen folder: words are
+        // separated by cursor-forward, not spaces.
+        const real =
+            "Quick\x1b[1Csafety\x1b[1Ccheck:\x1b[1CIs\x1b[1Cthis\x1b[1Ca\x1b[1Cproject\x1b[1Cyou" +
+            "\x1b[1Ccreated\x1b[1Cor\x1b[1Cone\x1b[1Cyou\x1b[1Ctrust?\x1b[1C(Like\x1b[1Cyour"
+        expect(promptGate(real)).toBe("trust")
+    })
     it("does not fire on a normal banner or an incidental word", () => {
         expect(promptGate("\x1b[1mClaude Code\x1b[0m v2\r\n> Try \"fix the bug\"\r\n")).toBe("other")
         expect(promptGate("trust.ts\r\nuntrusted.md\r\ntrusted-types.d.ts\r\n")).toBe("other")
