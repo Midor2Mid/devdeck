@@ -1108,7 +1108,10 @@ export const useStore = create<AppState>((set, get) => {
             tabsByProject: Object.fromEntries(
                 Object.entries(s.tabsByProject).map(([pid, tabs]) => [
                     pid,
-                    pruneNeverStarted(tabs, neverStarted)
+                    // A dev-server pane is transient and saved without its
+                    // command, so it would restore as a plain shell still titled
+                    // "dev server N". Not restored at all: Start brings it back.
+                    pruneNeverStarted(tabs, new Set([...neverStarted, ...devPanesThisRun]))
                 ])
             ),
             activeTabByProject: s.activeTabByProject,

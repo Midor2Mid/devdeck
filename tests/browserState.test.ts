@@ -50,6 +50,10 @@ function stubApi(): void {
                 list: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
                     projects: [],
                     activeId: null
+                }),
+                remove: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
+                    projects: [],
+                    activeId: null
                 })
             },
             workspace: {
@@ -309,6 +313,26 @@ describe("browser state in the store", () => {
         const w = saved as { termInit: Record<string, string> }
         expect(w.termInit[a!]).toBeUndefined()
         expect(w.termInit[b!]).toBeUndefined()
+    })
+
+    // A transient dev server restored as a plain shell still titled "dev server
+    // N" is a lie about what the pane is. It is not restored at all: the Browser
+    // panel starts it again on demand.
+    it("a dev-server pane is not saved into the tabs, so it is not restored as a dead shell", () => {
+        seed()
+        vi.useFakeTimers()
+        let id: string | null = null
+        try {
+            id = useStore.getState().startDevServer("p1", "npm run dev")
+            vi.advanceTimersByTime(1000)
+        } finally {
+            vi.useRealTimers()
+        }
+        const w = saved as { tabsByProject: Record<string, { root: { kind: string; termId?: string } }[]> }
+        expect(id).not.toBeNull()
+        expect(w.tabsByProject.p1.map((t) => t.root.termId)).toEqual(["tOld"])
+        // In memory it is still there this run.
+        expect(useStore.getState().tabsByProject.p1).toHaveLength(2)
     })
 
     it("a pane's first spawn attempt is a store update, so liveness readers re-render", () => {
