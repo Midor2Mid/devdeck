@@ -72,6 +72,14 @@ describe("main wiring", () => {
         expect(HOOK).not.toMatch(/DDCOMMENT|__ddInit/)
     })
 
+    it("a project switch ends comment mode instead of leaving it on with no picker (N3)", () => {
+        const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
+        const effect = COMMENTS.match(/const shownFor = useRef\(projectId\)[\s\S]*?\}, \[projectId\]\)/)?.[0] ?? ""
+        expect(effect).toMatch(/showPending\(null\)/)
+        expect(effect).toMatch(/setNote\(""\)/)
+        expect(effect).toMatch(/if \(modeRef\.current\) setMode\(false\)/)
+    })
+
     it("the agent prompt from the browser is composed only by composeFeedback", () => {
         const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
         expect(COMMENTS).toMatch(/const text = composeFeedback\(/)

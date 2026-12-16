@@ -123,8 +123,13 @@ export function useBrowserComments(
         byProject.current[prev] = comments
         shownFor.current = projectId
         setComments(byProject.current[projectId] ?? [])
-        // The project's page loads next; its dom-ready restarts the picker.
+        // An open comment belonged to the previous project's page. Comment
+        // mode ends too: waiting for dom-ready to restart the picker left mode
+        // showing on with nothing listening when the new project's page did
+        // not navigate (review N3). setMode(false) also cancels a pending pick.
         showPending(null)
+        setNote("")
+        if (modeRef.current) setMode(false)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectId])
 
