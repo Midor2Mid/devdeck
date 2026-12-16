@@ -129,6 +129,9 @@ export type SignalSource = "declared" | "inferred"
  */
 const LAUNCH_STATUS: AgentStatus = "idle"
 
+/** How long card activity waits before it is written to workspace.json (see persistActivity). */
+const ACTIVITY_PERSIST_MS = 20_000
+
 export interface Tab {
     id: string
     name: string
@@ -324,7 +327,7 @@ interface AppState extends Persisted {
      * plain `moveBoardTask`.
      */
     moveOrStart: (id: string, column: BoardColumn) => Promise<void>
-    /** Store main's activity summary on a card and persist it. Unknown ids and malformed summaries are ignored. */
+    /** Store main's activity summary on a card and persist it (on a 20 s timer). Unknown ids and malformed summaries are ignored. */
     applyActivity: (cardId: string, s: ActivitySummary) => void
     /**
      * Agents already holding uncommitted changes in `cwd` — the "who is in here
@@ -1014,7 +1017,18 @@ export const useStore = create<AppState>((set, get) => {
     const neverStarted = new Set<string>()
     // Debounced disk persistence - coalesces bursts (e.g. composer keystrokes).
     let persistTimer: ReturnType<typeof setTimeout> | null = null
+    // Card activity has its own, much longer timer: main pushes every 2 s while
+    // an agent works, and each write is a whole-workspace fsync on main's
+    // thread. Armed by the first push and not re-armed by later ones (a plain
+    // debounce would never fire under a steady push). A tally lost to a crash
+    // is rebuilt from the transcript on the next launch.
+    let activityTimer: ReturnType<typeof setTimeout> | null = null
     const writeNow = (): void => {
+        // Any write carries the latest activity, so a pending activity write is moot.
+        if (activityTimer) {
+            clearTimeout(activityTimer)
+            activityTimer = null
+        }
         if (!loaded) return
         const s = get()
         window.api.workspace.save({
@@ -1047,6 +1061,9 @@ export const useStore = create<AppState>((set, get) => {
     const persist = (): void => {
         if (persistTimer) clearTimeout(persistTimer)
         persistTimer = setTimeout(writeNow, 300)
+    }
+    const persistActivity = (): void => {
+        if (!activityTimer) activityTimer = setTimeout(writeNow, ACTIVITY_PERSIST_MS)
     }
 
     /**
@@ -2694,7 +2711,7 @@ export const useStore = create<AppState>((set, get) => {
             set((s) => ({
                 boardTasks: s.boardTasks.map((t) => (t.id === cardId ? { ...t, activity: summary } : t))
             }))
-            persist()
+            persistActivity()
         },
         sessionCwd,
         agentPanesInCwd: (dir) => {

@@ -354,6 +354,52 @@ describe("persistence", () => {
         expect(bad && "activity" in bad).toBe(false)
     })
 
+    it("activity pushes are written on their own 20 s debounce, not the 300 ms one", () => {
+        vi.useFakeTimers()
+        try {
+            useStore.getState().flush()
+            save.mockClear()
+            const written = (): number | undefined =>
+                (save.mock.calls.at(-1)?.[0] as { boardTasks: BoardTask[] } | undefined)?.boardTasks[0].activity?.edits
+            // Main pushes every 2 s while an agent works.
+            for (let i = 0; i < 9; i++) {
+                useStore.getState().applyActivity("c1", { ...SUMMARY, edits: i })
+                vi.advanceTimersByTime(2000)
+            }
+            expect(save).not.toHaveBeenCalled() // 18 s in: nothing written yet
+            vi.advanceTimersByTime(2000)
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(written()).toBe(8)
+            // Another minute of pushes: one write per 20 s, not one per push.
+            for (let i = 0; i < 30; i++) {
+                useStore.getState().applyActivity("c1", { ...SUMMARY, edits: 100 + i })
+                vi.advanceTimersByTime(2000)
+            }
+            expect(save).toHaveBeenCalledTimes(4)
+
+            // A user edit keeps its 300 ms debounce, and its write carries the
+            // pending activity, so the activity timer does not write again.
+            save.mockClear()
+            useStore.getState().applyActivity("c1", { ...SUMMARY, edits: 500 })
+            useStore.getState().setBoardPref("p1", "autoStart", true)
+            vi.advanceTimersByTime(300)
+            expect(save).toHaveBeenCalledTimes(1)
+            expect(written()).toBe(500)
+            vi.advanceTimersByTime(30_000)
+            expect(save).toHaveBeenCalledTimes(1)
+
+            // Quit flushes a pending activity write at once.
+            useStore.getState().applyActivity("c1", { ...SUMMARY, edits: 600 })
+            useStore.getState().flush()
+            expect(save).toHaveBeenCalledTimes(2)
+            expect(written()).toBe(600)
+            vi.advanceTimersByTime(30_000)
+            expect(save).toHaveBeenCalledTimes(2)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it("restoreBoardPrefs ignores a __proto__ key and non-object input", () => {
         expect(restoreBoardPrefs(null)).toEqual({})
         expect(restoreBoardPrefs([1])).toEqual({})
