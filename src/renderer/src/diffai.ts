@@ -2,7 +2,7 @@
  * Prompts for the "AI on the diff" actions in the change-review surface. Pure
  * so the prompt text is unit-testable; the store feeds the result to an agent.
  */
-import { cleanText } from "../../shared/safeText"
+import { cleanLine, cleanText } from "../../shared/safeText"
 
 export type DiffAiKind = "review" | "explain" | "commit" | "pr"
 
@@ -51,9 +51,13 @@ function introFor(kind: DiffAiKind, opts: { independent?: boolean }): string {
  * paste, so no repository text is ever typed into it.
  */
 export function diffFallbackPrompt(kind: DiffAiKind, opts: { independent?: boolean } = {}): string {
-    return introFor(kind, opts).replace(
-        "the following diff",
-        "the uncommitted changes in this repository (run `git diff HEAD` to see them)"
+    // One line: the independent-review intro has a blank line in it, and in a
+    // line-mode reader each newline would be its own submit.
+    return cleanLine(
+        introFor(kind, opts).replace(
+            "the following diff",
+            "the uncommitted changes in this repository (run `git diff HEAD` to see them)"
+        )
     )
 }
 
