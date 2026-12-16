@@ -1365,8 +1365,16 @@ function registerIpc(): void {
         const wc = ownWebview(e.sender, id)
         if (wc) browserNet.attach(wc.id)
     })
-    ipcMain.handle("browser:netGet", (_e, id: number) => browserNet.getRecent(id))
-    ipcMain.handle("browser:netDetach", (_e, id: number) => browserNet.detach(id))
+    // Same addressing check as netAttach: a renderer reads or detaches only a
+    // webview it hosts. An unowned id answers as "nothing captured".
+    ipcMain.handle("browser:netGet", (e, id: unknown) => {
+        const wc = ownWebview(e.sender, id)
+        return wc ? browserNet.getRecent(wc.id) : []
+    })
+    ipcMain.handle("browser:netDetach", (e, id: unknown) => {
+        const wc = ownWebview(e.sender, id)
+        if (wc) browserNet.detach(wc.id)
+    })
 
     // --- Browser: wait for a local dev server to answer (§5.3) ---
     // A closed pane must not leave its probe running for the rest of 10 minutes.

@@ -58,6 +58,13 @@ describe("main wiring", () => {
         expect(MAIN.slice(start, end)).toContain("ownWebview(")
     })
 
+    it.each(["browser:netGet", "browser:netDetach"])("%s acts only on the sender's own webview", (ch) => {
+        const start = MAIN.indexOf(`ipcMain.handle("${ch}"`)
+        expect(start, ch).toBeGreaterThan(-1)
+        const end = MAIN.indexOf("ipcMain.handle(", start + 1)
+        expect(MAIN.slice(start, end)).toContain("ownWebview(")
+    })
+
     it("the about:blank backstop drains its promise", () => {
         expect(MAIN).toMatch(/contents\.loadURL\("about:blank"\)\.catch\(/)
     })
