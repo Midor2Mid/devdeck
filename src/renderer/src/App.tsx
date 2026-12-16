@@ -337,9 +337,12 @@ export function App(): JSX.Element {
                 return
             }
             if (mod && e.shiftKey && e.code === "KeyR") {
+                const s = useStore.getState()
+                // In Browser view Ctrl+Shift+R is hard reload (BrowserPanel
+                // handles it), the Ctrl+Shift+F precedent. Review stays in the palette.
+                if (s.view === "browser") return
                 e.preventDefault()
                 e.stopPropagation()
-                const s = useStore.getState()
                 s.setReviewOpen(!s.reviewOpen)
                 return
             }

@@ -4076,7 +4076,11 @@ button.swatch:not(:disabled):active {
     font-size: var(--fs-label);
 }
 
-/* ---------- Browser panel ---------- */
+/* ---------- Browser panel ----------
+   UI spec: docs/superpowers/specs/2026-12-16-browser-preview-ui.md. Existing
+   tokens only. The frame's one fill goes to the act the state is for (→ Agent,
+   or the dev-server button on the waiting screen); loading, "Local", the title
+   and comment mode are facts and stay ink. */
 .browser-panel {
     height: 100%;
     width: 100%;
@@ -4085,16 +4089,181 @@ button.swatch:not(:disabled):active {
     background: var(--bg-2);
 }
 .browser-bar {
+    position: relative; /* anchors the loading bar */
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 7px 10px;
+    gap: var(--sp-sm);
+    padding: var(--sp-sm) var(--sp-md);
     border-bottom: 1px solid var(--border-soft);
     background: var(--bg);
 }
-.browser-url {
-    flex: 1;
+.browser-group {
+    display: flex;
+    gap: var(--sp-xs);
 }
+/* aria-disabled, not disabled, so the tip can still say why (DESIGN.md,
+   Disabled controls); the dim and the withdrawn hover are restored here. */
+.browser-bar .icon-action[aria-disabled="true"],
+.browser-bar > button[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.browser-bar .icon-action[aria-disabled="true"]:hover {
+    color: var(--muted);
+}
+.browser-bar > button[aria-disabled="true"]:hover {
+    color: var(--text);
+    border-color: var(--border);
+}
+
+/* The address field is a composite so the indicator sits inside its frame.
+   The wrapper takes the global input's values and carries focus. */
+.browser-address {
+    flex: 1;
+    min-width: 200px;
+    display: flex;
+    align-items: center;
+    position: relative;
+    height: 28px;
+    padding: 0 var(--sp-sm);
+    background: var(--bg-3);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    transition: border-color 0.15s ease;
+}
+.browser-address:focus-within {
+    border-color: var(--accent);
+}
+input.browser-url {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+}
+input.browser-url:focus,
+input.browser-url:focus-visible {
+    border: none;
+    box-shadow: none;
+    outline: none;
+}
+/* "Local" and "Not secure" share one ink on purpose: told apart by the word,
+   and neither is alarm-coloured. The lock is told apart by being a glyph. */
+.browser-sec {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    font-family: var(--font-ui);
+    font-size: var(--fs-label);
+    font-weight: 500;
+    color: var(--muted);
+    padding-right: var(--sp-sm);
+    margin-right: var(--sp-sm);
+    border-right: 1px solid var(--border-soft);
+}
+.browser-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 28%;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.browser-sent {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-xs);
+}
+
+/* Suggestions: a match is shown by weight, never by accent; the selected and
+   hovered row share the palette's "where you are" stripe. */
+.browser-suggest,
+.browser-addr-msg {
+    position: absolute;
+    top: calc(100% + var(--sp-xs));
+    left: -1px;
+    right: -1px;
+    z-index: 20;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    box-shadow: var(--elev-2);
+}
+.browser-suggest {
+    padding: var(--sp-xs) 0;
+    animation: dd-menu-in 0.13s var(--ease-out);
+    transform-origin: top;
+}
+.browser-suggest-item {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-sm);
+    min-height: 28px;
+    padding: var(--sp-xs) var(--sp-md);
+    cursor: default;
+}
+.browser-suggest-item.sel {
+    background: var(--bg-3);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.browser-suggest-url {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.browser-suggest-url mark {
+    background: none;
+    color: var(--text);
+    font-weight: 600;
+}
+.browser-suggest-local {
+    flex: none;
+    font-size: var(--fs-label);
+    font-weight: 500;
+    color: var(--muted);
+}
+/* Blocked input: the notice-bar idiom, form not colour. */
+.browser-addr-msg {
+    border-left: 2px solid var(--border-strong);
+    padding: var(--sp-sm) var(--sp-md);
+    font-size: var(--fs-sm);
+    color: var(--text);
+}
+
+/* Indeterminate on purpose: the webview reports start and stop, not progress.
+   Muted, because loading is not the user's move; Stop is where the act is. */
+.browser-loading {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    overflow: hidden;
+    pointer-events: none;
+}
+.browser-loading::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 30%;
+    background: var(--muted);
+    animation: browser-load 1.1s var(--ease) infinite;
+}
+@keyframes browser-load {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(340%); }
+}
+
 .browser-stage {
     flex: 1;
     min-height: 0;
@@ -4104,18 +4273,169 @@ button.swatch:not(:disabled):active {
 .browser-stage webview {
     display: inline-flex;
 }
+
+/* Waiting and error overlays: an opaque --bg-2 ground so Chromium's error page
+   never shows through. One left-aligned column on a void, and no motion: what
+   moves is a fact changing, and nothing here changes until the server answers. */
+.browser-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: var(--bg-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--sp-2xl);
+    overflow-y: auto;
+}
+.browser-wait {
+    width: min(460px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+}
+.browser-wait-title {
+    font-size: var(--fs-title);
+    font-weight: 600;
+    letter-spacing: var(--ls-title);
+    color: var(--text);
+    margin: 0;
+}
+.browser-wait-title code {
+    font-family: var(--font-mono);
+    font-size: var(--fs-title);
+    font-weight: 500;
+}
+.browser-wait-body {
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--muted);
+    margin: var(--sp-sm) 0 0;
+    max-width: 52ch;
+}
+.browser-wait-body code,
+.browser-wait-note code {
+    font-family: var(--font-mono);
+}
+.browser-wait-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-sm);
+    margin-top: var(--sp-lg);
+}
+.browser-wait-cmd {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    max-width: 28ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+    vertical-align: bottom;
+}
+.browser-wait-quiet {
+    border-color: transparent;
+    color: var(--muted);
+}
+.browser-wait-quiet:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+    border-color: transparent;
+}
+.browser-wait-meta {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    margin-top: var(--sp-md);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-xs);
+}
+.browser-wait-change {
+    font-size: var(--fs-sm);
+    padding: 0 var(--sp-xs);
+}
+.browser-wait-note {
+    font-size: var(--fs-sm);
+    color: var(--text);
+    margin: var(--sp-md) 0 0;
+}
+.browser-wait-url {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    word-break: break-all;
+    margin-top: var(--sp-sm);
+}
+.browser-wait-field {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+}
+.browser-wait-label {
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+    margin-top: var(--sp-lg);
+}
+.browser-wait-input {
+    width: 100%;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    margin-top: var(--sp-xs);
+}
+.browser-wait-hint {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    margin: var(--sp-xs) 0 0;
+}
+.browser-wait-hint.browser-wait-error {
+    color: var(--text);
+}
+/* Disabled overlay controls drop the fill (a dimmed fill still reads as "the
+   thing to press") and keep their tip. */
+.browser-wait button[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.browser-wait button[aria-disabled="true"]:hover {
+    color: var(--text);
+    border-color: var(--border);
+}
+
+/* "Comment mode is on" is a fact, not an act, so it no longer spends the accent. */
 .comment-hint {
     position: absolute;
     top: 10px;
     left: 50%;
     transform: translateX(-50%);
-    background: var(--accent);
-    color: var(--on-accent);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-sm);
+    background: var(--bg-2);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
     font-size: var(--fs-sm);
     padding: 6px 12px;
-    border-radius: 8px;
-    box-shadow: var(--elev-1);
+    border-radius: var(--radius, 8px);
+    box-shadow: var(--elev-2);
     z-index: 5;
+}
+.comment-hint .ic {
+    color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+    .browser-suggest {
+        animation: none;
+    }
+    .browser-loading::before {
+        animation: none;
+        width: 100%;
+        opacity: 0.5;
+    }
 }
 .comment-list {
     flex: none;
@@ -4950,6 +5270,7 @@ button.swatch:not(:disabled):active {
 [data-style="modern"] select,
 [data-style="modern"] textarea,
 [data-style="modern"] .icon-action,
+[data-style="modern"] .browser-address,
 [data-style="modern"] .term-tab,
 [data-style="modern"] .tab-rename,
 [data-style="modern"] .chip,
@@ -4989,8 +5310,13 @@ button.swatch:not(:disabled):active {
 }
 [data-style="modern"] input:focus,
 [data-style="modern"] select:focus,
-[data-style="modern"] textarea:focus {
+[data-style="modern"] textarea:focus,
+[data-style="modern"] .browser-address:focus-within {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+/* The wrapper carries the ring; the borderless field inside it must not add a second. */
+[data-style="modern"] input.browser-url:focus {
+    box-shadow: none;
 }
 /* ---------- shortcuts cheat-sheet + kbd ---------- */
 kbd {

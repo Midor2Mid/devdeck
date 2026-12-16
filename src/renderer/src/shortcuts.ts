@@ -7,7 +7,8 @@
 // points at F1 as the current one, so both must read from here.
 //
 // Keep in sync with the real handlers: App.tsx (global + Alt panes), the map in
-// TerminalView.tsx (Terminal) and EditorPanel.tsx (Monaco commands).
+// TerminalView.tsx (Terminal), BrowserPanel.tsx (Browser) and EditorPanel.tsx
+// (Monaco commands).
 
 export type ShortcutGroup = { title: string; items: [keys: string, desc: string][] }
 
@@ -53,7 +54,7 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 // it switches to Terminal on the way.
                 ["Ctrl + Shift + I", "Prompt composer (switches to Terminal)"],
                 ["Ctrl + Shift + F", "Search across projects (outside the Terminal view)"],
-                ["Ctrl + Shift + R", "Review with agents"],
+                ["Ctrl + Shift + R", "Review with agents (outside the Browser view)"],
                 ["F1", "This shortcuts list"]
             ]
         },
@@ -73,6 +74,15 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Ctrl + Shift + Z", "Zoom the focused pane, and back"],
                 ["Alt + 1 … 9", "Jump to a session in this project (9 = the last)"],
                 ["Alt + arrows", "Move focus to the pane in that direction"]
+            ]
+        },
+        {
+            // Both also work with focus inside the page: main forwards them
+            // from the webview (main/browserKeys.ts).
+            title: "Browser",
+            items: [
+                ["Ctrl + L", "Focus the address bar"],
+                ["Ctrl + Shift + R", "Reload without the cache"]
             ]
         },
         {

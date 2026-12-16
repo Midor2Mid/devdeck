@@ -32,6 +32,7 @@ const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url)
 const APP = src("../src/renderer/src/App.tsx")
 const TERMINAL = src("../src/renderer/src/components/TerminalView.tsx")
 const EDITOR = src("../src/renderer/src/components/EditorPanel.tsx")
+const BROWSER = src("../src/renderer/src/components/BrowserPanel.tsx")
 
 /**
  * A file's executable text: line and block comments blanked, newlines kept.
@@ -127,6 +128,8 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
             return { file: APP, needle: `e.altKey && !mod && PANE_DIRS[e.code]` }
         case "Alt + 1 … 9":
             return { file: APP, needle: `e.altKey && !mod && /^Digit[1-9]$/.test(e.code)` }
+        case "Ctrl + L":
+            return { file: BROWSER, needle: `!e.shiftKey && e.code === "KeyL"` }
         case "Ctrl + S":
             return { file: EDITOR, needle: `monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS` }
         default:
@@ -252,6 +255,17 @@ describe("the shortcut reference against the handlers", () => {
         expect(
             code(src("../src/renderer/src/components/ShortcutsModal.tsx")).toLowerCase()
         ).not.toContain("command palette")
+    })
+
+    it("gives Ctrl+Shift+R to the Browser view's hard reload, and only there", () => {
+        // Two rows share the chord (Review in Global, hard reload in Browser),
+        // and the generic scan above can only check App's half. The other half
+        // is BrowserPanel binding it AND App stepping aside in that view -
+        // without the step-aside both fire and Review opens over the reload.
+        expect(code(BROWSER)).toContain(`e.shiftKey && e.code === "KeyR"`)
+        const app = code(APP)
+        const at = app.indexOf(`e.shiftKey && e.code === "KeyR"`)
+        expect(app.slice(at, at + 400)).toContain(`s.view === "browser"`)
     })
 
     it("documents every chord in TerminalView's map", () => {

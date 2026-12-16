@@ -1,0 +1,245 @@
+// The Browser panel's decisions, kept out of the components so they can be
+// tested without a renderer: what the indicator claims, which load failures
+// get which overlay, how suggestions rank, and the overlay copy (UI spec
+// 2026-12-16-browser-preview-ui.md §2.3, §3, §5.3, §6).
+import { isLocalHost, SEARCH_URL } from "../../shared/browserInput"
+import { MAX_DEV_COMMAND_LENGTH } from "./browserState"
+
+/** Where a project's browser starts before it has visited anything. */
+export const START_URL = "https://www.google.com"
+
+/**
+ * Main-frame failures that mean "nothing is answering yet" on a local address:
+ * timed out, refused, name not resolved, disconnected, unreachable, connection
+ * timed out, empty response. Both -7 and -118 are real.
+ */
+export const WAIT_ERROR_CODES: readonly number[] = [-7, -102, -105, -106, -109, -118, -324]
+
+/** A connection-type failure the waiting screen covers. -3 (aborted) is not one. */
+export function isWaitError(code: number): boolean {
+    return WAIT_ERROR_CODES.includes(code)
+}
+
+/**
+ * True for the address bar's idea of local (spec §5.1 rule 4): a local host,
+ * or a single-label name with an explicit port ("myapp:8080"). The second half
+ * is not in `isLocalUrl` because a bare name alone is not local; main's probe
+ * applies the same pair, so the panel never waits on something main refuses.
+ */
+export function isPreviewLocal(url: string): boolean {
+    let u: URL
+    try {
+        u = new URL(url)
+    } catch {
+        return false
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false
+    const host = u.hostname
+    if (!host) return false
+    if (isLocalHost(host)) return true
+    return !host.includes(".") && !host.startsWith("[") && u.port !== ""
+}
+
+/** What a failed main-frame load shows: nothing, the waiting screen, or the error screen. */
+export type LoadFailure = "ignore" | "wait" | "error"
+
+/**
+ * -3 is a load superseded by another (or stopped), and -2 is what a scheme the
+ * guard refused reports. Neither is a site being down, so neither gets an
+ * overlay: the error screen over a refused `file:` link would say the page
+ * "couldn't load" when DevDeck chose not to load it.
+ */
+export function classifyLoadFailure(code: number, url: string): LoadFailure {
+    if (code === -3 || code === -2) return "ignore"
+    return isWaitError(code) && isPreviewLocal(url) ? "wait" : "error"
+}
+
+/** The address indicator: Local, a lock, Not secure, or nothing at all. */
+export type Indicator = "local" | "secure" | "insecure" | null
+
+/**
+ * Describes the loaded page, never the typed text. Local wins over the lock:
+ * it is the more useful fact in development, and it keeps the indicator in
+ * step with the waiting screen's idea of local.
+ */
+export function securityIndicator(url: string): Indicator {
+    let u: URL
+    try {
+        u = new URL(url)
+    } catch {
+        return null
+    }
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null
+    if (isPreviewLocal(url)) return "local"
+    return u.protocol === "https:" ? "secure" : "insecure"
+}
+
+/**
+ * The URL as the unfocused field shows it: without the scheme when the
+ * indicator already states it (http beside Local or Not secure, https beside
+ * the lock), and without a bare origin's trailing "/". about:blank is empty so
+ * the placeholder shows.
+ */
+export function displayUrl(url: string): string {
+    if (!url || url === "about:blank") return ""
+    const ind = securityIndicator(url)
+    if (!ind) return url
+    let out = url
+    const http = url.toLowerCase().startsWith("http://")
+    if ((http && ind !== "secure") || (!http && ind === "secure")) out = out.replace(/^https?:\/\//i, "")
+    return stripOriginSlash(out)
+}
+
+/** "host:3000/" -> "host:3000"; a path's own trailing slash is kept. */
+function stripOriginSlash(s: string): string {
+    const m = /^((?:https?:\/\/)?[^/?#]+)\/$/i.exec(s)
+    return m ? m[1] : s
+}
+
+/** One row of the address suggestions. */
+export interface SuggestionRow {
+    url: string
+    /** What the row shows: displayUrl, with the scheme kept where two rows would read alike. */
+    display: string
+    local: boolean
+    /** The matched run in `display`, [start, end), or null when it matched only the scheme. */
+    match: [number, number] | null
+}
+
+export const MAX_SUGGESTIONS = 6
+
+/**
+ * Recents matching `typed`, best first: local before remote, a prefix match
+ * before a substring match, then most recent (recents are newest-first).
+ * Search pages are never offered - the list is a list of places.
+ */
+export function suggestionRows(recents: readonly string[], typed: string): SuggestionRow[] {
+    const q = typed.trim().toLowerCase()
+    if (!q) return []
+    const scored: { url: string; local: boolean; prefix: boolean; order: number }[] = []
+    recents.forEach((url, order) => {
+        if (url.startsWith(SEARCH_URL)) return
+        const full = url.toLowerCase()
+        const bare = full.replace(/^https?:\/\//, "")
+        const prefix = full.startsWith(q) || bare.startsWith(q)
+        if (!prefix && !full.includes(q)) return
+        scored.push({ url, local: isPreviewLocal(url), prefix, order })
+    })
+    scored.sort(
+        (a, b) =>
+            Number(b.local) - Number(a.local) || Number(b.prefix) - Number(a.prefix) || a.order - b.order
+    )
+    const top = scored.slice(0, MAX_SUGGESTIONS)
+    const shown = top.map((s) => displayUrl(s.url))
+    return top.map((s, i) => {
+        // Two rows that differ only by scheme would read the same once the
+        // scheme is dropped, so both keep it.
+        const clash = shown.some((d, j) => j !== i && d === shown[i])
+        const display = clash ? stripOriginSlash(s.url) : shown[i]
+        const at = display.toLowerCase().indexOf(q.replace(/^https?:\/\//, ""))
+        const len = q.replace(/^https?:\/\//, "").length
+        return { url: s.url, display, local: s.local, match: at >= 0 && len > 0 ? [at, at + len] : null }
+    })
+}
+
+/** host:port as the URL carries it, or the host alone when it has no explicit port. */
+export function waitTarget(url: string): string {
+    try {
+        return new URL(url).host
+    } catch {
+        return url
+    }
+}
+
+/** Text with one run set in code: before + <code>code</code> + after. */
+export interface CodeText {
+    before: string
+    code: string
+    after: string
+}
+
+/** The waiting half's states (spec §5.3): W, S1, S2, U and U′. */
+export type WaitPhase = "waiting" | "timeout" | "stopped" | "unresolved" | "failed"
+
+/** Heading and body of the waiting overlay. Copy is binding (spec §5.3). */
+export function waitCopy(phase: WaitPhase, url: string): { title: CodeText; body: CodeText } {
+    const target = waitTarget(url)
+    const plain = (after: string): CodeText => ({ before: "", code: "", after })
+    switch (phase) {
+        case "waiting":
+            return {
+                title: { before: "Waiting for ", code: target, after: "…" },
+                body: plain("Nothing is answering at this address yet. The page loads by itself when it does.")
+            }
+        case "timeout":
+            return {
+                title: { before: "Stopped waiting for ", code: target, after: "" },
+                body: plain("Stopped waiting after 10 minutes. Nothing answered at this address.")
+            }
+        case "stopped":
+            return {
+                title: { before: "Stopped waiting for ", code: target, after: "" },
+                body: plain(
+                    "Nothing was answering at this address. Retry now loads it again and waits if it's still down."
+                )
+            }
+        case "unresolved": {
+            let host = target
+            try {
+                host = new URL(url).hostname
+            } catch {
+                /* the target is the best name there is */
+            }
+            return {
+                title: { before: "Can't check ", code: target, after: " from here" },
+                body: {
+                    before: "",
+                    code: host,
+                    after: " doesn't resolve to this computer or your local network, so DevDeck can't tell when it starts answering. Retry now once it's running."
+                }
+            }
+        }
+        case "failed":
+            return {
+                title: { before: "Can't check ", code: target, after: " from here" },
+                body: plain("DevDeck couldn't start checking this address. Retry now once it's running.")
+            }
+    }
+}
+
+/** The error overlay's name for a failure: Chromium's own, else the code. Nothing invented. */
+export function errorLabel(description: string | undefined, code: number): string {
+    return description && description.trim() ? description.trim() : `error ${code}`
+}
+
+/** The dev-server half of the waiting screen (spec §5.3): D0 … D4. */
+export type DevState = "D0" | "D1" | "D2" | "D3" | "D4"
+
+/**
+ * `command`: undefined while it is still being read, null when there is none.
+ * `aliveId`: the live dev-server pane, if any. `recordedExists`: the pane this
+ * button started is still open (alive or not).
+ */
+export function devServerState(f: {
+    command: string | null | undefined
+    aliveId: string | null
+    recordedExists: boolean
+}): DevState {
+    if (f.aliveId) return "D3"
+    if (f.command === undefined) return "D0"
+    if (f.command === null) return "D2"
+    return f.recordedExists ? "D4" : "D1"
+}
+
+/**
+ * Why the inline command field refuses `text`, or null. A blank is allowed:
+ * it clears the saved command. Control characters are refused, not stripped,
+ * for the reason `validDevCommand` gives: a newline typed into a pty is a
+ * second command.
+ */
+export function commandError(text: string): string | null {
+    // eslint-disable-next-line no-control-regex
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(text)) return "The command can't contain line breaks or control characters."
+    if (text.length > MAX_DEV_COMMAND_LENGTH) return "Keep the command under 500 characters."
+    return null
+}
