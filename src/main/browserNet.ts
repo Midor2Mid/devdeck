@@ -179,6 +179,11 @@ export function attach(id: number): void {
         }
     })
     wc.debugger.on("detach", () => attached.delete(id))
+    // The renderer's netDetach is owner-checked, so it cannot be relied on to
+    // arrive for a guest that is already gone (and it must not be widened to
+    // accept unowned ids). Captured URLs can carry tokens: purge on the guest's
+    // own destruction instead of leaving them readable by MCP for the session.
+    wc.once("destroyed", () => purge(id))
     wc.debugger.sendCommand("Network.enable").catch(() => undefined)
     // Runtime gives us console.* and uncaught exceptions; Log gives us the
     // browser's own messages (blocked subresources, CSP, deprecations).
@@ -212,14 +217,18 @@ export function attachedPages(): { id: number; url: string; title: string }[] {
     return out
 }
 
+function purge(id: number): void {
+    attached.delete(id)
+    buffers.delete(id)
+    logs.delete(id)
+    pending.delete(id)
+}
+
 export function detach(id: number): void {
     try {
         webContents.fromId(id)?.debugger.detach()
     } catch {
         /* ignore */
     }
-    attached.delete(id)
-    buffers.delete(id)
-    logs.delete(id)
-    pending.delete(id)
+    purge(id)
 }
