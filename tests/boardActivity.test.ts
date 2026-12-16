@@ -133,6 +133,38 @@ describe("feedActivity", () => {
         expect(s.lastAction).toBe("Running npm run")
     })
 
+    it("lastAction drops env assignments, absolute paths and quoted args", () => {
+        const a = feed([use("t1", "Bash", { command: "cd C:\\Users\\x\\clients\\Acme && npm test" })]).summary
+        expect(a.lastAction).toBe("Running cd Acme")
+        expect(a.phase).toBe("testing")
+        const b = feed([use("t1", "Bash", { command: "FOO=bar npm test" })]).summary
+        expect(b.lastAction).toBe("Running npm test")
+        const c = feed([use("t1", "Bash", { command: "API_KEY=sk-x npm test" })]).summary
+        expect(c.lastAction).not.toContain("sk-x")
+        const d = feed([use("t1", "Bash", { command: 'curl "Bearer abc" --token=zzz' })]).summary
+        expect(d.lastAction).toBe("Running curl")
+        const e = feed([use("t1", "Bash", { command: "ls /home/u/secret-client/" })]).summary
+        expect(e.lastAction).toBe("Running ls secret-client")
+    })
+
+    it("a huge command is bounded", () => {
+        const s = feed([use("t1", "Bash", { command: "a ".repeat(100000) })]).summary
+        expect(s.lastAction).toBe("Running a a")
+    })
+
+    it("drops the carry of a single unterminated line over 2 MB", () => {
+        const s = feedActivity(emptyActivity(), "x".repeat(2_000_001), T0, T0 + 1)
+        expect(s.carry).toBe("")
+        expect(s.summary.edits).toBe(0)
+    })
+
+    it("does not mutate its input state", () => {
+        const before = feed([use("t1", "Bash", { command: "npm test" })])
+        const snap = JSON.stringify([before.summary, [...before.files], [...before.pending], before.carry])
+        feedActivity(before, result("t1", true) + "\n" + use("t2", "Edit", { file_path: "/a/b.ts" }) + "\n{part", T0, T0 + 5)
+        expect(JSON.stringify([before.summary, [...before.files], [...before.pending], before.carry])).toBe(snap)
+    })
+
     it("other tools set lastAction without changing counts", () => {
         const s = feed([use("t1", "WebFetch", { url: "https://x.test/secret" })]).summary
         expect(s.lastAction).toBe("Using WebFetch")

@@ -40,10 +40,14 @@ export interface ActivityState {
     carry: string
 }
 
-const PHASES: readonly string[] = ["reading", "editing", "testing", "running", "thinking"]
+const PHASES: Record<ActivityPhase, true> = { reading: true, editing: true, testing: true, running: true, thinking: true }
 const MAX_ACTION = 60
 /** A line this long without a newline is not a line we want to keep buffering. */
 const MAX_CARRY = 2_000_000
+/** Longest command prefix examined for display. */
+const MAX_CMD = 200
+/** Longest command prefix examined for check detection. */
+const MAX_CHECK_CMD = 500
 
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"])
 const SHELL_TOOLS = new Set(["Bash", "PowerShell"])
@@ -75,7 +79,7 @@ export function isActivitySummary(v: unknown): v is ActivitySummary {
     const count = (x: unknown): boolean => typeof x === "number" && Number.isInteger(x) && x >= 0
     return (
         typeof o.phase === "string" &&
-        PHASES.includes(o.phase) &&
+        Object.hasOwn(PHASES, o.phase) &&
         typeof o.lastAction === "string" &&
         count(o.edits) &&
         count(o.commands) &&
@@ -99,11 +103,22 @@ function action(verb: string, rest: string): string {
     return cleanLine(rest ? `${verb} ${rest}` : verb).slice(0, MAX_ACTION)
 }
 
-/** First two words of a command, with a directory stripped from the first. */
+/**
+ * First two words of a command, safe to display: leading `KEY=VAL` words and
+ * any word containing "=" are dropped, a word with a slash is reduced to its
+ * basename, and everything from the first quoted word on is cut off.
+ */
 function commandWords(cmd: string): string {
-    const words = cleanLine(cmd).split(" ").filter(Boolean).slice(0, 2)
-    if (words.length) words[0] = basename(words[0]) || words[0]
-    return words.join(" ")
+    // Bound the work: only the head of a command is ever shown.
+    let words = cleanLine(cmd.slice(0, MAX_CMD)).split(" ").filter(Boolean)
+    const quoted = words.findIndex((w) => /^["'`]/.test(w))
+    if (quoted >= 0) words = words.slice(0, quoted)
+    return words
+        .filter((w) => !w.includes("="))
+        .map((w) => (/[\\/]/.test(w) ? basename(w) : w))
+        .filter(Boolean)
+        .slice(0, 2)
+        .join(" ")
 }
 
 function str(v: unknown): string {
@@ -124,7 +139,7 @@ function applyToolUse(s: ActivityState, block: Record<string, unknown>, now: num
         sum.lastAction = action("Editing", basename(path))
     } else if (SHELL_TOOLS.has(name)) {
         const cmd = str(input.command)
-        const check = isCheckCommand(cmd)
+        const check = isCheckCommand(cmd.slice(0, MAX_CHECK_CMD))
         sum.commands++
         sum.phase = check ? "testing" : "running"
         sum.lastAction = action("Running", commandWords(cmd))
@@ -152,7 +167,8 @@ function applyToolResult(s: ActivityState, block: Record<string, unknown>, now: 
 
 /** Parse one complete transcript line into the state. */
 function applyLine(s: ActivityState, line: string, sinceMs: number, now: number): void {
-    if (!line.trim()) return
+    // Cheap guard: only tool_use / tool_result lines can matter.
+    if (!line.includes("tool_use") && !line.includes("tool_result")) return
     let obj: unknown
     try {
         obj = JSON.parse(line)
