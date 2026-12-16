@@ -44,6 +44,11 @@ export function launchShellOf(file: string | undefined): LaunchShell {
  * "Fix the Save button!" is an ordinary card, and refusing it sent a known CLI
  * back to the typed path, which cannot see a late trust dialog. The agent reads
  * the look-alike as the same punctuation; the card itself is unchanged.
+ *
+ * Safe only while every program in the launch chain (pty → shell → .cmd shim →
+ * node/claude.exe) reads its command line as Unicode. An ANSI-codepage reader
+ * would "best fit" these back to real ASCII metacharacters (the WorstFit class),
+ * so a new launcher that uses the A-APIs must not reuse this mapping (review R4).
  */
 const CMD_LOOKALIKE: Record<string, string> = {
     '"': "＂",
