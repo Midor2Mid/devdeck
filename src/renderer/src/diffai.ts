@@ -41,6 +41,39 @@ export function pasteThenSubmit(prompt: string): string {
     return "\x1b[200~" + cleanText(prompt) + "\x1b[201~\r"
 }
 
+function introFor(kind: DiffAiKind, opts: { independent?: boolean }): string {
+    return opts.independent && kind === "review" ? `${INDEPENDENT}\n\n${INTRO[kind]}` : INTRO[kind]
+}
+
+/**
+ * The same request with no diff in it: the agent runs `git diff HEAD` itself,
+ * as the review lenses do. Used when the pane cannot be shown to bracket a
+ * paste, so no repository text is ever typed into it.
+ */
+export function diffFallbackPrompt(kind: DiffAiKind, opts: { independent?: boolean } = {}): string {
+    return introFor(kind, opts).replace(
+        "the following diff",
+        "the uncommitted changes in this repository (run `git diff HEAD` to see them)"
+    )
+}
+
+/**
+ * The bytes to type into the agent's pty. The diff goes in only as a bracketed
+ * paste, and only when the pane has actually seen the app turn bracketed paste
+ * on (`true`). `false` (it did not) and `undefined` (pane not mounted, so we
+ * cannot know) both take the diff-free prompt: in a line-mode reader every LF
+ * of a diff would submit a line.
+ */
+export function diffDelivery(
+    kind: DiffAiKind,
+    diff: string,
+    opts: { independent?: boolean },
+    bracketedPaste: boolean | undefined
+): string {
+    if (bracketedPaste === true) return pasteThenSubmit(diffPrompt(kind, diff, opts))
+    return diffFallbackPrompt(kind, opts) + "\r"
+}
+
 export function diffPrompt(
     kind: DiffAiKind,
     diff: string,
@@ -48,7 +81,6 @@ export function diffPrompt(
 ): string {
     const clean = cleanText(diff)
     const body = clean.trim() ? clean : "(no changes detected)"
-    const intro =
-        opts.independent && kind === "review" ? `${INDEPENDENT}\n\n${INTRO[kind]}` : INTRO[kind]
+    const intro = introFor(kind, opts)
     return `${intro}\n\n\`\`\`diff\n${body}\n\`\`\``
 }

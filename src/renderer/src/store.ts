@@ -27,7 +27,8 @@ import {
     reopenCommand,
     type ClosedSession
 } from "./closedSessions"
-import { diffPrompt, pasteThenSubmit, type DiffAiKind } from "./diffai"
+import { paneRegistry } from "./paneRegistry"
+import { diffDelivery, type DiffAiKind } from "./diffai"
 import { LENSES, reviewPrompt, type Lens } from "./reviewLenses"
 import {
     recordTail,
@@ -1574,7 +1575,7 @@ export const useStore = create<AppState>((set, get) => {
     const promptWhenReady = async (
         termId: string,
         text: string,
-        asPaste = false
+        encode?: (text: string) => string
     ): Promise<boolean> => {
         const ready = await whenReady(termId)
         if (!ready) {
@@ -1584,7 +1585,7 @@ export const useStore = create<AppState>((set, get) => {
                 "printed nothing before the prompt was sent — it may not have been received"
             )
         }
-        writePty(termId, asPaste ? pasteThenSubmit(text) : text + "\r")
+        writePty(termId, encode ? encode(text) : text + "\r")
         return ready
     }
 
@@ -3134,12 +3135,15 @@ export const useStore = create<AppState>((set, get) => {
             const independent = !!lastAgent && lastAgent !== agentId
 
             const diff = await window.api.git.fullDiff(cwd)
-            const prompt = diffPrompt(kind, diff, { independent })
             const label = { review: "review", explain: "explain", commit: "commit msg", pr: "PR desc" }[kind]
             const termId = get().newTab(agentId, undefined, label, cwd)
             if (!termId) return
             set({ changesTarget: null })
-            await promptWhenReady(termId, prompt, true)
+            // Decided when the bytes are written, after the agent has printed its
+            // first output (which is when a TUI turns bracketed paste on).
+            await promptWhenReady(termId, diff, (d) =>
+                diffDelivery(kind, d, { independent }, paneRegistry.get(termId)?.term.modes.bracketedPasteMode)
+            )
             set({ lastAgentTermId: termId })
         },
 
