@@ -112,7 +112,7 @@ describe("pickHandlers.cancel", () => {
 
 type Listener = (e: unknown) => void
 
-function realm() {
+function realm(proto?: object) {
     const listeners: { type: string; fn: Listener; capture: unknown }[] = []
     let overlayAttached = false
     const overlay = {
@@ -132,6 +132,9 @@ function realm() {
         }
     }
     win.window = win
+    // DOM named properties (an element with an id) resolve through window's
+    // prototype chain, never as an own property; `proto` stands in for that.
+    if (proto) Object.setPrototypeOf(win, proto)
     const ctx = vm.createContext(win)
     const run = (code: string): unknown => vm.runInContext(code, ctx)
     const fire = (type: string, e: Record<string, unknown>): { prevented: boolean } => {
@@ -216,5 +219,24 @@ describe("PICKER_CODE", () => {
         const p = r.run(PICKER_CODE) as Promise<unknown>
         r.fire("click", { isTrusted: true, target: el({ id: "ok" }) })
         expect(await p).toMatchObject({ selector: "#ok" })
+    })
+
+    it("a callable named property on window's prototype is never called", async () => {
+        // N1: a legacy-callable <object id="__ddPickCancel"> can report typeof
+        // "function". Calling it threw before any listener was installed.
+        let called = 0
+        const r = realm({
+            __ddPickCancel: () => {
+                called++
+                throw new Error("named element")
+            }
+        })
+        expect(() => r.run(PICK_CANCEL_CODE)).not.toThrow()
+        const p = r.run(PICKER_CODE) as Promise<unknown>
+        r.fire("click", { isTrusted: true, target: el({ id: "ok" }) })
+        expect(await p).toMatchObject({ selector: "#ok" })
+        expect(called).toBe(0)
+        // The world's own hook is removed, not left as an own undefined.
+        expect(r.run('Object.prototype.hasOwnProperty.call(window, "__ddPickCancel")')).toBe(false)
     })
 })

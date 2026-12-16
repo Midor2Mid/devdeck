@@ -41,11 +41,15 @@ export const PICK_WORLD_ID = 1001
  * is ever listening.
  *
  * `window.__ddPickCancel` lives on the isolated world's global, which the page
- * cannot see. It is read with a typeof check because DOM named-property access
- * (an element with that id) still resolves on window in any world.
+ * cannot see. It is read only as an OWN property: DOM named properties (an
+ * element with that id) still resolve on window in every world, through the
+ * prototype chain, and a legacy-callable <object>/<embed> can even report
+ * typeof "function" (review N1). `Object.prototype.hasOwnProperty` here is the
+ * isolated world's own built-in, which the page cannot replace. It is removed
+ * with delete, not set to undefined, so it never lingers as an own property.
  */
 export const PICKER_CODE = `(function(){
-  if (typeof window.__ddPickCancel === "function") window.__ddPickCancel();
+  if (Object.prototype.hasOwnProperty.call(window, "__ddPickCancel") && typeof window.__ddPickCancel === "function") window.__ddPickCancel();
   return new Promise(function(resolve){
     var done = false;
     var hl = document.createElement("div");
@@ -92,7 +96,7 @@ export const PICKER_CODE = `(function(){
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("keydown", onKey, true);
       if (hl.remove) hl.remove();
-      if (window.__ddPickCancel === cancel) window.__ddPickCancel = undefined;
+      if (Object.prototype.hasOwnProperty.call(window, "__ddPickCancel") && window.__ddPickCancel === cancel) delete window.__ddPickCancel;
       resolve(v);
     }
     window.__ddPickCancel = cancel;
@@ -103,7 +107,7 @@ export const PICKER_CODE = `(function(){
 })()`
 
 /** Ends the pending picker in this document, if there is one. */
-export const PICK_CANCEL_CODE = `(function(){ if (typeof window.__ddPickCancel === "function") window.__ddPickCancel(); })()`
+export const PICK_CANCEL_CODE = `(function(){ if (Object.prototype.hasOwnProperty.call(window, "__ddPickCancel") && typeof window.__ddPickCancel === "function") window.__ddPickCancel(); })()`
 
 /**
  * Events after which the pick can never answer: the document (and with it the
