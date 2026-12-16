@@ -124,7 +124,7 @@ describe("the first prompt into a fresh agent", () => {
         const { done, term } = await dispatch()
         expect(await done).toBe(true)
         const line = useStore.getState().takeLaunchCommand(term)
-        expect(line).toBe("claude 'Fix the login redirect'")
+        expect(line).toBe("claude 'Task: Fix the login redirect'")
         // What the pane hands main as the command it types into the shell.
         const opts = ptyCreateOpts({
             termId: term,
@@ -137,7 +137,7 @@ describe("the first prompt into a fresh agent", () => {
             mcp: { enabled: false, token: "" },
             shell: useSettings.getState().resolveShell("powershell")
         })
-        expect(opts?.initialCommand).toBe("claude 'Fix the login redirect'")
+        expect(opts?.initialCommand).toBe("claude 'Task: Fix the login redirect'")
         // Even a trust dialog later is the agent's to handle: nothing is typed.
         ptyData({ id: term, data: DIALOG })
         await vi.advanceTimersByTimeAsync(5000)
@@ -152,7 +152,7 @@ describe("the first prompt into a fresh agent", () => {
         seed(preset("codex", "codex"), "it's done; $(calc) `calc` \u2019; calc")
         const { done, term } = await dispatch()
         await done
-        expect(useStore.getState().takeLaunchCommand(term)).toBe("codex 'it''s done; $(calc) `calc` ''; calc'")
+        expect(useStore.getState().takeLaunchCommand(term)).toBe("codex 'Task: it''s done; $(calc) `calc` ''; calc'")
         expect(inputs).toHaveLength(0)
     })
 
@@ -166,14 +166,53 @@ describe("the first prompt into a fresh agent", () => {
         expect(sent(/^Fix the login redirect\r$/)).toBe(1)
     })
 
-    it("falls back to typing a title cmd-quoting cannot carry under PowerShell", async () => {
-        seed(preset("claude", "claude"), "100%")
+    // R1: one word would be argv the CLI reads as a subcommand (`claude update`).
+    it.each(["update", "logout", "-p evil"])("launches a card titled %j as a prompt, never a subcommand", async (title) => {
+        seed(preset("claude", "claude"), title)
         const { done, term } = await dispatch()
-        expect(useStore.getState().takeLaunchCommand(term)).toBeUndefined()
+        await done
+        expect(useStore.getState().takeLaunchCommand(term)).toBe(`claude 'Task: ${title}'`)
+        expect(inputs).toHaveLength(0)
+    })
+
+    // R2: ordinary punctuation keeps a known CLI on the launch line.
+    it.each([
+        ["100% done!", "claude 'Task: 100\uff05 done\uff01'"],
+        ['say "hi"', "claude 'Task: say \uff02hi\uff02'"]
+    ])("keeps %j on the launch line under PowerShell", async (title, line) => {
+        seed(preset("claude", "claude"), title)
+        const { done, term } = await dispatch()
+        await done
+        expect(useStore.getState().takeLaunchCommand(term)).toBe(line)
         ptyData({ id: term, data: "> " })
         await vi.advanceTimersByTimeAsync(PROMPT_SETTLE_MS + 100)
+        expect(inputs).toHaveLength(0)
+    })
+
+    it.each([
+        ["cmd", 'claude "Task: say \uff02hi\uff02 100\uff05"'],
+        ["gitbash", "claude 'Task: say \"hi\" 100%'"]
+    ])("quotes for the %s shell", async (shell, line) => {
+        seed(preset("claude", "claude"), 'say "hi" 100%')
+        useSettings.setState({ terminal: { ...useSettings.getState().terminal, shell: shell as never } })
+        const { done, term } = await dispatch()
         await done
-        expect(sent(/^100%\r$/)).toBe(1)
+        expect(useStore.getState().takeLaunchCommand(term)).toBe(line)
+        expect(inputs).toHaveLength(0)
+    })
+
+    it("starts a known CLI without the prompt when the shell cannot carry it, and types nothing", async () => {
+        seed(preset("claude", "claude"))
+        useSettings.setState({ terminal: { ...useSettings.getState().terminal, shell: "wsl" } })
+        const { done, term } = await dispatch()
+        await done
+        // The pane spawns its bare stored command.
+        expect(useStore.getState().takeLaunchCommand(term)).toBeUndefined()
+        expect(useStore.getState().termInit[term]).toBe("claude")
+        ptyData({ id: term, data: "> " })
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(inputs).toHaveLength(0)
+        expect(acts(/the task was not sent — .*type the card's title into the agent/)).toBe(1)
     })
 
     it("types nothing when the agent shows a trust dialog, and says what to do", async () => {

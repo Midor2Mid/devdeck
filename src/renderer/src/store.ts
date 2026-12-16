@@ -78,7 +78,7 @@ import {
 import { confirm } from "./confirm"
 import { trackIfAllowed } from "./track"
 import { cleanLine } from "../../shared/safeText"
-import { withInitialPrompt, launchShellOf } from "../../shared/launchPrompt"
+import { withInitialPrompt, launchShellOf, cardLaunchPrompt } from "../../shared/launchPrompt"
 import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal } from "../../shared/attention"
@@ -1619,26 +1619,35 @@ export const useStore = create<AppState>((set, get) => {
 
     /**
      * Arrange for a pane `newTab` just created to start its agent with `prompt`
-     * as the launch argument (`claude '<task>'`), and say whether it will.
+     * as the launch argument (`claude '<task>'`).
      *
      * Call it synchronously after `newTab`: the pane spawns on its first frame,
-     * and the line is read once, then (`takeLaunchCommand`). `false` - a CLI not
-     * known to take a prompt argument, a command overridden away from its
-     * preset's, or a prompt this pane's shell cannot carry safely - means the
-     * caller types the prompt instead (`promptWhenReady`).
+     * and the line is read once, then (`takeLaunchCommand`).
+     *
+     * - "launched": the prompt is on the launch line.
+     * - "withheld": a CLI known to take a prompt argument, but this shell cannot
+     *   carry this prompt. The agent starts bare and NOTHING is typed: the typed
+     *   path cannot see a trust dialog that paints late, and for these CLIs that
+     *   race is not accepted (R2). The caller says so.
+     * - "typed": a CLI not known to take one (or a command overridden away from
+     *   its preset's); the caller types it (`promptWhenReady`).
      */
-    const launchWithPrompt = (termId: string, prompt: string): boolean => {
+    const launchWithPrompt = (termId: string, prompt: string): "launched" | "withheld" | "typed" => {
         const agentId = get().termAgents[termId]
         const preset = isAgentId(agentId) ? useSettings.getState().agentById(agentId) : undefined
         const cmd = get().termInit[termId]
-        if (!preset || !cmd || cmd.trim() !== preset.command.trim() || !acceptsPromptArg(preset)) return false
+        if (!preset || !cmd || cmd.trim() !== preset.command.trim() || !acceptsPromptArg(preset)) return "typed"
         const settings = useSettings.getState()
         const shell = settings.resolveShell(get().termShells[termId] ?? settings.terminal.shell)
         const line = withInitialPrompt(cmd, prompt, launchShellOf(shell?.file))
-        if (!line) return false
+        if (!line) return "withheld"
         launchLines.set(termId, line)
-        return true
+        return "launched"
     }
+
+    /** The feed entry for a "withheld" launch: the agent runs, the prompt did not go. */
+    const reportWithheld = (termId: string, what: string, retry: string): void =>
+        pushActivity("attention", termId, `${what} was not sent — this shell cannot carry it to the agent; ${retry}`)
 
     /**
      * How a typed prompt ended: written once the session settled ("sent"),
@@ -3184,8 +3193,13 @@ export const useStore = create<AppState>((set, get) => {
                 // cleanLine either way: a control byte in it (an escape sequence
                 // from a hostile idea title, or a hand-edited workspace.json) would
                 // be a keystroke, not text. See shared/safeText.ts.
+                // The launch prompt is prefixed (cardLaunchPrompt): a bare one-word
+                // title would be argv, and `claude update` is a subcommand.
                 const title = cleanLine(task.title)
-                if (launchWithPrompt(termId, title)) {
+                const launch = launchWithPrompt(termId, cardLaunchPrompt(title))
+                if (launch !== "typed") {
+                    if (launch === "withheld")
+                        reportWithheld(termId, "the task", "type the card's title into the agent")
                     set({ lastAgentTermId: termId })
                     return true
                 }
@@ -3307,7 +3321,10 @@ export const useStore = create<AppState>((set, get) => {
             // As a launch argument the request goes without the diff - one line,
             // and the agent runs `git diff HEAD` itself. Repository text is never
             // put on a command line.
-            if (launchWithPrompt(termId, diffFallbackPrompt(kind, { independent }))) {
+            const launch = launchWithPrompt(termId, diffFallbackPrompt(kind, { independent }))
+            if (launch !== "typed") {
+                if (launch === "withheld")
+                    reportWithheld(termId, "the diff request", "ask the agent to review `git diff HEAD`")
                 set({ changesTarget: null, lastAgentTermId: termId })
                 return
             }
@@ -3334,11 +3351,11 @@ export const useStore = create<AppState>((set, get) => {
             const agentId = useSettings.getState().agents[0]?.id ?? "claude"
             // Grid layout so every lens reviewer is visible at once.
             get().setTermLayout("grid")
-            const spawned: { termId: string; lens: Lens; launched: boolean }[] = []
+            const spawned: { termId: string; lens: Lens; launch: "launched" | "withheld" | "typed" }[] = []
             for (const lens of lenses) {
                 const termId = get().newTab(agentId, undefined, `review:${lens.id}`)
                 // Right after newTab, before the pane's first frame spawns it.
-                if (termId) spawned.push({ termId, lens, launched: launchWithPrompt(termId, reviewPrompt(lens)) })
+                if (termId) spawned.push({ termId, lens, launch: launchWithPrompt(termId, reviewPrompt(lens)) })
             }
             set((s) => ({
                 reviewOpen: false,
@@ -3348,14 +3365,16 @@ export const useStore = create<AppState>((set, get) => {
             // Each reviewer waits for its OWN first byte, in parallel - one slow
             // lens no longer decides when the others are typed into.
             const outcomes = await Promise.all(
-                spawned.map(({ termId, lens, launched }) =>
-                    launched
-                        ? Promise.resolve<PromptOutcome>("sent")
+                spawned.map(({ termId, lens, launch }) => {
+                    if (launch === "withheld")
+                        reportWithheld(termId, "the review prompt", "ask it to review `git diff HEAD`")
+                    return launch !== "typed"
+                        ? Promise.resolve<PromptOutcome>(launch === "launched" ? "sent" : "held")
                         : promptWhenReady(termId, reviewPrompt(lens), {
                               what: "the review prompt",
                               retry: "answer it, then start the review again"
                           })
-                )
+                })
             )
             // The last reviewer the user still has; a closed one is not a target.
             const last = spawned.filter((_, i) => outcomes[i] !== "gone").pop()

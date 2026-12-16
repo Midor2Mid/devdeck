@@ -176,7 +176,7 @@ describe("board card notes", () => {
         useConfirm.getState().answer(true)
         await dispatched
         const termId = useStore.getState().boardTasks[0].termId as string
-        expect(useStore.getState().takeLaunchCommand(termId)).toBe("claude 'Fix the redirect'")
+        expect(useStore.getState().takeLaunchCommand(termId)).toBe("claude 'Task: Fix the redirect'")
         expect(written).toHaveLength(0)
     })
 
