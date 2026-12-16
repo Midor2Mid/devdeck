@@ -2509,8 +2509,13 @@ export const useStore = create<AppState>((set, get) => {
                 for (const termId of collectLeaves(tab.root)) {
                     window.api.pty.kill(termId)
                     forget(termId)
+                    devPanesThisRun.delete(termId)
                 }
             }
+            const browserState = { ...get().browserState }
+            delete browserState[id]
+            const devServerTerm = { ...get().devServerTerm }
+            delete devServerTerm[id]
             const tabsByProject = { ...get().tabsByProject }
             delete tabsByProject[id]
             const activeTabByProject = { ...s.activeTabByProject }
@@ -2523,7 +2528,9 @@ export const useStore = create<AppState>((set, get) => {
                 activeId: store.activeId,
                 tabsByProject,
                 activeTabByProject,
-                activePaneByProject
+                activePaneByProject,
+                browserState,
+                devServerTerm
             })
             persist()
         },

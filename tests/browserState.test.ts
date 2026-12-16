@@ -335,6 +335,23 @@ describe("browser state in the store", () => {
         expect(useStore.getState().tabsByProject.p1).toHaveLength(2)
     })
 
+    it("removing a project drops its browser state and dev-server record", async () => {
+        seed()
+        useStore.setState({
+            browserState: {
+                p1: { url: "http://localhost:3000/", recents: [], devCommand: "npm run dev" },
+                p2: { url: "http://localhost:4000/", recents: [] }
+            },
+            devServerTerm: { p1: "tDev", p2: "tOther" }
+        })
+        await useStore.getState().removeProject("p1")
+        const s = useStore.getState()
+        expect(s.browserState.p1).toBeUndefined()
+        expect(s.devServerTerm.p1).toBeUndefined()
+        expect(s.browserState.p2).toBeDefined()
+        expect(s.devServerTerm.p2).toBe("tOther")
+    })
+
     it("a pane's first spawn attempt is a store update, so liveness readers re-render", () => {
         seed()
         const before = useStore.getState().spawnSeq
