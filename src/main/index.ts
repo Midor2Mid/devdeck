@@ -28,6 +28,7 @@ import * as agentSessions from "./agentSessions"
 // Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
 // load, and that must be main startup, not the first resume.
 import * as transcripts from "./transcripts"
+import * as boardActivity from "./boardActivity"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
 import * as skills from "./skills"
@@ -1095,6 +1096,16 @@ function registerIpc(): void {
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
         typeof cwd === "string" ? transcripts.listSessions(cwd) : null
     )
+    // --- Task-board card activity ---
+    // The watch list is untrusted: parseWatchList refuses a malformed one whole,
+    // and its cwd only selects a folder under ~/.claude/projects by encoding.
+    ipcMain.on("boardActivity:watch", (_e, entries: unknown) => {
+        const list = boardActivity.parseWatchList(entries)
+        if (list) boardActivity.setWatchList(list)
+    })
+    boardActivity.onActivity((cardId, summary) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("boardActivity:changed", cardId, summary)
+    })
     ipcMain.handle("transcripts:preview", (_e, payload: unknown) => {
         if (!payload || typeof payload !== "object") return null
         const { cwd, sessionId } = payload as Record<string, unknown>
@@ -1484,6 +1495,7 @@ function teardown(): void {
     // run's claude processes. Synchronously: the process exits right after this,
     // and runAgent's async taskkill would lose that race.
     ideas.cancelRun({ sync: true })
+    boardActivity.stopAll()
     ptyMgr.killAll()
     tunnel.stop()
     server.stop()

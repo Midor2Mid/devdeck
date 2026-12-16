@@ -1,0 +1,348 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
+import * as fs from "fs"
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, symlinkSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import { encodeProjectDir } from "../src/shared/paths"
+import type { ActivitySummary } from "../src/shared/boardActivity"
+
+// agentSessions imports electron's `app`; the watcher only needs `get`, so the
+// module is replaced with a map the tests write into.
+const h = vi.hoisted(() => ({
+    sessions: {} as Record<string, { cliSessionId: string; cwd: string; agentId: string; updatedAt: number }>
+}))
+vi.mock("electron", () => ({
+    app: { getPath: () => tmpdir() },
+    ipcMain: { on: () => undefined }
+}))
+vi.mock("../src/main/agentSessions", () => ({
+    get: (termId: string) => h.sessions[termId]
+}))
+
+import { setWatchList, tick, stopAll, onActivity, parseWatchList, __resetForTest } from "../src/main/boardActivity"
+
+const T0 = Date.parse("2026-12-16T10:00:00.000Z")
+const NOW = T0 + 60_000
+
+function iso(ms: number): string {
+    return new Date(ms).toISOString()
+}
+function edit(path: string, at = T0 + 1000): string {
+    return (
+        JSON.stringify({
+            type: "assistant",
+            timestamp: iso(at),
+            message: { content: [{ type: "tool_use", id: "e" + Math.random(), name: "Edit", input: { file_path: path } }] }
+        }) + "\n"
+    )
+}
+function bash(cmd: string, at = T0 + 1000): string {
+    return (
+        JSON.stringify({
+            type: "assistant",
+            timestamp: iso(at),
+            message: { content: [{ type: "tool_use", id: "b" + Math.random(), name: "Bash", input: { command: cmd } }] }
+        }) + "\n"
+    )
+}
+
+let root: string
+let cwd: string
+let dir: string
+let pushes: Array<[string, ActivitySummary]>
+
+function opts(extra: Record<string, unknown> = {}): { root: string; now: () => number } {
+    return { root, now: () => NOW, ...extra }
+}
+function transcript(id: string, body: string, folder = dir): string {
+    const f = join(folder, id + ".jsonl")
+    writeFileSync(f, body)
+    return f
+}
+
+beforeEach(() => {
+    __resetForTest()
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] })
+    root = mkdtempSync(join(tmpdir(), "bact-"))
+    cwd = "D:\\work\\repo"
+    dir = join(root, encodeProjectDir(cwd))
+    mkdirSync(dir, { recursive: true })
+    for (const k of Object.keys(h.sessions)) delete h.sessions[k]
+    pushes = []
+    onActivity((id, s) => pushes.push([id, s]))
+})
+afterEach(() => {
+    stopAll()
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+})
+
+describe("board activity watcher", () => {
+    it("resolves via agentSessions entry and pushes a summary on first tick", async () => {
+        transcript("sess-a", edit("D:\\work\\repo\\src\\board.ts") + edit("D:\\work\\repo\\src\\x.ts"))
+        // A decoy that the fallback would otherwise also see.
+        transcript("sess-b", bash("npm test"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 + 500 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes).toHaveLength(1)
+        const [id, s] = pushes[0]
+        expect(id).toBe("c1")
+        expect(s.edits).toBe(2)
+        expect(s.files).toBe(2)
+        expect(s.commands).toBe(0)
+        expect(s.lastAction).toBe("Editing x.ts")
+        expect(s.partial).toBe(false)
+    })
+
+    it("falls back to the single transcript started after dispatchedAt", async () => {
+        const f = transcript("sess-new", bash("npm test"))
+        // An older transcript in the same folder, last written before dispatch.
+        const old = transcript("sess-old", edit("a.ts"))
+        fs.utimesSync(old, new Date(T0 - 60_000), new Date(T0 - 60_000))
+        fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes).toHaveLength(1)
+        expect(pushes[0][1].commands).toBe(1)
+        expect(pushes[0][1].phase).toBe("testing")
+    })
+
+    it("two cards same cwd: second card gets null until hook match", async () => {
+        const f = transcript("sess-a", edit("a.ts"))
+        fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
+        setWatchList(
+            [
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 },
+                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 + 100 }
+            ],
+            opts()
+        )
+        await tick()
+        // One transcript, two unresolved cards that would both take it: neither
+        // guesses. Nothing is pushed for an ambiguous card.
+        expect(pushes).toHaveLength(0)
+
+        // The hook names c1's session; c2 is still unresolved and stays silent.
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 + 6000 }
+        await tick()
+        expect(pushes.map((p) => p[0])).toEqual(["c1"])
+
+        // A second transcript appears; c1 has claimed sess-a, so c2 now has
+        // exactly one unclaimed candidate.
+        const g = transcript("sess-b", bash("ls"))
+        fs.utimesSync(g, new Date(T0 + 7_000), new Date(T0 + 7_000))
+        await tick()
+        expect(pushes.map((p) => p[0])).toEqual(["c1", "c2"])
+        expect(pushes[1][1].commands).toBe(1)
+    })
+
+    it("reads only new bytes on later ticks", async () => {
+        const first = edit("a.ts")
+        const f = transcript("sess-a", first)
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        const sizes: number[] = []
+        const realOpen = fs.promises.open.bind(fs.promises)
+        vi.spyOn(fs.promises, "open").mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+            const handle = await realOpen(...args)
+            const realRead = handle.read.bind(handle)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            ;(handle as any).read = async (...r: any[]) => {
+                const res = await realRead(...r)
+                sizes.push(res.bytesRead)
+                return res
+            }
+            return handle
+        })
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(sizes.reduce((a, b) => a + b, 0)).toBe(Buffer.byteLength(first))
+        sizes.length = 0
+        const more = bash("npm test")
+        appendFileSync(f, more)
+        await tick()
+        expect(sizes.reduce((a, b) => a + b, 0)).toBe(Buffer.byteLength(more))
+        expect(pushes).toHaveLength(2)
+        expect(pushes[1][1].commands).toBe(1)
+        expect(pushes[1][1].edits).toBe(1)
+    })
+
+    it("pushes only on change", async () => {
+        transcript("sess-a", edit("a.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        await tick()
+        expect(pushes).toHaveLength(1)
+    })
+
+    it("reconcile: removed card stops tailing, interval stops when list empty", async () => {
+        const fa = transcript("sess-a", edit("a.ts"))
+        const fb = transcript("sess-b", edit("b.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        h.sessions["t2"] = { cliSessionId: "sess-b", cwd, agentId: "claude", updatedAt: T0 }
+        expect(vi.getTimerCount()).toBe(0)
+        setWatchList(
+            [
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 },
+                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 }
+            ],
+            opts()
+        )
+        expect(vi.getTimerCount()).toBe(1)
+        await tick()
+        expect(pushes).toHaveLength(2)
+
+        setWatchList([{ cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 }], opts())
+        expect(vi.getTimerCount()).toBe(1)
+        appendFileSync(fa, bash("ls"))
+        appendFileSync(fb, bash("ls"))
+        await tick()
+        expect(pushes.slice(2).map((p) => p[0])).toEqual(["c2"])
+
+        setWatchList([], opts())
+        expect(vi.getTimerCount()).toBe(0)
+        appendFileSync(fb, bash("ls"))
+        await tick()
+        expect(pushes).toHaveLength(3)
+    })
+
+    it("the interval drives tick every 2000 ms", async () => {
+        transcript("sess-a", edit("a.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        vi.advanceTimersByTime(1999)
+        expect(pushes).toHaveLength(0)
+        vi.advanceTimersByTime(1)
+        // A tick is now in flight; calling tick() joins it rather than starting
+        // a second one, so exactly one push results.
+        await tick()
+        expect(pushes).toHaveLength(1)
+    })
+
+    it("rebuild caps at 64 MB and marks partial", async () => {
+        // 10 edits of distinct files; a cap that only covers about the last 3.
+        const lines = Array.from({ length: 10 }, (_, i) => edit(`f${i}.ts`))
+        transcript("sess-a", lines.join(""))
+        const cap = Buffer.byteLength(lines[9]) * 3 + 10
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts({ cap }))
+        await tick()
+        expect(pushes).toHaveLength(1)
+        const s = pushes[0][1]
+        expect(s.partial).toBe(true)
+        // The cut lands inside line 7 (index 6); that fragment is dropped, not half-parsed.
+        expect(s.edits).toBe(3)
+        expect(s.lastAction).toBe("Editing f9.ts")
+    })
+
+    it("a transcript under the cap is not partial", async () => {
+        transcript("sess-a", edit("a.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts({ cap: 1_000_000 }))
+        await tick()
+        expect(pushes[0][1].partial).toBe(false)
+    })
+
+    it("rejects a session id not matching SESSION_ID_RE and never opens a path outside root", async () => {
+        // A secret outside the projects root, and a transcript one level up.
+        const outside = mkdtempSync(join(tmpdir(), "bact-out-"))
+        writeFileSync(join(outside, "x.jsonl"), edit("secret.ts"))
+        writeFileSync(join(root, "-evil.jsonl"), edit("evil.ts"))
+        const opened: string[] = []
+        const realOpen = fs.promises.open.bind(fs.promises)
+        vi.spyOn(fs.promises, "open").mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+            opened.push(String(args[0]))
+            return realOpen(...args)
+        })
+        h.sessions["t1"] = { cliSessionId: "../../x", cwd, agentId: "claude", updatedAt: T0 }
+        h.sessions["t2"] = { cliSessionId: "-evil", cwd: "..", agentId: "claude", updatedAt: T0 }
+        setWatchList(
+            [
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 },
+                { cardId: "c2", termId: "t2", cwd: "..", dispatchedAt: T0 },
+                { cardId: "c3", termId: "t3", cwd: outside, dispatchedAt: T0 },
+                { cardId: "c4", termId: "t4", cwd: "", dispatchedAt: T0 }
+            ],
+            opts()
+        )
+        await tick()
+        expect(pushes).toHaveLength(0)
+        for (const p of opened) expect(p.startsWith(dir) || p.startsWith(join(root, encodeProjectDir("..")))).toBe(true)
+        expect(opened.some((p) => p.startsWith(outside))).toBe(false)
+    })
+
+    it("refuses a symlinked transcript", async () => {
+        const outside = mkdtempSync(join(tmpdir(), "bact-out-"))
+        const target = join(outside, "real.jsonl")
+        writeFileSync(target, edit("secret.ts"))
+        try {
+            symlinkSync(target, join(dir, "sess-link.jsonl"), "file")
+        } catch {
+            return // creating symlinks needs Developer Mode or admin on Windows
+        }
+        h.sessions["t1"] = { cliSessionId: "sess-link", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes).toHaveLength(0)
+    })
+
+    it("follows a new cliSessionId for the same termId (/clear)", async () => {
+        transcript("sess-a", edit("a.ts") + edit("b.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes[0][1].edits).toBe(2)
+        transcript("sess-c", bash("npm test", T0 + 9000))
+        h.sessions["t1"] = { cliSessionId: "sess-c", cwd, agentId: "claude", updatedAt: T0 + 9000 }
+        await tick()
+        expect(pushes).toHaveLength(2)
+        // The new conversation is summarised on its own (see the module comment).
+        expect(pushes[1][1].edits).toBe(0)
+        expect(pushes[1][1].commands).toBe(1)
+    })
+
+    it("ignores entries timestamped before dispatchedAt", async () => {
+        transcript("sess-a", edit("old.ts", T0 - 1000) + edit("new.ts", T0 + 1000))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes[0][1].edits).toBe(1)
+    })
+
+    it("handles a multi-byte character split across reads", async () => {
+        const line = edit("ünïcödé.ts")
+        const bytes = Buffer.from(line)
+        const cut = bytes.indexOf(Buffer.from("ü")) + 1 // inside the two-byte ü
+        const f = join(dir, "sess-a.jsonl")
+        writeFileSync(f, bytes.subarray(0, cut))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        appendFileSync(f, bytes.subarray(cut))
+        await tick()
+        expect(pushes.at(-1)?.[1].lastAction).toBe("Editing ünïcödé.ts")
+    })
+})
+
+describe("parseWatchList", () => {
+    const ok = { cardId: "c", termId: "t", cwd: "D:\\x", dispatchedAt: 1 }
+    it("accepts a well-formed list", () => {
+        expect(parseWatchList([ok])).toEqual([ok])
+    })
+    it("rejects non-arrays, oversize lists and malformed entries", () => {
+        expect(parseWatchList(null)).toBeNull()
+        expect(parseWatchList({ length: 1, 0: ok })).toBeNull()
+        expect(parseWatchList(Array.from({ length: 201 }, () => ok))).toBeNull()
+        expect(parseWatchList([{ ...ok, dispatchedAt: Infinity }])).toBeNull()
+        expect(parseWatchList([{ ...ok, dispatchedAt: "1" }])).toBeNull()
+        expect(parseWatchList([{ ...ok, cwd: "x".repeat(4097) }])).toBeNull()
+        expect(parseWatchList([{ ...ok, cardId: 3 }])).toBeNull()
+        expect(parseWatchList([null])).toBeNull()
+    })
+    it("copies only the known fields", () => {
+        const out = parseWatchList([{ ...ok, extra: "x", __proto__: { evil: 1 } }])
+        expect(out).toEqual([ok])
+        expect(Object.keys(out![0]).sort()).toEqual(["cardId", "cwd", "dispatchedAt", "termId"])
+    })
+})

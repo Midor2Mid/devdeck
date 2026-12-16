@@ -17,6 +17,8 @@ import type { NotifyState } from "../main/notify"
 import type { BadgeState } from "../main/badge"
 import type { DeclaredSignal } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
+import type { WatchEntry } from "../shared/boardWatch"
+import type { ActivitySummary } from "../shared/boardActivity"
 import type { ProbeReport, ProbeRequest, ProbeResult, ProbeState } from "../shared/probe"
 import type {
     DiagnosticsAgent,
@@ -772,6 +774,20 @@ const api = {
         list: (cwd: string): Promise<TranscriptInfo[] | null> => ipcRenderer.invoke("transcripts:list", cwd),
         preview: (cwd: string, sessionId: string): Promise<ExchangePreview | null> =>
             ipcRenderer.invoke("transcripts:preview", { cwd, sessionId })
+    },
+    /** Live activity for Task-board cards, summarised in main from agent transcripts. */
+    boardActivity: {
+        /**
+         * Replace the set of watched cards. Fire-and-forget; main reconciles and
+         * polls every 2 s while the list is non-empty. A malformed list is ignored.
+         */
+        watch: (entries: WatchEntry[]): void => ipcRenderer.send("boardActivity:watch", entries),
+        /** A card's summary changed. Never sent for a card whose transcript is unresolved. */
+        onChanged: (cb: (cardId: string, summary: ActivitySummary) => void): (() => void) => {
+            const h = (_e: unknown, cardId: string, summary: ActivitySummary): void => cb(cardId, summary)
+            ipcRenderer.on("boardActivity:changed", h)
+            return () => ipcRenderer.removeListener("boardActivity:changed", h)
+        }
     },
     ledger: {
         /**
