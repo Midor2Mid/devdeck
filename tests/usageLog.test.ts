@@ -272,7 +272,22 @@ describe("the true first-record time", () => {
         track("view.open:tasks", undefined, old + 40 * DAY)
         expect(JSON.parse(readFileSync(first, "utf8")).firstAt).toBe(old)
     })
-    it("falls back to the oldest record when the marker is unreadable, and never rewrites it", () => {
+    it("a later process leaves an existing marker alone, even one older than every record", () => {
+        // 1000 predates every line on disk: a rewrite on each start would
+        // replace it with the oldest line instead.
+        writeFileSync(first, JSON.stringify({ firstAt: 1000 }))
+        const before = readFileSync(first, "utf8")
+        track("view.open:tasks", undefined, 9_000_000)
+        expect(readFileSync(first, "utf8")).toBe(before)
+        expect(usageBeganAt(readUsage())).toBe(1000)
+    })
+    it("never writes over a marker it could not read (a directory at its path)", () => {
+        mkdirSync(first)
+        expect(track("view.open:tasks", undefined, 7_000_000)).toBe(true)
+        expect(statSync(first).isDirectory()).toBe(true)
+        expect(usageBeganAt(readUsage())).toBe(7_000_000)
+    })
+    it("falls back to the oldest record when the marker is unparseable, and never rewrites it", () => {
         writeFileSync(first, "{not json")
         track("view.open:tasks", undefined, 7_000_000)
         expect(readFileSync(first, "utf8")).toBe("{not json")

@@ -29,7 +29,8 @@ import type { WatchEntry } from "../shared/boardWatch"
  *      take. Two cards sharing a candidate both stay unresolved: nothing is
  *      guessed, and nothing is pushed.
  *
- * A card outside Doing keeps the transcript it has and never takes another:
+ * A card outside Doing (Review or Done: the store moves a card to Review by
+ * itself once files change) keeps the transcript it has and never takes another:
  * a `/clear` in a filed card's still-open pane is unrelated work. That holds
  * across a restart too: a fresh watcher has no transcript for a filed card, and
  * the folder may by then hold one a `/clear` started, so a filed card with no

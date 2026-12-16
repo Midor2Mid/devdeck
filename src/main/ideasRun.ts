@@ -83,17 +83,9 @@ export const NODE_OPTIONS_NOTE =
 
 /**
  * A fixed sentence per failure reason. claude's own `detail` text is never
- * persisted. A generic exit or an unreadable answer is where a TLS failure
- * from the scrubbed NODE_OPTIONS lands, so only those carry the hint: a
- * timeout or a sign-in problem is not explained by it.
+ * persisted.
  */
-function failNote(o: AgentOutcome, nodeOptionsDropped = false): string {
-    const base = failReason(o)
-    if (!o.ok && nodeOptionsDropped && (o.reason === "exit" || o.reason === "envelope")) return `${base}. ${NODE_OPTIONS_NOTE}`
-    return base
-}
-
-function failReason(o: AgentOutcome): string {
+function failNote(o: AgentOutcome): string {
     if (o.ok) return "no usable answer"
     switch (o.reason) {
         case "timeout":
@@ -180,7 +172,13 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     const checkAbort = (): void => {
         if (signal.aborted) throw new IdeasCancelled()
     }
-    const finish = (): IdeasReport => ({
+    /** An agent failed in a way a dropped NODE_OPTIONS could explain. */
+    let nodeOptionsHint = false
+    const finish = (): IdeasReport => {
+        if (nodeOptionsHint && !incomplete.includes(NODE_OPTIONS_NOTE)) incomplete.push(NODE_OPTIONS_NOTE)
+        return report()
+    }
+    const report = (): IdeasReport => ({
         id: "",
         startedAt,
         finishedAt: deps.now(),
@@ -202,6 +200,10 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
         checkAbort()
         if (!o.ok && o.reason === "cancelled") throw new IdeasCancelled()
         if (o.ok) tokens += o.tokens
+        // A generic exit or an unreadable answer is where a TLS failure from the
+        // scrubbed NODE_OPTIONS lands; a timeout or sign-in problem is not
+        // explained by it. Said once per run (see finish), not per stage.
+        else if (deps.nodeOptionsDropped && (o.reason === "exit" || o.reason === "envelope")) nodeOptionsHint = true
         return o
     }
 
@@ -227,7 +229,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     const bu = await call("brief-usage", briefPrompt("usage", `${g.usage}\n\n${g.crashes}`), "none")
     const usageObs = bu.ok ? parseBrief(bu.text, "U") : null
     if (!bu.ok || usageObs === null) {
-        const note = bu.ok ? "no usable answer" : failNote(bu, deps.nodeOptionsDropped)
+        const note = bu.ok ? "no usable answer" : failNote(bu)
         record("brief-usage", bu.ok ? "failed" : failStatus(bu), t0, { note, tokens: bu.ok ? bu.tokens : undefined })
         incomplete.push(`The usage brief failed (${note}), so no ideas were made.`)
         return finish()
@@ -247,7 +249,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
         const bc = await call("brief-conversations", briefPrompt("conversations", g.prompts), "none")
         const parsed = bc.ok ? parseBrief(bc.text, "C") : null
         if (!bc.ok || parsed === null) {
-            const note = bc.ok ? "no usable answer" : failNote(bc, deps.nodeOptionsDropped)
+            const note = bc.ok ? "no usable answer" : failNote(bc)
             record("brief-conversations", bc.ok ? "failed" : failStatus(bc), t0, { note, tokens: bc.ok ? bc.tokens : undefined })
             incomplete.push(`The conversations brief failed (${note}), so these ideas come from your usage only.`)
         } else {
@@ -340,7 +342,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
                         : proposePrompt(lens, fullBrief, DEVDECK_FEATURES, recentDismissed)
                 const o = await call(stage, prompt, lens === "market" ? "web" : "none")
                 if (!o.ok) {
-                    record(stage, failStatus(o), ts, { note: failNote(o, deps.nodeOptionsDropped) })
+                    record(stage, failStatus(o), ts, { note: failNote(o) })
                     lensFailed(verbFor(o))
                     return
                 }
@@ -380,7 +382,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
         picked = review.finalists.map((f) => ({ ...f, ruling: "stretches" as const, rulingNote: "" }))
         dropped.push(...review.dropped)
     } else {
-        const note = rv.ok ? (review ? "picked no finalists" : "no usable answer") : failNote(rv, deps.nodeOptionsDropped)
+        const note = rv.ok ? (review ? "picked no finalists" : "no usable answer") : failNote(rv)
         record("review", rv.ok ? "failed" : failStatus(rv), t0, { note, tokens: rv.ok ? rv.tokens : undefined })
         incomplete.push(`The review ${verbFor(rv)}, so these ideas are unranked and were not reviewed.`)
         picked = ideasPool.slice(0, FINALISTS_MAX).map((i, n) => ({
@@ -401,7 +403,7 @@ export async function runIdeas(deps: IdeasDeps, signal: AbortSignal): Promise<Id
     if (ruled) {
         record("direct", "ok", t0, { tokens: dr.ok ? dr.tokens : undefined })
     } else {
-        const note = dr.ok ? "no usable answer" : failNote(dr, deps.nodeOptionsDropped)
+        const note = dr.ok ? "no usable answer" : failNote(dr)
         record("direct", dr.ok ? "failed" : failStatus(dr), t0, { note, tokens: dr.ok ? dr.tokens : undefined })
         incomplete.push(`The product direction check ${verbFor(dr)}, so these ideas have no ruling.`)
     }

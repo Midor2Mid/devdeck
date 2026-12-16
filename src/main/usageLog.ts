@@ -217,9 +217,10 @@ function parseFirst(text: string): number | null {
  * a few months ago on a machine that has recorded for a year. A separate small
  * file, because neither log is ever rewritten to carry it.
  *
- * The value is the oldest record on disk at the moment of writing, not "now":
- * an install that logged for weeks before this marker existed gets its real
- * start, not the day of the upgrade. A marker that exists but cannot be read or
+ * The value is the oldest record still on disk at the moment of writing, not
+ * "now", and is frozen from then on. An install that logged for longer than
+ * roll-up retains (about 90 days) gets that horizon, not its true start: the
+ * older data is already gone. It does avoid the day of the upgrade. A marker that exists but cannot be read or
  * parsed is left alone (never write over a file you failed to read); readers
  * then fall back to the oldest record.
  */
