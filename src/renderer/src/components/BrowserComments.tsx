@@ -3,6 +3,7 @@ import { useStore } from "../store"
 import { Modal } from "./Modal"
 import type { PickedElement } from "../../../shared/browserPick"
 import { judgePick } from "../browserPickFlow"
+import { composeFeedback } from "../browserFeedback"
 import type { WebviewEl } from "./useBrowserWebview"
 
 // Comment mode: pick an element in the page, write a note, send the notes (with
@@ -137,55 +138,31 @@ export function useBrowserComments(
 
     const sendToAI = async (lastAgent: string | null | undefined): Promise<void> => {
         if (!comments.length || !lastAgent || sent) return
-        const byUrl: Record<string, PageComment[]> = {}
-        for (const c of comments) (byUrl[c.url] = byUrl[c.url] ?? []).push(c)
-        let text = "Feedback from the browser:\n"
-        for (const [url, list] of Object.entries(byUrl)) {
-            text += `\nPage: ${url}\n`
-            list.forEach((c, i) => {
-                text += `  ${i + 1}. [${c.selector}] "${c.text}"${c.note ? " - " + c.note : ""}\n`
-            })
-        }
-
-        // Recent console errors/warnings (level >= 2).
-        const problems = (consoleRef.current ?? []).filter((l) => l.level >= 2).slice(-15)
-        if (problems.length) {
-            text += "\nConsole errors/warnings:\n"
-            problems.forEach((l) => (text += `  - ${l.message}\n`))
-        }
-
-        // Network: summary + any failed / non-2xx requests.
+        let net: Awaited<ReturnType<typeof window.api.browser.netGet>> | null = null
         try {
             const id = wvRef.current?.getWebContentsId() ?? -1
-            if (id >= 0) {
-                const net = await window.api.browser.netGet(id)
-                const bad = net.filter((r) => r.failed || r.status >= 400)
-                if (net.length) {
-                    text += `\nNetwork: ${net.length} requests, ${bad.length} failed/4xx/5xx\n`
-                    bad.slice(-15).forEach((r) => {
-                        text += `  - ${r.method} ${r.failed ? "FAILED" : r.status} ${r.url}\n`
-                    })
-                }
-            }
+            if (id >= 0) net = await window.api.browser.netGet(id)
         } catch {
             /* network capture is best-effort */
         }
 
         // Capture a screenshot, save it into the project, reference its path.
+        let screenshot: string | null = null
         try {
             const img = await wvRef.current?.capturePage()
-            if (img) {
-                const path = await window.api.browser.saveShot(projectPath, img.toDataURL())
-                if (path) text += `\nScreenshot: ${path}\n`
-            }
+            if (img) screenshot = (await window.api.browser.saveShot(projectPath, img.toDataURL())) || null
         } catch {
             /* screenshot is best-effort */
         }
 
+        // Almost all of this is page-authored; composeFeedback cleans and caps
+        // every item before it can be typed into the agent's pty.
+        const text = composeFeedback({ comments, console: consoleRef.current ?? [], net, screenshot })
+
         // sendToAgent returns false when there is no agent session to send to.
         // Ignoring it cleared the user's typed comments into the void and showed
         // "sent".
-        if (!sendToAgent(text + "\n")) return
+        if (!sendToAgent(text)) return
         setSent(true)
         setTimeout(() => setSent(false), 1500)
         setComments([])

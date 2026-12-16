@@ -72,6 +72,13 @@ describe("main wiring", () => {
         expect(HOOK).not.toMatch(/DDCOMMENT|__ddInit/)
     })
 
+    it("the agent prompt from the browser is composed only by composeFeedback", () => {
+        const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
+        expect(COMMENTS).toMatch(/const text = composeFeedback\(/)
+        expect(COMMENTS.match(/sendToAgent\(/g)?.length).toBe(1)
+        expect(COMMENTS).toMatch(/sendToAgent\(text\)/)
+    })
+
     it("the about:blank backstop drains its promise", () => {
         expect(MAIN).toMatch(/contents\.loadURL\("about:blank"\)\.catch\(/)
     })

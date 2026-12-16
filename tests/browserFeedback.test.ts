@@ -1,0 +1,77 @@
+import { describe, it, expect } from "vitest"
+import { composeFeedback, FEEDBACK_CAP } from "../src/renderer/src/browserFeedback"
+
+const comment = { selector: "#a", tag: "a", text: "Save", url: "https://x.test/", note: "make it blue" }
+
+/** Anything a terminal would act on: C0 (but \n), DEL, C1, bidi and zero-width format chars. */
+const NOT_TEXT = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069]/
+
+describe("composeFeedback", () => {
+    it("lists comments, console problems, failed requests and the screenshot", () => {
+        const t = composeFeedback({
+            comments: [comment],
+            console: [
+                { level: 1, message: "info, not sent" },
+                { level: 2, message: "warned" },
+                { level: 3, message: "broke" }
+            ],
+            net: [
+                { method: "GET", url: "https://x.test/ok", status: 200, failed: false },
+                { method: "POST", url: "https://x.test/api", status: 500, failed: false }
+            ],
+            screenshot: "C:\\p\\.devdeck\\uploads\\shot-1.png"
+        })
+        expect(t).toContain("Feedback from the browser:")
+        expect(t).toContain("make it blue")
+        expect(t).toContain("warned")
+        expect(t).toContain("broke")
+        expect(t).not.toContain("info, not sent")
+        expect(t).toContain("Network: 2 requests, 1 failed/4xx/5xx")
+        expect(t).toContain("https://x.test/api")
+        expect(t).toContain("shot-1.png")
+        expect(t.endsWith("\n")).toBe(true)
+    })
+
+    it("page-authored text cannot type a control sequence into the agent", () => {
+        const hostile = "a\u001b[Zb\u0003c\u001b[201~d\re\u202ef\u009b"
+        const t = composeFeedback({
+            comments: [{ ...comment, selector: hostile, text: hostile, url: "https://x.test/" + hostile, note: hostile }],
+            console: [{ level: 3, message: hostile }],
+            net: [{ method: hostile, url: "https://x.test/" + hostile, status: 0, failed: true }],
+            screenshot: null
+        })
+        expect(t).not.toMatch(NOT_TEXT)
+        // Each item stayed on its own line: no CR, and no item split the list.
+        expect(t).not.toContain("\r")
+        expect(t.split("\n").filter((l) => l.includes("[Zb")).length).toBe(4)
+    })
+
+    it("caps each item and the whole prompt", () => {
+        const huge = "https://x.test/" + "u".repeat(10_000)
+        const t = composeFeedback({
+            comments: [{ ...comment, url: huge }],
+            console: Array.from({ length: 15 }, () => ({ level: 3, message: "m".repeat(10_000) })),
+            net: Array.from({ length: 15 }, () => ({ method: "GET", url: huge, status: 404, failed: false })),
+            screenshot: "C:\\shot.png"
+        })
+        const longest = (ch: string): number => Math.max(...(t.match(new RegExp(`${ch}+`, "g")) ?? [""]).map((r) => r.length))
+        expect(longest("u")).toBeLessThanOrEqual(FEEDBACK_CAP.url)
+        expect(longest("m")).toBeLessThanOrEqual(FEEDBACK_CAP.line)
+        expect(t.length).toBeLessThanOrEqual(FEEDBACK_CAP.total + 200)
+        // The screenshot reference survives the cap.
+        expect(t).toContain("C:\\shot.png")
+    })
+
+    it("keeps only the last 15 console problems and failed requests", () => {
+        const t = composeFeedback({
+            comments: [comment],
+            console: Array.from({ length: 30 }, (_, i) => ({ level: 3, message: `err${i}` })),
+            net: Array.from({ length: 30 }, (_, i) => ({ method: "GET", url: `https://x.test/r${i}`, status: 500, failed: false })),
+            screenshot: null
+        })
+        expect(t).not.toContain("err14")
+        expect(t).toContain("err15")
+        expect(t).not.toContain("/r14")
+        expect(t).toContain("/r29")
+    })
+})
