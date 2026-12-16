@@ -20,7 +20,12 @@ function stubApi(): void {
                 onData: (): (() => void) => (): void => undefined,
                 onExit: (): (() => void) => (): void => undefined,
                 kill: (): void => undefined,
-                input: (): void => undefined
+                input: (): void => undefined,
+                // whenReady's deadline fallback: an empty buffer is "never spoke".
+                buffer: async (): Promise<{ buffer: string; exitCode: number | undefined }> => ({
+                    buffer: "",
+                    exitCode: undefined
+                })
             },
             notify: {
                 state: async () => ({ supported: true, error: null }),
@@ -104,6 +109,7 @@ beforeEach(() => {
         boardTasks: [card()],
         boardPrefs: {},
         startingCards: {},
+        failedStarts: {},
         termAgents: {},
         activity: [],
         dispatchBoardTask: realDispatch
@@ -188,6 +194,69 @@ describe("moveOrStart", () => {
         expect(colOf("c1")).toBe("todo")
         d.settle(true)
         await first
+    })
+
+    it("a refused auto-start flags the card until the next dispatch attempt", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const d = stubDispatch()
+        const done = useStore.getState().moveOrStart("c1", "doing")
+        d.settle(false)
+        await done
+        expect(useStore.getState().failedStarts.c1).toBe(true)
+        // The next attempt clears it while it runs, whatever it then returns.
+        const again = useStore.getState().moveOrStart("c1", "doing")
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
+        d.settle(true)
+        await again
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
+    })
+
+    it("the card's own Dispatch clears the failure flag", async () => {
+        useStore.setState({ failedStarts: { c1: true } })
+        const p = useStore.getState().dispatchBoardTask("c1", { worktree: false })
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(false)
+        await p
+    })
+
+    it("a throwing dispatch clears starting, flags the card and does not reject", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        useStore.setState({
+            dispatchBoardTask: async () => {
+                throw new Error("boom")
+            }
+        })
+        await expect(useStore.getState().moveOrStart("c1", "doing")).resolves.toBeUndefined()
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
+        expect(useStore.getState().failedStarts.c1).toBe(true)
+        expect(colOf("c1")).toBe("todo")
+    })
+
+    it("an undispatched card already in Doing, dropped on Doing, dispatches when the switch is on", async () => {
+        useStore.setState({ boardTasks: [card({ column: "doing" })] })
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const d = stubDispatch()
+        const done = useStore.getState().moveOrStart("c1", "doing")
+        expect(d.calls).toEqual([["c1", { worktree: false }]])
+        d.settle(true)
+        await done
+    })
+
+    it("starting clears as soon as the real dispatch puts the card in Doing, before the prompt is sent", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const done = useStore.getState().moveOrStart("c1", "doing")
+        expect(useStore.getState().startingCards.c1).toBe(true)
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await vi.waitFor(() => expect(colOf("c1")).toBe("doing"))
+        // Still waiting on the CLI's first byte, but no longer "Starting…" and
+        // no longer swallowing moves: a move now is a plain move.
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
+        await useStore.getState().moveOrStart("c1", "review")
+        expect(colOf("c1")).toBe("review")
+        await done
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
     })
 
     it("a move to any other column with autoStart on is a plain move", async () => {

@@ -6202,11 +6202,30 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     width: 100%;
     overflow: hidden;
     padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+/* The board's per-project switches. Left inset matches .board-col-head's 4px,
+   so the first label lines up with the column labels under it. Wraps when the
+   no-preset hint joins at the 900px minimum. */
+.board-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    row-gap: 4px;
+    padding: 0 4px;
+}
+.board-pref-hint {
+    font-size: var(--fs-sm);
+    color: var(--muted);
 }
 .board-cols {
     display: flex;
     gap: 12px;
-    height: 100%;
+    flex: 1;
+    min-height: 0;
     align-items: flex-start;
 }
 .board-col {
@@ -6245,16 +6264,17 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 .board-add-foot {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
 }
-.board-wt {
+/* The checkmark is the state's form; the label does not change colour. */
+.board-pref {
     display: flex;
     align-items: center;
     gap: 6px;
     font-size: var(--fs-sm);
     color: var(--muted);
 }
-.board-wt input {
+.board-pref input {
     accent-color: var(--accent);
 }
 .board-cards {
@@ -6355,9 +6375,99 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     display: inline-flex;
     align-items: center;
 }
-.board-dispatch .board-btn:disabled {
+.board-btn:disabled {
     opacity: 0.5;
     cursor: default;
+}
+.board-btn:disabled:hover {
+    color: var(--muted);
+    border-color: var(--border);
+}
+/* Replaces the Dispatch split button while an auto-start runs: a static word,
+   no fill (the fill means the act, and the act is underway), no spinner. */
+.board-starting {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+
+/* Activity strip (spec 2026-12-16-board-activity-ui §4). No accent anywhere:
+   nothing here is an act, and the status dot's attention form already spends
+   it for the one state that is blocked on you. */
+.board-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.board-activity-now {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-size: var(--fs-sm);
+    line-height: var(--lh-tight);
+    color: var(--text);
+}
+.board-activity-now .ic {
+    flex: none;
+    color: var(--muted);
+}
+/* The action truncates; the quiet duration beside it never does. */
+.board-activity-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-activity-quiet,
+.board-activity-since {
+    color: var(--muted);
+}
+.board-activity-since {
+    flex: none;
+    white-space: pre;
+}
+/* An absent summary is a sentence about absence, quieter than any fact. */
+.board-activity-absent {
+    font-size: var(--fs-sm);
+    color: var(--faint);
+}
+.board-activity-note {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.board-activity-tally {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    row-gap: 2px;
+    font-size: var(--fs-micro);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+}
+.board-tally-seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+.board-tally-num {
+    color: var(--text);
+}
+/* A floor, not a count: the attribution marker's dashed rule under the
+   figures, alongside the "at least" word that leads the line. */
+.board-tally-floor {
+    text-decoration: underline dashed 1px var(--border-strong);
+    text-underline-offset: 2px;
+}
+.board-tally-check.ok {
+    color: var(--ok-ink);
+}
+.board-tally-check.failed {
+    color: var(--danger-ink);
+}
+.board-tally-check.none {
+    color: var(--faint);
 }
 /* Portaled to <body> and positioned in JS from the caret's rect (see
    CardDispatch in TaskBoard.tsx) rather than absolutely positioned inside

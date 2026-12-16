@@ -308,6 +308,12 @@ interface AppState extends Persisted {
      */
     startingCards: Record<string, true>
     /**
+     * Cards whose auto-start dispatch returned false or threw before the card
+     * reached Doing. Runtime-only, and cleared by the next dispatch attempt: the
+     * card says it could not start only until something tries again.
+     */
+    failedStarts: Record<string, true>
+    /**
      * The one door for a drag, keyboard or menu move. Into Doing, with the
      * project's auto-start on, for a card that was never dispatched and is not
      * already starting, it dispatches instead of moving: the card stays put and
@@ -974,6 +980,14 @@ const viewAfterAdd = (
     store: { activeId: string | null }
 ): MainView =>
     store.activeId && store.activeId !== s.activeId ? resolveViewFor(store.activeId, s) : s.view
+
+/** A copy of a runtime card flag map without `id`; the same object when `id` is absent, so no-op sets stay no-ops. */
+function without(m: Record<string, true>, id: string): Record<string, true> {
+    if (!m[id]) return m
+    const next = { ...m }
+    delete next[id]
+    return next
+}
 
 export const useStore = create<AppState>((set, get) => {
     // No save may run until `init()` has applied whatever workspace.json holds
@@ -2108,6 +2122,7 @@ export const useStore = create<AppState>((set, get) => {
         boardTasks: [],
         boardPrefs: {},
         startingCards: {},
+        failedStarts: {},
         activity: [],
         activityOpen: false,
         usageOpen: false,
@@ -2641,16 +2656,28 @@ export const useStore = create<AppState>((set, get) => {
                 st.moveBoardTask(id, column)
                 return
             }
-            set((s) => ({ startingCards: { ...s.startingCards, [id]: true } }))
+            set((s) => ({
+                startingCards: { ...s.startingCards, [id]: true },
+                failedStarts: without(s.failedStarts, id)
+            }))
+            let ok = false
             try {
-                await st.dispatchBoardTask(id, { worktree: prefs.worktree })
-            } finally {
-                set((s) => {
-                    const startingCards = { ...s.startingCards }
-                    delete startingCards[id]
-                    return { startingCards }
-                })
+                ok = await st.dispatchBoardTask(id, { worktree: prefs.worktree })
+            } catch {
+                // A drop is fire-and-forget from the component: a throw here would
+                // be an unhandled rejection and a card stuck saying "Starting…".
+                ok = false
             }
+            set((s) => {
+                // Failed only if the card never got its agent. A dispatch that
+                // moved the card and then threw (waiting on the CLI's first byte)
+                // did start one, and saying otherwise would be the lie.
+                const started = !!s.boardTasks.find((t) => t.id === id)?.dispatchedAt
+                return {
+                    startingCards: without(s.startingCards, id),
+                    failedStarts: ok || started ? s.failedStarts : { ...s.failedStarts, [id]: true }
+                }
+            })
         },
         applyActivity: (cardId, summary) => {
             // Main's push is validated here as well as on restore: this is the
@@ -2712,6 +2739,9 @@ export const useStore = create<AppState>((set, get) => {
             }
         },
         dispatchBoardTask: async (id, opts) => {
+            // Any attempt, from a drop or the card's own Dispatch, retires the
+            // previous attempt's "couldn't start".
+            if (get().failedStarts[id]) set((s) => ({ failedStarts: without(s.failedStarts, id) }))
             const task = get().boardTasks.find((t) => t.id === id)
             if (!task) return false
             const proj = get().projects.find((p) => p.id === task.projectId)
@@ -2828,7 +2858,11 @@ export const useStore = create<AppState>((set, get) => {
                               activity: undefined
                           }
                         : t
-                )
+                ),
+                // In Doing now, so no longer "Starting…": the prompt wait below
+                // can take seconds, and a move made meanwhile must not be
+                // swallowed as a drop on a starting card.
+                startingCards: without(s.startingCards, id)
             }))
             // The card's baseline, taken where the card starts - not where the
             // pane does. Only this path ever writes task.termId, so this and the
