@@ -1,4 +1,4 @@
-import { promises as fsp } from "fs"
+import { promises as fsp, type Stats } from "fs"
 import { homedir } from "os"
 import { join, sep } from "path"
 import { StringDecoder } from "string_decoder"
@@ -22,10 +22,15 @@ import type { WatchEntry } from "../shared/boardWatch"
  * Resolution, per card, every tick:
  *   1. The pane's agentSessions entry (written only by an exact hook match). It
  *      follows `/clear` and resume because the entry changes with them.
- *   2. Otherwise, the one transcript in the cwd folder written since dispatch
- *      that no other watched card has claimed - and that no OTHER unresolved
- *      card would also take. Two cards sharing a candidate both stay
- *      unresolved: nothing is guessed, and nothing is pushed.
+ *   2. Otherwise, the one transcript in the cwd folder STARTED since dispatch
+ *      (its first timestamped entry, else its birth time; being written to
+ *      since is not enough, an older session in another tab is) that no other
+ *      watched card has claimed - and that no OTHER unresolved card would also
+ *      take. Two cards sharing a candidate both stay unresolved: nothing is
+ *      guessed, and nothing is pushed.
+ *
+ * A card outside Doing keeps the transcript it has and never takes another:
+ * a `/clear` in a filed card's still-open pane is unrelated work.
  *
  * Switching to a different transcript (a `/clear`, a resume) starts the
  * summary over from that file rather than adding to the old one. A resume can
@@ -43,6 +48,8 @@ const CHUNK = 1_048_576
 const INTERVAL_MS = 2000
 const MAX_LIST = 200
 const MAX_STR = 4096
+/** Bytes of a candidate's head searched for its first timestamped entry. */
+const HEAD_BYTES = 65_536
 
 interface Rec {
     entry: WatchEntry
@@ -112,7 +119,8 @@ export function parseWatchList(v: unknown): WatchEntry[] | null {
         const o = item as Record<string, unknown>
         if (!str(o.cardId) || !str(o.termId) || !str(o.cwd)) return null
         if (typeof o.dispatchedAt !== "number" || !Number.isFinite(o.dispatchedAt)) return null
-        out.push({ cardId: o.cardId, termId: o.termId, cwd: o.cwd, dispatchedAt: o.dispatchedAt })
+        if (typeof o.doing !== "boolean") return null
+        out.push({ cardId: o.cardId, termId: o.termId, cwd: o.cwd, dispatchedAt: o.dispatchedAt, doing: o.doing })
     }
     return out
 }
@@ -137,6 +145,8 @@ export function setWatchList(
             prev.entry.termId === e.termId &&
             prev.entry.cwd === e.cwd &&
             prev.entry.dispatchedAt === e.dispatchedAt
+        // A column change is not a new card: keep the record (and its offset).
+        if (same) prev.entry.doing = e.doing
         next.set(e.cardId, same ? prev : newRec({ ...e }))
     }
     records.clear()
@@ -216,7 +226,47 @@ async function hookFile(rec: Rec): Promise<string | null> {
     return null
 }
 
-/** Transcripts in the card's cwd folder written since dispatch. */
+/**
+ * When a transcript started: the timestamp of the first entry that has one in
+ * its head (bounded read), else the file's birth time. Infinity when it cannot
+ * be read, or is no longer the file `st` described (swapped for a link).
+ */
+async function startedAt(file: string, st: Stats): Promise<number> {
+    let head: string
+    try {
+        const handle = await fsp.open(file, "r")
+        try {
+            const opened = await handle.stat()
+            if (!opened.isFile() || opened.ino !== st.ino || opened.dev !== st.dev) return Infinity
+            const buf = Buffer.alloc(Math.min(HEAD_BYTES, opened.size))
+            const { bytesRead } = await handle.read(buf, 0, buf.length, 0)
+            head = buf.subarray(0, bytesRead).toString("utf8")
+        } finally {
+            await handle.close()
+        }
+    } catch {
+        return Infinity
+    }
+    const lines = head.split("\n")
+    lines.pop() // the last piece may be a line cut by the bound, or still being written
+    for (const line of lines) {
+        if (!line.includes('"timestamp"')) continue
+        try {
+            const o: unknown = JSON.parse(line)
+            const ts = typeof o === "object" && o !== null ? (o as Record<string, unknown>).timestamp : undefined
+            const t = typeof ts === "string" ? Date.parse(ts) : NaN
+            if (Number.isFinite(t)) return t
+        } catch {
+            continue
+        }
+    }
+    // Claude Code opens a transcript with a few untimed lines; a file still
+    // inside them falls back to NTFS's birth time (0 where unsupported, which
+    // refuses the file rather than guessing).
+    return st.birthtimeMs
+}
+
+/** Transcripts in the card's cwd folder started since dispatch. */
 async function candidates(rec: Rec): Promise<string[]> {
     const dir = await folderFor(rec.entry.cwd)
     if (!dir) return []
@@ -234,7 +284,10 @@ async function candidates(rec: Rec): Promise<string[]> {
         const file = join(dir, name)
         try {
             const st = await fsp.lstat(file)
-            if (st.isFile() && st.mtimeMs > rec.entry.dispatchedAt) out.push(file)
+            // mtime first: cheap, and a file untouched since dispatch cannot
+            // have started after it. Then the start itself (spec 7.4).
+            if (!st.isFile() || st.mtimeMs <= rec.entry.dispatchedAt) continue
+            if ((await startedAt(file, st)) >= rec.entry.dispatchedAt) out.push(file)
         } catch {
             continue // vanished between readdir and lstat
         }
@@ -312,6 +365,9 @@ async function runTick(): Promise<void> {
     for (const rec of recs) perPane.set(rec.entry.termId, (perPane.get(rec.entry.termId) ?? 0) + 1)
     for (const rec of recs) {
         if ((perPane.get(rec.entry.termId) ?? 0) > 1) continue
+        // Outside Doing, a card with a transcript does not follow its pane to
+        // another one (a /clear there is new, unrelated work).
+        if (!rec.entry.doing && rec.file) continue
         const f = await hookFile(rec)
         if (f) target.set(rec, f)
     }
@@ -324,7 +380,9 @@ async function runTick(): Promise<void> {
 
     // 2. Fallback for the rest: a sole, unclaimed, unshared candidate.
     const claimed = new Set(target.values())
-    const pending = recs.filter((r) => !target.has(r))
+    // A card outside Doing that lost its transcript to a hook match is not
+    // offered another one either.
+    const pending = recs.filter((r) => !target.has(r) && (r.entry.doing || !r.file))
     const cands = new Map<Rec, string[]>()
     const seen = new Map<string, number>()
     for (const rec of pending) {

@@ -82,7 +82,7 @@ describe("board activity watcher", () => {
         // A decoy that the fallback would otherwise also see.
         transcript("sess-b", bash("npm test"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 + 500 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes).toHaveLength(1)
         const [id, s] = pushes[0]
@@ -100,7 +100,7 @@ describe("board activity watcher", () => {
         const old = transcript("sess-old", edit("a.ts"))
         fs.utimesSync(old, new Date(T0 - 60_000), new Date(T0 - 60_000))
         fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes).toHaveLength(1)
         expect(pushes[0][1].commands).toBe(1)
@@ -112,8 +112,8 @@ describe("board activity watcher", () => {
         fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
         setWatchList(
             [
-                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 },
-                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 + 100 }
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true },
+                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 + 100, doing: true }
             ],
             opts()
         )
@@ -153,7 +153,7 @@ describe("board activity watcher", () => {
             }
             return handle
         })
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(sizes.reduce((a, b) => a + b, 0)).toBe(Buffer.byteLength(first))
         sizes.length = 0
@@ -169,7 +169,7 @@ describe("board activity watcher", () => {
     it("pushes only on change", async () => {
         transcript("sess-a", edit("a.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         await tick()
         expect(pushes).toHaveLength(1)
@@ -183,8 +183,8 @@ describe("board activity watcher", () => {
         expect(vi.getTimerCount()).toBe(0)
         setWatchList(
             [
-                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 },
-                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 }
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true },
+                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0, doing: true }
             ],
             opts()
         )
@@ -192,7 +192,7 @@ describe("board activity watcher", () => {
         await tick()
         expect(pushes).toHaveLength(2)
 
-        setWatchList([{ cardId: "c2", termId: "t2", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c2", termId: "t2", cwd, dispatchedAt: T0, doing: true }], opts())
         expect(vi.getTimerCount()).toBe(1)
         appendFileSync(fa, bash("ls"))
         appendFileSync(fb, bash("ls"))
@@ -209,7 +209,7 @@ describe("board activity watcher", () => {
     it("the interval drives tick every 2000 ms", async () => {
         transcript("sess-a", edit("a.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         vi.advanceTimersByTime(1999)
         expect(pushes).toHaveLength(0)
         vi.advanceTimersByTime(1)
@@ -225,7 +225,7 @@ describe("board activity watcher", () => {
         transcript("sess-a", lines.join(""))
         const cap = Buffer.byteLength(lines[9]) * 3 + 10
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts({ cap }))
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts({ cap }))
         await tick()
         expect(pushes).toHaveLength(1)
         const s = pushes[0][1]
@@ -238,7 +238,7 @@ describe("board activity watcher", () => {
     it("a transcript under the cap is not partial", async () => {
         transcript("sess-a", edit("a.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts({ cap: 1_000_000 }))
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts({ cap: 1_000_000 }))
         await tick()
         expect(pushes[0][1].partial).toBe(false)
     })
@@ -258,10 +258,10 @@ describe("board activity watcher", () => {
         h.sessions["t2"] = { cliSessionId: "-evil", cwd: "..", agentId: "claude", updatedAt: T0 }
         setWatchList(
             [
-                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 },
-                { cardId: "c2", termId: "t2", cwd: "..", dispatchedAt: T0 },
-                { cardId: "c3", termId: "t3", cwd: outside, dispatchedAt: T0 },
-                { cardId: "c4", termId: "t4", cwd: "", dispatchedAt: T0 }
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true },
+                { cardId: "c2", termId: "t2", cwd: "..", dispatchedAt: T0, doing: true },
+                { cardId: "c3", termId: "t3", cwd: outside, dispatchedAt: T0, doing: true },
+                { cardId: "c4", termId: "t4", cwd: "", dispatchedAt: T0, doing: true }
             ],
             opts()
         )
@@ -281,7 +281,7 @@ describe("board activity watcher", () => {
             return // creating symlinks needs Developer Mode or admin on Windows
         }
         h.sessions["t1"] = { cliSessionId: "sess-link", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes).toHaveLength(0)
     })
@@ -289,7 +289,7 @@ describe("board activity watcher", () => {
     it("follows a new cliSessionId for the same termId (/clear)", async () => {
         transcript("sess-a", edit("a.ts") + edit("b.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes[0][1].edits).toBe(2)
         transcript("sess-c", bash("npm test", T0 + 9000))
@@ -301,10 +301,56 @@ describe("board activity watcher", () => {
         expect(pushes[1][1].commands).toBe(1)
     })
 
+    it("never switches a card outside Doing to a different transcript (/clear in a filed card's pane)", async () => {
+        transcript("sess-a", edit("a.ts") + edit("b.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
+        await tick()
+        expect(pushes[0][1].edits).toBe(2)
+        // Filed: the same card, now outside Doing, keeps its record.
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: false }], opts())
+        // The user reuses the pane: /clear starts an unrelated conversation.
+        transcript("sess-c", bash("npm test", T0 + 9000))
+        h.sessions["t1"] = { cliSessionId: "sess-c", cwd, agentId: "claude", updatedAt: T0 + 9000 }
+        await tick()
+        expect(pushes).toHaveLength(1)
+        // Its own transcript still tails while the session is live.
+        appendFileSync(join(dir, "sess-a.jsonl"), edit("c.ts", T0 + 10_000))
+        await tick()
+        expect(pushes).toHaveLength(2)
+        expect(pushes[1][1].edits).toBe(3)
+        expect(pushes[1][1].commands).toBe(0)
+    })
+
+    it("fallback: a transcript started before dispatch but written after it is not claimed", async () => {
+        // An ordinary Claude tab in the same project, older than the card.
+        const other = transcript("sess-other", edit("mine.ts", T0 - 60_000) + edit("still.ts", T0 + 2_000))
+        fs.utimesSync(other, new Date(T0 + 5_000), new Date(T0 + 5_000))
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
+        await tick()
+        expect(pushes).toHaveLength(0)
+    })
+
+    it("fallback: with no timestamped line in its head, a transcript's birth time decides", async () => {
+        const head = JSON.stringify({ type: "mode", mode: "normal" }) + "\n"
+        const born = Date.now()
+        const f = transcript("sess-new", head)
+        const later = new Date(born + 3_600_000)
+        fs.utimesSync(f, later, later)
+        // Dispatched after the file was born: not this card's.
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: born + 60_000, doing: true }], opts())
+        await tick()
+        expect(pushes).toHaveLength(0)
+        // Dispatched before it was born: claimed.
+        setWatchList([{ cardId: "c2", termId: "t2", cwd, dispatchedAt: born - 60_000, doing: true }], opts())
+        await tick()
+        expect(pushes.map((p) => p[0])).toEqual(["c2"])
+    })
+
     it("ignores entries timestamped before dispatchedAt", async () => {
         transcript("sess-a", edit("old.ts", T0 - 1000) + edit("new.ts", T0 + 1000))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes[0][1].edits).toBe(1)
     })
@@ -316,7 +362,7 @@ describe("board activity watcher", () => {
         const f = join(dir, "sess-a.jsonl")
         writeFileSync(f, bytes.subarray(0, cut))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         appendFileSync(f, bytes.subarray(cut))
         await tick()
@@ -339,7 +385,7 @@ describe("board activity watcher: hostile inputs", () => {
             return // non-Windows without symlink rights: covered by the dir-symlink branch
         }
         h.sessions["t1"] = { cliSessionId: "sess-x", cwd: jcwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd: jcwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd: jcwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes).toHaveLength(0)
     })
@@ -355,7 +401,7 @@ describe("board activity watcher: hostile inputs", () => {
         } catch {
             return
         }
-        setWatchList([{ cardId: "c1", termId: "t9", cwd: jcwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t9", cwd: jcwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         expect(pushes).toHaveLength(0)
     })
@@ -372,7 +418,7 @@ describe("board activity watcher: hostile inputs", () => {
             return realOpen(...args)
         })
         setWatchList(
-            Array.from({ length: 50 }, (_, i) => ({ cardId: "c" + i, termId: "t1", cwd, dispatchedAt: T0 })),
+            Array.from({ length: 50 }, (_, i) => ({ cardId: "c" + i, termId: "t1", cwd, dispatchedAt: T0, doing: true })),
             opts()
         )
         await tick()
@@ -383,7 +429,7 @@ describe("board activity watcher: hostile inputs", () => {
     it("a transcript replaced by a different file is re-read from the start, not from the old offset", async () => {
         const f = transcript("sess-a", edit("a.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         const offset = fs.statSync(f).size
         // A new file whose bytes from the old offset to the newline are a whole
@@ -400,7 +446,7 @@ describe("board activity watcher: hostile inputs", () => {
     it("a file that shrinks between lstat and open is not a RangeError", async () => {
         const f = transcript("sess-a", edit("a.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         await tick()
         appendFileSync(f, edit("b.ts"))
         const size = fs.statSync(f).size
@@ -416,13 +462,13 @@ describe("board activity watcher: hostile inputs", () => {
 
     it("a watch list arriving after stopAll (quit) does not re-arm the interval", () => {
         stopAll()
-        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
         expect(vi.getTimerCount()).toBe(0)
     })
 })
 
 describe("parseWatchList", () => {
-    const ok = { cardId: "c", termId: "t", cwd: "D:\\x", dispatchedAt: 1 }
+    const ok = { cardId: "c", termId: "t", cwd: "D:\\x", dispatchedAt: 1, doing: true }
     it("accepts a well-formed list", () => {
         expect(parseWatchList([ok])).toEqual([ok])
     })
@@ -434,11 +480,13 @@ describe("parseWatchList", () => {
         expect(parseWatchList([{ ...ok, dispatchedAt: "1" }])).toBeNull()
         expect(parseWatchList([{ ...ok, cwd: "x".repeat(4097) }])).toBeNull()
         expect(parseWatchList([{ ...ok, cardId: 3 }])).toBeNull()
+        expect(parseWatchList([{ ...ok, doing: "yes" }])).toBeNull()
+        expect(parseWatchList([{ cardId: "c", termId: "t", cwd: "D:\\x", dispatchedAt: 1 }])).toBeNull()
         expect(parseWatchList([null])).toBeNull()
     })
     it("copies only the known fields", () => {
         const out = parseWatchList([{ ...ok, extra: "x", __proto__: { evil: 1 } }])
         expect(out).toEqual([ok])
-        expect(Object.keys(out![0]).sort()).toEqual(["cardId", "cwd", "dispatchedAt", "termId"])
+        expect(Object.keys(out![0]).sort()).toEqual(["cardId", "cwd", "dispatchedAt", "doing", "termId"])
     })
 })

@@ -368,7 +368,7 @@ describe("watch sync", () => {
         const doing = card({ column: "doing", termId: "t1", dispatchedAt: 50, agentId: "claude", worktree: "/repo-wt" })
         useStore.setState({ boardTasks: [doing] })
         expect(watch).toHaveBeenCalledTimes(1)
-        expect(watch).toHaveBeenLastCalledWith([{ cardId: "c1", termId: "t1", cwd: "/repo-wt", dispatchedAt: 50 }])
+        expect(watch).toHaveBeenLastCalledWith([{ cardId: "c1", termId: "t1", cwd: "/repo-wt", dispatchedAt: 50, doing: true }])
 
         // A new array with the same watch set (an activity push) sends nothing.
         useStore.getState().applyActivity("c1", SUMMARY)
@@ -391,7 +391,7 @@ describe("watch sync", () => {
             boardTasks: s.boardTasks.map((t) => (t.id === "c1" ? { ...t, worktree: undefined } : t))
         }))
         expect(watch).toHaveBeenCalledTimes(3)
-        expect(watch).toHaveBeenLastCalledWith([{ cardId: "c1", termId: "t1", cwd: "/repo", dispatchedAt: 50 }])
+        expect(watch).toHaveBeenLastCalledWith([{ cardId: "c1", termId: "t1", cwd: "/repo", dispatchedAt: 50, doing: false }])
     })
 
     it("boardWatchList takes the agent from the live pane when the card has none, and skips undispatched cards", () => {

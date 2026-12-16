@@ -149,7 +149,7 @@ export function boardWatchList(
         if (!preset || !isClaudeCommand(preset.command)) continue
         const cwd = t.worktree || projects.find((p) => p.id === t.projectId)?.path
         if (!cwd) continue
-        out.push({ cardId: t.id, termId: t.termId, cwd, dispatchedAt: t.dispatchedAt })
+        out.push({ cardId: t.id, termId: t.termId, cwd, dispatchedAt: t.dispatchedAt, doing: t.column === "doing" })
     }
     return out
 }
