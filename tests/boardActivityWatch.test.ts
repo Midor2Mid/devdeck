@@ -322,6 +322,29 @@ describe("board activity watcher", () => {
         expect(pushes[1][1].commands).toBe(0)
     })
 
+    it("after a restart, a filed card does not claim a transcript a /clear started", async () => {
+        // The restart: a fresh watcher (no in-memory file for the card), a card
+        // that is filed (outside Doing), and the pane's agent has since run
+        // /clear, so the folder holds a transcript started after dispatch and
+        // the hook entry points at it.
+        transcript("sess-old", edit("a.ts", T0 + 1000))
+        const fresh = transcript("sess-new", bash("npm test", T0 + 9000))
+        fs.utimesSync(fresh, new Date(T0 + 9000), new Date(T0 + 9000))
+        h.sessions["t1"] = { cliSessionId: "sess-new", cwd, agentId: "claude", updatedAt: T0 + 9000 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: false }], opts())
+        await tick()
+        expect(pushes).toHaveLength(0)
+        // Nor by the fallback, with no hook entry at all.
+        delete h.sessions["t1"]
+        await tick()
+        expect(pushes).toHaveLength(0)
+        // The same card back in Doing resolves as before (via the hook entry).
+        h.sessions["t1"] = { cliSessionId: "sess-new", cwd, agentId: "claude", updatedAt: T0 + 9000 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
+        await tick()
+        expect(pushes).toHaveLength(1)
+    })
+
     it("fallback: a transcript started before dispatch but written after it is not claimed", async () => {
         // An ordinary Claude tab in the same project, older than the card.
         const other = transcript("sess-other", edit("mine.ts", T0 - 60_000) + edit("still.ts", T0 + 2_000))

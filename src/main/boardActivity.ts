@@ -30,7 +30,10 @@ import type { WatchEntry } from "../shared/boardWatch"
  *      guessed, and nothing is pushed.
  *
  * A card outside Doing keeps the transcript it has and never takes another:
- * a `/clear` in a filed card's still-open pane is unrelated work.
+ * a `/clear` in a filed card's still-open pane is unrelated work. That holds
+ * across a restart too: a fresh watcher has no transcript for a filed card, and
+ * the folder may by then hold one a `/clear` started, so a filed card with no
+ * transcript stays with none (its last summary is already persisted).
  *
  * Switching to a different transcript (a `/clear`, a resume) starts the
  * summary over from that file rather than adding to the old one. A resume can
@@ -374,9 +377,11 @@ async function runTick(): Promise<void> {
     for (const rec of recs) perPane.set(rec.entry.termId, (perPane.get(rec.entry.termId) ?? 0) + 1)
     for (const rec of recs) {
         if ((perPane.get(rec.entry.termId) ?? 0) > 1) continue
-        // Outside Doing, a card with a transcript does not follow its pane to
-        // another one (a /clear there is new, unrelated work).
-        if (!rec.entry.doing && rec.file) continue
+        // Outside Doing, a card does not follow its pane to a transcript (a
+        // /clear there is new, unrelated work). Not even when it has none yet:
+        // after a restart that is every filed card, and the pane's session is
+        // whatever the agent is doing now, not what the card did.
+        if (!rec.entry.doing) continue
         const f = await hookFile(rec)
         if (f) target.set(rec, f)
     }
@@ -389,12 +394,11 @@ async function runTick(): Promise<void> {
 
     // 2. Fallback for the rest: a sole, unclaimed, unshared candidate.
     const claimed = new Set(target.values())
-    // A card outside Doing that lost its transcript to a hook match is not
-    // offered another one either.
+    // A card outside Doing is never offered one: it keeps what it has, or none.
     // A shared pane gets no fallback either: it is the same bug, and each such
     // card would otherwise rescan the folder.
     const pending = recs.filter(
-        (r) => !target.has(r) && (r.entry.doing || !r.file) && (perPane.get(r.entry.termId) ?? 0) <= 1
+        (r) => !target.has(r) && r.entry.doing && (perPane.get(r.entry.termId) ?? 0) <= 1
     )
     const starts = new Map<string, Promise<number>>()
     const cands = new Map<Rec, string[]>()
