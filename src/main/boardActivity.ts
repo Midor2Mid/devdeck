@@ -59,12 +59,17 @@ interface Rec {
     partial: boolean
     /** JSON of the last summary pushed, for push-on-change. */
     lastPushed: string
+    /** Identity of the file the offset belongs to; a different file is read from the start. */
+    ino: number
+    dev: number
 }
 
 const records = new Map<string, Rec>()
 const listeners: Array<(cardId: string, s: ActivitySummary) => void> = []
 let timer: ReturnType<typeof setInterval> | null = null
 let inflight: Promise<void> | null = null
+/** Latched by stopAll (quit): a watch list arriving during teardown must not re-arm the interval. */
+let stopped = false
 let root = join(homedir(), ".claude", "projects")
 let now: () => number = Date.now
 let cap = REBUILD_CAP
@@ -79,7 +84,9 @@ function newRec(entry: WatchEntry): Rec {
         started: false,
         skipLine: false,
         partial: false,
-        lastPushed: ""
+        lastPushed: "",
+        ino: -1,
+        dev: -1
     }
 }
 
@@ -123,6 +130,7 @@ export function setWatchList(
     if (opts.root !== undefined) root = opts.root
     if (opts.now !== undefined) now = opts.now
     if (opts.cap !== undefined) cap = opts.cap
+    if (stopped) return
     const next = new Map<string, Rec>()
     for (const e of entries) {
         const prev = records.get(e.cardId)
@@ -150,6 +158,7 @@ export function onActivity(cb: (cardId: string, s: ActivitySummary) => void): vo
 
 /** Stop watching everything and clear the interval. Called on quit. */
 export function stopAll(): void {
+    stopped = true
     if (timer) clearInterval(timer)
     timer = null
     records.clear()
@@ -158,20 +167,32 @@ export function stopAll(): void {
 /** Test seam: forget listeners, records and options. */
 export function __resetForTest(): void {
     stopAll()
+    stopped = false
     listeners.length = 0
     root = join(homedir(), ".claude", "projects")
     now = Date.now
     cap = REBUILD_CAP
 }
 
-/** The folder Claude Code uses for a cwd, or null if the cwd selects nothing. */
-function folderFor(cwd: string): string | null {
+/**
+ * The folder Claude Code uses for a cwd, or null if the cwd selects nothing.
+ * The folder must be a real directory: a junction or symlink there (which any
+ * process in an agent pane can plant, without admin) would otherwise carry
+ * every read below out of root. lstat reports a Windows junction as a link.
+ */
+async function folderFor(cwd: string): Promise<string | null> {
     const enc = encodeProjectDir(cwd)
     if (!enc) return null
     const dir = join(root, enc)
     // Belt and braces: the encoding cannot produce a separator or "..", but the
     // invariant this module rests on is "under root", so check it as such.
-    return dir.startsWith(root + sep) ? dir : null
+    if (!dir.startsWith(root + sep)) return null
+    try {
+        const st = await fsp.lstat(dir)
+        return st.isDirectory() && !st.isSymbolicLink() ? dir : null
+    } catch {
+        return null // absent or unreadable: refused, nothing to read
+    }
 }
 
 /** True if `file` is a regular file (lstat: a symlink is not). */
@@ -190,7 +211,7 @@ async function hookFile(rec: Rec): Promise<string | null> {
     // The card's cwd first (where the agent was launched); then the cwd the
     // hook reported, in case they differ. Both only select a folder.
     for (const cwd of [rec.entry.cwd, s.cwd]) {
-        const dir = typeof cwd === "string" ? folderFor(cwd) : null
+        const dir = typeof cwd === "string" ? await folderFor(cwd) : null
         if (!dir) continue
         const file = join(dir, s.cliSessionId + ".jsonl")
         if (await isRegular(file)) return file
@@ -200,7 +221,7 @@ async function hookFile(rec: Rec): Promise<string | null> {
 
 /** Transcripts in the card's cwd folder written since dispatch. */
 async function candidates(rec: Rec): Promise<string[]> {
-    const dir = folderFor(rec.entry.cwd)
+    const dir = await folderFor(rec.entry.cwd)
     if (!dir) return []
     let names: string[]
     try {
@@ -246,13 +267,17 @@ async function readNew(rec: Rec): Promise<void> {
         return // gone for now; keep the offset in case it comes back
     }
     if (!pre.isFile()) return
-    if (rec.started && pre.size < rec.offset) retarget(rec, file) // truncated or replaced: rebuild
+    // Truncated, or a different file now at this path (the offset belongs to the
+    // old one; reading the new one from it would parse a line from its middle).
+    if (rec.started && (pre.size < rec.offset || pre.ino !== rec.ino || pre.dev !== rec.dev)) retarget(rec, file)
     if (!rec.started) {
         const start = Math.max(0, pre.size - cap)
         rec.offset = start
         rec.skipLine = start > 0
         rec.partial = start > 0
         rec.started = true
+        rec.ino = pre.ino
+        rec.dev = pre.dev
     }
     if (pre.size <= rec.offset) return
     const handle = await fsp.open(file, "r")
@@ -261,6 +286,9 @@ async function readNew(rec: Rec): Promise<void> {
         const st = await handle.stat()
         if (!st.isFile() || st.ino !== pre.ino || st.dev !== pre.dev) return
         const end = Math.min(st.size, pre.size)
+        // Shrank between lstat and open: nothing to read now; the next tick sees
+        // size < offset and rebuilds.
+        if (end <= rec.offset) return
         const buf = Buffer.allocUnsafe(Math.min(CHUNK, end - rec.offset))
         while (rec.offset < end) {
             const len = Math.min(buf.length, end - rec.offset)
@@ -279,8 +307,14 @@ async function runTick(): Promise<void> {
     const recs = [...records.values()]
     const target = new Map<Rec, string>()
 
-    // 1. Exact matches from the hook-recorded session.
+    // 1. Exact matches from the hook-recorded session. A pane named by more
+    // than one card is not an exact match for any of them: only a renderer bug
+    // or a hostile one sends that, and honouring it let one transcript be
+    // rebuilt once per card (up to MAX_LIST times REBUILD_CAP of reading).
+    const perPane = new Map<string, number>()
+    for (const rec of recs) perPane.set(rec.entry.termId, (perPane.get(rec.entry.termId) ?? 0) + 1)
     for (const rec of recs) {
+        if ((perPane.get(rec.entry.termId) ?? 0) > 1) continue
         const f = await hookFile(rec)
         if (f) target.set(rec, f)
     }

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import * as fs from "fs"
-import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, symlinkSync } from "fs"
+import { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, symlinkSync, renameSync, truncateSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { encodeProjectDir } from "../src/shared/paths"
@@ -322,6 +322,103 @@ describe("board activity watcher", () => {
         appendFileSync(f, bytes.subarray(cut))
         await tick()
         expect(pushes.at(-1)?.[1].lastAction).toBe("Editing ünïcödé.ts")
+    })
+})
+
+// Exploit tests from the 2026-12-16 security review. Each was failing before
+// the fix in main/boardActivity.ts it names.
+describe("board activity watcher: hostile inputs", () => {
+    it("refuses a project folder that is a junction (no admin needed) to a folder outside root", async () => {
+        // Any process in an agent pane can plant this: a folder under
+        // ~/.claude/projects that points somewhere else.
+        const outside = mkdtempSync(join(tmpdir(), "bact-junc-"))
+        writeFileSync(join(outside, "sess-x.jsonl"), edit("D:\\elsewhere\\secret-name.ts"))
+        const jcwd = "D:\\work\\linked"
+        try {
+            symlinkSync(outside, join(root, encodeProjectDir(jcwd)), "junction")
+        } catch {
+            return // non-Windows without symlink rights: covered by the dir-symlink branch
+        }
+        h.sessions["t1"] = { cliSessionId: "sess-x", cwd: jcwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd: jcwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes).toHaveLength(0)
+    })
+
+    it("refuses a junction folder on the fallback path too", async () => {
+        const outside = mkdtempSync(join(tmpdir(), "bact-junc-"))
+        const f = join(outside, "sess-y.jsonl")
+        writeFileSync(f, edit("x.ts"))
+        fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
+        const jcwd = "D:\\work\\linked2"
+        try {
+            symlinkSync(outside, join(root, encodeProjectDir(jcwd)), "junction")
+        } catch {
+            return
+        }
+        setWatchList([{ cardId: "c1", termId: "t9", cwd: jcwd, dispatchedAt: T0 }], opts())
+        await tick()
+        expect(pushes).toHaveLength(0)
+    })
+
+    it("many cards naming one pane do not each rebuild the same transcript", async () => {
+        // A renderer that repeats one termId under 50 card ids used to make
+        // main read (and JSON-parse) the same transcript 50 times per rebuild.
+        transcript("sess-a", edit("a.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        let opens = 0
+        const realOpen = fs.promises.open.bind(fs.promises)
+        vi.spyOn(fs.promises, "open").mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+            opens++
+            return realOpen(...args)
+        })
+        setWatchList(
+            Array.from({ length: 50 }, (_, i) => ({ cardId: "c" + i, termId: "t1", cwd, dispatchedAt: T0 })),
+            opts()
+        )
+        await tick()
+        expect(opens).toBeLessThanOrEqual(1)
+        expect(new Set(pushes.map((p) => p[0])).size).toBeLessThanOrEqual(1)
+    })
+
+    it("a transcript replaced by a different file is re-read from the start, not from the old offset", async () => {
+        const f = transcript("sess-a", edit("a.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        const offset = fs.statSync(f).size
+        // A new file whose bytes from the old offset to the newline are a whole
+        // tool_use line, but which, read from byte 0, is one unparseable line.
+        const injected = edit("injected.ts")
+        const tmp = join(root, "swap.tmp")
+        writeFileSync(tmp, "X".repeat(offset) + injected)
+        renameSync(tmp, f)
+        await tick()
+        const last = pushes.at(-1)![1]
+        expect(last.lastAction).not.toContain("injected")
+    })
+
+    it("a file that shrinks between lstat and open is not a RangeError", async () => {
+        const f = transcript("sess-a", edit("a.ts"))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        await tick()
+        appendFileSync(f, edit("b.ts"))
+        const size = fs.statSync(f).size
+        const realOpen = fs.promises.open.bind(fs.promises)
+        vi.spyOn(fs.promises, "open").mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+            truncateSync(f, Math.floor(size / 4)) // shrinks below the offset already read
+            return realOpen(...args)
+        })
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+        await tick()
+        expect(warn).not.toHaveBeenCalled()
+    })
+
+    it("a watch list arriving after stopAll (quit) does not re-arm the interval", () => {
+        stopAll()
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0 }], opts())
+        expect(vi.getTimerCount()).toBe(0)
     })
 })
 
