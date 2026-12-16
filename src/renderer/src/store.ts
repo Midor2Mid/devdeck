@@ -59,13 +59,25 @@ import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
 import { recordMru, previousProjectId, orderByMru } from "./projectMru"
-import { parseChecklist, costWindow, restoreBoardTasks, MAX_NOTES_LENGTH, type BoardTask, type BoardColumn } from "./board"
+import {
+    parseChecklist,
+    costWindow,
+    restoreBoardTasks,
+    restoreBoardPrefs,
+    boardWatchList,
+    DEFAULT_BOARD_PREFS,
+    MAX_NOTES_LENGTH,
+    type BoardTask,
+    type BoardColumn,
+    type BoardPrefs
+} from "./board"
 import { confirm } from "./confirm"
 import { trackIfAllowed } from "./track"
 import { cleanLine } from "../../shared/safeText"
 import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal } from "../../shared/attention"
+import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
 
 /** An agent id is a preset id (e.g. "claude", "codex") or the literal "shell". */
 export const SHELL = "shell"
@@ -195,6 +207,8 @@ interface Persisted {
     viewByProject: Record<string, MainView>
     termLayout: TermLayout
     boardTasks: BoardTask[]
+    /** Per-project Task-board switches, keyed by project id. */
+    boardPrefs: Record<string, BoardPrefs>
 }
 
 export type TermLayout = "tabs" | "grid" | "overview"
@@ -278,7 +292,32 @@ interface AppState extends Persisted {
      * than during render.
      */
     refreshTaskCost: (id: string) => Promise<void>
-    dispatchBoardTask: (id: string, opts: { worktree: boolean; agentId?: string }) => Promise<void>
+    /**
+     * Hand a card to an agent. Resolves true once the session exists and the
+     * card is in Doing; false for every refusal (no card, no project, no AI
+     * preset, a cancelled confirm, a failed worktree, no session), which all
+     * leave the card where it was.
+     */
+    dispatchBoardTask: (id: string, opts: { worktree: boolean; agentId?: string }) => Promise<boolean>
+    /** Per-project Task-board switches (persisted). A project with no entry has both off. */
+    boardPrefs: Record<string, BoardPrefs>
+    setBoardPref: (projectId: string, key: keyof BoardPrefs, value: boolean) => void
+    /**
+     * Cards whose auto-start dispatch is in flight. Runtime-only: a dispatch does
+     * not survive a restart, so neither may the claim that one is running.
+     */
+    startingCards: Record<string, true>
+    /**
+     * The one door for a drag, keyboard or menu move. Into Doing, with the
+     * project's auto-start on, for a card that was never dispatched and is not
+     * already starting, it dispatches instead of moving: the card stays put and
+     * `dispatchBoardTask` moves it on success, so a refusal leaves nothing to
+     * revert. A drop while that card is starting is ignored. Anything else is a
+     * plain `moveBoardTask`.
+     */
+    moveOrStart: (id: string, column: BoardColumn) => Promise<void>
+    /** Store main's activity summary on a card and persist it. Unknown ids and malformed summaries are ignored. */
+    applyActivity: (cardId: string, s: ActivitySummary) => void
     /**
      * Agents already holding uncommitted changes in `cwd` — the "who is in here
      * already" question, asked before a second agent joins them rather than after
@@ -983,7 +1022,8 @@ export const useStore = create<AppState>((set, get) => {
             // The Live board is a place you visit, not a layout to relaunch
             // into: save the layout it replaced.
             termLayout: s.termLayout === "overview" ? layoutBeforeLiveBoard : s.termLayout,
-            boardTasks: s.boardTasks
+            boardTasks: s.boardTasks,
+            boardPrefs: s.boardPrefs
         } satisfies Persisted)
     }
     const persist = (): void => {
@@ -2066,6 +2106,8 @@ export const useStore = create<AppState>((set, get) => {
         viewByProject: {},
         termLayout: "tabs",
         boardTasks: [],
+        boardPrefs: {},
+        startingCards: {},
         activity: [],
         activityOpen: false,
         usageOpen: false,
@@ -2321,7 +2363,8 @@ export const useStore = create<AppState>((set, get) => {
                 view: startView,
                 viewByProject,
                 termLayout: readTermLayout(w.termLayout),
-                boardTasks: restoreBoardTasks(w.boardTasks)
+                boardTasks: restoreBoardTasks(w.boardTasks),
+                boardPrefs: restoreBoardPrefs(w.boardPrefs)
             })
             // Launch opens the start view. A start view different from the
             // default was already counted by the view subscriber; one equal to
@@ -2576,6 +2619,49 @@ export const useStore = create<AppState>((set, get) => {
             set((s) => ({ boardTasks: s.boardTasks.filter((t) => t.id !== id) }))
             persist()
         },
+        setBoardPref: (projectId, key, value) => {
+            set((s) => ({
+                boardPrefs: {
+                    ...s.boardPrefs,
+                    [projectId]: { ...DEFAULT_BOARD_PREFS, ...s.boardPrefs[projectId], [key]: value }
+                }
+            }))
+            persist()
+        },
+        moveOrStart: async (id, column) => {
+            const st = get()
+            const task = st.boardTasks.find((t) => t.id === id)
+            // A card already starting is waiting on its own dispatch; moving it
+            // now would put it in Doing with no agent if that dispatch is refused.
+            if (task && st.startingCards[id]) return
+            const prefs = task ? (st.boardPrefs[task.projectId] ?? DEFAULT_BOARD_PREFS) : DEFAULT_BOARD_PREFS
+            // Only a card that never ran may start an agent: one that already
+            // dispatched (even if its pane is gone) moves like any other card.
+            if (column !== "doing" || !task || !prefs.autoStart || task.dispatchedAt) {
+                st.moveBoardTask(id, column)
+                return
+            }
+            set((s) => ({ startingCards: { ...s.startingCards, [id]: true } }))
+            try {
+                await st.dispatchBoardTask(id, { worktree: prefs.worktree })
+            } finally {
+                set((s) => {
+                    const startingCards = { ...s.startingCards }
+                    delete startingCards[id]
+                    return { startingCards }
+                })
+            }
+        },
+        applyActivity: (cardId, summary) => {
+            // Main's push is validated here as well as on restore: this is the
+            // door into workspace.json, and a malformed tally would be persisted.
+            if (!isActivitySummary(summary)) return
+            if (!get().boardTasks.some((t) => t.id === cardId)) return
+            set((s) => ({
+                boardTasks: s.boardTasks.map((t) => (t.id === cardId ? { ...t, activity: summary } : t))
+            }))
+            persist()
+        },
         sessionCwd,
         agentPanesInCwd: (dir) => {
             const s = get()
@@ -2627,9 +2713,9 @@ export const useStore = create<AppState>((set, get) => {
         },
         dispatchBoardTask: async (id, opts) => {
             const task = get().boardTasks.find((t) => t.id === id)
-            if (!task) return
+            if (!task) return false
             const proj = get().projects.find((p) => p.id === task.projectId)
-            if (!proj) return
+            if (!proj) return false
             const settingsState = useSettings.getState()
             // Routing only ever targets an AI-mode preset: dispatch pastes the card's
             // title into the spawned session as its first prompt, which does nothing
@@ -2658,7 +2744,7 @@ export const useStore = create<AppState>((set, get) => {
             // raw card title as a literal pasted command 2.8s later.
             if (!agentId) {
                 pushActivity("attention", "", "No AI agent preset is configured — add one in Settings to dispatch")
-                return
+                return false
             }
             const agent = settingsState.agents.find((a) => a.id === agentId)
             // One beat before spending real tokens: dispatch silently picked the
@@ -2688,7 +2774,7 @@ export const useStore = create<AppState>((set, get) => {
                 confirmLabel: "Dispatch",
                 danger: !!clash
             })
-            if (!ok) return
+            if (!ok) return false
             // newTab spawns into the active project — make sure it's this task's.
             await get().setActiveProject(proj.id)
 
@@ -2697,13 +2783,13 @@ export const useStore = create<AppState>((set, get) => {
                 const res = await window.api.git.worktreeAdd(proj.path, task.title)
                 if (!res.ok || !res.path) {
                     pushActivity("attention", "", `worktree failed: ${res.error ?? "error"}`)
-                    return
+                    return false
                 }
                 worktreePath = res.path
             }
             const label = "task " + task.title.slice(0, 24)
             const termId = get().newTab(agentId, undefined, label, worktreePath)
-            if (!termId) return
+            if (!termId) return false
             // After the session exists: a declined confirm or a failed worktree is
             // not a dispatch.
             trackIfAllowed("board.dispatch")
@@ -2737,7 +2823,9 @@ export const useStore = create<AppState>((set, get) => {
                               dispatchedAt: Date.now(),
                               endedAt: undefined,
                               cost: undefined,
-                              costTokens: undefined
+                              costTokens: undefined,
+                              // The previous run's tally is not a claim about this one.
+                              activity: undefined
                           }
                         : t
                 )
@@ -2764,6 +2852,7 @@ export const useStore = create<AppState>((set, get) => {
             // workspace.json) would be a keystroke, not text. See shared/safeText.ts.
             await promptWhenReady(termId, cleanLine(task.title))
             set({ lastAgentTermId: termId })
+            return true
         },
 
         whenReady,
@@ -4017,4 +4106,31 @@ export const useStore = create<AppState>((set, get) => {
 // review, reopen, restore. Pressing the view already shown is not a change.
 useStore.subscribe((s, prev) => {
     if (s.view !== prev.view) trackViewOpen(s.view)
+})
+
+/**
+ * Keep main's activity watch list in step with the board. Recomputed only when
+ * an input changes, and sent only when the list itself does: activity pushes
+ * replace `boardTasks` every couple of seconds without changing who is watched.
+ * The key starts at "[]", so an empty board never sends anything.
+ */
+let lastWatchKey = "[]"
+function syncBoardWatch(): void {
+    const s = useStore.getState()
+    const list = boardWatchList(s.boardTasks, s.termAgents, s.projects, useSettings.getState().agents)
+    const key = JSON.stringify(list)
+    if (key === lastWatchKey) return
+    lastWatchKey = key
+    // Optional because unit suites stub only the bridge groups they exercise;
+    // the preload always exposes it in the app.
+    if (typeof window !== "undefined") window.api?.boardActivity?.watch(list)
+}
+useStore.subscribe((s, prev) => {
+    if (s.boardTasks !== prev.boardTasks || s.termAgents !== prev.termAgents || s.projects !== prev.projects) {
+        syncBoardWatch()
+    }
+})
+// A preset's command decides whether its cards are watched at all.
+useSettings.subscribe((s, prev) => {
+    if (s.agents !== prev.agents) syncBoardWatch()
 })

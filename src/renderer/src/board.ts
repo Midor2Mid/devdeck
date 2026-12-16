@@ -1,3 +1,6 @@
+import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
+import type { WatchEntry } from "../../shared/boardWatch"
+
 export type BoardColumn = "todo" | "doing" | "review" | "done"
 
 export interface BoardTask {
@@ -64,6 +67,86 @@ export interface BoardTask {
      * a new window, and it does record again.
      */
     recordedFor?: number
+    /**
+     * The latest activity summary main pushed for this card's agent, counted
+     * from `dispatchedAt`. Saved with the card so a restart shows the last known
+     * tally instead of nothing; a re-dispatch clears it, because a tally from
+     * the previous run is not a claim about the new one.
+     */
+    activity?: ActivitySummary
+}
+
+/** Per-project Task-board switches. Both default to off. */
+export interface BoardPrefs {
+    /** "Start agents when moved to Doing". */
+    autoStart: boolean
+    /** Dispatch into a fresh git worktree. */
+    worktree: boolean
+}
+
+/** The prefs a project has before anyone touched its switches. */
+export const DEFAULT_BOARD_PREFS: BoardPrefs = { autoStart: false, worktree: false }
+
+/**
+ * `boardPrefs` as read back from workspace.json. A non-object entry is dropped,
+ * unknown keys inside an entry are dropped, and anything but a literal `true`
+ * reads as off: a corrupt value must never switch on something that spends
+ * tokens.
+ */
+export function restoreBoardPrefs(raw: unknown): Record<string, BoardPrefs> {
+    const out: Record<string, BoardPrefs> = {}
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out
+    for (const [projectId, v] of Object.entries(raw as Record<string, unknown>)) {
+        // An own "__proto__" key from JSON.parse would set the prototype here.
+        if (projectId === "__proto__") continue
+        if (!v || typeof v !== "object" || Array.isArray(v)) continue
+        const o = v as Record<string, unknown>
+        out[projectId] = { autoStart: o.autoStart === true, worktree: o.worktree === true }
+    }
+    return out
+}
+
+/**
+ * True when a preset's command launches Claude Code: the program word (basename,
+ * any .exe/.cmd/.ps1 dropped) is `claude`, whatever flags follow. Matched on the
+ * command rather than the preset id for the same reason `resumeIdArgsFor` is: a
+ * renamed or duplicated Claude preset is still `claude`.
+ */
+export function isClaudeCommand(command: string): boolean {
+    const first = command.trim().split(/\s+/)[0] ?? ""
+    const base = first.replace(/^["']|["']$/g, "").split(/[\\/]/).pop() ?? ""
+    return base.toLowerCase().replace(/\.(exe|cmd|ps1)$/, "") === "claude"
+}
+
+/**
+ * The cards main should tail transcripts for: dispatched cards (a `termId` and a
+ * `dispatchedAt`) that are in Doing or whose pane is still open, and only when
+ * their agent runs Claude Code. Main cannot tell agent types apart, and a
+ * non-Claude card sharing a folder could otherwise claim a Claude transcript.
+ *
+ * The agent is the preset stamped at dispatch, falling back to the live pane's.
+ * `cwd` is the card's worktree, else its project's path; a card whose project
+ * is gone has no folder to select and is left out.
+ */
+export function boardWatchList(
+    tasks: BoardTask[],
+    termAgents: Record<string, string>,
+    projects: { id: string; path: string }[],
+    agents: { id: string; command: string }[]
+): WatchEntry[] {
+    const out: WatchEntry[] = []
+    for (const t of tasks) {
+        if (!t.termId || !t.dispatchedAt) continue
+        const live = Object.hasOwn(termAgents, t.termId)
+        if (t.column !== "doing" && !live) continue
+        const agentId = t.agentId ?? termAgents[t.termId]
+        const preset = agents.find((a) => a.id === agentId)
+        if (!preset || !isClaudeCommand(preset.command)) continue
+        const cwd = t.worktree || projects.find((p) => p.id === t.projectId)?.path
+        if (!cwd) continue
+        out.push({ cardId: t.id, termId: t.termId, cwd, dispatchedAt: t.dispatchedAt })
+    }
+    return out
 }
 
 /**
@@ -125,17 +208,26 @@ export const MAX_NOTES_LENGTH = 4000
  * Cards as read back from workspace.json. Cards written before `notes` existed
  * pass through unchanged; a `notes` of the wrong type (a hand-edited or
  * corrupted file) is dropped rather than rendered, since the card is otherwise
- * fine and the field is optional.
+ * fine and the field is optional. An `activity` that fails `isActivitySummary`
+ * is dropped the same way.
  */
 export function restoreBoardTasks(raw: unknown): BoardTask[] {
     if (!Array.isArray(raw)) return []
     return raw.map((t) => {
+        let card = t as BoardTask
         if (t && typeof t === "object" && "notes" in t && typeof (t as BoardTask).notes !== "string") {
             const { notes: _dropped, ...rest } = t as BoardTask & { notes: unknown }
             void _dropped
-            return rest as BoardTask
+            card = rest as BoardTask
         }
-        return t as BoardTask
+        // Same rule for the activity tally: a malformed one is dropped, never
+        // rendered as counts it does not hold.
+        if (card && typeof card === "object" && "activity" in card && !isActivitySummary(card.activity)) {
+            const { activity: _bad, ...rest } = card
+            void _bad
+            card = rest as BoardTask
+        }
+        return card
     })
 }
 

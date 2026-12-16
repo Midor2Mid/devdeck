@@ -77,7 +77,7 @@ function CardDispatch({
     routingRules: RoutingRule[]
     defaultAgentId: string
     worktree: boolean
-    dispatchBoardTask: (id: string, opts: { worktree: boolean; agentId?: string }) => Promise<void>
+    dispatchBoardTask: (id: string, opts: { worktree: boolean; agentId?: string }) => Promise<boolean>
 }): JSX.Element {
     const [open, setOpen] = useState(false)
     const caretRef = useRef<HTMLButtonElement>(null)

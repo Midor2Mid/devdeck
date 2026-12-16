@@ -36,12 +36,7 @@ const PRELOAD = join(SRC, "preload", "index.ts")
 const RENDERER = join(SRC, "renderer")
 
 /** Groups that exist for something other than the renderer. Add with a reason. */
-const ALLOWED_UNREACHED: string[] = [
-    // Built main-side first (board-activity Task 2); the Task-board cards that
-    // call it land in the next task, and the check below forces this entry out
-    // the moment they do.
-    "boardActivity"
-]
+const ALLOWED_UNREACHED: string[] = []
 
 /**
  * Top-level groups of the object passed to `contextBridge.exposeInMainWorld`.

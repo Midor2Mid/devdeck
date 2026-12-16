@@ -1,0 +1,329 @@
+import { describe, it, expect, beforeAll, beforeEach, vi } from "vitest"
+import { useStore } from "../src/renderer/src/store"
+import { useSettings, type AgentPreset } from "../src/renderer/src/settings"
+import { useConfirm } from "../src/renderer/src/confirm"
+import type { BoardTask } from "../src/renderer/src/board"
+import { boardWatchList, isClaudeCommand, restoreBoardPrefs } from "../src/renderer/src/board"
+import type { ActivitySummary } from "../src/shared/boardActivity"
+import type { WatchEntry } from "../src/shared/boardWatch"
+
+const watch = vi.fn<(entries: WatchEntry[]) => void>()
+const save = vi.fn<(w: unknown) => void>()
+const worktreeAdd = vi.fn<(path: string, title: string) => Promise<{ ok: boolean; path?: string; error?: string }>>()
+let loadData: unknown = null
+
+/** Only the namespaces init() and these paths touch, as in tests/paneHold.test.ts. */
+function stubApi(): void {
+    ;(globalThis as unknown as { window: unknown }).window = {
+        api: {
+            pty: {
+                onData: (): (() => void) => (): void => undefined,
+                onExit: (): (() => void) => (): void => undefined,
+                kill: (): void => undefined,
+                input: (): void => undefined
+            },
+            notify: {
+                state: async () => ({ supported: true, error: null }),
+                attention: async () => ({ supported: true, error: null }),
+                onActivate: (): (() => void) => (): void => undefined
+            },
+            attention: { onDeclared: (): (() => void) => (): void => undefined },
+            triggers: { onFired: (): (() => void) => (): void => undefined },
+            projects: {
+                setActive: async (): Promise<void> => undefined,
+                list: async () => ({
+                    projects: [{ id: "p1", name: "P1", path: "/repo", addedAt: 1 }],
+                    activeId: "p1"
+                })
+            },
+            workspace: {
+                load: async () =>
+                    loadData === null
+                        ? { ok: false as const, reason: "missing" as const }
+                        : { ok: true as const, data: loadData },
+                save
+            },
+            settings: { save: (): void => undefined },
+            ledger: { append: (): void => undefined, read: async (): Promise<unknown[]> => [] },
+            git: { changes: async (): Promise<{ path: string }[]> => [], worktreeAdd },
+            boardActivity: { watch, onChanged: (): (() => void) => (): void => undefined }
+        }
+    }
+}
+
+function preset(id: string, command: string): AgentPreset {
+    return {
+        id,
+        name: id,
+        command,
+        resumeArgs: "",
+        badge: "",
+        apiKeyEnv: "",
+        model: "",
+        modelEnv: "",
+        icon: "",
+        category: "",
+        runMode: "agent"
+    }
+}
+
+function card(over: Partial<BoardTask> = {}): BoardTask {
+    return { id: "c1", projectId: "p1", title: "Fix it", column: "todo", createdAt: 1, ...over }
+}
+
+const SUMMARY: ActivitySummary = {
+    phase: "editing",
+    lastAction: "Edited store.ts",
+    edits: 3,
+    commands: 1,
+    reads: 4,
+    files: 2,
+    lastCheck: null,
+    partial: false,
+    updatedAt: 1000
+}
+
+// The real dispatch, kept so tests that stub it can put it back.
+let realDispatch: ReturnType<typeof useStore.getState>["dispatchBoardTask"]
+
+beforeAll(async () => {
+    stubApi()
+    await useStore.getState().init()
+    realDispatch = useStore.getState().dispatchBoardTask
+})
+
+beforeEach(() => {
+    useConfirm.setState({ current: null })
+    useSettings.setState({
+        agents: [preset("claude", "claude"), preset("codex", "codex")],
+        routingRules: [],
+        defaultAgentId: "claude"
+    })
+    useStore.setState({
+        projects: [{ id: "p1", name: "P1", path: "/repo", addedAt: 1 }],
+        boardTasks: [card()],
+        boardPrefs: {},
+        startingCards: {},
+        termAgents: {},
+        activity: [],
+        dispatchBoardTask: realDispatch
+    })
+    watch.mockClear()
+    worktreeAdd.mockReset()
+})
+
+/** Replace dispatch with a controllable stub; resolves with whatever `settle` is given. */
+function stubDispatch(): { calls: unknown[][]; settle: (ok: boolean) => void } {
+    let settle: (ok: boolean) => void = () => undefined
+    const calls: unknown[][] = []
+    useStore.setState({
+        dispatchBoardTask: (...args: unknown[]) => {
+            calls.push(args)
+            return new Promise<boolean>((res) => {
+                settle = (ok) => {
+                    // What the real dispatch does on success: it is the one that moves the card.
+                    if (ok) {
+                        useStore.setState((s) => ({
+                            boardTasks: s.boardTasks.map((t) => (t.id === args[0] ? { ...t, column: "doing" as const } : t))
+                        }))
+                    }
+                    res(ok)
+                }
+            })
+        }
+    })
+    return { calls, settle: (ok) => settle(ok) }
+}
+
+const colOf = (id: string): string | undefined => useStore.getState().boardTasks.find((t) => t.id === id)?.column
+
+describe("moveOrStart", () => {
+    it("autoStart off: drop into doing only moves", async () => {
+        const d = stubDispatch()
+        await useStore.getState().moveOrStart("c1", "doing")
+        expect(d.calls).toHaveLength(0)
+        expect(colOf("c1")).toBe("doing")
+    })
+
+    it("autoStart on: never-dispatched card dispatches with the project's worktree pref and stays in todo until dispatch moves it", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        useStore.getState().setBoardPref("p1", "worktree", true)
+        const d = stubDispatch()
+        const done = useStore.getState().moveOrStart("c1", "doing")
+        expect(d.calls).toEqual([["c1", { worktree: true }]])
+        expect(colOf("c1")).toBe("todo")
+        expect(useStore.getState().startingCards.c1).toBe(true)
+        d.settle(true)
+        await done
+        expect(colOf("c1")).toBe("doing")
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
+    })
+
+    it("dispatch refused leaves card in todo and clears starting", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const d = stubDispatch()
+        const done = useStore.getState().moveOrStart("c1", "doing")
+        d.settle(false)
+        await done
+        expect(colOf("c1")).toBe("todo")
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
+    })
+
+    it("already-dispatched card dropped into doing never re-dispatches", async () => {
+        useStore.setState({ boardTasks: [card({ column: "review", termId: "t1", dispatchedAt: 5 })] })
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const d = stubDispatch()
+        await useStore.getState().moveOrStart("c1", "doing")
+        expect(d.calls).toHaveLength(0)
+        expect(colOf("c1")).toBe("doing")
+    })
+
+    it("second drop while starting is ignored", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const d = stubDispatch()
+        const first = useStore.getState().moveOrStart("c1", "doing")
+        await useStore.getState().moveOrStart("c1", "doing")
+        expect(d.calls).toHaveLength(1)
+        // Ignored, not demoted to a plain move: the card is still waiting on its dispatch.
+        expect(colOf("c1")).toBe("todo")
+        d.settle(true)
+        await first
+    })
+
+    it("a move to any other column with autoStart on is a plain move", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        const d = stubDispatch()
+        await useStore.getState().moveOrStart("c1", "review")
+        expect(d.calls).toHaveLength(0)
+        expect(colOf("c1")).toBe("review")
+    })
+})
+
+describe("applyActivity", () => {
+    it("activity for unknown card id is ignored", () => {
+        const before = useStore.getState().boardTasks
+        useStore.getState().applyActivity("nope", SUMMARY)
+        expect(useStore.getState().boardTasks).toBe(before)
+    })
+
+    it("sets the summary on a known card", () => {
+        useStore.getState().applyActivity("c1", SUMMARY)
+        expect(useStore.getState().boardTasks[0].activity).toEqual(SUMMARY)
+    })
+})
+
+describe("persistence", () => {
+    it("boardPrefs and card activity persist and restore; corrupt values are dropped", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        useStore.getState().applyActivity("c1", SUMMARY)
+        save.mockClear()
+        useStore.getState().flush()
+        const written = save.mock.calls.at(-1)?.[0] as { boardPrefs: unknown; boardTasks: BoardTask[] }
+        expect(written.boardPrefs).toEqual({ p1: { autoStart: true, worktree: false } })
+        expect(written.boardTasks[0].activity).toEqual(SUMMARY)
+
+        loadData = {
+            boardPrefs: {
+                p1: { autoStart: true, worktree: "yes", extra: 1 },
+                p2: "junk",
+                p3: { worktree: true }
+            },
+            boardTasks: [
+                card({ id: "good", activity: SUMMARY }),
+                card({ id: "bad", activity: { phase: "dancing" } as unknown as ActivitySummary })
+            ]
+        }
+        await useStore.getState().init()
+        loadData = null
+        const s = useStore.getState()
+        expect(s.boardPrefs).toEqual({
+            p1: { autoStart: true, worktree: false },
+            p3: { autoStart: false, worktree: true }
+        })
+        expect(s.boardTasks.find((t) => t.id === "good")?.activity).toEqual(SUMMARY)
+        const bad = s.boardTasks.find((t) => t.id === "bad")
+        expect(bad).toBeDefined()
+        expect(bad && "activity" in bad).toBe(false)
+    })
+
+    it("restoreBoardPrefs ignores a __proto__ key and non-object input", () => {
+        expect(restoreBoardPrefs(null)).toEqual({})
+        expect(restoreBoardPrefs([1])).toEqual({})
+        const r = restoreBoardPrefs(JSON.parse('{"__proto__":{"autoStart":true}}'))
+        expect(Object.keys(r)).toEqual([])
+        expect(Object.getPrototypeOf(r)).toBe(Object.prototype)
+    })
+})
+
+describe("watch sync", () => {
+    it("watch list sent once per change, includes worktree cwd", () => {
+        const doing = card({ column: "doing", termId: "t1", dispatchedAt: 50, agentId: "claude", worktree: "/repo-wt" })
+        useStore.setState({ boardTasks: [doing] })
+        expect(watch).toHaveBeenCalledTimes(1)
+        expect(watch).toHaveBeenLastCalledWith([{ cardId: "c1", termId: "t1", cwd: "/repo-wt", dispatchedAt: 50 }])
+
+        // A new array with the same watch set (an activity push) sends nothing.
+        useStore.getState().applyActivity("c1", SUMMARY)
+        expect(watch).toHaveBeenCalledTimes(1)
+
+        // A non-Claude card is never watched, so adding one changes nothing either.
+        useStore.setState((s) => ({
+            boardTasks: [...s.boardTasks, card({ id: "c2", column: "doing", termId: "t2", dispatchedAt: 60, agentId: "codex" })]
+        }))
+        expect(watch).toHaveBeenCalledTimes(1)
+
+        // Out of Doing with its pane closed: dropped.
+        useStore.setState((s) => ({ boardTasks: s.boardTasks.map((t) => (t.id === "c1" ? { ...t, column: "review" as const } : t)) }))
+        expect(watch).toHaveBeenCalledTimes(2)
+        expect(watch).toHaveBeenLastCalledWith([])
+
+        // Out of Doing but its pane still open: watched again, project path when no worktree.
+        useStore.setState((s) => ({
+            termAgents: { t1: "claude" },
+            boardTasks: s.boardTasks.map((t) => (t.id === "c1" ? { ...t, worktree: undefined } : t))
+        }))
+        expect(watch).toHaveBeenCalledTimes(3)
+        expect(watch).toHaveBeenLastCalledWith([{ cardId: "c1", termId: "t1", cwd: "/repo", dispatchedAt: 50 }])
+    })
+
+    it("boardWatchList takes the agent from the live pane when the card has none, and skips undispatched cards", () => {
+        const agents = [preset("claude-yolo", "claude --dangerously-skip-permissions"), preset("gem", "gemini")]
+        const projects = [{ id: "p1", path: "/repo" }]
+        const list = boardWatchList(
+            [
+                card({ id: "a", column: "doing", termId: "ta", dispatchedAt: 1 }),
+                card({ id: "b", column: "doing", termId: "tb", dispatchedAt: 1 }),
+                card({ id: "c", column: "doing", termId: "tc" }),
+                card({ id: "d", column: "doing", termId: "td", dispatchedAt: 1, agentId: "claude-yolo", projectId: "gone" })
+            ],
+            { ta: "claude-yolo", tb: "gem" },
+            projects,
+            agents
+        )
+        expect(list.map((e) => e.cardId)).toEqual(["a"])
+    })
+
+    it("isClaudeCommand matches the program word only", () => {
+        expect(isClaudeCommand("claude")).toBe(true)
+        expect(isClaudeCommand("  Claude --continue")).toBe(true)
+        expect(isClaudeCommand("C:\\tools\\claude.exe")).toBe(true)
+        expect(isClaudeCommand("codex")).toBe(false)
+        expect(isClaudeCommand("claude-code-wrapper")).toBe(false)
+        expect(isClaudeCommand("")).toBe(false)
+    })
+})
+
+describe("dispatchBoardTask result", () => {
+    it("dispatchBoardTask resolves false on worktree failure and missing preset", async () => {
+        worktreeAdd.mockResolvedValue({ ok: false, error: "not a repo" })
+        const p = useStore.getState().dispatchBoardTask("c1", { worktree: true })
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await expect(p).resolves.toBe(false)
+        expect(colOf("c1")).toBe("todo")
+
+        useSettings.setState({ agents: [{ ...preset("sh", "bash"), runMode: "normal" }], defaultAgentId: "" })
+        await expect(useStore.getState().dispatchBoardTask("c1", { worktree: false })).resolves.toBe(false)
+        await expect(useStore.getState().dispatchBoardTask("missing", { worktree: false })).resolves.toBe(false)
+    })
+})

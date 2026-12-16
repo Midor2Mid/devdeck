@@ -262,6 +262,12 @@ export function App(): JSX.Element {
     // synchronously on their own 1s tick.
     useEffect(() => window.api.decisions.onChanged(setDecisions), [])
 
+    // Main's transcript tally for a Task-board card; the store validates and persists it.
+    useEffect(
+        () => window.api.boardActivity.onChanged((cardId, summary) => useStore.getState().applyActivity(cardId, summary)),
+        []
+    )
+
     useEffect(() => {
         return window.api.mobile.onNew(({ projectId, shell }) =>
             newTabIn(projectId, shell ? SHELL : (useSettings.getState().agents[0]?.id ?? "claude"))
