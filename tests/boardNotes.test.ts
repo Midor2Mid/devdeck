@@ -101,6 +101,23 @@ describe("board card notes", () => {
         expect(out[2].notes).toBe("keep")
     })
 
+    it("clamps a restored activity summary's future updatedAt to load time", () => {
+        const base = { projectId: "p1", title: "t", column: "done", createdAt: 1 }
+        const act = { phase: "editing", lastAction: "Editing a.ts", edits: 1, commands: 0, reads: 0, files: 1, lastCheck: null, partial: false }
+        const NOW = 1_000_000
+        const out = restoreBoardTasks(
+            [
+                { ...base, id: "a", activity: { ...act, updatedAt: NOW + 86_400_000 } },
+                { ...base, id: "b", activity: { ...act, updatedAt: NOW - 5 } },
+                { ...base, id: "c", activity: { ...act, updatedAt: 0 } }
+            ],
+            NOW
+        )
+        expect(out[0].activity?.updatedAt).toBe(NOW)
+        expect(out[1].activity?.updatedAt).toBe(NOW - 5)
+        expect(out[2].activity?.updatedAt).toBe(0)
+    })
+
     it("dispatch writes only the title to the pane, never the notes", async () => {
         useConfirm.setState({ current: null })
         useSettings.setState({

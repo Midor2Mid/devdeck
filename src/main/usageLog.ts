@@ -58,6 +58,10 @@ function dailyFile(): string {
     return join(app.getPath("userData"), "usage-daily.json")
 }
 
+function firstFile(): string {
+    return join(app.getPath("userData"), "usage-first.json")
+}
+
 /** Test-only: names the store files so a test can plant a torn line directly. */
 export function usagePaths(): { events: string; daily: string } {
     return { events: eventsFile(), daily: dailyFile() }
@@ -73,6 +77,8 @@ let windowCount = 0
 let endsWithNewline: boolean | null = null
 /** Bytes in the events file as this process last knew it. null = not yet looked. */
 let fileBytes: number | null = null
+/** Has this process looked at (and if need be written) the first-record marker? */
+let firstChecked = false
 
 /** Test-only: forget everything this process has learned. */
 export function resetUsageForTest(): void {
@@ -80,6 +86,7 @@ export function resetUsageForTest(): void {
     windowCount = 0
     endsWithNewline = null
     fileBytes = null
+    firstChecked = false
 }
 
 /**
@@ -182,6 +189,7 @@ export function track(name: unknown, n?: unknown, now: number = Date.now()): boo
         appendFileSync(eventsFile(), text)
         endsWithNewline = true
         fileBytes += text.length
+        ensureFirstMarker()
         return true
     } catch (err) {
         console.error("[usageLog] failed to append:", err)
@@ -189,6 +197,43 @@ export function track(name: unknown, n?: unknown, now: number = Date.now()): boo
         endsWithNewline = false
         fileBytes = null
         return false
+    }
+}
+
+/** A marker's `firstAt`, or null when the text is not one we wrote. */
+function parseFirst(text: string): number | null {
+    try {
+        const v = (JSON.parse(text) as { firstAt?: unknown } | null)?.firstAt
+        return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null
+    } catch {
+        return null
+    }
+}
+
+/**
+ * Persist when recording truly began, once. The oldest retained record is not
+ * that: roll-up folds lines into days and prunes days after 90, so "the oldest
+ * record" creeps forward forever and the Ideas brief would say recording began
+ * a few months ago on a machine that has recorded for a year. A separate small
+ * file, because neither log is ever rewritten to carry it.
+ *
+ * The value is the oldest record still on disk at the moment of writing, not
+ * "now", and is frozen from then on. An install that logged for longer than
+ * roll-up retains (about 90 days) gets that horizon, not its true start: the
+ * older data is already gone. It does avoid the day of the upgrade. A marker that exists but cannot be read or
+ * parsed is left alone (never write over a file you failed to read); readers
+ * then fall back to the oldest record.
+ */
+function ensureFirstMarker(): void {
+    if (firstChecked) return
+    firstChecked = true
+    try {
+        const raw = readRaw(firstFile())
+        if (raw.ok || raw.reason === "unreadable") return
+        const began = oldestUsageAt(readUsage())
+        if (began !== undefined) atomicWrite(firstFile(), JSON.stringify({ firstAt: began }))
+    } catch (err) {
+        console.error("[usageLog] failed to record the first-record time:", err)
     }
 }
 
@@ -301,7 +346,7 @@ export function rollUp(now: number = Date.now()): void {
  * Unreadable or absent files read as empty -- this is for display and the
  * report, and `rollUp` makes its own decision off a fresh read.
  */
-export function readUsage(_now: number = Date.now()): { lines: UsageLine[]; daily: DailyRollup } {
+export function readUsage(_now: number = Date.now()): { lines: UsageLine[]; daily: DailyRollup; firstAt?: number } {
     const lines: UsageLine[] = []
     const rawEvents = readRaw(eventsFile())
     if (rawEvents.ok) {
@@ -319,7 +364,9 @@ export function readUsage(_now: number = Date.now()): { lines: UsageLine[]; dail
             daily = {}
         }
     }
-    return { lines, daily }
+    const rawFirst = readRaw(firstFile())
+    const firstAt = rawFirst.ok ? parseFirst(rawFirst.text) : null
+    return firstAt === null ? { lines, daily } : { lines, daily, firstAt }
 }
 
 /**
@@ -337,9 +384,20 @@ export function oldestUsageAt(u: { lines: UsageLine[]; daily: DailyRollup }): nu
     return oldest
 }
 
+/**
+ * When recording truly began: the persisted marker (which outlives roll-up
+ * and pruning) or the oldest retained record, whichever is earlier. With no
+ * marker (an install from before it existed) that is just the oldest record.
+ */
+export function usageBeganAt(u: { lines: UsageLine[]; daily: DailyRollup; firstAt?: number }): number | undefined {
+    const oldest = oldestUsageAt(u)
+    if (u.firstAt === undefined) return oldest
+    return oldest === undefined ? u.firstAt : Math.min(u.firstAt, oldest)
+}
+
 /** Delete both files. The user's "forget everything" lane; the log works again afterwards. */
 export function clearUsage(): void {
-    for (const f of [eventsFile(), dailyFile()]) {
+    for (const f of [eventsFile(), dailyFile(), firstFile()]) {
         try {
             rmSync(f, { force: true })
         } catch (err) {
@@ -348,5 +406,6 @@ export function clearUsage(): void {
     }
     endsWithNewline = null
     fileBytes = null
+    firstChecked = false
 }
 

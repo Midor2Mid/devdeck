@@ -214,9 +214,12 @@ export const MAX_NOTES_LENGTH = 4000
  * pass through unchanged; a `notes` of the wrong type (a hand-edited or
  * corrupted file) is dropped rather than rendered, since the card is otherwise
  * fine and the field is optional. An `activity` that fails `isActivitySummary`
- * is dropped the same way.
+ * is dropped the same way. A restored `updatedAt` later than `nowMs` (clock
+ * skew, a hand-edited file) is clamped to it: live pushes are clamped in
+ * feedActivity, and without this a stored future stamp makes a card read as
+ * active forever and sort first.
  */
-export function restoreBoardTasks(raw: unknown): BoardTask[] {
+export function restoreBoardTasks(raw: unknown, nowMs: number = Date.now()): BoardTask[] {
     if (!Array.isArray(raw)) return []
     return raw.map((t) => {
         let card = t as BoardTask
@@ -232,6 +235,7 @@ export function restoreBoardTasks(raw: unknown): BoardTask[] {
             void _bad
             card = rest as BoardTask
         }
+        if (card?.activity && card.activity.updatedAt > nowMs) card = { ...card, activity: { ...card.activity, updatedAt: nowMs } }
         return card
     })
 }

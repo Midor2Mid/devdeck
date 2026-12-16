@@ -42,7 +42,8 @@ vi.mock("../src/main/ideasAgent", () => ({
         if (r === "unsupported") return { state: "unsupported" }
         return { state: "found", launch: { cmd: r, args: [] } }
     },
-    killAllSync: () => h.order.push("killAllSync")
+    killAllSync: () => h.order.push("killAllSync"),
+    hasNodeOptions: (e: NodeJS.ProcessEnv) => !!e.NODE_OPTIONS
 }))
 vi.mock("../src/main/ideasGather", () => ({
     readIdeasSettings: () => h.settings,
@@ -480,6 +481,31 @@ describe("runIdeas", () => {
         expect(r.incomplete).toContain("The review failed, so these ideas are unranked and were not reviewed.")
         expect(r.incomplete).toContain("The product direction check timed out, so these ideas have no ruling.")
         expect(r.stages.find((st) => st.stage === "review")?.note).toBe("claude is not signed in")
+    })
+
+    it("a failed stage says NODE_OPTIONS is not passed when the parent env had it", async () => {
+        const failing = (): AgentOutcome => ({ ok: false, reason: "exit", detail: "unable to get local issuer certificate" })
+        const withHint = await runIdeas(deps(script({ review: failing }), { nodeOptionsDropped: true }), new AbortController().signal)
+        // The stage note stays the short fixed sentence; the hint is its own line.
+        expect(withHint.stages.find((st) => st.stage === "review")?.note).toBe("claude exited with an error")
+        const hints = withHint.incomplete.filter((l) => l.includes("NODE_OPTIONS is not passed to Ideas agents"))
+        expect(hints).toHaveLength(1)
+        expect(hints[0]).toContain("NODE_EXTRA_CA_CERTS")
+        // Once per run even when several stages fail, and not at all without the env var.
+        const many = await runIdeas(
+            deps(script({ review: failing, direct: failing }), { nodeOptionsDropped: true }),
+            new AbortController().signal
+        )
+        expect(many.incomplete.filter((l) => l.includes("NODE_OPTIONS")).length).toBe(1)
+        const without = await runIdeas(deps(script({ review: failing })), new AbortController().signal)
+        expect(without.incomplete.some((l) => l.includes("NODE_OPTIONS"))).toBe(false)
+        // A sign-in failure is not explained by it.
+        const auth = await runIdeas(
+            deps(script({ review: () => ({ ok: false, reason: "auth", detail: "login" }) }), { nodeOptionsDropped: true }),
+            new AbortController().signal
+        )
+        expect(auth.stages.find((st) => st.stage === "review")?.note).toBe("claude is not signed in")
+        expect(auth.incomplete.some((l) => l.includes("NODE_OPTIONS"))).toBe(false)
     })
 
     it("runs at most 2 proposers at a time", async () => {
