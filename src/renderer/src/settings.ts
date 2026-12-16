@@ -105,6 +105,14 @@ export interface AgentPreset {
     icon: string
     /** Optional grouping label for pickers/launcher. "" = ungrouped. */
     category: string
+    /**
+     * The CLI takes a first prompt as a positional argument (`claude "task"`),
+     * so a dispatched task can be launched with it instead of typed into the
+     * agent once it looks ready. Absent: derived from the command (see
+     * `acceptsPromptArg`), which is how presets saved before the field exist
+     * pick it up. Only set after the CLI's behaviour has been checked.
+     */
+    promptArg?: boolean
 }
 
 /**
@@ -190,8 +198,8 @@ export function missingRecommended(agents: AgentPreset[]): AgentPreset[] {
 }
 
 export const RECOMMENDED_COMMANDS: AgentPreset[] = [
-    { id: "claude", name: "Claude", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "CLAUDE", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✳", category: "AI Agents" },
-    { id: "claude-opus", name: "Claude Opus", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "OPUS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "claude-opus-4-8", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✦", category: "AI Agents" },
+    { id: "claude", name: "Claude", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "CLAUDE", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✳", category: "AI Agents", promptArg: true },
+    { id: "claude-opus", name: "Claude Opus", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "OPUS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "claude-opus-4-8", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✦", category: "AI Agents", promptArg: true },
     // Named for what it does, not for the mood of doing it: this preset runs
     // `--dangerously-skip-permissions`, so the agent edits and runs anything in
     // the project without asking. The name is the safety control here, and it
@@ -201,8 +209,8 @@ export const RECOMMENDED_COMMANDS: AgentPreset[] = [
     // and overwriting a name the user may have chosen would be worse - so the
     // durable marking is `isUnsafeAgent(command)`, which every surface derives
     // from the command line at render time.
-    { id: "claude-yolo", name: "Claude (no permission prompts)", command: "claude --dangerously-skip-permissions", resumeArgs: "", badge: "BYPASS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "⚡", category: "AI Agents" },
-    { id: "codex", name: "Codex", command: "codex", resumeArgs: "resume", badge: "CODEX", apiKeyEnv: "OPENAI_API_KEY", model: "", modelEnv: "", runMode: "agent", icon: "◆", category: "AI Agents" },
+    { id: "claude-yolo", name: "Claude (no permission prompts)", command: "claude --dangerously-skip-permissions", resumeArgs: "", badge: "BYPASS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "⚡", category: "AI Agents", promptArg: true },
+    { id: "codex", name: "Codex", command: "codex", resumeArgs: "resume", badge: "CODEX", apiKeyEnv: "OPENAI_API_KEY", model: "", modelEnv: "", runMode: "agent", icon: "◆", category: "AI Agents", promptArg: true },
     { id: "gemini", name: "Gemini", command: "gemini", resumeArgs: "", badge: "GEMINI", apiKeyEnv: "GEMINI_API_KEY", model: "", modelEnv: "", runMode: "agent", icon: "◇", category: "AI Agents" },
     { id: "dev", name: "Dev server", command: "npm run dev", resumeArgs: "", badge: "", apiKeyEnv: "", model: "", modelEnv: "", runMode: "normal", icon: "▶", category: "Dev Servers" },
     { id: "build", name: "Build", command: "npm run build", resumeArgs: "", badge: "", apiKeyEnv: "", model: "", modelEnv: "", runMode: "normal", icon: "⚒", category: "Build & Test" },
@@ -221,6 +229,24 @@ export const RECOMMENDED_COMMANDS: AgentPreset[] = [
  */
 const KNOWN_RESUME_ID: Record<string, string> = {
     claude: "--resume {id}"
+}
+
+/**
+ * CLIs whose first positional argument is an initial prompt, keyed by
+ * executable. Gemini is left out: its positional argument has meant different
+ * things across versions, and a CLI is added here after it has been checked.
+ */
+const KNOWN_PROMPT_ARG = new Set(["claude", "codex"])
+
+/**
+ * Whether a preset's CLI takes its first prompt as an argument. An explicit
+ * `promptArg` wins; otherwise the command's executable decides, so a renamed
+ * or duplicated Claude preset still qualifies and a custom CLI does not.
+ */
+export function acceptsPromptArg(preset: { command: string; promptArg?: boolean }): boolean {
+    if (preset.promptArg !== undefined) return preset.promptArg
+    const exe = preset.command.trim().split(/\s+/)[0]?.toLowerCase() ?? ""
+    return KNOWN_PROMPT_ARG.has(exe.replace(/\.(exe|cmd)$/, ""))
 }
 
 /** The shipped resume-by-id template for a command, or "" if there is none. */
