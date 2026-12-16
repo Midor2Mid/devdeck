@@ -46,10 +46,16 @@ export function composeFeedback(input: FeedbackInput): string {
     }
     let text = "Feedback from the browser:\n"
     for (const [url, list] of byUrl) {
-        text += `\nPage: ${url}\n`
+        // Page fields are JSON strings: a quote or backslash the page put in
+        // an id or a text is escaped, so it cannot close the field early and
+        // pass the rest off as the user's note (review M2). The note is the
+        // user's own words and stays bare, after a label.
+        text += `\nPage: ${JSON.stringify(url)}\n`
         list.forEach((c, i) => {
             const note = one(c.note, FEEDBACK_CAP.note)
-            text += `  ${i + 1}. [${one(c.selector, FEEDBACK_CAP.line)}] "${one(c.text, FEEDBACK_CAP.line)}"${note ? " - " + note : ""}\n`
+            const sel = JSON.stringify(one(c.selector, FEEDBACK_CAP.line))
+            const said = JSON.stringify(one(c.text, FEEDBACK_CAP.line))
+            text += `  ${i + 1}. element ${sel} text ${said}${note ? " - note: " + note : ""}\n`
         })
     }
 
