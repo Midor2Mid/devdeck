@@ -63,6 +63,8 @@ import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
 import * as notify from "./notify"
 import * as badge from "./badge"
+import { configureBrowserSession, hardenWebviewPreferences } from "./browserSession"
+import { BROWSER_PARTITION } from "../shared/browserSession"
 
 let mainWindow: BrowserWindow | null = null
 /** Latched once the user has confirmed a close, or a quit is already running. */
@@ -242,6 +244,8 @@ function applySecurity(): void {
     const ses = session.defaultSession
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
     ses.setPermissionCheckHandler(() => false)
+    // The Browser panel's own session: same deny-all, plus file: refused.
+    configureBrowserSession(session.fromPartition(BROWSER_PARTITION))
 
     if (process.env["ELECTRON_RENDERER_URL"]) return
     const csp = [
@@ -291,9 +295,15 @@ function applyNavigationGuards(): void {
             if (!ok) event.preventDefault()
         })
         // The webview's first URL never passes through will-navigate; refuse a
-        // non-web `src` before the guest exists.
-        contents.on("will-attach-webview", (event, _prefs, params) => {
-            if (params.src && !browserProbe.isAllowedTopLevel(params.src)) event.preventDefault()
+        // non-web `src` before the guest exists. Every guest that does attach is
+        // forced onto the browser partition with no preload, whatever the
+        // renderer's attributes said.
+        contents.on("will-attach-webview", (event, prefs, params) => {
+            if (params.src && !browserProbe.isAllowedTopLevel(params.src)) {
+                event.preventDefault()
+                return
+            }
+            hardenWebviewPreferences(prefs)
         })
     })
 }

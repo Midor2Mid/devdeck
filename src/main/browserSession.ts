@@ -1,0 +1,40 @@
+import type { Session, WebPreferences } from "electron"
+import { BROWSER_PARTITION } from "../shared/browserSession"
+
+/**
+ * Configures the Browser panel's partition session. Call once, after app ready.
+ *  - Deny every permission, exactly as the default session does. A fresh
+ *    partition does NOT inherit the default session's handlers: without these,
+ *    a browsed page could prompt for (and Electron would grant) geolocation,
+ *    notifications, camera...
+ *  - Refuse `file:` outright, main frame and subresources alike. The
+ *    navigation guards in index.ts still apply (they are the only thing that
+ *    refuses `data:`), but they act after the fact (a deferred stop() and an
+ *    about:blank backstop); this answers the request itself, so the file's
+ *    bytes are never read. Scoped to this session only, which is the reason
+ *    the partition exists: the default session serves the app from file://.
+ */
+export function configureBrowserSession(ses: Session): void {
+    ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    ses.setPermissionCheckHandler(() => false)
+    ses.protocol.handle("file", () => new Response(null, { status: 403 }))
+}
+
+/**
+ * Rewrites a webview's attach-time preferences in place (the object
+ * `will-attach-webview` hands main is the one the guest is created from).
+ * Forced regardless of what the renderer asked for, so a compromised renderer
+ * cannot attach a guest on the default session (file: allowed, the app's own
+ * storage) or with a preload (node-adjacent code inside a browsed page).
+ * `preloadURL` is what a `<webview preload>` attribute becomes; `preload` is
+ * the BrowserWindow spelling - both are removed.
+ */
+export function hardenWebviewPreferences(prefs: WebPreferences & { preloadURL?: string }): void {
+    delete prefs.preload
+    delete prefs.preloadURL
+    prefs.partition = BROWSER_PARTITION
+    prefs.nodeIntegration = false
+    prefs.nodeIntegrationInSubFrames = false
+    prefs.contextIsolation = true
+    prefs.sandbox = true
+}
