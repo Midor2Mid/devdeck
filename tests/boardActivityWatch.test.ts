@@ -409,7 +409,11 @@ describe("board activity watcher: hostile inputs", () => {
     it("many cards naming one pane do not each rebuild the same transcript", async () => {
         // A renderer that repeats one termId under 50 card ids used to make
         // main read (and JSON-parse) the same transcript 50 times per rebuild.
-        transcript("sess-a", edit("a.ts"))
+        const f = transcript("sess-a", edit("a.ts"))
+        // Pinned after dispatch, as a live agent's transcript is: the fallback's
+        // mtime gate must not hide the cost (it did whenever the suite ran
+        // before T0's wall-clock time).
+        fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
         let opens = 0
         const realOpen = fs.promises.open.bind(fs.promises)
@@ -424,6 +428,24 @@ describe("board activity watcher: hostile inputs", () => {
         await tick()
         expect(opens).toBeLessThanOrEqual(1)
         expect(new Set(pushes.map((p) => p[0])).size).toBeLessThanOrEqual(1)
+    })
+
+    it("many legitimate cards in one folder read each transcript's head once per tick", async () => {
+        const f = transcript("sess-a", edit("a.ts"))
+        fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
+        let opens = 0
+        const realOpen = fs.promises.open.bind(fs.promises)
+        vi.spyOn(fs.promises, "open").mockImplementation(async (...args: Parameters<typeof fs.promises.open>) => {
+            opens++
+            return realOpen(...args)
+        })
+        // 20 distinct panes with no hook entry, all falling back to the same folder.
+        setWatchList(
+            Array.from({ length: 20 }, (_, i) => ({ cardId: "c" + i, termId: "t" + i, cwd, dispatchedAt: T0, doing: true })),
+            opts()
+        )
+        await tick()
+        expect(opens).toBeLessThanOrEqual(1)
     })
 
     it("a transcript replaced by a different file is re-read from the start, not from the old offset", async () => {

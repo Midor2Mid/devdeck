@@ -266,8 +266,11 @@ async function startedAt(file: string, st: Stats): Promise<number> {
     return st.birthtimeMs
 }
 
-/** Transcripts in the card's cwd folder started since dispatch. */
-async function candidates(rec: Rec): Promise<string[]> {
+/**
+ * Transcripts in the card's cwd folder started since dispatch. `starts` memoises
+ * each file's start for one tick, so many cards in one folder read each head once.
+ */
+async function candidates(rec: Rec, starts: Map<string, Promise<number>>): Promise<string[]> {
     const dir = await folderFor(rec.entry.cwd)
     if (!dir) return []
     let names: string[]
@@ -287,7 +290,13 @@ async function candidates(rec: Rec): Promise<string[]> {
             // mtime first: cheap, and a file untouched since dispatch cannot
             // have started after it. Then the start itself (spec 7.4).
             if (!st.isFile() || st.mtimeMs <= rec.entry.dispatchedAt) continue
-            if ((await startedAt(file, st)) >= rec.entry.dispatchedAt) out.push(file)
+            const key = `${file}\0${st.dev}\0${st.ino}`
+            let start = starts.get(key)
+            if (!start) {
+                start = startedAt(file, st)
+                starts.set(key, start)
+            }
+            if ((await start) >= rec.entry.dispatchedAt) out.push(file)
         } catch {
             continue // vanished between readdir and lstat
         }
@@ -382,11 +391,16 @@ async function runTick(): Promise<void> {
     const claimed = new Set(target.values())
     // A card outside Doing that lost its transcript to a hook match is not
     // offered another one either.
-    const pending = recs.filter((r) => !target.has(r) && (r.entry.doing || !r.file))
+    // A shared pane gets no fallback either: it is the same bug, and each such
+    // card would otherwise rescan the folder.
+    const pending = recs.filter(
+        (r) => !target.has(r) && (r.entry.doing || !r.file) && (perPane.get(r.entry.termId) ?? 0) <= 1
+    )
+    const starts = new Map<string, Promise<number>>()
     const cands = new Map<Rec, string[]>()
     const seen = new Map<string, number>()
     for (const rec of pending) {
-        const list = (await candidates(rec)).filter((f) => !claimed.has(f))
+        const list = (await candidates(rec, starts)).filter((f) => !claimed.has(f))
         cands.set(rec, list)
         for (const f of list) seen.set(f, (seen.get(f) ?? 0) + 1)
     }
