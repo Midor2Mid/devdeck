@@ -11,18 +11,9 @@ import {
     type BoardColumn,
     type BoardTask
 } from "../board"
-import {
-    forwardTip,
-    noSummaryLine,
-    nowLine,
-    segmentText,
-    stripTip,
-    tallySegments,
-    type NowLine,
-    type TallySegment
-} from "../boardActivityView"
-import type { DeckKeyStatus } from "../deck"
-import { StatusFlag } from "./StatusFlag"
+import { forwardTip } from "../boardActivityView"
+import { CardActivity } from "./CardActivity"
+import { BoardControls } from "./BoardControls"
 import { routeAgent, type RoutingRule } from "../routing"
 import { Icon } from "./Icon"
 import { getLastAt, relTime } from "../missionTail"
@@ -227,111 +218,6 @@ function CardNotes({ notes, onPointerOverBody }: { notes: string; onPointerOverB
     )
 }
 
-/** The now line's body for one card (spec §4.3-§4.5). */
-function ActivityNow({ line, status }: { line: NowLine; status: DeckKeyStatus | undefined }): JSX.Element | null {
-    const flag = line.kind !== "working" && line.flag && status ? <StatusFlag status={status} /> : null
-    if (line.kind === "empty") {
-        return (
-            <div className="board-activity-now">
-                {flag}
-                <span className="board-activity-text board-activity-quiet">No tool calls yet</span>
-            </div>
-        )
-    }
-    if (line.kind === "last") {
-        if (!flag && !line.text) return null
-        return (
-            <div className="board-activity-now">
-                {flag}
-                {line.text && <span className="board-activity-text board-activity-quiet">Last: {line.text}</span>}
-            </div>
-        )
-    }
-    return (
-        <div className="board-activity-now" data-tip={line.tip}>
-            {line.mark && <Icon name={line.mark} size={11} />}
-            <span className="board-activity-text">{line.text}</span>
-            {line.quiet && <span className="board-activity-since">{line.quiet}</span>}
-        </div>
-    )
-}
-
-/**
- * The tally line (spec §4.6). Separated by a gap, never a glyph: at the
- * minimum card width it wraps, and a `·` would land at a line's edge. Passed
- * and failed differ by word and by tick/cross before they differ by ink.
- */
-function ActivityTally({ segments, partial }: { segments: TallySegment[]; partial: boolean }): JSX.Element {
-    return (
-        <div className="board-activity-tally">
-            {segments.map((seg) => {
-                if (seg.kind === "files" || seg.kind === "commands") {
-                    return (
-                        <span key={seg.kind} className={"board-tally-seg" + (partial ? " board-tally-floor" : "")}>
-                            <span className="board-tally-num">{seg.n}</span> {seg.words}
-                        </span>
-                    )
-                }
-                if (seg.kind === "check") {
-                    const tone = seg.result === "passed" ? " ok" : seg.result === "failed" ? " failed" : " none"
-                    return (
-                        <span key="check" className={"board-tally-seg board-tally-check" + tone}>
-                            {seg.result && <Icon name={seg.result === "passed" ? "check" : "close"} size={10} />}
-                            {seg.text}
-                        </span>
-                    )
-                }
-                return (
-                    <span key={seg.kind} className="board-tally-seg" data-tip={seg.kind === "elapsed" ? seg.tip : undefined}>
-                        {segmentText(seg)}
-                    </span>
-                )
-            })}
-        </div>
-    )
-}
-
-/**
- * A card's activity strip, above the notes so an opened note cannot push it
- * out of sight. Doing shows a now line and the tally; Review, Done and a Todo
- * card that already ran show the tally alone. A missing summary in Doing says
- * which absence it is; elsewhere it shows nothing, because a card dispatched
- * before this feature never gets one and a line saying so would be noise.
- *
- * Not aria-live: a dozen cards updating every 2 s would talk over the user.
- */
-function CardActivity({
-    task,
-    status,
-    agentCommand,
-    now
-}: {
-    task: BoardTask
-    status: DeckKeyStatus | undefined
-    /** The dispatched preset's command; undefined when that preset is gone. */
-    agentCommand: string | undefined
-    now: number
-}): JSX.Element | null {
-    const a = task.activity
-    if (task.column === "doing" && !a) {
-        const line = noSummaryLine(task, agentCommand)
-        return (
-            <div className="board-activity">
-                <div className="board-activity-absent" data-tip={line.tip}>
-                    {line.text}
-                </div>
-            </div>
-        )
-    }
-    if (!a || !task.dispatchedAt) return null
-    return (
-        <div className="board-activity" data-tip={stripTip(a, now)}>
-            {task.column === "doing" && <ActivityNow line={nowLine(a, status, now)} status={status} />}
-            <ActivityTally segments={tallySegments(a, task.column, task.dispatchedAt, now)} partial={a.partial} />
-        </div>
-    )
-}
-
 /**
  * Per-project task board: create task cards, dispatch one to an agent (in the
  * project itself, or in its own git worktree if you ask for one), and track it
@@ -437,40 +323,11 @@ export function TaskBoard(): JSX.Element {
 
     return (
         <div className="board">
-            {/* Both off until asked for, and saved per project. Native
-                checkboxes: the system has no toggle grammar, and the checkmark
-                is the state's form. The worktree one used to say "worktree"
-                and default on, so every dispatch silently created a git
-                worktree in a sibling folder. */}
-            <div className="board-controls">
-                <label
-                    className="board-pref"
-                    data-tip="Moving a card that has never run into Doing dispatches it, with the same agent and confirmations as Dispatch. A card that already ran only moves. Saved for this project."
-                >
-                    <input
-                        type="checkbox"
-                        checked={prefs.autoStart}
-                        onChange={(e) => setBoardPref(activeProject.id, "autoStart", e.target.checked)}
-                    />
-                    Start agents when moved to Doing
-                </label>
-                {prefs.autoStart && aiAgents.length === 0 && (
-                    <span className="board-pref-hint">
-                        No AI agent preset, so cards dropped in Doing stay in Todo. Add one in Settings.
-                    </span>
-                )}
-                <label
-                    className="board-pref"
-                    data-tip="Each dispatch creates a git worktree in a sibling folder and runs the agent there. Saved for this project."
-                >
-                    <input
-                        type="checkbox"
-                        checked={prefs.worktree}
-                        onChange={(e) => setBoardPref(activeProject.id, "worktree", e.target.checked)}
-                    />
-                    Give the agent its own worktree
-                </label>
-            </div>
+            <BoardControls
+                prefs={prefs}
+                noAiAgents={aiAgents.length === 0}
+                setPref={(key, value) => setBoardPref(activeProject.id, key, value)}
+            />
             <div className="board-cols">
                 {COLUMNS.map((col) => (
                     <div
@@ -539,6 +396,9 @@ export function TaskBoard(): JSX.Element {
                                 // any confirm it opens) in Todo. It cannot be moved,
                                 // dragged or deleted out from under that dispatch.
                                 const starting = !!startingCards[t.id]
+                                // aria-disabled, not disabled: Chromium sends a disabled
+                                // button no hover, so the reason in its tip could
+                                // never be read (DESIGN.md, Disabled controls).
                                 const busyTip = starting ? "Unavailable while the agent starts" : undefined
                                 const agentId = t.agentId ?? (t.termId ? termAgents[t.termId] : undefined)
                                 const agentCommand = agentId ? agents.find((a) => a.id === agentId)?.command : undefined
@@ -586,11 +446,14 @@ export function TaskBoard(): JSX.Element {
                                                     {formatCost(t.cost)}
                                                 </span>
                                             )}
-                                            {t.column === "todo" && starting && (
-                                                // The accent fill means "the act"; the act is
-                                                // underway, so a static word replaces it.
+                                            {t.column === "todo" && (
+                                                // Always mounted, so the word is announced when
+                                                // it appears: a live region created with its
+                                                // text already in it is not. The accent fill
+                                                // means "the act"; the act is underway, so a
+                                                // static word replaces it.
                                                 <span className="board-starting" aria-live="polite">
-                                                    Starting…
+                                                    {starting ? "Starting…" : ""}
                                                 </span>
                                             )}
                                             {t.column === "todo" && !starting && (
@@ -625,8 +488,10 @@ export function TaskBoard(): JSX.Element {
                                                 <button
                                                     className="board-btn"
                                                     data-tip={busyTip ?? "Move back"}
-                                                    disabled={starting}
-                                                    onClick={() => void moveOrStart(t.id, COLUMNS[idx(t.column) - 1])}
+                                                    aria-disabled={starting || undefined}
+                                                    onClick={() => {
+                                                        if (!starting) void moveOrStart(t.id, COLUMNS[idx(t.column) - 1])
+                                                    }}
                                                 >
                                                     ‹
                                                 </button>
@@ -635,8 +500,10 @@ export function TaskBoard(): JSX.Element {
                                                 <button
                                                     className="board-btn"
                                                     data-tip={busyTip ?? forwardTip(t, prefs.autoStart)}
-                                                    disabled={starting}
-                                                    onClick={() => void moveOrStart(t.id, COLUMNS[idx(t.column) + 1])}
+                                                    aria-disabled={starting || undefined}
+                                                    onClick={() => {
+                                                        if (!starting) void moveOrStart(t.id, COLUMNS[idx(t.column) + 1])
+                                                    }}
                                                 >
                                                     ›
                                                 </button>
@@ -644,8 +511,10 @@ export function TaskBoard(): JSX.Element {
                                             <button
                                                 className="board-btn board-del"
                                                 data-tip={busyTip ?? "Delete"}
-                                                disabled={starting}
-                                                onClick={() => removeBoardTask(t.id)}
+                                                aria-disabled={starting || undefined}
+                                                onClick={() => {
+                                                    if (!starting) removeBoardTask(t.id)
+                                                }}
                                             >
                                                 ×
                                             </button>

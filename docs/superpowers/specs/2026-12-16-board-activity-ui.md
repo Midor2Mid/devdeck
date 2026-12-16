@@ -116,7 +116,8 @@ in progress, including any confirmation dialog it opens). The card stays in Todo
   fill means "the act", and the act is underway.
 - The card is not draggable, has `aria-busy="true"`, and the word is in an
   `aria-live="polite"` span.
-- `‹`, `›` and `×` are `disabled`, each with `data-tip` `Unavailable while the agent starts`.
+- `‹`, `›` and `×` are `aria-disabled` (not `disabled`, which would hide the tip; DESIGN.md, Disabled controls), each with `data-tip` `Unavailable while the agent starts`.
+- The `aria-live` span is always mounted on a Todo card and the word is swapped into it, so it is announced (amended in review).
 - No spinner, no pulse, no dimming of the card. A static word is the state.
 - On success the card leaves Todo for Doing (dispatch moves it). On cancel or
   refusal it returns to its normal Todo form; any refusal message is the one
@@ -131,10 +132,14 @@ One line where the now line would be, `font-size: var(--fs-sm); color: var(--fai
 | --- | --- | --- |
 | No `dispatchedAt` (moved here by hand, switch off) | `No agent started` | none |
 | Agent preset is not Claude Code (`!isClaudeCommand(preset.command)`, preset from `agentId`) | `Activity is shown for Claude Code agents only` | none |
-| Claude Code agent, summary not resolved | `No transcript matched yet` | `DevDeck shows activity once it can match this card to exactly one Claude Code transcript. It does not guess between two sessions that started in the same folder.` |
+| Dispatched preset no longer exists (no command to judge) | `Activity unavailable: this card's agent is no longer known` | none |
+| Claude Code agent, summary not resolved, agent working | `No transcript matched yet` | `DevDeck shows activity once it can match this card to exactly one Claude Code transcript. It does not guess between two sessions that started in the same folder.` |
+| Claude Code agent, summary not resolved, agent not working | `No transcript matched` | same tip |
 
-"Yet" is true in both phases of the third case: the first seconds after
-dispatch, and a match that may still arrive later.
+"Yet" is true while the agent works: in the first seconds after dispatch, and
+for a match that may still arrive later. Once the agent is not working, the line
+drops "yet" (amended in review), because nothing new is being written for a
+match to come from.
 
 ### 4.3 Doing, summary with no tool calls
 
@@ -260,11 +265,14 @@ non-colour reinforcement DESIGN.md already uses for a qualified figure.
 Elapsed and check are exact and take neither.
 
 **Elapsed** (a new pure helper; minute resolution so it does not tick every
-second): `< 60 s` → `<1m`; `< 60 m` → `14m`; otherwise `1h 20m`.
+second): `< 60 s` → `<1m`; `< 60 m` → `14m`; otherwise `1h 20m`. Always
+labelled, because a bare `33m` next to counts could mean "ago" or "left"
+(amended in review, 2026-12-16):
 
-- Doing: `now − dispatchedAt`. Tip: `Dispatched 14m ago`.
-- Review / Done / Todo: `updatedAt − dispatchedAt`, the span from dispatch to
-  the agent's last recorded action. Omitted when `updatedAt ≤ dispatchedAt`.
+- Doing: `running <elapsed>` from `now − dispatchedAt`. Tip: `Dispatched 14m ago`.
+- Review / Done / Todo: `took <elapsed>` from `updatedAt − dispatchedAt`, the
+  span from dispatch to the agent's last recorded action. Omitted when
+  `updatedAt ≤ dispatchedAt`.
   Tip: `From dispatch to the agent's last recorded action`. Not `endedAt`, which
   is when the card was dragged to Done and includes time spent in review.
 
@@ -356,7 +364,8 @@ fit on one line each. Nothing here sets a width; it all follows the column.
 | Starting, disabled tip | `Unavailable while the agent starts` |
 | No summary | `No agent started` |
 | No summary | `Activity is shown for Claude Code agents only` |
-| No summary | `No transcript matched yet` |
+| No summary | `Activity unavailable: this card's agent is no longer known` |
+| No summary | `No transcript matched yet` (agent working) / `No transcript matched` (otherwise) |
 | No summary tip | `DevDeck shows activity once it can match this card to exactly one Claude Code transcript. It does not guess between two sessions that started in the same folder.` |
 | Empty summary | `No tool calls yet` |
 | Testing verb | `Checking` (replaces a leading `Running`) |
@@ -367,7 +376,7 @@ fit on one line each. Nothing here sets a width; it all follows the column.
 | Flags (existing) | `needs you`, `waiting for you` |
 | Tally | `at least`, `<n> file edited`, `<n> files edited`, `<n> command`, `<n> commands` |
 | Tally | `check passed`, `check failed`, `no check run` |
-| Elapsed | `<1m`, `<m>m`, `<h>h <m>m` |
+| Elapsed | `running <elapsed>` (Doing), `took <elapsed>` (Review / Done / Todo); `<elapsed>` is `<1m`, `<m>m`, `<h>h <m>m` |
 | Elapsed tip | `Dispatched <elapsed> ago` / `From dispatch to the agent's last recorded action` |
 | Strip tip | `<n> files edited (<n> edits) · <n> commands · <n> reads`, `Last check passed`, `Last check failed`, `No test or build has finished`, `Updated <relTime> ago`, `Counts are a floor: the transcript was too large to read in full after a restart.` |
 
@@ -395,7 +404,10 @@ reads `Updated just now` in that case.
    (`pending.size > 0` in the summarizer). Until it exists, implement §4.4's third
    row only: the strip never says `Thinking`, and a quiet card shows its last
    action plus ` · 35s`. That loses the word, never the truth.
-2. **Silent dispatch failure.** `dispatchBoardTask` returns `false` for a failed
+2. **Silent dispatch failure.** *Resolved:* `failedStarts` is set at dispatch's
+   silent returns (failed worktree, no session) and when an auto-start throws.
+   It is not set for a cancel or the no-preset refusal, and it is cleared by
+   the next move or dispatch. Original note: `dispatchBoardTask` returns `false` for a failed
    worktree or a missing terminal with no message; with the switch on, the card
    just stops saying `Starting…` and stays in Todo. Recommended: the store records
    the failure and the card shows `Couldn't start the agent. Use Dispatch to try

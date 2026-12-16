@@ -128,20 +128,28 @@ describe("nowLine", () => {
 })
 
 describe("noSummaryLine", () => {
+    const TIP =
+        "DevDeck shows activity once it can match this card to exactly one Claude Code transcript. It does not guess between two sessions that started in the same folder."
+
     it("names each absent-summary case differently", () => {
-        expect(noSummaryLine(card(), "claude")).toEqual({ text: "No agent started" })
-        expect(noSummaryLine(card({ dispatchedAt: 5 }), "codex")).toEqual({
+        expect(noSummaryLine(card(), "claude", "working")).toEqual({ text: "No agent started" })
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "codex", "working")).toEqual({
             text: "Activity is shown for Claude Code agents only"
         })
-        expect(noSummaryLine(card({ dispatchedAt: 5 }), "claude --continue")).toEqual({
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "claude --continue", "working")).toEqual({
             text: "No transcript matched yet",
-            tip: "DevDeck shows activity once it can match this card to exactly one Claude Code transcript. It does not guess between two sessions that started in the same folder."
+            tip: TIP
         })
     })
 
-    it("an agent preset that no longer exists is not watched, so it never says yet", () => {
-        expect(noSummaryLine(card({ dispatchedAt: 5 }), undefined)).toEqual({
-            text: "Activity is shown for Claude Code agents only"
+    it("drops yet once the agent is not working: a match is no longer expected to arrive", () => {
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "claude", "idle")).toEqual({ text: "No transcript matched", tip: TIP })
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "claude", undefined)).toEqual({ text: "No transcript matched", tip: TIP })
+    })
+
+    it("an agent preset that no longer exists says so, rather than claiming it is not Claude Code", () => {
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), undefined, "working")).toEqual({
+            text: "Activity unavailable: this card's agent is no longer known"
         })
     })
 })
@@ -149,40 +157,40 @@ describe("noSummaryLine", () => {
 describe("tallySegments / tallyText", () => {
     it("Doing: files, commands, elapsed since dispatch; a null check is omitted", () => {
         const segs = tallySegments(summary(), "doing", NOW - 14 * 60_000, NOW)
-        expect(tallyText(segs)).toBe("4 files edited  12 commands  14m")
-        expect(segs.at(-1)).toEqual({ kind: "elapsed", text: "14m", tip: "Dispatched 14m ago" })
+        expect(tallyText(segs)).toBe("4 files edited  12 commands  running 14m")
+        expect(segs.at(-1)).toEqual({ kind: "elapsed", text: "running 14m", tip: "Dispatched 14m ago" })
     })
 
     it("singular nouns at one", () => {
         const segs = tallySegments(summary({ files: 1, commands: 1 }), "doing", NOW - 1000, NOW)
-        expect(tallyText(segs)).toBe("1 file edited  1 command  <1m")
+        expect(tallyText(segs)).toBe("1 file edited  1 command  running <1m")
     })
 
     it("zeros are shown when a summary exists", () => {
         const segs = tallySegments(summary({ files: 0, commands: 0 }), "doing", NOW - 1000, NOW)
-        expect(tallyText(segs)).toBe("0 files edited  0 commands  <1m")
+        expect(tallyText(segs)).toBe("0 files edited  0 commands  running <1m")
     })
 
     it("partial leads with at least", () => {
         const segs = tallySegments(summary({ partial: true }), "doing", NOW - 1000, NOW)
         expect(segs[0]).toEqual({ kind: "partial", text: "at least" })
-        expect(tallyText(segs)).toBe("at least  4 files edited  12 commands  <1m")
+        expect(tallyText(segs)).toBe("at least  4 files edited  12 commands  running <1m")
     })
 
     it("check passed and failed carry the result", () => {
         const passed = tallySegments(summary({ lastCheck: "passed" }), "doing", NOW - 1000, NOW)
         expect(passed.find((s) => s.kind === "check")).toEqual({ kind: "check", result: "passed", text: "check passed" })
         const failed = tallySegments(summary({ lastCheck: "failed" }), "doing", NOW - 1000, NOW)
-        expect(tallyText(failed)).toBe("4 files edited  12 commands  check failed  <1m")
+        expect(tallyText(failed)).toBe("4 files edited  12 commands  check failed  running <1m")
     })
 
     it("Review/Done/Todo: no check run when null; elapsed is dispatch to last action", () => {
         const s = summary({ updatedAt: 1000 + 80 * 60_000 })
         const segs = tallySegments(s, "review", 1000, NOW)
-        expect(tallyText(segs)).toBe("4 files edited  12 commands  no check run  1h 20m")
+        expect(tallyText(segs)).toBe("4 files edited  12 commands  no check run  took 1h 20m")
         expect(segs.at(-1)).toEqual({
             kind: "elapsed",
-            text: "1h 20m",
+            text: "took 1h 20m",
             tip: "From dispatch to the agent's last recorded action"
         })
         expect(tallyText(tallySegments(s, "done", 1000, NOW))).toContain("no check run")

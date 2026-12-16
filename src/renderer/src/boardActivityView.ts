@@ -99,18 +99,23 @@ const NO_MATCH_TIP =
     "DevDeck shows activity once it can match this card to exactly one Claude Code transcript. It does not guess between two sessions that started in the same folder."
 
 /**
- * A Doing card with no summary. Three different absences, three lines: nobody
- * dispatched it, its agent is not one we can read, or we have not matched its
- * transcript yet. `agentCommand` is the dispatched preset's command, undefined
- * when that preset no longer exists — such a card is not watched (boardWatchList
- * needs the preset), so "yet" would be a promise nothing keeps.
+ * A Doing card with no summary. Each absence gets its own line: nobody
+ * dispatched it, its agent preset is gone, its agent is not one we can read,
+ * or we have not matched its transcript. `agentCommand` is the dispatched
+ * preset's command, undefined when that preset no longer exists — such a card
+ * is not watched (boardWatchList needs the preset), and calling it "not Claude
+ * Code" would be a guess. "Yet" only while the agent is working: an agent that
+ * has stopped writes nothing new for a match to arrive from.
  */
-export function noSummaryLine(task: BoardTask, agentCommand: string | undefined): { text: string; tip?: string } {
+export function noSummaryLine(
+    task: BoardTask,
+    agentCommand: string | undefined,
+    status: DeckKeyStatus | undefined
+): { text: string; tip?: string } {
     if (!task.dispatchedAt) return { text: "No agent started" }
-    if (agentCommand === undefined || !isClaudeCommand(agentCommand)) {
-        return { text: "Activity is shown for Claude Code agents only" }
-    }
-    return { text: "No transcript matched yet", tip: NO_MATCH_TIP }
+    if (agentCommand === undefined) return { text: "Activity unavailable: this card's agent is no longer known" }
+    if (!isClaudeCommand(agentCommand)) return { text: "Activity is shown for Claude Code agents only" }
+    return { text: status === "working" ? "No transcript matched yet" : "No transcript matched", tip: NO_MATCH_TIP }
 }
 
 export type TallySegment =
@@ -143,14 +148,17 @@ export function tallySegments(
     if (a.lastCheck === "passed") out.push({ kind: "check", result: "passed", text: "check passed" })
     else if (a.lastCheck === "failed") out.push({ kind: "check", result: "failed", text: "check failed" })
     else if (column !== "doing") out.push({ kind: "check", result: null, text: "no check run" })
+    // Labelled, because a bare "33m" next to counts reads as anything from
+    // "ago" to "left". Doing runs to now; elsewhere it is a span that ended at
+    // the agent's last recorded action, so it "took" that long.
     if (dispatchedAt) {
         if (column === "doing") {
-            const text = formatElapsed(Math.max(0, now - dispatchedAt))
-            out.push({ kind: "elapsed", text, tip: `Dispatched ${text} ago` })
+            const span = formatElapsed(Math.max(0, now - dispatchedAt))
+            out.push({ kind: "elapsed", text: `running ${span}`, tip: `Dispatched ${span} ago` })
         } else if (a.updatedAt > dispatchedAt) {
             out.push({
                 kind: "elapsed",
-                text: formatElapsed(a.updatedAt - dispatchedAt),
+                text: `took ${formatElapsed(a.updatedAt - dispatchedAt)}`,
                 tip: "From dispatch to the agent's last recorded action"
             })
         }

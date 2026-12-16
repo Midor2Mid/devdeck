@@ -121,4 +121,24 @@ describe("applyTheme takes back what the previous theme set", () => {
             else delete g.document
         }
     })
+
+    it("sets color-scheme from the theme's mode, so native controls follow it", () => {
+        const root = {
+            style: { setProperty: (): void => undefined, removeProperty: (): void => undefined, colorScheme: "" },
+            dataset: {} as Record<string, string>
+        }
+        const g = globalThis as unknown as { document?: unknown }
+        const had = "document" in g
+        const prev = g.document
+        g.document = { documentElement: root }
+        try {
+            applyTheme("washi")
+            expect(root.style.colorScheme).toBe("light")
+            applyTheme("slate")
+            expect(root.style.colorScheme).toBe("dark")
+        } finally {
+            if (had) g.document = prev
+            else delete g.document
+        }
+    })
 })

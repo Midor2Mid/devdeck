@@ -459,6 +459,10 @@ export function applyTheme(id: ThemeId, accent?: string): void {
     // The resolved id, not the requested one - the attribute must never name a
     // theme the palette above did not actually apply.
     root.dataset.theme = theme.id
+    // Native controls (checkboxes, scrollbars, date pickers) paint from
+    // color-scheme, not from the palette: without it a dark theme drew a
+    // bright white checkbox. The theme's own `mode` is the token for it.
+    root.style.colorScheme = theme.mode
 }
 
 // ---------- Design styles (shape / depth / type - independent of color) ----------

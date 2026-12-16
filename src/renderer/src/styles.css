@@ -6375,17 +6375,25 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     display: inline-flex;
     align-items: center;
 }
-.board-btn:disabled {
+.board-btn:disabled,
+.board-card-foot .board-btn[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
 }
-.board-btn:disabled:hover {
+/* Withdraw the hover brightening: a control that lights up claims it will act.
+   Not on .accent - its own fill and ink must win, or the disabled Dispatch
+   paints muted ink on the accent. */
+.board-btn:disabled:not(.accent):hover,
+.board-card-foot .board-btn[aria-disabled="true"]:not(.accent):hover {
     color: var(--muted);
     border-color: var(--border);
 }
 /* Replaces the Dispatch split button while an auto-start runs: a static word,
-   no fill (the fill means the act, and the act is underway), no spinner. */
+   no fill (the fill means the act, and the act is underway), no spinner.
+   Always mounted as the live region; display: contents so the empty one adds
+   no box and no flex gap to the foot. */
 .board-starting {
+    display: contents;
     font-size: var(--fs-sm);
     color: var(--muted);
 }

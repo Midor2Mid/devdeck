@@ -308,9 +308,11 @@ interface AppState extends Persisted {
      */
     startingCards: Record<string, true>
     /**
-     * Cards whose auto-start dispatch returned false or threw before the card
-     * reached Doing. Runtime-only, and cleared by the next dispatch attempt: the
-     * card says it could not start only until something tries again.
+     * Cards whose dispatch failed with no message of its own: a failed worktree,
+     * no session, or an auto-start that threw before the card reached Doing.
+     * Not a cancel and not the no-preset refusal, which the user caused or the
+     * board already explains. Runtime-only, cleared by the card's next move or
+     * dispatch attempt.
      */
     failedStarts: Record<string, true>
     /**
@@ -2653,6 +2655,7 @@ export const useStore = create<AppState>((set, get) => {
             // Only a card that never ran may start an agent: one that already
             // dispatched (even if its pane is gone) moves like any other card.
             if (column !== "doing" || !task || !prefs.autoStart || task.dispatchedAt) {
+                if (st.failedStarts[id]) set((s) => ({ failedStarts: without(s.failedStarts, id) }))
                 st.moveBoardTask(id, column)
                 return
             }
@@ -2660,13 +2663,15 @@ export const useStore = create<AppState>((set, get) => {
                 startingCards: { ...s.startingCards, [id]: true },
                 failedStarts: without(s.failedStarts, id)
             }))
-            let ok = false
+            // A false result needs nothing here: dispatch flags its own silent
+            // failures, and a cancel or a missing preset is not one.
+            let threw = false
             try {
-                ok = await st.dispatchBoardTask(id, { worktree: prefs.worktree })
+                await st.dispatchBoardTask(id, { worktree: prefs.worktree })
             } catch {
                 // A drop is fire-and-forget from the component: a throw here would
                 // be an unhandled rejection and a card stuck saying "Starting…".
-                ok = false
+                threw = true
             }
             set((s) => {
                 // Failed only if the card never got its agent. A dispatch that
@@ -2675,7 +2680,7 @@ export const useStore = create<AppState>((set, get) => {
                 const started = !!s.boardTasks.find((t) => t.id === id)?.dispatchedAt
                 return {
                     startingCards: without(s.startingCards, id),
-                    failedStarts: ok || started ? s.failedStarts : { ...s.failedStarts, [id]: true }
+                    failedStarts: threw && !started ? { ...s.failedStarts, [id]: true } : s.failedStarts
                 }
             })
         },
@@ -2800,7 +2805,7 @@ export const useStore = create<AppState>((set, get) => {
                     `Start ${agent?.name ?? agentId} on "${task.title}" in ${proj.name}` +
                     (opts.worktree ? ", in a new git worktree" : "") +
                     "? The card title is sent as its first prompt." +
-                    (clash ? `\n\n⚠ ${clash} Turn on "worktree" to give it its own copy.` : ""),
+                    (clash ? `\n\n⚠ ${clash} Turn on "Give the agent its own worktree" to give it its own copy.` : ""),
                 confirmLabel: "Dispatch",
                 danger: !!clash
             })
@@ -2813,13 +2818,19 @@ export const useStore = create<AppState>((set, get) => {
                 const res = await window.api.git.worktreeAdd(proj.path, task.title)
                 if (!res.ok || !res.path) {
                     pushActivity("attention", "", `worktree failed: ${res.error ?? "error"}`)
+                    // The feed line is easy to miss; the card says it too.
+                    set((s) => ({ failedStarts: { ...s.failedStarts, [id]: true } }))
                     return false
                 }
                 worktreePath = res.path
             }
             const label = "task " + task.title.slice(0, 24)
             const termId = get().newTab(agentId, undefined, label, worktreePath)
-            if (!termId) return false
+            if (!termId) {
+                // No message anywhere else: without this the refusal is silent.
+                set((s) => ({ failedStarts: { ...s.failedStarts, [id]: true } }))
+                return false
+            }
             // After the session exists: a declined confirm or a failed worktree is
             // not a dispatch.
             trackIfAllowed("board.dispatch")

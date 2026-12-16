@@ -913,6 +913,14 @@ under a *static figure* rather than a control — deliberately distinct from the
 2px solid accent underline that marks an active document tab. A dashed rule says
 "this number is qualified"; a solid accent rule says "this thing is selected".
 
+**Extended to a qualified count** (`.board-tally-floor`, the Task board's activity
+tally). When a card's transcript was too large to read in full after a restart,
+its files and commands are a floor, not a count: the line leads with the words
+`at least`, and the two counts take the same 1px dashed `--border-strong` rule.
+The word carries the meaning, and the rule is the non-colour reinforcement, as it
+is under an attributed cost. Exact values on the same line (elapsed time, the
+check result) take neither.
+
 ### Command presence marker
 
 A launcher card says what a control **will do**; this marker says whether it
@@ -959,6 +967,32 @@ Section-level copy (the launcher's notice bar, the Settings hint) keys off
 whether PATH hydration succeeded — **not** off "every result is unknown".
 `unknown` has a second cause, a relative-path command, and an absolute path can
 resolve even when hydration failed.
+
+### Task board activity strip
+
+A card in Doing reports what its agent is doing; the spec is
+`docs/superpowers/specs/2026-12-16-board-activity-ui.md`. Two forms there are
+new to the system and recorded here so the next surface reuses them:
+
+- **Phase marks take the chip-glyph role.** An 11px `Icon` in `--muted` before
+  the action text: `bookOpen` reading, `pencil` editing, `terminal` running,
+  `activity` checking. As with the Mission tile chip's glyphs, the mark
+  repeats the verb that starts the text. It helps scanning and never carries
+  the phase alone. These marks are not status-dot forms and do not add a sixth
+  one: the dot says *whether* the agent is busy, and the mark says *what kind* of
+  work. `check` and `close` are reserved for the check result (passed / failed,
+  told apart by word, then glyph, then `--ok-ink` / `--danger-ink`), so they are
+  never phase marks. A mark appears only while the derived status is
+  `working`, because a mark means "doing this now". The strip never says
+  "Thinking": a quiet transcript cannot tell a long test run from a thinking
+  agent, so a quiet card shows its last action plus ` · 35s`.
+- **A word replaces the accent fill while the act is underway.** While an
+  auto-start dispatch is running, the card's accent-filled Dispatch button is
+  replaced, in place, by the static word `Starting…` in `--muted`. The fill
+  means "the act", and the act is already underway, so the accent is withdrawn
+  rather than dimmed or animated. There is no spinner and no pulse. The card's
+  other controls go `aria-disabled` with the reason in their tip. Reuse this
+  form for any act that has begun but not yet returned.
 
 ### Notice bar
 

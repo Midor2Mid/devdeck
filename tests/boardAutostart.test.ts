@@ -196,18 +196,57 @@ describe("moveOrStart", () => {
         await first
     })
 
-    it("a refused auto-start flags the card until the next dispatch attempt", async () => {
+    it("a cancelled auto-start leaves the card in Todo with no failure line", async () => {
         useStore.getState().setBoardPref("p1", "autoStart", true)
-        const d = stubDispatch()
         const done = useStore.getState().moveOrStart("c1", "doing")
-        d.settle(false)
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(false)
         await done
+        expect(colOf("c1")).toBe("todo")
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
+    })
+
+    it("a no-preset refusal sets no failure flag (the control row's hint explains it)", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        useSettings.setState({ agents: [{ ...preset("sh", "bash"), runMode: "normal" }], defaultAgentId: "" })
+        await useStore.getState().moveOrStart("c1", "doing")
+        expect(colOf("c1")).toBe("todo")
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
+    })
+
+    it("a silent worktree failure flags the card, and the next attempt clears it", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        useStore.getState().setBoardPref("p1", "worktree", true)
+        worktreeAdd.mockResolvedValue({ ok: false, error: "not a repo" })
+        const done = useStore.getState().moveOrStart("c1", "doing")
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await done
+        expect(colOf("c1")).toBe("todo")
         expect(useStore.getState().failedStarts.c1).toBe(true)
         // The next attempt clears it while it runs, whatever it then returns.
+        const d = stubDispatch()
         const again = useStore.getState().moveOrStart("c1", "doing")
         expect(useStore.getState().failedStarts.c1).toBeUndefined()
-        d.settle(true)
+        d.settle(false)
         await again
+        // A plain false from dispatch is not a failure claim on its own.
+        expect(useStore.getState().failedStarts.c1).toBeUndefined()
+    })
+
+    it("a manual Dispatch that fails silently also flags the card", async () => {
+        worktreeAdd.mockResolvedValue({ ok: false, error: "not a repo" })
+        const p = useStore.getState().dispatchBoardTask("c1", { worktree: true })
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await expect(p).resolves.toBe(false)
+        expect(useStore.getState().failedStarts.c1).toBe(true)
+    })
+
+    it("a plain move clears the failure flag", async () => {
+        useStore.setState({ failedStarts: { c1: true } })
+        await useStore.getState().moveOrStart("c1", "review")
         expect(useStore.getState().failedStarts.c1).toBeUndefined()
     })
 
