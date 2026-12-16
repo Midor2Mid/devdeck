@@ -8,6 +8,7 @@ import {
     waitAfterFailure,
     type WaitPhase
 } from "../browserView"
+import { HOOK_KEY, PICK_PREFIX, type PickedElement } from "../browserPick"
 
 // The Browser panel's <webview> lifecycle: navigation state, the waiting and
 // error overlays, and the probe that ends a wait. Split out of BrowserPanel so
@@ -37,24 +38,23 @@ export type Overlay =
     | { kind: "wait"; url: string; phase: WaitPhase; checking: boolean }
     | { kind: "error"; url: string; label: string; checking: boolean }
 
-/** A comment-mode click reported by the injected script. */
-export interface PickedElement {
-    selector: string
-    tag: string
-    text: string
-    url: string
-}
+export type { PickedElement }
 
-// Injected into every page; gated by window.__ddCommentOn so normal browsing
-// works when comment mode is off. Reports clicks via console-message.
+// Injected into every page. Picking is armed only through the hidden hook with
+// the renderer's per-activation nonce, kept in this closure: nothing on window
+// says whether comment mode is on, and a pick without the nonce is refused by
+// the renderer (browserPick.acceptPick). Reports clicks via console-message.
 const INJECT = `(function(){
-  if(window.__ddInit) return; window.__ddInit=true; window.__ddCommentOn=false;
+  if(window.__ddInit) return; window.__ddInit=true;
+  var nonce=null;
+  Object.defineProperty(window,${JSON.stringify(HOOK_KEY)},{value:function(n){ nonce=(typeof n==='string')?n:null; },enumerable:false});
+  var log=console.log.bind(console);
   var hl=document.createElement('div');
   hl.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #b8895c;background:rgba(184,137,92,.12);display:none;border-radius:3px';
   document.documentElement.appendChild(hl);
   function sel(el){ if(el.id) return '#'+el.id; var path=[]; while(el&&el.nodeType===1&&path.length<5){ var n=el.tagName.toLowerCase(); if(typeof el.className==='string'&&el.className.trim()){ var c=el.className.trim().split(/\\s+/)[0]; if(c) n+='.'+c; } var p=el.parentNode; if(p&&p.children){ var sibs=[].filter.call(p.children,function(s){return s.tagName===el.tagName;}); if(sibs.length>1) n+=':nth-of-type('+(sibs.indexOf(el)+1)+')'; } path.unshift(n); el=p; } return path.join(' > '); }
-  document.addEventListener('mousemove',function(e){ if(!window.__ddCommentOn){hl.style.display='none';return;} var el=e.target; if(!el||el===hl) return; var r=el.getBoundingClientRect(); hl.style.display='block'; hl.style.left=r.left+'px'; hl.style.top=r.top+'px'; hl.style.width=r.width+'px'; hl.style.height=r.height+'px'; },true);
-  document.addEventListener('click',function(e){ if(!window.__ddCommentOn) return; e.preventDefault(); e.stopPropagation(); var el=e.target; var payload={selector:sel(el),tag:el.tagName.toLowerCase(),text:(el.innerText||'').trim().slice(0,120),url:location.href}; console.log('DDCOMMENT:'+JSON.stringify(payload)); },true);
+  document.addEventListener('mousemove',function(e){ if(nonce===null){hl.style.display='none';return;} var el=e.target; if(!el||el===hl) return; var r=el.getBoundingClientRect(); hl.style.display='block'; hl.style.left=r.left+'px'; hl.style.top=r.top+'px'; hl.style.width=r.width+'px'; hl.style.height=r.height+'px'; },true);
+  document.addEventListener('click',function(e){ if(nonce===null) return; e.preventDefault(); e.stopPropagation(); var el=e.target; var payload={nonce:nonce,selector:sel(el),tag:el.tagName.toLowerCase(),text:(el.innerText||'').trim().slice(0,120),url:location.href}; log(${JSON.stringify(PICK_PREFIX)}+JSON.stringify(payload)); },true);
 })();`
 
 /** How long the "a link tried to open a non-web address" note stays up by itself. */
@@ -66,14 +66,14 @@ function isNonWeb(url: string): boolean {
 }
 
 export interface WebviewCallbacks {
-    /** An element picked in comment mode. */
-    onPick: (picked: PickedElement) => void
+    /** A console message that looks like a pick: the raw text, judged by browserPick. */
+    onPick: (message: string) => void
     /** An overlay went up: comment mode must switch off (spec §7.7). */
     onOverlay: () => void
     /** Ctrl+L / Ctrl+Shift+R pressed inside the page (forwarded by main). */
     onPageKey: (action: "focus-address" | "hard-reload") => void
-    /** Whether comment mode is on, for the script injected at dom-ready. */
-    commentOn: () => boolean
+    /** The statement that re-arms the picker in a freshly injected page (comment mode survives navigation). */
+    armCode: () => string
 }
 
 export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks) {
@@ -178,16 +178,12 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
                 }
             }
             wv.executeJavaScript(INJECT).catch(() => undefined)
-            wv.executeJavaScript(`window.__ddCommentOn=${cb.current.commentOn()}`).catch(() => undefined)
+            wv.executeJavaScript(cb.current.armCode()).catch(() => undefined)
         }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const onConsole = (e: any): void => {
-            if (typeof e.message === "string" && e.message.startsWith("DDCOMMENT:")) {
-                try {
-                    cb.current.onPick(JSON.parse(e.message.slice("DDCOMMENT:".length)))
-                } catch {
-                    /* ignore */
-                }
+            if (typeof e.message === "string" && e.message.startsWith(PICK_PREFIX)) {
+                cb.current.onPick(e.message)
                 return
             }
             // Collect page console output (capped) for the AI payload.

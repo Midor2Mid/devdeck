@@ -1,3 +1,4 @@
+import { armStatement } from "../browserPick"
 import { useEffect, useRef } from "react"
 import { useStore } from "../store"
 import { Icon } from "./Icon"
@@ -46,7 +47,7 @@ export function BrowserPanel(): JSX.Element {
             if (commentsRef.current?.commentOn()) commentsRef.current.setMode(false)
         },
         onPageKey: (action) => (action === "focus-address" ? focusAddress() : web.hardReload()),
-        commentOn: () => commentsRef.current?.commentOn() ?? false
+        armCode: () => commentsRef.current?.armCode() ?? armStatement(null)
     })
     const c = useBrowserComments(projectId, web.wvRef, web.consoleRef)
     commentsRef.current = c
