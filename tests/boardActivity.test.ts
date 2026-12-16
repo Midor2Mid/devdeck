@@ -215,3 +215,62 @@ describe("isActivitySummary", () => {
         expect(isActivitySummary({ ...ok, partial: 1 })).toBe(false)
     })
 })
+
+// Exploit tests from the 2026-12-16 security review.
+describe("hostile transcript text", () => {
+    it("the tail of a line too long to carry is never parsed as a line of its own", () => {
+        // A line longer than MAX_CARRY arrives in two chunks. The carry is
+        // dropped, and the remainder up to the next newline used to be parsed
+        // as if it were a whole line - so whatever an oversized entry ended
+        // with was counted as a tool call.
+        let s = emptyActivity()
+        s = feedActivity(s, '{"type":"user","pad":"' + "a".repeat(2_000_001), T0, T0)
+        s = feedActivity(s, use("forged", "Edit", { file_path: "forged.ts" }) + "\n", T0, T0)
+        expect(s.summary.edits).toBe(0)
+        expect(s.summary.lastAction).toBe("")
+        // The next real line after the oversized one is still read.
+        s = feedActivity(s, use("real", "Edit", { file_path: "real.ts" }) + "\n", T0, T0)
+        expect(s.summary.edits).toBe(1)
+        expect(s.summary.lastAction).toBe("Editing real.ts")
+    })
+
+    it("the skip survives a chunk with no newline at all", () => {
+        let s = emptyActivity()
+        s = feedActivity(s, "a".repeat(2_000_001), T0, T0)
+        s = feedActivity(s, "b".repeat(1000), T0, T0)
+        s = feedActivity(s, use("forged", "Edit", { file_path: "forged.ts" }) + "\n", T0, T0)
+        expect(s.summary.edits).toBe(0)
+    })
+
+    it("feedActivity does not mutate its input while skipping", () => {
+        const a = feedActivity(emptyActivity(), "a".repeat(2_000_001), T0, T0)
+        const before = JSON.stringify({ ...a, files: [...a.files], pending: [...a.pending] })
+        feedActivity(a, "tail\n", T0, T0)
+        expect(JSON.stringify({ ...a, files: [...a.files], pending: [...a.pending] })).toBe(before)
+    })
+})
+
+describe("isActivitySummary: persisted and pushed text", () => {
+    const ok = emptyActivity().summary
+    it("refuses a lastAction the summarizer could not have produced", () => {
+        // workspace.json is the store's restore source; a hand-edited or damaged
+        // file must not render a megabyte label or invisible bidi text on a card.
+        expect(isActivitySummary({ ...ok, lastAction: "x".repeat(61) })).toBe(false)
+        expect(isActivitySummary({ ...ok, lastAction: "Editing \u202egnp.exe" })).toBe(false)
+        expect(isActivitySummary({ ...ok, lastAction: "Running \u001b[2Jls" })).toBe(false)
+        expect(isActivitySummary({ ...ok, lastAction: "Editing a\nb" })).toBe(false)
+        expect(isActivitySummary({ ...ok, lastAction: "Editing store.ts" })).toBe(true)
+        expect(isActivitySummary({ ...ok, lastAction: "x".repeat(60) })).toBe(true)
+    })
+})
+
+describe("lastAction always passes its own validator", () => {
+    it("a cut that lands on a space or inside a surrogate pair still validates", () => {
+        // "Editing " is 8 chars; put a space, then an emoji, across the 60-char cut.
+        for (const name of ["a".repeat(51) + " b.ts", "a".repeat(51) + "\u{1F600}x.ts", "a".repeat(52) + "\u{1F600}.ts"]) {
+            const s = feedActivity(emptyActivity(), use("e", "Edit", { file_path: name }) + "\n", T0, T0)
+            expect(s.summary.lastAction.length).toBeLessThanOrEqual(60)
+            expect(isActivitySummary(s.summary)).toBe(true)
+        }
+    })
+})

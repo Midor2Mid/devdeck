@@ -38,6 +38,12 @@ export interface ActivityState {
     pending: Map<string, { check: boolean }>
     /** Trailing text of the last chunk that did not end in a newline. */
     carry: string
+    /**
+     * A line outgrew MAX_CARRY and was dropped: ignore text up to the next
+     * newline. Without this the rest of that line was parsed as a line of its
+     * own, so whatever an oversized entry ended with could be counted.
+     */
+    skip: boolean
 }
 
 const PHASES: Record<ActivityPhase, true> = { reading: true, editing: true, testing: true, running: true, thinking: true }
@@ -63,7 +69,8 @@ export function emptyActivity(): ActivityState {
         summary: { phase: "reading", lastAction: "", edits: 0, commands: 0, reads: 0, files: 0, lastCheck: null, partial: false, updatedAt: 0 },
         files: new Set(),
         pending: new Map(),
-        carry: ""
+        carry: "",
+        skip: false
     }
 }
 
@@ -81,6 +88,10 @@ export function isActivitySummary(v: unknown): v is ActivitySummary {
         typeof o.phase === "string" &&
         Object.hasOwn(PHASES, o.phase) &&
         typeof o.lastAction === "string" &&
+        // Only what `action()` can produce: capped and already clean. This is
+        // the gate for both main's push and workspace.json restore.
+        o.lastAction.length <= MAX_ACTION &&
+        cleanLine(o.lastAction) === o.lastAction &&
         count(o.edits) &&
         count(o.commands) &&
         count(o.reads) &&
@@ -100,7 +111,12 @@ function basename(p: string): string {
 
 /** Verb + text, cleaned and capped. */
 function action(verb: string, rest: string): string {
-    return cleanLine(rest ? `${verb} ${rest}` : verb).slice(0, MAX_ACTION)
+    // Cut, then drop what the cut can leave: half a surrogate pair, or a space.
+    // The result must still pass isActivitySummary, which checks it is clean.
+    return cleanLine(rest ? `${verb} ${rest}` : verb)
+        .slice(0, MAX_ACTION)
+        .replace(/[\ud800-\udbff]$/, "")
+        .trimEnd()
 }
 
 /** A leading `KEY=VAL` (value bare or quoted) or a wrapper word that is not the program. */
@@ -205,11 +221,20 @@ export function feedActivity(state: ActivityState, chunk: string, sinceMs: numbe
         summary: { ...state.summary },
         files: new Set(state.files),
         pending: new Map(state.pending),
-        carry: ""
+        carry: "",
+        skip: false
     }
-    const lines = (state.carry + chunk).split("\n")
+    let text = state.carry + chunk
+    if (state.skip) {
+        // Still inside the dropped line (carry is empty while skipping).
+        const nl = chunk.indexOf("\n")
+        if (nl === -1) return { ...next, skip: true }
+        text = chunk.slice(nl + 1)
+    }
+    const lines = text.split("\n")
     const tail = lines.pop() ?? ""
-    next.carry = tail.length > MAX_CARRY ? "" : tail
+    if (tail.length > MAX_CARRY) next.skip = true
+    else next.carry = tail
     for (const line of lines) applyLine(next, line, sinceMs, now)
     return next
 }
