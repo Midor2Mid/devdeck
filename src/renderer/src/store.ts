@@ -999,6 +999,8 @@ export const useStore = create<AppState>((set, get) => {
     // during the load round-trip - or after a load that failed - writes the
     // module-load defaults over a real workspace. No click required.
     let loaded = false
+    /** Board cards with a dispatch in flight, each with the token of the call that owns it. */
+    const dispatching = new Map<string, object>()
     /**
      * Sessions main reported as never having had a process (`started: false` on
      * pty:exit — the cwd/shell guard fires before anything is spawned).
@@ -2744,160 +2746,184 @@ export const useStore = create<AppState>((set, get) => {
             }
         },
         dispatchBoardTask: async (id, opts) => {
-            // Any attempt, from a drop or the card's own Dispatch, retires the
-            // previous attempt's "couldn't start".
-            if (get().failedStarts[id]) set((s) => ({ failedStarts: without(s.failedStarts, id) }))
-            const task = get().boardTasks.find((t) => t.id === id)
-            if (!task) return false
-            const proj = get().projects.find((p) => p.id === task.projectId)
-            if (!proj) return false
-            const settingsState = useSettings.getState()
-            // Routing only ever targets an AI-mode preset: dispatch pastes the card's
-            // title into the spawned session as its first prompt, which does nothing
-            // useful in a "normal" (fixed-command) preset. A rule naming a shell preset
-            // is treated exactly like a rule naming a deleted agent — skipped, falling
-            // through the same way a dangling reference already does.
-            const aiAgents = aiModeAgents(settingsState.agents)
-            // Trust the caller's agentId only if it still names a real AI-mode preset —
-            // the same subset routeAgent itself chooses from, so a caller can't hand in
-            // a shell preset and have it treated as routed. (Today the only caller is
-            // the board's override menu, which already lists AI-mode presets only, but
-            // checking the same subset here keeps this in step with routeAgent instead
-            // of trusting a wider list "just in case".)
-            const requestedAgentId = opts.agentId
-            const agentId =
-                requestedAgentId && aiAgents.some((a) => a.id === requestedAgentId)
-                    ? requestedAgentId
-                    : routeAgent(
-                          settingsState.routingRules,
-                          { title: task.title, projectId: task.projectId },
-                          aiAgents,
-                          settingsState.defaultAgentId
-                      ).agentId
-            // No AI-mode preset exists to name: refuse rather than proceed with a blank
-            // agent, which used to fall through to a bare shell tab that received the
-            // raw card title as a literal pasted command 2.8s later.
-            if (!agentId) {
-                pushActivity("attention", "", "No AI agent preset is configured — add one in Settings to dispatch")
-                return false
+            // One dispatch per card until the card records its agent. Between the
+            // confirm and that moment (a project switch, and `git worktree add`,
+            // which takes seconds) the card is still an undispatched Todo card,
+            // so its own Dispatch or a drop into Doing with auto-start on used to
+            // open a second confirm and start a second agent and worktree for it.
+            if (dispatching.has(id)) return false
+            const token = {}
+            dispatching.set(id, token)
+            const release = (): boolean => {
+                if (dispatching.get(id) !== token) return false
+                dispatching.delete(id)
+                return true
             }
-            const agent = settingsState.agents.find((a) => a.id === agentId)
-            // One beat before spending real tokens: dispatch silently picked the
-            // first agent preset, created a worktree, and pasted the card title
-            // into the CLI — an accidental click cost money and left a worktree
-            // behind. Name what's about to happen and let it be cancelled.
-            // Without a worktree the new agent shares the project's working tree.
-            // If someone is already editing it, say who and what they're holding —
-            // the conflict map only tells you this after both have written.
-            // A session we could not read is not an absence of conflict, and this
-            // confirm is the last beat before real tokens are spent - it says so.
-            const who = opts.worktree ? null : await get().holdersIn(proj.path)
-            const clash = who
-                ? holdersSummary(who.holders) ||
-                  (who.unreadable > 0
-                      ? `Couldn't check ${who.unreadable === 1 ? "one session" : `${who.unreadable} sessions`} for changes, so this may still collide with an agent already working here.`
-                      : "")
-                : ""
+            // Shown as "Starting…", which also hides the card's Dispatch and
+            // locks its moves for the same window (TaskBoard.tsx).
+            if (!get().startingCards[id]) set((s) => ({ startingCards: { ...s.startingCards, [id]: true } }))
+            try {
+                // Any attempt, from a drop or the card's own Dispatch, retires the
+                // previous attempt's "couldn't start".
+                if (get().failedStarts[id]) set((s) => ({ failedStarts: without(s.failedStarts, id) }))
+                const task = get().boardTasks.find((t) => t.id === id)
+                if (!task) return false
+                const proj = get().projects.find((p) => p.id === task.projectId)
+                if (!proj) return false
+                const settingsState = useSettings.getState()
+                // Routing only ever targets an AI-mode preset: dispatch pastes the card's
+                // title into the spawned session as its first prompt, which does nothing
+                // useful in a "normal" (fixed-command) preset. A rule naming a shell preset
+                // is treated exactly like a rule naming a deleted agent — skipped, falling
+                // through the same way a dangling reference already does.
+                const aiAgents = aiModeAgents(settingsState.agents)
+                // Trust the caller's agentId only if it still names a real AI-mode preset —
+                // the same subset routeAgent itself chooses from, so a caller can't hand in
+                // a shell preset and have it treated as routed. (Today the only caller is
+                // the board's override menu, which already lists AI-mode presets only, but
+                // checking the same subset here keeps this in step with routeAgent instead
+                // of trusting a wider list "just in case".)
+                const requestedAgentId = opts.agentId
+                const agentId =
+                    requestedAgentId && aiAgents.some((a) => a.id === requestedAgentId)
+                        ? requestedAgentId
+                        : routeAgent(
+                              settingsState.routingRules,
+                              { title: task.title, projectId: task.projectId },
+                              aiAgents,
+                              settingsState.defaultAgentId
+                          ).agentId
+                // No AI-mode preset exists to name: refuse rather than proceed with a blank
+                // agent, which used to fall through to a bare shell tab that received the
+                // raw card title as a literal pasted command 2.8s later.
+                if (!agentId) {
+                    pushActivity("attention", "", "No AI agent preset is configured — add one in Settings to dispatch")
+                    return false
+                }
+                const agent = settingsState.agents.find((a) => a.id === agentId)
+                // One beat before spending real tokens: dispatch silently picked the
+                // first agent preset, created a worktree, and pasted the card title
+                // into the CLI — an accidental click cost money and left a worktree
+                // behind. Name what's about to happen and let it be cancelled.
+                // Without a worktree the new agent shares the project's working tree.
+                // If someone is already editing it, say who and what they're holding —
+                // the conflict map only tells you this after both have written.
+                // A session we could not read is not an absence of conflict, and this
+                // confirm is the last beat before real tokens are spent - it says so.
+                const who = opts.worktree ? null : await get().holdersIn(proj.path)
+                const clash = who
+                    ? holdersSummary(who.holders) ||
+                      (who.unreadable > 0
+                          ? `Couldn't check ${who.unreadable === 1 ? "one session" : `${who.unreadable} sessions`} for changes, so this may still collide with an agent already working here.`
+                          : "")
+                    : ""
 
-            const ok = await confirm({
-                title: "Dispatch to an agent",
-                message:
-                    `Start ${agent?.name ?? agentId} on "${task.title}" in ${proj.name}` +
-                    (opts.worktree ? ", in a new git worktree" : "") +
-                    "? The card title is sent as its first prompt." +
-                    (clash ? `\n\n⚠ ${clash} Turn on "Give the agent its own worktree" to give it its own copy.` : ""),
-                confirmLabel: "Dispatch",
-                danger: !!clash
-            })
-            if (!ok) return false
-            // newTab spawns into the active project — make sure it's this task's.
-            await get().setActiveProject(proj.id)
+                const ok = await confirm({
+                    title: "Dispatch to an agent",
+                    message:
+                        `Start ${agent?.name ?? agentId} on "${task.title}" in ${proj.name}` +
+                        (opts.worktree ? ", in a new git worktree" : "") +
+                        "? The card title is sent as its first prompt." +
+                        (clash ? `\n\n⚠ ${clash} Turn on "Give the agent its own worktree" to give it its own copy.` : ""),
+                    confirmLabel: "Dispatch",
+                    danger: !!clash
+                })
+                if (!ok) return false
+                // newTab spawns into the active project — make sure it's this task's.
+                await get().setActiveProject(proj.id)
 
-            let worktreePath: string | undefined
-            if (opts.worktree) {
-                const res = await window.api.git.worktreeAdd(proj.path, task.title)
-                if (!res.ok || !res.path) {
-                    pushActivity("attention", "", `worktree failed: ${res.error ?? "error"}`)
-                    // The feed line is easy to miss; the card says it too.
+                let worktreePath: string | undefined
+                if (opts.worktree) {
+                    const res = await window.api.git.worktreeAdd(proj.path, task.title)
+                    if (!res.ok || !res.path) {
+                        pushActivity("attention", "", `worktree failed: ${res.error ?? "error"}`)
+                        // The feed line is easy to miss; the card says it too.
+                        set((s) => ({ failedStarts: { ...s.failedStarts, [id]: true } }))
+                        return false
+                    }
+                    worktreePath = res.path
+                }
+                const label = "task " + task.title.slice(0, 24)
+                const termId = get().newTab(agentId, undefined, label, worktreePath)
+                if (!termId) {
+                    // No message anywhere else: without this the refusal is silent.
                     set((s) => ({ failedStarts: { ...s.failedStarts, [id]: true } }))
                     return false
                 }
-                worktreePath = res.path
+                // After the session exists: a declined confirm or a failed worktree is
+                // not a dispatch.
+                trackIfAllowed("board.dispatch")
+                // Re-dispatching displaces the previous pane: the card stops naming it
+                // below, so nothing would recognise it as owned when it eventually
+                // closes, and it would write a session record over a window the
+                // earlier dispatch's card record already covers. Keep it suppressed.
+                // Only if it is still open — a pane already closed was recognised as
+                // owned while the card still named it, and claiming it now would leave
+                // an entry nothing can remove.
+                const displaced = get().boardTasks.find((t) => t.id === id)?.termId
+                if (displaced && displaced !== termId && get().termAgents[displaced])
+                    claimTerm(displaced)
+                set((s) => ({
+                    boardTasks: s.boardTasks.map((t) =>
+                        t.id === id
+                            ? {
+                                  ...t,
+                                  column: "doing",
+                                  termId,
+                                  // Both stamped here because here is the last moment
+                                  // they are guaranteed knowable: the pane closes long
+                                  // before the card is filed, and the project can be
+                                  // removed before that. A run record built from live
+                                  // lookups afterwards would have a blank agent and a
+                                  // blank project name.
+                                  agentId,
+                                  projectName: proj.name,
+                                  worktree: worktreePath,
+                                  // Opens the cost window; closed when the card hits done.
+                                  dispatchedAt: Date.now(),
+                                  endedAt: undefined,
+                                  cost: undefined,
+                                  costTokens: undefined,
+                                  // The previous run's tally is not a claim about this one.
+                                  activity: undefined
+                              }
+                            : t
+                    ),
+                    // In Doing now, so no longer "Starting…": the prompt wait below
+                    // can take seconds, and a move made meanwhile must not be
+                    // swallowed as a drop on a starting card.
+                    startingCards: without(s.startingCards, id)
+                }))
+                // The card now names its agent: from here a new Dispatch is a
+                // deliberate re-dispatch (after moving it back), not a double start.
+                release()
+                // The card's baseline, taken where the card starts - not where the
+                // pane does. Only this path ever writes task.termId, so this and the
+                // rebase in moveBoardTask are the only two captures any reader can
+                // reach; capturing on every launch instead meant splitActive and
+                // openWorkspacePreset each fired a `git status` for a baseline
+                // nothing could ever consult (a six-pane preset fired six), and a
+                // fifth launch path would have had to remember to join in.
+                //
+                // After the set above, so sessionCwd resolves the worktree this
+                // dispatch may have just created; before the 2800ms boot wait, which
+                // is orders of magnitude more than this IPC round-trip needs.
+                captureBaseline(termId, sessionCwd(termId))
+                persist()
+                // Wait for the CLI's first byte, not for a fixed 2800ms. The card
+                // above is already `doing` with a cost window open and a ledger line
+                // behind it, so a prompt that never landed would leave a permanent
+                // record saying it did.
+                // The title is typed into the CLI raw, then "\r": a control byte in it
+                // (an escape sequence from a hostile idea title, or a hand-edited
+                // workspace.json) would be a keystroke, not text. See shared/safeText.ts.
+                await promptWhenReady(termId, cleanLine(task.title))
+                set({ lastAgentTermId: termId })
+                return true
+            } finally {
+                // Still ours: the dispatch ended before the card got its agent.
+                if (release()) set((s) => ({ startingCards: without(s.startingCards, id) }))
             }
-            const label = "task " + task.title.slice(0, 24)
-            const termId = get().newTab(agentId, undefined, label, worktreePath)
-            if (!termId) {
-                // No message anywhere else: without this the refusal is silent.
-                set((s) => ({ failedStarts: { ...s.failedStarts, [id]: true } }))
-                return false
-            }
-            // After the session exists: a declined confirm or a failed worktree is
-            // not a dispatch.
-            trackIfAllowed("board.dispatch")
-            // Re-dispatching displaces the previous pane: the card stops naming it
-            // below, so nothing would recognise it as owned when it eventually
-            // closes, and it would write a session record over a window the
-            // earlier dispatch's card record already covers. Keep it suppressed.
-            // Only if it is still open — a pane already closed was recognised as
-            // owned while the card still named it, and claiming it now would leave
-            // an entry nothing can remove.
-            const displaced = get().boardTasks.find((t) => t.id === id)?.termId
-            if (displaced && displaced !== termId && get().termAgents[displaced])
-                claimTerm(displaced)
-            set((s) => ({
-                boardTasks: s.boardTasks.map((t) =>
-                    t.id === id
-                        ? {
-                              ...t,
-                              column: "doing",
-                              termId,
-                              // Both stamped here because here is the last moment
-                              // they are guaranteed knowable: the pane closes long
-                              // before the card is filed, and the project can be
-                              // removed before that. A run record built from live
-                              // lookups afterwards would have a blank agent and a
-                              // blank project name.
-                              agentId,
-                              projectName: proj.name,
-                              worktree: worktreePath,
-                              // Opens the cost window; closed when the card hits done.
-                              dispatchedAt: Date.now(),
-                              endedAt: undefined,
-                              cost: undefined,
-                              costTokens: undefined,
-                              // The previous run's tally is not a claim about this one.
-                              activity: undefined
-                          }
-                        : t
-                ),
-                // In Doing now, so no longer "Starting…": the prompt wait below
-                // can take seconds, and a move made meanwhile must not be
-                // swallowed as a drop on a starting card.
-                startingCards: without(s.startingCards, id)
-            }))
-            // The card's baseline, taken where the card starts - not where the
-            // pane does. Only this path ever writes task.termId, so this and the
-            // rebase in moveBoardTask are the only two captures any reader can
-            // reach; capturing on every launch instead meant splitActive and
-            // openWorkspacePreset each fired a `git status` for a baseline
-            // nothing could ever consult (a six-pane preset fired six), and a
-            // fifth launch path would have had to remember to join in.
-            //
-            // After the set above, so sessionCwd resolves the worktree this
-            // dispatch may have just created; before the 2800ms boot wait, which
-            // is orders of magnitude more than this IPC round-trip needs.
-            captureBaseline(termId, sessionCwd(termId))
-            persist()
-            // Wait for the CLI's first byte, not for a fixed 2800ms. The card
-            // above is already `doing` with a cost window open and a ledger line
-            // behind it, so a prompt that never landed would leave a permanent
-            // record saying it did.
-            // The title is typed into the CLI raw, then "\r": a control byte in it
-            // (an escape sequence from a hostile idea title, or a hand-edited
-            // workspace.json) would be a keystroke, not text. See shared/safeText.ts.
-            await promptWhenReady(termId, cleanLine(task.title))
-            set({ lastAgentTermId: termId })
-            return true
         },
 
         whenReady,

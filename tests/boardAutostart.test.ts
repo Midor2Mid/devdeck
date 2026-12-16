@@ -435,3 +435,93 @@ describe("dispatchBoardTask result", () => {
         await expect(useStore.getState().dispatchBoardTask("missing", { worktree: false })).resolves.toBe(false)
     })
 })
+
+// Exploit tests from the 2026-12-16 security review.
+describe("one card, one agent", () => {
+    /** A worktreeAdd that hangs until released: the seconds `git worktree add` takes. */
+    function slowWorktree(): () => void {
+        let release: () => void = () => undefined
+        worktreeAdd.mockImplementation(
+            () =>
+                new Promise((res) => {
+                    release = () => res({ ok: false, error: "released" })
+                })
+        )
+        return () => release()
+    }
+
+    /**
+     * Give a second dispatch time to reach its confirm; if it does, the user says
+     * yes (the attack: they think it is the same prompt). Then let git finish.
+     */
+    async function yesToAnySecondConfirm(release: () => void): Promise<void> {
+        await new Promise((r) => setTimeout(r, 50))
+        const asked = useConfirm.getState().current !== null
+        if (asked) {
+            useConfirm.getState().answer(true)
+            // Proof of the hole, not only of the prompt: a second git worktree.
+            await vi.waitFor(() => expect(worktreeAdd).toHaveBeenCalledTimes(2))
+        }
+        release() // the first git call
+        release() // a second one, if the second confirm got that far
+        expect(asked).toBe(false)
+    }
+
+    it("a drop into Doing while the card's own Dispatch is past its confirm does not start a second agent", async () => {
+        useStore.getState().setBoardPref("p1", "autoStart", true)
+        useStore.getState().setBoardPref("p1", "worktree", true)
+        const release = slowWorktree()
+        const manual = useStore.getState().dispatchBoardTask("c1", { worktree: true })
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await vi.waitFor(() => expect(worktreeAdd).toHaveBeenCalledTimes(1))
+        // The card is still in Todo and undispatched while git works: the user
+        // drags it to Doing. That used to open a second confirm and, on yes,
+        // create a second worktree and a second agent for the same card.
+        const drop = useStore.getState().moveOrStart("c1", "doing")
+        await yesToAnySecondConfirm(release)
+        await manual
+        await drop
+        expect(worktreeAdd).toHaveBeenCalledTimes(1)
+    })
+
+    it("a second Dispatch on the same card while the first is in flight is refused without a confirm", async () => {
+        const release = slowWorktree()
+        const first = useStore.getState().dispatchBoardTask("c1", { worktree: true })
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await vi.waitFor(() => expect(worktreeAdd).toHaveBeenCalledTimes(1))
+        const second = useStore.getState().dispatchBoardTask("c1", { worktree: true })
+        await yesToAnySecondConfirm(release)
+        await expect(second).resolves.toBe(false)
+        await first
+        expect(worktreeAdd).toHaveBeenCalledTimes(1)
+    })
+
+    it("a card's Dispatch shows as starting while its dispatch is in flight, and clears after", async () => {
+        const release = slowWorktree()
+        const p = useStore.getState().dispatchBoardTask("c1", { worktree: true })
+        expect(useStore.getState().startingCards.c1).toBe(true)
+        await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        useConfirm.getState().answer(true)
+        await vi.waitFor(() => expect(worktreeAdd).toHaveBeenCalledTimes(1))
+        release()
+        await p
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
+    })
+})
+
+describe("watch list from a damaged workspace", () => {
+    it("a card with a non-number dispatchedAt or non-string termId is left out, not sent to poison the whole list", () => {
+        // main's parseWatchList refuses a list with one bad entry whole, so one
+        // damaged card used to switch activity off for every card on every board.
+        const tasks = [
+            card({ id: "good", column: "doing", termId: "t1", dispatchedAt: 5, agentId: "claude" }),
+            card({ id: "bad1", column: "doing", termId: "t2", dispatchedAt: "5" as unknown as number, agentId: "claude" }),
+            card({ id: "bad2", column: "doing", termId: 7 as unknown as string, dispatchedAt: 5, agentId: "claude" }),
+            card({ id: "bad3", column: "doing", termId: "t3", dispatchedAt: 5, agentId: "claude", worktree: 9 as unknown as string })
+        ]
+        const list = boardWatchList(tasks, {}, [{ id: "p1", path: "/repo" }], [preset("claude", "claude")])
+        expect(list.map((e) => e.cardId)).toEqual(["good"])
+    })
+})

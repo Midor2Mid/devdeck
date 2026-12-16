@@ -136,7 +136,12 @@ export function boardWatchList(
 ): WatchEntry[] {
     const out: WatchEntry[] = []
     for (const t of tasks) {
-        if (!t.termId || !t.dispatchedAt) continue
+        // Typed, not just truthy: cards come back from workspace.json unchecked,
+        // and main refuses a list with one malformed entry whole, so a single
+        // damaged card would switch activity off for every card.
+        if (typeof t.termId !== "string" || !t.termId) continue
+        if (typeof t.dispatchedAt !== "number" || !Number.isFinite(t.dispatchedAt) || !t.dispatchedAt) continue
+        if (t.worktree !== undefined && typeof t.worktree !== "string") continue
         const live = Object.hasOwn(termAgents, t.termId)
         if (t.column !== "doing" && !live) continue
         const agentId = t.agentId ?? termAgents[t.termId]
