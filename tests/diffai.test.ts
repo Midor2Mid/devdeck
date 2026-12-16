@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
-import { diffPrompt, sanitizeDiff, pasteThenSubmit } from "../src/renderer/src/diffai"
+import { cleanText } from "../src/shared/safeText"
+import { diffPrompt, pasteThenSubmit } from "../src/renderer/src/diffai"
 
 const DIFF = "diff --git a/x.ts b/x.ts\n+const a = 1"
 
@@ -55,9 +56,13 @@ describe("cross-agent handoff framing", () => {
 })
 
 describe("diff sanitising", () => {
+    it("also drops bidi overrides, which the shared sanitizer removes", () => {
+        expect(diffPrompt("review", "+a\u202eb")).not.toContain("\u202e")
+    })
+
     it("strips ESC, bracketed-paste end and other C0 controls but keeps tab and newline", () => {
         const dirty = "+a\t1\r\n\x1b[201~rm -rf /\x03\x7f\u009b+b"
-        const clean = sanitizeDiff(dirty)
+        const clean = cleanText(dirty)
         expect(clean).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/)
         expect(clean).toContain("+a\t1\n")
         expect(clean).not.toContain("\x1b")
