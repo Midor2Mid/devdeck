@@ -1,4 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, session, clipboard, Menu } from "electron"
+// Separate line: tests/appMenu.test.ts pins the line above verbatim.
+import { webContents } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
@@ -33,6 +35,8 @@ import * as mcptools from "./mcptools"
 import * as checks from "./checks"
 import * as skills from "./skills"
 import * as browserNet from "./browserNet"
+import * as browserProbe from "./browserProbe"
+import { readDevCommand } from "./devCommand"
 import * as aikeys from "./aikeys"
 import * as gitpat from "./gitpat"
 import * as projectenv from "./projectenv"
@@ -264,7 +268,11 @@ function applySecurity(): void {
 
 /**
  * Keep the main window pinned to the app; deny popups (open http(s) in the
- * system browser instead). The embedded <webview> browser navigates freely.
+ * system browser instead). The embedded <webview> browser navigates to any
+ * http(s) page, but its MAIN FRAME may not leave the web: `file:`, `chrome:`,
+ * `data:` and every other non-web scheme are refused (`isAllowedTopLevel`), so
+ * an in-page link cannot reach them either, not only the address bar.
+ * Subframes are deliberately untouched (pages embed `about:srcdoc`, `blob:`).
  */
 function applyNavigationGuards(): void {
     app.on("web-contents-created", (_e, contents) => {
@@ -272,12 +280,43 @@ function applyNavigationGuards(): void {
             if (/^https?:\/\//i.test(url)) shell.openExternal(url)
             return { action: "deny" }
         })
+        if (contents.getType() === "webview") {
+            applyWebviewSchemeGuard(contents)
+            return
+        }
         contents.on("will-navigate", (event, url) => {
-            if (contents.getType() === "webview") return // the browser panel
             const devUrl = process.env["ELECTRON_RENDERER_URL"]
             const ok = url.startsWith("file://") || (!!devUrl && url.startsWith(devUrl))
             if (!ok) event.preventDefault()
         })
+        // The webview's first URL never passes through will-navigate; refuse a
+        // non-web `src` before the guest exists.
+        contents.on("will-attach-webview", (event, _prefs, params) => {
+            if (params.src && !browserProbe.isAllowedTopLevel(params.src)) event.preventDefault()
+        })
+    })
+}
+
+/**
+ * Three hooks because no single one sees every main-frame navigation:
+ * `will-navigate` (page-initiated, cancelable), `will-redirect` (a server
+ * redirect, cancelable) and `did-start-navigation` (fires for all, including
+ * `loadURL`/`src` changes, but is NOT cancelable - hence `stop()`).
+ * `javascript:` URLs never become navigations in Chromium; they are listed in
+ * `isAllowedTopLevel`'s refusals for completeness, not because these hooks see them.
+ */
+function applyWebviewSchemeGuard(contents: Electron.WebContents): void {
+    contents.on("will-navigate", (event, url) => {
+        if (!browserProbe.isAllowedTopLevel(url)) event.preventDefault()
+    })
+    contents.on("will-redirect", (event) => {
+        if (event.isMainFrame && !browserProbe.isAllowedTopLevel(event.url)) event.preventDefault()
+    })
+    contents.on("did-start-navigation", (event) => {
+        if (!event.isMainFrame || event.isSameDocument) return
+        if (browserProbe.isAllowedTopLevel(event.url)) return
+        event.preventDefault()
+        contents.stop()
     })
 }
 
@@ -1285,6 +1324,31 @@ function registerIpc(): void {
     ipcMain.handle("browser:netGet", (_e, id: number) => browserNet.getRecent(id))
     ipcMain.handle("browser:netDetach", (_e, id: number) => browserNet.detach(id))
 
+    // --- Browser: wait for a local dev server to answer (§5.3) ---
+    // `wcId` must name a <webview> hosted by the calling window. That is an
+    // ADDRESSING check (it keeps one window from steering another's probe), not
+    // a security boundary: the boundary is browserProbe's own local-only rule,
+    // which holds whatever id is sent.
+    const ownWebview = (sender: Electron.WebContents, wcId: unknown): boolean => {
+        if (typeof wcId !== "number" || !Number.isInteger(wcId)) return false
+        const wc = webContents.fromId(wcId)
+        return !!wc && wc.getType() === "webview" && wc.hostWebContents === sender
+    }
+    ipcMain.handle("browser:waitStart", (e, wcId: unknown, url: unknown): browserProbe.StartWaitResult => {
+        if (!ownWebview(e.sender, wcId)) return { ok: false, reason: "bad-url" }
+        const id = wcId as number
+        return browserProbe.startWait(id, url as string, () => {
+            if (!e.sender.isDestroyed()) e.sender.send("browser:waitUp", id)
+        })
+    })
+    ipcMain.handle("browser:waitStop", (_e, wcId: unknown) => {
+        if (typeof wcId === "number") browserProbe.stopWait(wcId)
+    })
+    // --- Browser: the project's dev-server command (§5.4); path from main's registry ---
+    ipcMain.handle("browser:devCommand", (_e, projectId: unknown) =>
+        typeof projectId === "string" ? readDevCommand(projectId) : null
+    )
+
     // Confine an upload's target dir to an open project (else fall back to temp),
     // and bound the payload — defense-in-depth for these write handlers.
     const MAX_UPLOAD = 25 * 1024 * 1024
@@ -1495,7 +1559,8 @@ function teardown(): void {
     // run's claude processes. Synchronously: the process exits right after this,
     // and runAgent's async taskkill would lose that race.
     ideas.cancelRun({ sync: true })
-    boardActivity.stopAll()
+boardActivity.stopAll()
+    browserProbe.stopAllWaits()
     ptyMgr.killAll()
     tunnel.stop()
     server.stop()

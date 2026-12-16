@@ -904,7 +904,24 @@ const api = {
         netAttach: (id: number): Promise<void> => ipcRenderer.invoke("browser:netAttach", id),
         netGet: (id: number): Promise<{ method: string; url: string; status: number; type: string; failed: boolean }[]> =>
             ipcRenderer.invoke("browser:netGet", id),
-        netDetach: (id: number): Promise<void> => ipcRenderer.invoke("browser:netDetach", id)
+        netDetach: (id: number): Promise<void> => ipcRenderer.invoke("browser:netDetach", id),
+        /** Starts polling a local URL for webview `wcId`; main refuses non-local hosts. */
+        waitStart: (
+            wcId: number,
+            url: string
+        ): Promise<{ ok: true } | { ok: false; reason: "not-local" | "bad-url" }> =>
+            ipcRenderer.invoke("browser:waitStart", wcId, url),
+        /** Stops polling for webview `wcId`. */
+        waitStop: (wcId: number): Promise<void> => ipcRenderer.invoke("browser:waitStop", wcId),
+        /** Fires with the webview id when its waited-for address first answers. Returns an unsubscribe. */
+        onWaitUp: (cb: (wcId: number) => void): (() => void) => {
+            const handler = (_e: Electron.IpcRendererEvent, wcId: number): void => cb(wcId)
+            ipcRenderer.on("browser:waitUp", handler)
+            return () => ipcRenderer.removeListener("browser:waitUp", handler)
+        },
+        /** The project's dev-server script and command ("npm run dev"), or null. Main looks up the path by id. */
+        devCommand: (projectId: string): Promise<{ script: string; command: string } | null> =>
+            ipcRenderer.invoke("browser:devCommand", projectId)
     },
     mcp: {
         list: (projectPath: string): Promise<McpServer[]> => ipcRenderer.invoke("mcp:list", projectPath),
