@@ -78,6 +78,13 @@ import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal } from "../../shared/attention"
 import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
+import {
+    restoreBrowserState,
+    validDevCommand,
+    visitUrl,
+    findDevServerPane,
+    type BrowserEntry
+} from "./browserState"
 
 /** An agent id is a preset id (e.g. "claude", "codex") or the literal "shell". */
 export const SHELL = "shell"
@@ -212,6 +219,8 @@ interface Persisted {
     boardTasks: BoardTask[]
     /** Per-project Task-board switches, keyed by project id. */
     boardPrefs: Record<string, BoardPrefs>
+    /** Per-project browser: current URL, recents, dev-server command. */
+    browserState: Record<string, BrowserEntry>
 }
 
 export type TermLayout = "tabs" | "grid" | "overview"
@@ -633,7 +642,32 @@ interface AppState extends Persisted {
     /** The project a terminal belongs to (by its tab), or undefined. */
     projectIdOfTerm: (termId: string) => string | undefined
 
-    newTab: (agentId: string, initialCommand?: string, label?: string, cwd?: string, shellKind?: ShellKind) => string | undefined
+    /** With `background`, spawns without changing the view, active tab or active pane. */
+    newTab: (
+        agentId: string,
+        initialCommand?: string,
+        label?: string,
+        cwd?: string,
+        shellKind?: ShellKind,
+        opts?: { background?: boolean }
+    ) => string | undefined
+    /** Make `url` the project's current page and its newest recent (search pages excepted). */
+    setBrowserUrl: (projectId: string, url: string) => void
+    /** Store the project's dev-server command; an invalid one is ignored, a blank one clears it. */
+    setDevCommand: (projectId: string, command: string) => void
+    /** The dev-server pane this run started or adopted, per project. Memory only. */
+    devServerTerm: Record<string, string>
+    /**
+     * The project's live dev-server pane id, else null. Adopts a live shell pane
+     * launched with `command` (default: the stored devCommand). A query - it
+     * records nothing; startDevServer does.
+     */
+    devServerAlive: (projectId: string, command?: string) => string | null
+    /**
+     * Start the dev server in a background shell pane, or return the live one.
+     * Null for an invalid command or a project that is not the active one.
+     */
+    startDevServer: (projectId: string, command: string) => string | null
     /** Run a fixed command in a shell tab, focusing an existing one if it's already running it. */
     runCommandTab: (command: string, label?: string) => void
     splitActive: (dir: SplitDir, agentId: string) => void
@@ -1055,7 +1089,8 @@ export const useStore = create<AppState>((set, get) => {
             // into: save the layout it replaced.
             termLayout: s.termLayout === "overview" ? layoutBeforeLiveBoard : s.termLayout,
             boardTasks: s.boardTasks,
-            boardPrefs: s.boardPrefs
+            boardPrefs: s.boardPrefs,
+            browserState: s.browserState
         } satisfies Persisted)
     }
     const persist = (): void => {
@@ -2142,6 +2177,8 @@ export const useStore = create<AppState>((set, get) => {
         termLayout: "tabs",
         boardTasks: [],
         boardPrefs: {},
+        browserState: {},
+        devServerTerm: {},
         startingCards: {},
         failedStarts: {},
         activity: [],
@@ -2400,7 +2437,8 @@ export const useStore = create<AppState>((set, get) => {
                 viewByProject,
                 termLayout: readTermLayout(w.termLayout),
                 boardTasks: restoreBoardTasks(w.boardTasks),
-                boardPrefs: restoreBoardPrefs(w.boardPrefs)
+                boardPrefs: restoreBoardPrefs(w.boardPrefs),
+                browserState: restoreBrowserState(w.browserState)
             })
             // Launch opens the start view. A start view different from the
             // default was already counted by the view subscriber; one equal to
@@ -3654,7 +3692,7 @@ export const useStore = create<AppState>((set, get) => {
             return undefined
         },
 
-        newTab: (agentId, initialCommand, label, cwd, shellKind) => {
+        newTab: (agentId, initialCommand, label, cwd, shellKind, opts) => {
             const projectId = get().activeId
             if (!projectId) return undefined
             const termId = newId()
@@ -3688,11 +3726,17 @@ export const useStore = create<AppState>((set, get) => {
                     ...s.tabsByProject,
                     [projectId]: [...(s.tabsByProject[projectId] ?? []), tab]
                 },
-                activeTabByProject: { ...s.activeTabByProject, [projectId]: tabId },
-                activePaneByProject: { ...s.activePaneByProject, [projectId]: termId },
                 lastAgentTermId: isAgentId(agentId) ? termId : s.lastAgentTermId,
-                view: "terminal",
-                viewByProject: rememberView(s, "terminal", projectId)
+                // A background pane (the browser's dev server) must leave the
+                // browser in front: the tab is added, nothing is switched to it.
+                ...(opts?.background
+                    ? {}
+                    : {
+                          activeTabByProject: { ...s.activeTabByProject, [projectId]: tabId },
+                          activePaneByProject: { ...s.activePaneByProject, [projectId]: termId },
+                          view: "terminal" as const,
+                          viewByProject: rememberView(s, "terminal", projectId)
+                      })
             }))
             if (isAgentId(agentId)) {
                 beginAgentSession(termId)
@@ -3712,6 +3756,65 @@ export const useStore = create<AppState>((set, get) => {
             // so the store cannot tell them apart and there is no "ssh" kind.
             trackIfAllowed(isAgentId(agentId) ? "pane.open:agent" : "pane.open:shell")
             persist()
+            return termId
+        },
+
+        setBrowserUrl: (projectId, url) => {
+            const before = get().browserState[projectId]
+            const after = visitUrl(before, url)
+            if (after === before) return
+            set((s) => ({ browserState: { ...s.browserState, [projectId]: after } }))
+            persist()
+        },
+
+        setDevCommand: (projectId, command) => {
+            const blank = command.trim() === ""
+            const cmd = validDevCommand(command)
+            if (!cmd && !blank) return
+            set((s) => {
+                const entry: BrowserEntry = { ...(s.browserState[projectId] ?? { recents: [] }) }
+                if (cmd) entry.devCommand = cmd
+                else delete entry.devCommand
+                return { browserState: { ...s.browserState, [projectId]: entry } }
+            })
+            persist()
+        },
+
+        devServerAlive: (projectId, command) => {
+            const s = get()
+            const leaves = (s.tabsByProject[projectId] ?? []).flatMap((t) => collectLeaves(t.root))
+            return findDevServerPane(
+                {
+                    leaves,
+                    termAgents: s.termAgents,
+                    termInit: s.termInit,
+                    // The store's liveness signal: no recorded exit and no hold.
+                    isLive: (id) => hasProcess({ exitCode: exitCodeOf(id) }, s.paneHold[id])
+                },
+                s.devServerTerm[projectId],
+                command ?? s.browserState[projectId]?.devCommand,
+                (a) => !!a && isAgentId(a)
+            )
+        },
+
+        startDevServer: (projectId, command) => {
+            const cmd = validDevCommand(command)
+            if (!cmd) return null
+            const alive = get().devServerAlive(projectId, cmd)
+            if (alive) {
+                if (get().devServerTerm[projectId] !== alive)
+                    set((s) => ({ devServerTerm: { ...s.devServerTerm, [projectId]: alive } }))
+                return alive
+            }
+            // newTab spawns into the active project; starting another project's
+            // server from here would put the pane in the wrong project.
+            if (get().activeId !== projectId) return null
+            const path = get().projects.find((p) => p.id === projectId)?.path
+            const termId = get().newTab(SHELL, cmd, "dev server", path, undefined, { background: true })
+            if (!termId) return null
+            // Recorded synchronously: a second click lands on this pane, which
+            // has no exit yet, so it reads as alive while the server boots.
+            set((s) => ({ devServerTerm: { ...s.devServerTerm, [projectId]: termId } }))
             return termId
         },
 
