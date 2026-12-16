@@ -9,7 +9,7 @@ import type { Dropped, Finalist, Idea, IdeaSize, Lens, Observation, Ruling } fro
 import { cleanLine, cleanText, cleanTitle } from "../shared/safeText"
 
 const TITLE_MAX = 120
-const FIELD_MAX = 1200
+export const FIELD_MAX = 1200
 const OBSERVATION_MAX = 300
 const OBSERVATIONS_PER_SECTION = 25
 const IDEAS_PER_LENS = 8
