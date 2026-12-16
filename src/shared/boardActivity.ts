@@ -103,22 +103,26 @@ function action(verb: string, rest: string): string {
     return cleanLine(rest ? `${verb} ${rest}` : verb).slice(0, MAX_ACTION)
 }
 
+/** A leading `KEY=VAL` (value bare or quoted) or a wrapper word that is not the program. */
+const CMD_PREFIX = /^\s*(?:[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|\S*)|(?:env|export|sudo|time|nohup|command))(?=\s|$)/
+const PROGRAM_RE = /^[A-Za-z0-9._-]{1,40}$/
+/** A plain subcommand (test, status, run, build). No digits, so a token-like word never qualifies. */
+const SUBCOMMAND_RE = /^[a-z][a-z_-]{0,24}$/
+
 /**
- * First two words of a command, safe to display: leading `KEY=VAL` words and
- * any word containing "=" are dropped, a word with a slash is reduced to its
- * basename, and everything from the first quoted word on is cut off.
+ * What to show of a command: an allow-list, not a scrub. The program (basename
+ * of the first word after env assignments) if it looks like a program name,
+ * plus the next word only if it looks like a plain subcommand. Anything else
+ * (paths, URLs, flags, quoted text, tokens) is never shown.
  */
 function commandWords(cmd: string): string {
     // Bound the work: only the head of a command is ever shown.
-    let words = cleanLine(cmd.slice(0, MAX_CMD)).split(" ").filter(Boolean)
-    const quoted = words.findIndex((w) => /^["'`]/.test(w))
-    if (quoted >= 0) words = words.slice(0, quoted)
-    return words
-        .filter((w) => !w.includes("="))
-        .map((w) => (/[\\/]/.test(w) ? basename(w) : w))
-        .filter(Boolean)
-        .slice(0, 2)
-        .join(" ")
+    let rest = cleanLine(cmd.slice(0, MAX_CMD))
+    for (let m = CMD_PREFIX.exec(rest); m; m = CMD_PREFIX.exec(rest)) rest = rest.slice(m[0].length)
+    const [first = "", second = ""] = rest.trim().split(" ")
+    const program = basename(first)
+    if (!PROGRAM_RE.test(program)) return "a command"
+    return SUBCOMMAND_RE.test(second) ? `${program} ${second}` : program
 }
 
 function str(v: unknown): string {

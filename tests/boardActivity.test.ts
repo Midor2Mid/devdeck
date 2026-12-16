@@ -113,7 +113,7 @@ describe("feedActivity", () => {
 
     it("lastAction never carries args past two words or a directory", () => {
         const a = feed([use("t1", "Bash", { command: 'curl -H "Authorization: Bearer abc"' })]).summary
-        expect(a.lastAction).toBe("Running curl -H")
+        expect(a.lastAction).toBe("Running curl")
         const b = feed([use("t1", "Read", { file_path: "C:\\Users\\x\\clients\\Acme\\notes.txt" })]).summary
         expect(b.lastAction).toBe("Reading notes.txt")
         const c = feed([use("t1", "Bash", { command: "C:\\tools\\bin\\run.exe\u001b[Z --token x" + "y".repeat(200) })]).summary
@@ -133,18 +133,24 @@ describe("feedActivity", () => {
         expect(s.lastAction).toBe("Running npm run")
     })
 
-    it("lastAction drops env assignments, absolute paths and quoted args", () => {
-        const a = feed([use("t1", "Bash", { command: "cd C:\\Users\\x\\clients\\Acme && npm test" })]).summary
-        expect(a.lastAction).toBe("Running cd Acme")
-        expect(a.phase).toBe("testing")
-        const b = feed([use("t1", "Bash", { command: "FOO=bar npm test" })]).summary
-        expect(b.lastAction).toBe("Running npm test")
-        const c = feed([use("t1", "Bash", { command: "API_KEY=sk-x npm test" })]).summary
-        expect(c.lastAction).not.toContain("sk-x")
-        const d = feed([use("t1", "Bash", { command: 'curl "Bearer abc" --token=zzz' })]).summary
-        expect(d.lastAction).toBe("Running curl")
-        const e = feed([use("t1", "Bash", { command: "ls /home/u/secret-client/" })]).summary
-        expect(e.lastAction).toBe("Running ls secret-client")
+    it("lastAction is an allow-list: program plus an optional plain subcommand", () => {
+        const la = (command: string): string => feed([use("t1", "Bash", { command })]).summary.lastAction
+        expect(la("cd C:\\Users\\x\\clients\\Acme && npm test")).toBe("Running cd")
+        expect(la("FOO=bar npm test")).toBe("Running npm test")
+        expect(la("API_KEY=sk-x npm test")).toBe("Running npm test")
+        expect(la('FOO="my secret" npm test')).toBe("Running npm test")
+        expect(la("export A=1 B='x y' && npm test")).toBe("Running a command")
+        expect(la("curl https://user:pass@host/")).toBe("Running curl")
+        expect(la("curl https://api.x.com/hooks/T0K3N")).toBe("Running curl")
+        expect(la("mysql -phunter2")).toBe("Running mysql")
+        expect(la("echo sk-abc123")).toBe("Running echo")
+        expect(la('curl "Bearer abc" --token=zzz')).toBe("Running curl")
+        expect(la("ls /home/u/secret-client/")).toBe("Running ls")
+        expect(la("npm test -- --x")).toBe("Running npm test")
+        expect(la("git status")).toBe("Running git status")
+        expect(la("C:\\tools\\bin\\node.exe build")).toBe("Running node.exe build")
+        expect(la('"weird prog" x')).toBe("Running a command")
+        expect(la("")).toBe("Running a command")
     })
 
     it("a huge command is bounded", () => {
