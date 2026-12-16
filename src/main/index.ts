@@ -63,7 +63,7 @@ import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
 import * as notify from "./notify"
 import * as badge from "./badge"
-import { configureBrowserSession, guardWebviewAttach } from "./browserSession"
+import { configureBrowserSession, guardWebviewAttach, isAllowedCommit } from "./browserSession"
 import { BROWSER_PARTITION } from "../shared/browserSession"
 
 let mainWindow: BrowserWindow | null = null
@@ -335,7 +335,7 @@ function applyWebviewSchemeGuard(contents: Electron.WebContents): void {
     // stop ran (run-app, 2026-12-16). Replace any non-web page that committed.
     // Also deferred, for the same reason as the stop.
     contents.on("did-navigate", (_event, url) => {
-        if (browserProbe.isAllowedTopLevel(url)) return
+        if (isAllowedCommit(url, contents.getURL())) return
         setImmediate(() => {
             if (!contents.isDestroyed()) contents.loadURL("about:blank")
         })

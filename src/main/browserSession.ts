@@ -55,6 +55,19 @@ export function hardenWebviewPreferences(prefs: WebviewAttachPrefs): void {
 }
 
 /**
+ * The did-navigate backstop's decision for a main-frame commit. `navigatedUrl`
+ * is what the event reports - the URL actually fetched - and `shownUrl` is
+ * `webContents.getURL()`, the URL the guest now displays. They differ for
+ * `view-source:`: the event says `http:...` (or `data:...`) while the guest
+ * shows the view-source page, so judging the event alone let a renderer's
+ * `loadURL("view-source:data:...")` persist (run-app, 2026-12-17). An empty
+ * `shownUrl` is no signal (nothing committed yet) rather than a refusal.
+ */
+export function isAllowedCommit(navigatedUrl: string, shownUrl: string): boolean {
+    return isAllowedTopLevel(navigatedUrl) && (!shownUrl || isAllowedTopLevel(shownUrl))
+}
+
+/**
  * The whole `will-attach-webview` decision. Returns false when the guest must
  * not attach (a non-web `src`: the first URL never passes through
  * will-navigate, so this is the only place to refuse it). Otherwise hardens

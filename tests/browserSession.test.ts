@@ -3,7 +3,12 @@ import { describe, it, expect, vi } from "vitest"
 vi.mock("electron", () => ({}))
 
 import type { Session, WebPreferences } from "electron"
-import { configureBrowserSession, guardWebviewAttach, hardenWebviewPreferences } from "../src/main/browserSession"
+import {
+    configureBrowserSession,
+    guardWebviewAttach,
+    hardenWebviewPreferences,
+    isAllowedCommit
+} from "../src/main/browserSession"
 import type { WebviewAttachPrefs } from "../src/main/browserSession"
 import { BROWSER_PARTITION } from "../src/shared/browserSession"
 
@@ -119,5 +124,27 @@ describe("guardWebviewAttach", () => {
             expect(prefs.disablePopups).toBe(true)
             expect("allowpopups" in params).toBe(false)
         }
+    })
+})
+
+describe("isAllowedCommit (the did-navigate backstop)", () => {
+    // Exploit, run-app 2026-12-17: a renderer's webview.loadURL("view-source:data:text/html,hi")
+    // committed and stayed. did-navigate reports the URL actually fetched
+    // (data:... for that one, http:... for view-source:http:), so judging only
+    // that URL let the view-source: page the guest shows persist at top level.
+    it("refuses a commit whose shown URL is view-source:, whatever was fetched", () => {
+        expect(isAllowedCommit("http://127.0.0.1:8123/", "view-source:http://127.0.0.1:8123/")).toBe(false)
+        expect(isAllowedCommit("data:text/html,hi", "view-source:data:text/html,hi")).toBe(false)
+    })
+
+    it("refuses a non-web fetched URL", () => {
+        expect(isAllowedCommit("data:text/html,hi", "data:text/html,hi")).toBe(false)
+        expect(isAllowedCommit("file:///C:/x", "")).toBe(false)
+    })
+
+    it("allows web pages and about:blank; an empty shown URL is no signal", () => {
+        expect(isAllowedCommit("https://example.com/", "https://example.com/")).toBe(true)
+        expect(isAllowedCommit("http://localhost:3000/", "")).toBe(true)
+        expect(isAllowedCommit("about:blank", "about:blank")).toBe(true)
     })
 })
