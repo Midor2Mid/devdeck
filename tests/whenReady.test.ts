@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
+import { useSettings } from "../src/renderer/src/settings"
 import { leaf } from "../src/renderer/src/layout"
 
 const TERM = "t-ready"
@@ -211,6 +212,9 @@ describe("whenReady", () => {
 describe("a prompt sent to a session that never spoke", () => {
     beforeAll(async () => {
         stubApi()
+        // These specs are about the TYPED path; with Claude's prompt argument
+        // the brief would travel on the launch line instead (tests/promptTrust.test.ts).
+        useSettings.setState({ agents: useSettings.getState().agents.map((a) => ({ ...a, promptArg: false })) })
         await useStore.getState().init()
     })
 

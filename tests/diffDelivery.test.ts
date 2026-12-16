@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
+import { useSettings } from "../src/renderer/src/settings"
 import { paneRegistry } from "../src/renderer/src/paneRegistry"
 import { diffDelivery } from "../src/renderer/src/diffai"
 import { PROMPT_SETTLE_MS } from "../src/renderer/src/promptGate"
@@ -100,6 +101,9 @@ async function runWith(mode: boolean | "unmounted"): Promise<string[]> {
 describe("aiOnDiff delivery, through the store", () => {
     beforeAll(async () => {
         stubApi()
+        // These specs are about the TYPED path; with Claude's prompt argument
+        // the brief would travel on the launch line instead (tests/promptTrust.test.ts).
+        useSettings.setState({ agents: useSettings.getState().agents.map((a) => ({ ...a, promptArg: false })) })
         await useStore.getState().init()
     })
 

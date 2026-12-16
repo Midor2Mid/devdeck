@@ -21,6 +21,14 @@ describe("promptGate", () => {
             "\x1b[1Ccreated\x1b[1Cor\x1b[1Cone\x1b[1Cyou\x1b[1Ctrust?\x1b[1C(Like\x1b[1Cyour"
         expect(promptGate(real)).toBe("trust")
     })
+    it("recognises the startup dialogs after trust, which Enter would approve", () => {
+        expect(promptGate("New MCP server found in .mcp.json: devdeck")).toBe("approval")
+        expect(
+            promptGate("❯\x1b[1C1.\x1b[1CUse\x1b[1Cthis\x1b[1Cand\x1b[1Call\x1b[1Cfuture\x1b[1CMCP\x1b[1Cservers")
+        ).toBe("approval")
+        expect(promptGate("WARNING: Claude Code running in Bypass Permissions mode")).toBe("approval")
+        expect(promptGate("mcp.json\r\nservers.ts\r\n")).toBe("other")
+    })
     it("does not fire on a normal banner or an incidental word", () => {
         expect(promptGate("\x1b[1mClaude Code\x1b[0m v2\r\n> Try \"fix the bug\"\r\n")).toBe("other")
         expect(promptGate("trust.ts\r\nuntrusted.md\r\ntrusted-types.d.ts\r\n")).toBe("other")

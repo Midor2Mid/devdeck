@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import type { NotifyState, BadgeState, Project, ChangeFile } from "../../preload/index"
-import { useSettings, aiModeAgents } from "./settings"
+import { useSettings, aiModeAgents, acceptsPromptArg } from "./settings"
 import type { PresetNode, PresetTab, ShellKind } from "./settings"
 import {
     type LayoutNode,
@@ -17,7 +17,8 @@ import {
 } from "./layout"
 import type { PipelineRun, PipelineStepState } from "./pipeline"
 import { runnableSteps, sessionPlan, resolveTarget, failTarget, RUN_STEP_CAP } from "./pipeline"
-import { promptGate, PROMPT_SETTLE_MS, TRUST_HOLD_MS, TAIL_BYTES } from "./promptGate"
+import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
+import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
 import { WaitingNotices, waitingText } from "./waitingNotice"
@@ -29,7 +30,7 @@ import {
     type ClosedSession
 } from "./closedSessions"
 import { paneRegistry } from "./paneRegistry"
-import { diffDelivery, type DiffAiKind } from "./diffai"
+import { diffDelivery, diffFallbackPrompt, type DiffAiKind } from "./diffai"
 import { LENSES, reviewPrompt, type Lens } from "./reviewLenses"
 import {
     recordTail,
@@ -77,6 +78,7 @@ import {
 import { confirm } from "./confirm"
 import { trackIfAllowed } from "./track"
 import { cleanLine } from "../../shared/safeText"
+import { withInitialPrompt, launchShellOf } from "../../shared/launchPrompt"
 import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal } from "../../shared/attention"
@@ -383,6 +385,14 @@ interface AppState extends Persisted {
      * the alternative each one reached for was a hard-coded sleep.
      */
     whenReady: (termId: string, opts?: { settleMs?: number; timeoutMs?: number; liveOnly?: boolean }) => Promise<boolean>
+
+    /**
+     * The launch line a fresh pane's FIRST spawn should use instead of its
+     * stored command, when the store arranged for its first prompt to travel as
+     * the agent's argument. One-shot and memory-only: a restart, a restored
+     * workspace or an undo-close must never replay the task.
+     */
+    takeLaunchCommand: (termId: string) => string | undefined
 
     flush: () => void
     termLayout: TermLayout
@@ -1510,6 +1520,41 @@ export const useStore = create<AppState>((set, get) => {
     const liveTails = new Map<string, { text: string; total: number }>()
 
     /**
+     * Dialogs seen while a typed prompt waits, keyed by termId. `from` is the
+     * live byte total when the wait began, so only output from the wait itself
+     * is judged; `gate` latches the first dialog seen, because a dialog that was
+     * answered (or declined) before the settle is still a reason not to type.
+     */
+    const gateWatches = new Map<string, Set<{ from: number; gate: PromptGate }>>()
+
+    /**
+     * Callbacks to run when a session closes or its process exits, so a wait on
+     * it ends now instead of at its deadline (and does not report on a pane the
+     * user deliberately closed).
+     */
+    const goneWaiters = new Map<string, Set<() => void>>()
+
+    const addTo = <T,>(m: Map<string, Set<T>>, id: string, v: T): void => {
+        const set = m.get(id)
+        if (set) set.add(v)
+        else m.set(id, new Set([v]))
+    }
+    const removeFrom = <T,>(m: Map<string, Set<T>>, id: string, v: T): void => {
+        const set = m.get(id)
+        if (!set) return
+        set.delete(v)
+        if (set.size === 0) m.delete(id)
+    }
+    const abortWaits = (termId: string): void => {
+        const set = goneWaiters.get(termId)
+        goneWaiters.delete(termId)
+        if (set) for (const fn of [...set]) fn()
+    }
+
+    /** One-shot launch lines (see `takeLaunchCommand`). */
+    const launchLines = new Map<string, string>()
+
+    /**
      * Resolve once this session looks ready for a prompt: its first byte, then a
      * short quiet settle (the CLI has finished painting).
      *
@@ -1531,13 +1576,12 @@ export const useStore = create<AppState>((set, get) => {
             const finish = (ok: boolean): void => {
                 clearTimeout(deadline)
                 if (settle) clearTimeout(settle)
-                const set = readyWaiters.get(termId)
-                if (set) {
-                    set.delete(onByte)
-                    if (set.size === 0) readyWaiters.delete(termId)
-                }
+                removeFrom(readyWaiters, termId, onByte)
+                removeFrom(goneWaiters, termId, onGone)
                 resolve(ok)
             }
+            // The session is gone: nothing will ever arrive, so stop waiting now.
+            const onGone = (): void => finish(false)
             const onByte = (replay: boolean): void => {
                 // A resent transcript is not the CLI speaking now.
                 if (replay && opts?.liveOnly) return
@@ -1568,66 +1612,92 @@ export const useStore = create<AppState>((set, get) => {
                     finish(false)
                 }
             }, timeoutMs)
-            const existing = readyWaiters.get(termId)
-            if (existing) existing.add(onByte)
-            else readyWaiters.set(termId, new Set([onByte]))
+            addTo(readyWaiters, termId, onByte)
+            addTo(goneWaiters, termId, onGone)
         })
     }
 
     /**
-     * Wait for the session, then send `text` as its first prompt.
+     * Arrange for a pane `newTab` just created to start its agent with `prompt`
+     * as the launch argument (`claude '<task>'`), and say whether it will.
      *
-     * One place, because five call sites had the same three lines and the same
-     * blind sleep. On a deadline miss the prompt still goes — the alternative is
-     * losing work over a CLI that boots quietly — but the activity feed says so,
-     * which is the part that did not exist before.
+     * Call it synchronously after `newTab`: the pane spawns on its first frame,
+     * and the line is read once, then (`takeLaunchCommand`). `false` - a CLI not
+     * known to take a prompt argument, a command overridden away from its
+     * preset's, or a prompt this pane's shell cannot carry safely - means the
+     * caller types the prompt instead (`promptWhenReady`).
+     */
+    const launchWithPrompt = (termId: string, prompt: string): boolean => {
+        const agentId = get().termAgents[termId]
+        const preset = isAgentId(agentId) ? useSettings.getState().agentById(agentId) : undefined
+        const cmd = get().termInit[termId]
+        if (!preset || !cmd || cmd.trim() !== preset.command.trim() || !acceptsPromptArg(preset)) return false
+        const settings = useSettings.getState()
+        const shell = settings.resolveShell(get().termShells[termId] ?? settings.terminal.shell)
+        const line = withInitialPrompt(cmd, prompt, launchShellOf(shell?.file))
+        if (!line) return false
+        launchLines.set(termId, line)
+        return true
+    }
+
+    /**
+     * How a typed prompt ended: written once the session settled ("sent"),
+     * written after a silent deadline ("late"), withheld because the agent was
+     * showing a dialog ("held"), or abandoned because the session closed or
+     * exited during the wait ("gone" - nothing reported, nothing to point at).
+     */
+    type PromptOutcome = "sent" | "late" | "held" | "gone"
+
+    /**
+     * Wait for the session, then type `text` as its prompt - the fallback for
+     * when the prompt cannot travel as the launch argument (`launchWithPrompt`).
+     *
+     * Fails closed. A trust or approval dialog seen at any point in the wait
+     * means nothing is typed: an agent shell's first bytes are the SHELL's, so a
+     * settle can land before the agent paints its dialog, and after a "No, exit"
+     * the prompt would go to the shell as a command. Holding until the dialog
+     * looks answered was tried and could not tell those apart, so the task is
+     * withheld and the user told what to do (`retry`).
+     *
+     * On a silent deadline the prompt still goes (losing work over a CLI that
+     * boots quietly is worse), and the activity feed says so.
      */
     const promptWhenReady = async (
         termId: string,
         text: string,
-        encode?: (text: string) => string
-    ): Promise<boolean> => {
-        // The first byte is not readiness: in a folder the CLI has not seen, it is
-        // a trust dialog, and a task typed into it is lost. So wait for output to
-        // settle, read what it settled on, and hold while that is a dialog.
-        let heldAt = 0
-        let seenTotal = 0
-        for (;;) {
-            const ready = await whenReady(termId, {
-                settleMs: PROMPT_SETTLE_MS,
-                liveOnly: true,
-                // While holding for a trust answer the wait is the hold, not the
-                // silent-CLI deadline.
-                ...(heldAt ? { timeoutMs: Math.max(TRUST_HOLD_MS - (Date.now() - heldAt), 0) } : {})
-            })
-            const tail = liveTails.get(termId)
-            const total = tail?.total ?? 0
-            // A freed tail (exit/close) restarts the count from zero.
-            if (total < seenTotal) seenTotal = 0
-            // After a hold, judge only what arrived since the dialog was seen: a
-            // short answer must not be read together with the dialog it answers.
-            // No new output at all means the dialog is still what is showing.
-            const newBytes = total - seenTotal
-            const view = !heldAt ? (tail?.text ?? "") : newBytes > 0 ? (tail?.text ?? "").slice(-newBytes) : ""
-            if ((heldAt && newBytes <= 0) || promptGate(view) === "trust") {
-                if (!heldAt) {
-                    heldAt = Date.now()
-                    pushActivity(
-                        "attention",
-                        termId,
-                        "waiting for you to trust this folder — the task will be sent after"
-                    )
+        opts: { encode?: (text: string) => string; what: string; retry: string }
+    ): Promise<PromptOutcome> => {
+        let gone = false
+        const onGone = (): void => {
+            gone = true
+        }
+        const watch: { from: number; gate: PromptGate } = {
+            from: liveTails.get(termId)?.total ?? 0,
+            gate: "other"
+        }
+        addTo(goneWaiters, termId, onGone)
+        addTo(gateWatches, termId, watch)
+        try {
+            const ready = await whenReady(termId, { settleMs: PROMPT_SETTLE_MS, liveOnly: true })
+            if (gone) return "gone"
+            if (watch.gate === "other" && (liveTails.get(termId)?.total ?? 0) === watch.from) {
+                // Nothing came through the stream: whatever the session printed
+                // beat this wait, so read it from main before deciding.
+                try {
+                    const b = await window.api.pty.buffer(termId)
+                    watch.gate = promptGate(b.buffer.slice(-TAIL_BYTES))
+                } catch {
+                    /* no buffer to read: judged on the stream alone */
                 }
-                seenTotal = total
-                if (Date.now() - heldAt >= TRUST_HOLD_MS) {
-                    pushActivity(
-                        "attention",
-                        termId,
-                        "task not sent — the folder was never trusted; send it from the card"
-                    )
-                    return false
-                }
-                continue
+                if (gone) return "gone"
+            }
+            if (watch.gate !== "other") {
+                pushActivity(
+                    "attention",
+                    termId,
+                    `the agent asked for approval first — ${opts.what} was not sent; ${opts.retry}`
+                )
+                return "held"
             }
             if (!ready) {
                 pushActivity(
@@ -1636,8 +1706,11 @@ export const useStore = create<AppState>((set, get) => {
                     "printed nothing before the prompt was sent — it may not have been received"
                 )
             }
-            writePty(termId, encode ? encode(text) : text + "\r")
-            return ready
+            writePty(termId, opts.encode ? opts.encode(text) : text + "\r")
+            return ready ? "sent" : "late"
+        } finally {
+            removeFrom(goneWaiters, termId, onGone)
+            removeFrom(gateWatches, termId, watch)
         }
     }
 
@@ -1664,6 +1737,16 @@ export const useStore = create<AppState>((set, get) => {
                 text: ((prev?.text ?? "") + data).slice(-TAIL_BYTES),
                 total: (prev?.total ?? 0) + data.length
             })
+            const watches = gateWatches.get(id)
+            const tail = liveTails.get(id)
+            if (watches && tail && data.length) {
+                for (const w of watches) {
+                    if (w.gate !== "other") continue
+                    // Only what arrived since this wait began.
+                    const n = Math.min(tail.total - w.from, tail.text.length)
+                    if (n > 0) w.gate = promptGate(tail.text.slice(-n))
+                }
+            }
         }
         const waiting = readyWaiters.get(id)
         if (waiting) for (const w of [...waiting]) w(!!replay)
@@ -1990,6 +2073,8 @@ export const useStore = create<AppState>((set, get) => {
         evidenceInFlight.delete(termId)
         forgetTail(termId)
         liveTails.delete(termId)
+        launchLines.delete(termId)
+        abortWaits(termId)
         forgetSignals(termId)
         clearExit(termId)
         const closingAgent = get().termAgents[termId] ?? SHELL
@@ -2426,6 +2511,8 @@ export const useStore = create<AppState>((set, get) => {
                     if (stale) return
                     // The corpse's output is not what a respawn in this id will say.
                     liveTails.delete(id)
+                    // A prompt waiting on this process will never be read by it.
+                    abortWaits(id)
                     // Hold the pane. Without this, the next remount spawns a fresh
                     // shell over the corpse - the pane is unmounted whenever its tab
                     // is not the active one, so with several terminals open that is
@@ -3090,15 +3177,26 @@ export const useStore = create<AppState>((set, get) => {
                 // is orders of magnitude more than this IPC round-trip needs.
                 captureBaseline(termId, sessionCwd(termId))
                 persist()
-                // Wait for the CLI's first byte, not for a fixed 2800ms. The card
-                // above is already `doing` with a cost window open and a ledger line
-                // behind it, so a prompt that never landed would leave a permanent
-                // record saying it did.
-                // The title is typed into the CLI raw, then "\r": a control byte in it
-                // (an escape sequence from a hostile idea title, or a hand-edited
-                // workspace.json) would be a keystroke, not text. See shared/safeText.ts.
-                await promptWhenReady(termId, cleanLine(task.title))
-                set({ lastAgentTermId: termId })
+                // The title goes as the agent's launch argument when the CLI takes
+                // one: the agent then holds it through its own startup dialogs, and
+                // a declined dialog takes it along instead of leaving it to the
+                // shell. Otherwise it is typed, failing closed at a dialog.
+                // cleanLine either way: a control byte in it (an escape sequence
+                // from a hostile idea title, or a hand-edited workspace.json) would
+                // be a keystroke, not text. See shared/safeText.ts.
+                const title = cleanLine(task.title)
+                if (launchWithPrompt(termId, title)) {
+                    set({ lastAgentTermId: termId })
+                    return true
+                }
+                // The card above is already `doing` with a cost window open and a
+                // ledger line behind it, so a prompt that never landed is said so.
+                // The card has no re-send, so the retry names what the user can do.
+                const outcome = await promptWhenReady(termId, title, {
+                    what: "the task",
+                    retry: "answer it, then type the card's title into the agent"
+                })
+                if (outcome !== "gone") set({ lastAgentTermId: termId })
                 return true
             } finally {
                 // Still ours: the dispatch ended before the card got its agent.
@@ -3107,6 +3205,12 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         whenReady,
+
+        takeLaunchCommand: (termId) => {
+            const line = launchLines.get(termId)
+            launchLines.delete(termId)
+            return line
+        },
 
         flush: () => {
             if (persistTimer) {
@@ -3200,13 +3304,23 @@ export const useStore = create<AppState>((set, get) => {
             const label = { review: "review", explain: "explain", commit: "commit msg", pr: "PR desc" }[kind]
             const termId = get().newTab(agentId, undefined, label, cwd)
             if (!termId) return
+            // As a launch argument the request goes without the diff - one line,
+            // and the agent runs `git diff HEAD` itself. Repository text is never
+            // put on a command line.
+            if (launchWithPrompt(termId, diffFallbackPrompt(kind, { independent }))) {
+                set({ changesTarget: null, lastAgentTermId: termId })
+                return
+            }
             set({ changesTarget: null })
             // Decided when the bytes are written, after the agent has printed its
             // first output (which is when a TUI turns bracketed paste on).
-            await promptWhenReady(termId, diff, (d) =>
-                diffDelivery(kind, d, { independent }, paneRegistry.get(termId)?.term.modes.bracketedPasteMode)
-            )
-            set({ lastAgentTermId: termId })
+            const outcome = await promptWhenReady(termId, diff, {
+                encode: (d) =>
+                    diffDelivery(kind, d, { independent }, paneRegistry.get(termId)?.term.modes.bracketedPasteMode),
+                what: "the diff",
+                retry: "answer it, then run the hand-off again"
+            })
+            if (outcome !== "gone") set({ lastAgentTermId: termId })
         },
 
         openPr: (cwd, label) => set({ prTarget: { cwd, label } }),
@@ -3220,10 +3334,11 @@ export const useStore = create<AppState>((set, get) => {
             const agentId = useSettings.getState().agents[0]?.id ?? "claude"
             // Grid layout so every lens reviewer is visible at once.
             get().setTermLayout("grid")
-            const spawned: { termId: string; lens: Lens }[] = []
+            const spawned: { termId: string; lens: Lens; launched: boolean }[] = []
             for (const lens of lenses) {
                 const termId = get().newTab(agentId, undefined, `review:${lens.id}`)
-                if (termId) spawned.push({ termId, lens })
+                // Right after newTab, before the pane's first frame spawns it.
+                if (termId) spawned.push({ termId, lens, launched: launchWithPrompt(termId, reviewPrompt(lens)) })
             }
             set((s) => ({
                 reviewOpen: false,
@@ -3232,10 +3347,19 @@ export const useStore = create<AppState>((set, get) => {
             }))
             // Each reviewer waits for its OWN first byte, in parallel - one slow
             // lens no longer decides when the others are typed into.
-            await Promise.all(
-                spawned.map(({ termId, lens }) => promptWhenReady(termId, reviewPrompt(lens)))
+            const outcomes = await Promise.all(
+                spawned.map(({ termId, lens, launched }) =>
+                    launched
+                        ? Promise.resolve<PromptOutcome>("sent")
+                        : promptWhenReady(termId, reviewPrompt(lens), {
+                              what: "the review prompt",
+                              retry: "answer it, then start the review again"
+                          })
+                )
             )
-            if (spawned.length) set({ lastAgentTermId: spawned[spawned.length - 1].termId })
+            // The last reviewer the user still has; a closed one is not a target.
+            const last = spawned.filter((_, i) => outcomes[i] !== "gone").pop()
+            if (last) set({ lastAgentTermId: last.termId })
         },
 
         fireTrigger: (triggerId) => {
