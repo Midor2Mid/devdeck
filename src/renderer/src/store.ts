@@ -55,6 +55,7 @@ import {
 } from "./agentSignals"
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
 import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
+import { ptyCreateOpts } from "./paneSpawn"
 import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
@@ -82,6 +83,8 @@ import {
     restoreBrowserState,
     validDevCommand,
     visitUrl,
+    setCurrentUrl,
+    withoutDevServerInit,
     findDevServerPane,
     type BrowserEntry
 } from "./browserState"
@@ -653,19 +656,26 @@ interface AppState extends Persisted {
     ) => string | undefined
     /** Make `url` the project's current page and its newest recent (search pages excepted). */
     setBrowserUrl: (projectId: string, url: string) => void
+    /** Make `url` the project's current page without making it a recent: the page a wait is for. */
+    setBrowserCurrent: (projectId: string, url: string) => void
     /** Store the project's dev-server command; an invalid one is ignored, a blank one clears it. */
     setDevCommand: (projectId: string, command: string) => void
     /** The dev-server pane this run started or adopted, per project. Memory only. */
     devServerTerm: Record<string, string>
     /**
-     * The project's live dev-server pane id, else null. Adopts a live shell pane
-     * launched with `command` (default: the stored devCommand). A query - it
-     * records nothing; startDevServer does.
+     * The project's live dev-server pane id, else null. Live means its pty was
+     * started this run and has not exited: a pane that merely exists (a
+     * restored tab never mounted) is not running anything. Adopts a live shell
+     * pane launched with `command` (default: the stored devCommand). A query -
+     * it records nothing; startDevServer does.
      */
     devServerAlive: (projectId: string, command?: string) => string | null
     /**
      * Start the dev server in a background shell pane, or return the live one.
-     * Null for an invalid command or a project that is not the active one.
+     * The pty is spawned here, not when the pane mounts: a background tab is
+     * not mounted, and the Terminal view's visible tab is left alone.
+     * Null for an invalid command, no shell to run, or a project that is not
+     * the active one.
      */
     startDevServer: (projectId: string, command: string) => string | null
     /** Run a fixed command in a shell tab, focusing an existing one if it's already running it. */
@@ -1049,6 +1059,12 @@ export const useStore = create<AppState>((set, get) => {
      * that succeeds restores the tab's right to be saved.
      */
     const neverStarted = new Set<string>()
+    /**
+     * Panes whose pty was asked for this run (noteSpawnAttempt). Memory only,
+     * deliberately: after a restart no pane has a process until it spawns, and
+     * "it has a tab and no recorded exit" is not the same as "it is running".
+     */
+    const spawnedThisRun = new Set<string>()
     // Debounced disk persistence - coalesces bursts (e.g. composer keystrokes).
     let persistTimer: ReturnType<typeof setTimeout> | null = null
     // Card activity has its own, much longer timer: main pushes every 2 s while
@@ -1067,7 +1083,9 @@ export const useStore = create<AppState>((set, get) => {
         const s = get()
         window.api.workspace.save({
             termAgents: s.termAgents,
-            termInit: s.termInit,
+            // The Browser's dev-server pane comes back as a plain shell: a
+            // restart must not re-run a dev script nobody clicked Start for.
+            termInit: withoutDevServerInit(s.termInit, s.devServerTerm),
             termCwd: s.termCwd,
             termNames: s.termNames,
             termShells: s.termShells,
@@ -2277,6 +2295,7 @@ export const useStore = create<AppState>((set, get) => {
 
         noteSpawnAttempt: (id) => {
             neverStarted.delete(id)
+            spawnedThisRun.add(id)
         },
 
         init: async () => {
@@ -3767,6 +3786,14 @@ export const useStore = create<AppState>((set, get) => {
             persist()
         },
 
+        setBrowserCurrent: (projectId, url) => {
+            const before = get().browserState[projectId]
+            const after = setCurrentUrl(before, url)
+            if (after === before) return
+            set((s) => ({ browserState: { ...s.browserState, [projectId]: after } }))
+            persist()
+        },
+
         setDevCommand: (projectId, command) => {
             const blank = command.trim() === ""
             const cmd = validDevCommand(command)
@@ -3788,8 +3815,9 @@ export const useStore = create<AppState>((set, get) => {
                     leaves,
                     termAgents: s.termAgents,
                     termInit: s.termInit,
-                    // The store's liveness signal: no recorded exit and no hold.
-                    isLive: (id) => hasProcess({ exitCode: exitCodeOf(id) }, s.paneHold[id])
+                    // Spawned this run, no recorded exit and no hold.
+                    isLive: (id) =>
+                        spawnedThisRun.has(id) && hasProcess({ exitCode: exitCodeOf(id) }, s.paneHold[id])
                 },
                 s.devServerTerm[projectId],
                 command ?? s.browserState[projectId]?.devCommand,
@@ -3810,8 +3838,31 @@ export const useStore = create<AppState>((set, get) => {
             // server from here would put the pane in the wrong project.
             if (get().activeId !== projectId) return null
             const path = get().projects.find((p) => p.id === projectId)?.path
+            const settings = useSettings.getState()
+            const shell = settings.resolveShell(settings.terminal.shell)
+            if (!shell) return null
             const termId = get().newTab(SHELL, cmd, "dev server", path, undefined, { background: true })
             if (!termId) return null
+            // Spawned now: a background tab's pane does not mount, so waiting
+            // for TerminalPane would run nothing while the panel said it was
+            // running (final review C1). When the pane does mount, its own
+            // create re-attaches to this process and replays its output.
+            const opts = ptyCreateOpts({
+                termId,
+                cmd,
+                cwd: get().termCwd[termId] ?? path,
+                cols: 80,
+                rows: 24,
+                projectId,
+                agentId: SHELL,
+                preset: undefined,
+                mcp: settings.mcpServer,
+                shell
+            })
+            if (opts) {
+                get().noteSpawnAttempt(termId)
+                window.api.pty.create(opts)
+            }
             // Recorded synchronously: a second click lands on this pane, which
             // has no exit yet, so it reads as alive while the server boots.
             set((s) => ({ devServerTerm: { ...s.devServerTerm, [projectId]: termId } }))

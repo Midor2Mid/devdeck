@@ -10,7 +10,7 @@ import { THEMES } from "../themes"
 import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
-import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
+import { ptyCreateOpts } from "../paneSpawn"
 import type { ExchangePreview } from "../../../preload/index"
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -596,16 +596,6 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             const spawn = (cmd?: string): void => {
                 const agentId = useStore.getState().agentOf(termId)
                 const preset = useSettings.getState().agentById(agentId)
-                const extraEnv: Record<string, string> = {}
-                if (preset?.model && preset?.modelEnv) extraEnv[preset.modelEnv] = preset.model
-                // Bearer token for DevDeck's own MCP server. It lives here rather
-                // than in .mcp.json because that file is meant to be committed —
-                // the file references ${DEVDECK_MCP_TOKEN} and this supplies it.
-                // Agent sessions only: a plain shell has no MCP client.
-                const mcpSrv = useSettings.getState().mcpServer
-                if (preset && mcpSrv.enabled && mcpSrv.token) {
-                    extraEnv[DEVDECK_TOKEN_ENV] = mcpSrv.token
-                }
                 // `null` means the shell setting cannot be honoured — today only a
                 // `custom` selection with a blank path. Refuse the spawn and say
                 // so in the pane. Passing it through would land on pty.ts's
@@ -614,8 +604,19 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 const shellKind =
                     useStore.getState().termShells[termId] ??
                     useSettings.getState().terminal.shell
-                const shell = useSettings.getState().resolveShell(shellKind)
-                if (!shell) {
+                const opts = ptyCreateOpts({
+                    termId,
+                    cmd,
+                    cwd: useStore.getState().termCwd[termId] ?? cwd,
+                    cols: term.cols,
+                    rows: term.rows,
+                    projectId: useStore.getState().projectIdOfTerm(termId),
+                    agentId,
+                    preset,
+                    mcp: useSettings.getState().mcpServer,
+                    shell: useSettings.getState().resolveShell(shellKind)
+                })
+                if (!opts) {
                     term.write(
                         "\r\nNo shell to start: \"Custom\" is selected in Settings → Terminal " +
                             "with no path set.\r\nSet a path, or pick another shell.\r\n"
@@ -627,18 +628,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // that failed once would stay unpersistable even after a
                 // successful restart.
                 useStore.getState().noteSpawnAttempt(termId)
-                window.api.pty.create({
-                    id: termId,
-                    cwd: useStore.getState().termCwd[termId] ?? cwd,
-                    initialCommand: cmd,
-                    shell,
-                    cols: term.cols,
-                    rows: term.rows,
-                    env: Object.keys(extraEnv).length ? extraEnv : undefined,
-                    agentId: preset ? agentId : undefined,
-                    keyEnv: preset?.apiKeyEnv || undefined,
-                    projectId: useStore.getState().projectIdOfTerm(termId)
-                })
+                window.api.pty.create(opts)
                 // Only after a process has really been asked for. The closure
                 // captured here is the first render's, which is safe: it
                 // touches setState functions and refs, all stable for the

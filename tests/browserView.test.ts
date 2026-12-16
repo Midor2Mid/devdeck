@@ -13,6 +13,8 @@ import {
     devServerState,
     commandError,
     waitAfterFailure,
+    retryOnShow,
+    addressEscape,
     MAX_UP_FAILURES,
     addressView,
     overlayFocusTarget
@@ -326,5 +328,24 @@ describe("overlayFocusTarget (security: a page raises these overlays at will)", 
     it("leaves focus that is elsewhere in the app (the address bar) alone", () => {
         expect(overlayFocusTarget("INPUT")).toBe("keep")
         expect(overlayFocusTarget("BUTTON")).toBe("keep")
+    })
+})
+
+describe("retryOnShow", () => {
+    it("retries only a wait that ran out of time", () => {
+        expect(retryOnShow({ kind: "wait", phase: "timeout" })).toBe(true)
+        for (const phase of ["waiting", "stopped", "unresolved", "failed"] as const)
+            expect(retryOnShow({ kind: "wait", phase })).toBe(false)
+        expect(retryOnShow({ kind: "error" })).toBe(false)
+        expect(retryOnShow(null)).toBe(false)
+    })
+})
+
+describe("addressEscape", () => {
+    it("closes the list first, then clears a blocked note, then drops the draft", () => {
+        expect(addressEscape({ listVisible: true, blocked: "page" })).toBe("close-list")
+        expect(addressEscape({ listVisible: false, blocked: "page" })).toBe("clear-blocked")
+        expect(addressEscape({ listVisible: false, blocked: "input" })).toBe("clear-blocked")
+        expect(addressEscape({ listVisible: false, blocked: null })).toBe("reset-draft")
     })
 })

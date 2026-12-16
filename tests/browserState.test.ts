@@ -1,11 +1,19 @@
 import { describe, it, expect, beforeAll, vi } from "vitest"
 import { useStore, SHELL } from "../src/renderer/src/store"
 import { leaf } from "../src/renderer/src/layout"
-import { restoreBrowserState, validDevCommand, MAX_RECENTS } from "../src/renderer/src/browserState"
+import {
+    restoreBrowserState,
+    validDevCommand,
+    setCurrentUrl,
+    withoutDevServerInit,
+    MAX_RECENTS
+} from "../src/renderer/src/browserState"
 import { SEARCH_URL } from "../src/shared/browserInput"
 
 let ptyExit: (e: { id: string; exitCode: number; stale?: boolean }) => void = () => undefined
 let saved: unknown = null
+/** Every pty.create the store asked for, in order. */
+const created: { id: string; initialCommand?: string; cwd?: string; shell?: unknown; projectId?: string }[] = []
 
 /** Only the namespaces this path touches, as in tests/paneHold.test.ts. */
 function stubApi(): void {
@@ -20,7 +28,10 @@ function stubApi(): void {
                     return (): void => undefined
                 },
                 kill: (): void => undefined,
-                input: (): void => undefined
+                input: (): void => undefined,
+                create: (o: (typeof created)[number]): void => {
+                    created.push(o)
+                }
             },
             notify: {
                 state: async (): Promise<{ supported: boolean; error: string | null }> => ({
@@ -215,6 +226,8 @@ describe("browser state in the store", () => {
                 p1: [...s.tabsByProject.p1, { id: "tab2", name: "shell 2", root: leaf("tDev") }]
             }
         }))
+        // As TerminalPane does on mount, before it asks main for the process.
+        useStore.getState().noteSpawnAttempt("tDev")
         expect(useStore.getState().devServerAlive("p1", "npm run dev")).toBe("tDev")
         expect(useStore.getState().startDevServer("p1", "npm run dev")).toBe("tDev")
         expect(useStore.getState().devServerTerm.p1).toBe("tDev")
@@ -226,5 +239,81 @@ describe("browser state in the store", () => {
         expect(useStore.getState().startDevServer("p1", "npm run dev\nevil")).toBeNull()
         expect(useStore.getState().startDevServer("p2", "npm run dev")).toBeNull()
         expect(useStore.getState().tabsByProject.p1).toHaveLength(1)
+    })
+
+    it("start spawns the pty itself when the project already has an active tab", () => {
+        seed()
+        created.length = 0
+        const id = useStore.getState().startDevServer("p1", "npm run dev")
+        expect(id).not.toBeNull()
+        // The Terminal view's visible tab is left alone...
+        expect(useStore.getState().activeTabByProject.p1).toBe("tab1")
+        expect(useStore.getState().view).toBe("browser")
+        // ...and the process is asked for now, not when its pane next mounts.
+        expect(created).toHaveLength(1)
+        expect(created[0]).toMatchObject({ id, initialCommand: "npm run dev", cwd: "/repo", projectId: "p1" })
+        expect(created[0].shell).toBeTruthy()
+    })
+
+    it("a pane that never spawned is not alive, whatever it was launched with", () => {
+        seed()
+        useStore.setState((s) => ({
+            termAgents: { ...s.termAgents, tNever: SHELL },
+            termInit: { tNever: "npm run dev" },
+            tabsByProject: {
+                p1: [...s.tabsByProject.p1, { id: "tab3", name: "dev server 1", root: leaf("tNever") }]
+            },
+            devServerTerm: { p1: "tNever" }
+        }))
+        expect(useStore.getState().devServerAlive("p1", "npm run dev")).toBeNull()
+    })
+
+    it("the dev-server pane is saved without its command, so a restart does not re-run it", () => {
+        seed()
+        vi.useFakeTimers()
+        let id: string | null = null
+        try {
+            useStore.setState((s) => ({ termInit: { ...s.termInit, tOther: "ssh box" } }))
+            id = useStore.getState().startDevServer("p1", "npm run dev")
+            vi.advanceTimersByTime(1000)
+        } finally {
+            vi.useRealTimers()
+        }
+        const w = saved as { termInit: Record<string, string>; tabsByProject: Record<string, unknown[]> }
+        expect(id).not.toBeNull()
+        expect(w.termInit[id!]).toBeUndefined()
+        expect(w.termInit.tOther).toBe("ssh box")
+        // In memory it keeps it: that is what identifies the pane this run.
+        expect(useStore.getState().termInit[id!]).toBe("npm run dev")
+    })
+
+    it("setBrowserCurrent moves the current page without touching recents", () => {
+        seed()
+        const st = useStore.getState()
+        st.setBrowserUrl("p1", "https://example.com/")
+        st.setBrowserCurrent("p1", "http://localhost:5173/")
+        const e = useStore.getState().browserState.p1
+        expect(e.url).toBe("http://localhost:5173/")
+        expect(e.recents).toEqual(["https://example.com/"])
+        st.setBrowserCurrent("p1", "file:///c:/x")
+        expect(useStore.getState().browserState.p1.url).toBe("http://localhost:5173/")
+    })
+})
+
+describe("browserState pure helpers", () => {
+    it("setCurrentUrl sets url only, for storable urls", () => {
+        expect(setCurrentUrl(undefined, "http://localhost:3000/")).toEqual({
+            url: "http://localhost:3000/",
+            recents: []
+        })
+        const e = { url: "https://a.test/", recents: ["https://a.test/"] }
+        expect(setCurrentUrl(e, "javascript:alert(1)")).toBe(e)
+        expect(setCurrentUrl(e, "http://localhost:1/")).toEqual({ url: "http://localhost:1/", recents: e.recents })
+    })
+
+    it("withoutDevServerInit drops only the dev-server panes' commands", () => {
+        const init = { a: "npm run dev", b: "ssh box", c: "pnpm dev" }
+        expect(withoutDevServerInit(init, { p1: "a", p2: "c" })).toEqual({ b: "ssh box" })
+        expect(withoutDevServerInit(init, {})).toBe(init)
     })
 })

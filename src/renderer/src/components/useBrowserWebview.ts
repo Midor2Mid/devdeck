@@ -4,6 +4,7 @@ import {
     START_URL,
     classifyLoadFailure,
     errorLabel,
+    retryOnShow,
     waitAfterFailure,
     type WaitPhase
 } from "../browserView"
@@ -77,6 +78,8 @@ export interface WebviewCallbacks {
 
 export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks) {
     const setBrowserUrl = useStore((s) => s.setBrowserUrl)
+    const setBrowserCurrent = useStore((s) => s.setBrowserCurrent)
+    const view = useStore((s) => s.view)
     const wvRef = useRef<WebviewEl>(null)
     const consoleRef = useRef<{ level: number; message: string }[]>([])
     // The src attribute is read once: changing it later would navigate.
@@ -246,12 +249,15 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
                 return
             }
             // The failed address is what the webview now reports as its URL.
-            // Not stored: recents are places that loaded (spec §5.2).
+            // Not a recent: recents are places that loaded (spec §5.2).
             setPageUrl(url)
             setTitle("")
             cb.current.onOverlay()
             const label = errorLabel(e.errorDescription, e.errorCode)
             if (kind === "wait") {
+                // But it is the project's current page: a project switch or a
+                // restart comes back to the address being waited on (§7.6).
+                setBrowserCurrent(projectRef.current, url)
                 const next = waitAfterFailure(upFailures.current, afterProbeUp)
                 upFailures.current = next.upFailures
                 if (!next.giveUp) {
@@ -323,6 +329,16 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         return () => clearTimeout(t)
     }, [pageBlocked])
 
+    // A wait that ran out while the view was hidden is tried once more when
+    // the user comes to look: the server may have come up in the meantime.
+    useEffect(() => {
+        if (view !== "browser" || !retryOnShow(overlayRef.current)) return
+        const o = overlayRef.current!
+        showOverlay({ ...o, checking: true })
+        freshLoad(o.url)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [view])
+
     // A project switch stops the probe and shows that project's page.
     const shownFor = useRef(projectId)
     useEffect(() => {
@@ -356,6 +372,8 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         devtools,
         overlay,
         pageBlocked,
+        /** The user edited or dismissed the address: the page-blocked note goes. */
+        clearPageBlocked: (): void => setPageBlocked(false),
         wcId,
         /** Open `url` as the user's own navigation; hands focus to the page, as Enter does in a browser. */
         navigate: (url: string): void => {

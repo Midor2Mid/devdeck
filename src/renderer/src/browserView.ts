@@ -301,3 +301,23 @@ export function overlayFocusTarget(activeTag: string | null | undefined): Overla
     if (!activeTag || activeTag === "BODY" || activeTag === "WEBVIEW") return "overlay"
     return "keep"
 }
+
+/**
+ * Whether showing the Browser view should retry the overlay's load by itself.
+ * The panel stays mounted while hidden, so a wait can run out where nobody saw
+ * it; the server may well be up by the time the user looks (final review I2).
+ * Only a wait that ran out of time: one the user stopped stays stopped.
+ */
+export function retryOnShow(overlay: { kind: string; phase?: WaitPhase } | null): boolean {
+    return overlay?.kind === "wait" && overlay.phase === "timeout"
+}
+
+/** What Escape does in the address field, given what the field is showing. */
+export type AddressEscape = "close-list" | "clear-blocked" | "reset-draft"
+
+/** Escape peels one layer: the suggestions, then a blocked note, then the draft. */
+export function addressEscape(f: { listVisible: boolean; blocked: "input" | "page" | null }): AddressEscape {
+    if (f.listVisible) return "close-list"
+    if (f.blocked) return "clear-blocked"
+    return "reset-draft"
+}

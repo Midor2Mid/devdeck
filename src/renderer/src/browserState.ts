@@ -86,13 +86,42 @@ export function visitUrl(entry: BrowserEntry | undefined, url: string): BrowserE
     return { ...base, url, recents }
 }
 
+/**
+ * The entry with `url` as its current page and the recents untouched: the
+ * page a wait is for (spec §7.6). It did not load, so it is not a recent, but
+ * coming back to the project must come back to it. Unchanged for a URL that
+ * may not be stored.
+ */
+export function setCurrentUrl(entry: BrowserEntry | undefined, url: string): BrowserEntry {
+    const base: BrowserEntry = entry ?? { recents: [] }
+    if (!isStorableUrl(url) || base.url === url) return base
+    return { ...base, url }
+}
+
+/**
+ * `termInit` as saved to disk: without the dev-server panes' commands, so a
+ * restored dev-server pane opens as a plain shell instead of re-running a dev
+ * script that may have changed since (security review, ruling in progress.md).
+ * Returns the same object when there is nothing to drop.
+ */
+export function withoutDevServerInit(
+    termInit: Record<string, string>,
+    devServerTerm: Record<string, string>
+): Record<string, string> {
+    const drop = Object.values(devServerTerm).filter((id) => id in termInit)
+    if (!drop.length) return termInit
+    const out = { ...termInit }
+    for (const id of drop) delete out[id]
+    return out
+}
+
 /** The facts a dev-server lookup reads; a slice of the store's state. */
 export interface PaneFacts {
     /** The project's panes, in tab order. */
     leaves: string[]
     termAgents: Record<string, string>
     termInit: Record<string, string>
-    /** Whether the pane's pty is live (no recorded exit, not held). */
+    /** Whether the pane's pty was started this run and is live (no recorded exit, not held). */
     isLive: (termId: string) => boolean
 }
 
