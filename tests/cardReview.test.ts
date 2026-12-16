@@ -49,7 +49,8 @@ function installStub(): void {
         },
         // Desktop notifications are main's now (src/main/notify.ts); the
         // renderer only subscribes to a click on one. `init()` throws without
-        // it, and these stubs are untyped casts, so nothing else would notice.
+        // it. stubApi types these stubs against the preload api, so a renamed
+        // method fails typecheck; a missing one still only shows up here.
         notify: {
             state: async (): Promise<{ supported: boolean; error: string | null }> => ({
                 supported: true,
