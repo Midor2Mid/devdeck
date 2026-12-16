@@ -1609,7 +1609,7 @@ function teardown(): void {
     // run's claude processes. Synchronously: the process exits right after this,
     // and runAgent's async taskkill would lose that race.
     ideas.cancelRun({ sync: true })
-boardActivity.stopAll()
+    boardActivity.stopAll()
     browserProbe.stopAllWaits()
     ptyMgr.killAll()
     tunnel.stop()
