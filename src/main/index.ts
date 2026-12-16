@@ -63,7 +63,7 @@ import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
 import * as notify from "./notify"
 import * as badge from "./badge"
-import { configureBrowserSession, guardWebviewAttach, isAllowedCommit, ownWebview as ownedGuest } from "./browserSession"
+import { configureBrowserSession, guardWebviewAttach, isAllowedCommit, netHandlers, ownWebview as ownedGuest } from "./browserSession"
 import { BROWSER_PARTITION } from "../shared/browserSession"
 
 let mainWindow: BrowserWindow | null = null
@@ -1361,12 +1361,11 @@ function registerIpc(): void {
         ownedGuest(sender, wcId, (id) => webContents.fromId(id))
 
     // --- Browser network capture (CDP on the webview's webContents) ---
-    ipcMain.handle("browser:netAttach", (e, id: unknown) => {
-        const wc = ownWebview(e.sender, id)
-        if (wc) browserNet.attach(wc.id)
-    })
-    ipcMain.handle("browser:netGet", (_e, id: number) => browserNet.getRecent(id))
-    ipcMain.handle("browser:netDetach", (_e, id: number) => browserNet.detach(id))
+    // Owner-checked in netHandlers (an addressing check, see ownWebview).
+    const net = netHandlers((id) => webContents.fromId(id) ?? undefined, browserNet)
+    ipcMain.handle("browser:netAttach", (e, id: unknown) => net.attach(e.sender, id))
+    ipcMain.handle("browser:netGet", (e, id: unknown) => net.get(e.sender, id))
+    ipcMain.handle("browser:netDetach", (e, id: unknown) => net.detach(e.sender, id))
 
     // --- Browser: wait for a local dev server to answer (§5.3) ---
     // A closed pane must not leave its probe running for the rest of 10 minutes.

@@ -312,7 +312,7 @@ function feed(rec: Rec, text: string): void {
         text = text.slice(nl + 1)
         rec.skipLine = false
     }
-    if (text) rec.state = feedActivity(rec.state, text, rec.entry.dispatchedAt)
+    if (text) rec.state = feedActivity(rec.state, text, rec.entry.dispatchedAt, Date.now())
 }
 
 /** Read whatever is new in the record's file since its offset. */

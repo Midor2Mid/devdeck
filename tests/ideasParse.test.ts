@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { extractJson, ideaId, parseBrief, parseDirect, parseIdeas, parseReview } from "../src/main/ideasParse"
+import { FIELD_MAX, extractJson, ideaId, parseBrief, parseDirect, parseIdeas, parseReview } from "../src/main/ideasParse"
 import { DEVDECK_FEATURES, DEVDECK_IDENTITY, briefPrompt, directPrompt, proposePrompt, reviewPrompt } from "../src/main/ideasPrompts"
 import type { Finalist, Idea } from "../src/shared/ideas"
 
@@ -146,6 +146,21 @@ describe("ideaId", () => {
 })
 
 describe("parseReview", () => {
+    it("keeps why and reason within FIELD_MAX after ids become titles", () => {
+        const long = idea("L".repeat(120))
+        const other = idea("other")
+        const ids = Array(100).fill(long.id).join(" ")
+        const r = parseReview(
+            JSON.stringify({
+                finalists: [{ id: other.id, rank: 1, why: ids }],
+                dropped: [{ id: long.id, reason: ids }]
+            }),
+            [long, other]
+        )!
+        expect(r.finalists[0].why.length).toBeLessThanOrEqual(1200)
+        expect(r.finalists[0].why).toContain("L")
+        expect(r.dropped.find((d) => d.id === long.id)!.reason.length).toBeLessThanOrEqual(1200)
+    })
     const pool = Array.from({ length: 8 }, (_, i) => idea(`idea ${i}`))
     it("keeps 5 of 7 named finalists, ranked 1..5", () => {
         const r = parseReview(JSON.stringify({ finalists: pool.slice(0, 7).map((p, i) => ({ id: p.id, rank: 9 - i, why: "w" })) }), pool)!
@@ -195,6 +210,13 @@ describe("parseDirect", () => {
     it("replaces finalist ids in a ruling note with the idea's title", () => {
         const r = parseDirect(JSON.stringify({ rulings: [{ id: a.id, ruling: "fits", note: `Better than ${b.id}.` }] }), [a, b])!
         expect(r[0].rulingNote).toBe('Better than "b".')
+    })
+    it("keeps a ruling note within FIELD_MAX after ids become titles", () => {
+        const long = fin(idea("L".repeat(120)), 3)
+        const ids = Array(100).fill(long.id).join(" ")
+        const r = parseDirect(JSON.stringify({ rulings: [{ id: a.id, ruling: "fits", note: ids }] }), [a, long])!
+        expect(r[0].rulingNote.length).toBeLessThanOrEqual(FIELD_MAX)
+        expect(r[0].rulingNote).toContain("L")
     })
     it("null when nothing parses", () => {
         expect(parseDirect("nope", [a])).toBeNull()

@@ -110,6 +110,11 @@ describe("childEnv", () => {
         expect(base.ANTHROPIC_API_KEY).toBe("sk")
     })
 
+    it("drops NODE_OPTIONS in any case (node + entry launch would run injected code)", () => {
+        const out = childEnv({ PATH: "p", NODE_OPTIONS: "--require evil.js", node_options: "--inspect" })
+        expect(out).toEqual({ PATH: "p" })
+    })
+
     it("drops every ANTHROPIC_* var, in any case (security review)", () => {
         // Each of these steers where prompts go or what rides along with them;
         // the old list named three and let these through.

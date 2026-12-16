@@ -2,9 +2,11 @@ import { describe, it, expect, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
+import type { WebContents } from "electron"
+
 vi.mock("electron", () => ({}))
 
-import { ownWebview } from "../src/main/browserSession"
+import { netHandlers, ownWebview } from "../src/main/browserSession"
 
 /**
  * Browser-panel wiring in main that no unit can reach (index.ts is module
@@ -51,11 +53,10 @@ describe("ownWebview", () => {
 })
 
 describe("main wiring", () => {
-    it("netAttach attaches the debugger only to the sender's own webview", () => {
-        const start = MAIN.indexOf('ipcMain.handle("browser:netAttach"')
-        expect(start, "netAttach handler").toBeGreaterThan(-1)
-        const end = MAIN.indexOf("ipcMain.handle(", start + 1)
-        expect(MAIN.slice(start, end)).toContain("ownWebview(")
+    it("the net IPC handlers are the owner-checked factory", () => {
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:netGet", \(e, id: unknown\) => net\.get\(e\.sender, id\)\)/)
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:netAttach", \(e, id: unknown\) => net\.attach\(e\.sender, id\)\)/)
+        expect(MAIN).toMatch(/ipcMain\.handle\("browser:netDetach", \(e, id: unknown\) => net\.detach\(e\.sender, id\)\)/)
     })
 
     it("the about:blank backstop drains its promise", () => {
@@ -64,5 +65,37 @@ describe("main wiring", () => {
 
     it("the lookup timeout does not hold the process open", () => {
         expect(PROBE).toMatch(/timer\s*=\s*setTimeout\([\s\S]*?LOOKUP_TIMEOUT_MS\)[\s\S]{0,80}\.unref\(\)|timer\.unref\(\)|\)\.unref\?\.\(\)/)
+    })
+})
+
+describe("netHandlers", () => {
+    const mine = { id: 1 }
+    const guest = (id: number, host: number, type = "webview"): WebContents =>
+        ({ id, getType: () => type, hostWebContents: { id: host } }) as unknown as WebContents
+    const table: Record<number, WebContents> = { 5: guest(5, 1), 6: guest(6, 2), 7: guest(7, 1, "window") }
+    const setup = () => {
+        const calls: string[] = []
+        const net = {
+            attach: (id: number) => void calls.push(`attach ${id}`),
+            getRecent: (id: number) => (calls.push(`get ${id}`), [{ id }]),
+            detach: (id: number) => void calls.push(`detach ${id}`)
+        }
+        return { calls, h: netHandlers((id) => table[id], net) }
+    }
+
+    it("acts on the sender's own webview", () => {
+        const { calls, h } = setup()
+        h.attach(mine, 5)
+        expect(h.get(mine, 5)).toEqual([{ id: 5 }])
+        h.detach(mine, 5)
+        expect(calls).toEqual(["attach 5", "get 5", "detach 5"])
+    })
+
+    it.each([[6], [7], [99], ["5"], [5.5], [undefined]])("a non-owned id (%s) returns [] and touches nothing", (id) => {
+        const { calls, h } = setup()
+        h.attach(mine, id)
+        expect(h.get(mine, id)).toEqual([])
+        h.detach(mine, id)
+        expect(calls).toEqual([])
     })
 })

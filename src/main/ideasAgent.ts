@@ -107,6 +107,10 @@ export function childEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
         if (
             u === "NODE_TLS_REJECT_UNAUTHORIZED" ||
             u === "CLAUDECODE" ||
+            // An npm-installed claude is launched as `node <entry>`, and node
+            // reads NODE_OPTIONS (--require, --import, --inspect...) at startup:
+            // that is code injected into a process that holds the user's sign-in.
+            u === "NODE_OPTIONS" ||
             // Prompts carry transcript text and must go only to Claude through the
             // user's own sign-in: no other key or token, no redirected endpoint
             // (base URLs, Bedrock/Vertex URLs), no extra headers. The whole
