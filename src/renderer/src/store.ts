@@ -27,7 +27,8 @@ import {
     reopenCommand,
     type ClosedSession
 } from "./closedSessions"
-import { diffPrompt, type DiffAiKind } from "./diffai"
+import { paneRegistry } from "./paneRegistry"
+import { diffDelivery, type DiffAiKind } from "./diffai"
 import { LENSES, reviewPrompt, type Lens } from "./reviewLenses"
 import {
     recordTail,
@@ -1073,6 +1074,12 @@ export const useStore = create<AppState>((set, get) => {
      * devServerTerm: it is still in its tab, and a restore must not re-run it.
      */
     const devPanesThisRun = new Set<string>()
+    /**
+     * The subset of devPanesThisRun that startDevServer created itself. Only
+     * these are left out of the saved layout; a user's own tab that Start
+     * adopted keeps its place and is saved (without its command) as a shell.
+     */
+    const devPanesSpawned = new Set<string>()
     const recordDevPane = (projectId: string, termId: string): void => {
         devPanesThisRun.add(termId)
         if (get().devServerTerm[projectId] !== termId)
@@ -1108,7 +1115,10 @@ export const useStore = create<AppState>((set, get) => {
             tabsByProject: Object.fromEntries(
                 Object.entries(s.tabsByProject).map(([pid, tabs]) => [
                     pid,
-                    pruneNeverStarted(tabs, neverStarted)
+                    // A dev-server pane is transient and saved without its
+                    // command, so it would restore as a plain shell still titled
+                    // "dev server N". Not restored at all: Start brings it back.
+                    pruneNeverStarted(tabs, new Set([...neverStarted, ...devPanesSpawned]))
                 ])
             ),
             activeTabByProject: s.activeTabByProject,
@@ -1562,7 +1572,11 @@ export const useStore = create<AppState>((set, get) => {
      * losing work over a CLI that boots quietly — but the activity feed says so,
      * which is the part that did not exist before.
      */
-    const promptWhenReady = async (termId: string, text: string): Promise<boolean> => {
+    const promptWhenReady = async (
+        termId: string,
+        text: string,
+        encode?: (text: string) => string
+    ): Promise<boolean> => {
         const ready = await whenReady(termId)
         if (!ready) {
             pushActivity(
@@ -1571,7 +1585,7 @@ export const useStore = create<AppState>((set, get) => {
                 "printed nothing before the prompt was sent — it may not have been received"
             )
         }
-        writePty(termId, text + "\r")
+        writePty(termId, encode ? encode(text) : text + "\r")
         return ready
     }
 
@@ -2506,6 +2520,8 @@ export const useStore = create<AppState>((set, get) => {
                 for (const termId of collectLeaves(tab.root)) {
                     window.api.pty.kill(termId)
                     forget(termId)
+                    devPanesThisRun.delete(termId)
+                    devPanesSpawned.delete(termId)
                 }
             }
             const tabsByProject = { ...get().tabsByProject }
@@ -2521,6 +2537,16 @@ export const useStore = create<AppState>((set, get) => {
                 tabsByProject,
                 activeTabByProject,
                 activePaneByProject
+            })
+            // Functional, and after the await: another project's Browser panel
+            // may have written its own entry while the IPC was in flight, and a
+            // snapshot taken before it would put the old one back.
+            set((cur) => {
+                const browserState = { ...cur.browserState }
+                delete browserState[id]
+                const devServerTerm = { ...cur.devServerTerm }
+                delete devServerTerm[id]
+                return { browserState, devServerTerm }
             })
             persist()
         },
@@ -3109,12 +3135,15 @@ export const useStore = create<AppState>((set, get) => {
             const independent = !!lastAgent && lastAgent !== agentId
 
             const diff = await window.api.git.fullDiff(cwd)
-            const prompt = diffPrompt(kind, diff, { independent })
             const label = { review: "review", explain: "explain", commit: "commit msg", pr: "PR desc" }[kind]
             const termId = get().newTab(agentId, undefined, label, cwd)
             if (!termId) return
             set({ changesTarget: null })
-            await promptWhenReady(termId, prompt)
+            // Decided when the bytes are written, after the agent has printed its
+            // first output (which is when a TUI turns bracketed paste on).
+            await promptWhenReady(termId, diff, (d) =>
+                diffDelivery(kind, d, { independent }, paneRegistry.get(termId)?.term.modes.bracketedPasteMode)
+            )
             set({ lastAgentTermId: termId })
         },
 
@@ -3860,6 +3889,7 @@ export const useStore = create<AppState>((set, get) => {
             if (!shell) return null
             const termId = get().newTab(SHELL, cmd, "dev server", path, undefined, { background: true })
             if (!termId) return null
+            devPanesSpawned.add(termId)
             // Spawned now: a background tab's pane does not mount, so waiting
             // for TerminalPane would run nothing while the panel said it was
             // running (final review C1). When the pane does mount, its own

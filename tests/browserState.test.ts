@@ -11,7 +11,10 @@ import {
 import { SEARCH_URL } from "../src/shared/browserInput"
 
 let ptyExit: (e: { id: string; exitCode: number; stale?: boolean }) => void = () => undefined
+let ptyData: (e: { id: string; data: string }) => void = () => undefined
 let saved: unknown = null
+/** Held open by a test to write state while projects.remove is in flight. */
+let removeGate: Promise<void> = Promise.resolve()
 /** Every pty.create the store asked for, in order. */
 const created: { id: string; initialCommand?: string; cwd?: string; shell?: unknown; projectId?: string }[] = []
 
@@ -20,7 +23,10 @@ function stubApi(): void {
     ;(globalThis as unknown as { window: unknown }).window = {
         api: {
             pty: {
-                onData: (): (() => void) => (): void => undefined,
+                onData: (fn: (e: { id: string; data: string }) => void): (() => void) => {
+                    ptyData = fn
+                    return (): void => undefined
+                },
                 onExit: (
                     fn: (e: { id: string; exitCode: number; stale?: boolean }) => void
                 ): (() => void) => {
@@ -50,7 +56,11 @@ function stubApi(): void {
                 list: async (): Promise<{ projects: unknown[]; activeId: string | null }> => ({
                     projects: [],
                     activeId: null
-                })
+                }),
+                remove: async (): Promise<{ projects: unknown[]; activeId: string | null }> => {
+                    await removeGate
+                    return { projects: [], activeId: null }
+                }
             },
             workspace: {
                 // An older workspace.json: everything but browserState, which must
@@ -309,6 +319,96 @@ describe("browser state in the store", () => {
         const w = saved as { termInit: Record<string, string> }
         expect(w.termInit[a!]).toBeUndefined()
         expect(w.termInit[b!]).toBeUndefined()
+    })
+
+    // A transient dev server restored as a plain shell still titled "dev server
+    // N" is a lie about what the pane is. It is not restored at all: the Browser
+    // panel starts it again on demand.
+    it("a dev-server pane is not saved into the tabs, so it is not restored as a dead shell", () => {
+        seed()
+        vi.useFakeTimers()
+        let id: string | null = null
+        try {
+            id = useStore.getState().startDevServer("p1", "npm run dev")
+            vi.advanceTimersByTime(1000)
+        } finally {
+            vi.useRealTimers()
+        }
+        const w = saved as { tabsByProject: Record<string, { root: { kind: string; termId?: string } }[]> }
+        expect(id).not.toBeNull()
+        expect(w.tabsByProject.p1.map((t) => t.root.termId)).toEqual(["tOld"])
+        // In memory it is still there this run.
+        expect(useStore.getState().tabsByProject.p1).toHaveLength(2)
+    })
+
+    it("a user's own tab that Start adopted keeps its place in the saved layout", () => {
+        seed()
+        useStore.setState((s) => ({
+            termAgents: { ...s.termAgents, tMine: SHELL },
+            termInit: { tMine: "npm run dev" },
+            tabsByProject: {
+                p1: [...s.tabsByProject.p1, { id: "tabM", name: "my shell", root: leaf("tMine") }]
+            }
+        }))
+        useStore.getState().noteSpawnAttempt("tMine")
+        // It has printed something, so it is not a never-started tab.
+        ptyData({ id: "tMine", data: "$ " })
+        vi.useFakeTimers()
+        try {
+            expect(useStore.getState().startDevServer("p1", "npm run dev")).toBe("tMine")
+            // Adoption alone does not save; any persisted change does.
+            useStore.getState().setBrowserUrl("p1", "http://localhost:1/")
+            vi.advanceTimersByTime(1000)
+        } finally {
+            vi.useRealTimers()
+        }
+        const w = saved as {
+            termInit: Record<string, string>
+            tabsByProject: Record<string, { root: { termId?: string } }[]>
+        }
+        expect(w.tabsByProject.p1.map((t) => t.root.termId)).toEqual(["tOld", "tMine"])
+        // Its command is still not saved: a restart must not re-run it.
+        expect(w.termInit.tMine).toBeUndefined()
+    })
+
+    it("removing a project drops its browser state and dev-server record", async () => {
+        seed()
+        useStore.setState({
+            browserState: {
+                p1: { url: "http://localhost:3000/", recents: [], devCommand: "npm run dev" },
+                p2: { url: "http://localhost:4000/", recents: [] }
+            },
+            devServerTerm: { p1: "tDev", p2: "tOther" }
+        })
+        await useStore.getState().removeProject("p1")
+        const s = useStore.getState()
+        expect(s.browserState.p1).toBeUndefined()
+        expect(s.devServerTerm.p1).toBeUndefined()
+        expect(s.browserState.p2).toBeDefined()
+        expect(s.devServerTerm.p2).toBe("tOther")
+    })
+
+    it("removing a project keeps what another project wrote during the IPC", async () => {
+        seed()
+        useStore.setState({
+            browserState: { p1: { url: "http://localhost:3000/", recents: [] } },
+            devServerTerm: { p1: "tA" }
+        })
+        let release: () => void = () => undefined
+        removeGate = new Promise<void>((r) => (release = r))
+        const pending = useStore.getState().removeProject("p1")
+        // Another project's panel writes while the remove is awaiting main.
+        useStore.setState((s) => ({
+            browserState: { ...s.browserState, p2: { url: "http://localhost:4000/", recents: [] } },
+            devServerTerm: { ...s.devServerTerm, p2: "tB" }
+        }))
+        release()
+        await pending
+        removeGate = Promise.resolve()
+        const s = useStore.getState()
+        expect(s.browserState.p1).toBeUndefined()
+        expect(s.browserState.p2?.url).toBe("http://localhost:4000/")
+        expect(s.devServerTerm.p2).toBe("tB")
     })
 
     it("a pane's first spawn attempt is a store update, so liveness readers re-render", () => {
