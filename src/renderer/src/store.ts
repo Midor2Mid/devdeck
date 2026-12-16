@@ -27,7 +27,7 @@ import {
     reopenCommand,
     type ClosedSession
 } from "./closedSessions"
-import { diffPrompt, type DiffAiKind } from "./diffai"
+import { diffPrompt, pasteThenSubmit, type DiffAiKind } from "./diffai"
 import { LENSES, reviewPrompt, type Lens } from "./reviewLenses"
 import {
     recordTail,
@@ -1565,7 +1565,11 @@ export const useStore = create<AppState>((set, get) => {
      * losing work over a CLI that boots quietly — but the activity feed says so,
      * which is the part that did not exist before.
      */
-    const promptWhenReady = async (termId: string, text: string): Promise<boolean> => {
+    const promptWhenReady = async (
+        termId: string,
+        text: string,
+        asPaste = false
+    ): Promise<boolean> => {
         const ready = await whenReady(termId)
         if (!ready) {
             pushActivity(
@@ -1574,7 +1578,7 @@ export const useStore = create<AppState>((set, get) => {
                 "printed nothing before the prompt was sent — it may not have been received"
             )
         }
-        writePty(termId, text + "\r")
+        writePty(termId, asPaste ? pasteThenSubmit(text) : text + "\r")
         return ready
     }
 
@@ -3124,7 +3128,7 @@ export const useStore = create<AppState>((set, get) => {
             const termId = get().newTab(agentId, undefined, label, cwd)
             if (!termId) return
             set({ changesTarget: null })
-            await promptWhenReady(termId, prompt)
+            await promptWhenReady(termId, prompt, true)
             set({ lastAgentTermId: termId })
         },
 
