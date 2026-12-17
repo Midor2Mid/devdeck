@@ -1159,6 +1159,16 @@ describe("listener restarts", () => {
         expect(emitted).toEqual([])
     })
 
+    it("a port change through start() rotates the credential too", async () => {
+        const before = hookTokenFor("term-a")
+        await start({ port: PORT + 1, token: TOKEN }, { projects: () => [] })
+        expect(status()).toEqual({ running: true, port: PORT + 1 })
+        expect(hookTokenFor("term-a")).not.toBe(before)
+        expect(hookTokenFor("term-a")).toBeTruthy()
+        // Back on the suite's port for the case below.
+        await start({ port: PORT, token: TOKEN }, { projects: () => [] })
+    })
+
     it("overlapping starts leave ONE healthy server, not a 503 zombie (I2)", async () => {
         const [a, b] = await Promise.all([
             start({ port: PORT, token: TOKEN }, { projects: () => [] }),

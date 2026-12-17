@@ -24,6 +24,8 @@ let ptyData: (e: { id: string; data: string }) => void = () => undefined
 let ptyExit: (e: { id: string; exitCode: number; stale?: boolean; started?: boolean }) => void = () => undefined
 let factSink: (f: HookFact) => void = () => undefined
 const inputs: { id: string; data: string }[] = []
+/** Every listener call the settings store made, in order. */
+const listenerCalls: string[] = []
 
 function installStub(): void {
     stubApi({
@@ -64,6 +66,17 @@ function installStub(): void {
             save: (): void => undefined
         },
         settings: { save: (): void => undefined },
+        mcpsrv: {
+            start: async (cfg: { port: number; token: string }) => {
+                listenerCalls.push(`start:${cfg.port}`)
+                return { ok: true, running: true, port: cfg.port }
+            },
+            stop: async () => {
+                listenerCalls.push("stop")
+                return { running: false, port: null }
+            },
+            status: async () => ({ running: true, port: 8787 })
+        },
         ledger: { append: (): void => undefined, read: async (): Promise<unknown[]> => [] },
         usage: { window: async () => ({ label: "", input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0 }) },
         git: {
@@ -239,6 +252,34 @@ describe("a hooked Board card", () => {
         ptyData({ id: TERM, data: "still going\n" })
         await tick(IDLE_MS * 4)
         expect(columnOf("c1")).toBe("review")
+    })
+
+    // The same rule, through the REAL settings paths rather than a hand-set
+    // epoch: every start or stop the store asks of the listener (each of which
+    // mints or drops main's hook secret - pinned in attentionHook.test.ts
+    // "listener restarts") must move the epoch.
+    it("a port change, a stop and a consent enable each bump the epoch through the real paths", async () => {
+        listenerCalls.length = 0
+        factSink(sessionStart())
+        expect(useStore.getState().isHooked(TERM)).toBe(true)
+        const e0 = useSettings.getState().listenerEpoch
+
+        useSettings.getState().setMcpServer({ port: 8790 })
+        expect(listenerCalls).toEqual(["start:8790"])
+        expect(useSettings.getState().listenerEpoch).toBe(e0 + 1)
+        expect(useStore.getState().isHooked(TERM)).toBe(false)
+
+        factSink(sessionStart())
+        expect(useStore.getState().isHooked(TERM)).toBe(true)
+        useSettings.getState().setMcpServer({ enabled: false })
+        expect(listenerCalls.at(-1)).toBe("stop")
+        expect(useSettings.getState().listenerEpoch).toBe(e0 + 2)
+
+        expect(await useSettings.getState().enableMcpServerNow()).toBe(true)
+        expect(listenerCalls.at(-1)).toBe("start:8790")
+        expect(useSettings.getState().listenerEpoch).toBe(e0 + 3)
+        // A pane hooked two runs ago is still not heard after re-enabling.
+        expect(useStore.getState().isHooked(TERM)).toBe(false)
     })
 
     it("says so when a listener restart leaves running hooked panes unheard (S3)", async () => {
