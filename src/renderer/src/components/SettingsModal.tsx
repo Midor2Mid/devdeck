@@ -165,6 +165,13 @@ function DevdeckMcpBlock(): JSX.Element {
                 {"}"}</code>, which DevDeck sets in the agent sessions it starts, so the file stays
                 safe to commit.
             </p>
+            <p className="muted small">
+                While it is on, Claude panes DevDeck starts report when they are working, waiting on
+                you, or done, through hooks in a file in DevDeck&apos;s own data folder that is passed
+                to <code>claude</code> at launch. Your Claude settings and your projects are not
+                touched. A pane started while this was off keeps DevDeck&apos;s guess until it is
+                restarted.
+            </p>
             <div className="form-grid">
                 <label>Port</label>
                 <input

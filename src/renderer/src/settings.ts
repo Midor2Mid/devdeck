@@ -448,6 +448,12 @@ export interface AppSettings {
         enabled: boolean
         port: number
         token: string
+        /**
+         * Whether DevDeck has asked, once, to turn this on so its Claude panes
+         * can report their own state (hooksConsent.ts). Set by either answer:
+         * "Not now" is remembered, and the Settings toggle is the way back.
+         */
+        hooksAsked?: boolean
     }
     /** Upstream corporate proxy, injected into spawned terminals + child processes. */
     proxy: {
@@ -484,6 +490,17 @@ export interface AppSettings {
     defaultAgentId: string
     /** Ideas report toggles and model. Old settings.json files lack the key and load as IDEAS_DEFAULTS. */
     ideas: IdeasSettings
+}
+
+/**
+ * Whether `load()` has applied settings.json (or found none). Module-level and
+ * read synchronously by a caller that must not act on the DEFAULTS this store
+ * starts on: the hooks-consent question would otherwise be asked of a user who
+ * already answered it, whenever a restored pane mounts before settings load.
+ */
+let settingsApplied = false
+export function settingsLoaded(): boolean {
+    return settingsApplied
 }
 
 function generateToken(): string {
@@ -690,6 +707,14 @@ interface SettingsState extends AppSettings {
      */
     restartServer: () => Promise<void>
     setMcpServer: (patch: Partial<AppSettings["mcpServer"]>) => void
+    /**
+     * Turn the listener on and WAIT for it to bind (and for main to write the
+     * Claude hooks file) before resolving - the consent path spawns a pane right
+     * after, and that pane must find the server up. One start, not
+     * `setMcpServer`'s fire-and-forget plus a second awaited one: two
+     * overlapping starts race for the port. Resolves whether it is running.
+     */
+    enableMcpServerNow: () => Promise<boolean>
     setProxy: (patch: Partial<AppSettings["proxy"]>) => void
     setNotifications: (patch: Partial<AppSettings["notifications"]>) => void
     setWorkspacePresets: (presets: WorkspacePreset[]) => void
@@ -1028,6 +1053,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             applyMcpServer()
             applyTriggers()
             applyProxy()
+            settingsApplied = true
         },
 
         setTerminal: (patch) => {
@@ -1107,6 +1133,24 @@ export const useSettings = create<SettingsState>((set, get) => {
                 applyServerTimer = null
             }
             await doApplyServer()
+        },
+        enableMcpServerNow: async () => {
+            set((s) => ({
+                mcpServer: {
+                    ...s.mcpServer,
+                    enabled: true,
+                    hooksAsked: true,
+                    token: s.mcpServer.token || generateToken()
+                }
+            }))
+            persist()
+            const { port, token } = get().mcpServer
+            try {
+                const res = await window.api.mcpsrv.start({ port, token })
+                return !!res.running
+            } catch {
+                return false
+            }
         },
         setMcpServer: (patch) => {
             set((s) => {

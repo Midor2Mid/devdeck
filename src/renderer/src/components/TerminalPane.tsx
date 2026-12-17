@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
 import { paneRegistry } from "../paneRegistry"
-import { useSettings, startingLabel, resumeByIdCommand } from "../settings"
+import { useSettings, startingLabel, resumeByIdCommand, settingsLoaded } from "../settings"
 import { planResume, heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
@@ -11,6 +11,8 @@ import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { ptyCreateOpts } from "../paneSpawn"
+import { askHooksConsent, shouldAskHooksConsent } from "../hooksConsent"
+import { confirm } from "../confirm"
 import type { ExchangePreview } from "../../../preload/index"
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -639,7 +641,31 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // A held pane holds for BOTH reasons. Spawning over a corpse is what
             // destroyed the record of why the process died.
             const heldFor = useStore.getState().paneHold[termId]
-            if (!heldFor) {
+            // The one hooks-consent question (hooksConsent.ts), asked before the
+            // first Claude agent pane starts with the listener off. The pane
+            // waits for the answer so "Turn it on" hooks THIS pane - the flag is
+            // added in main only while the listener is up. Not on a held pane:
+            // nothing spawns there now, so there is nothing to ask about yet.
+            const consentNeeded =
+                !heldFor &&
+                shouldAskHooksConsent({
+                    isAgent: isAgentPane,
+                    command:
+                        useStore.getState().termInit[termId] ??
+                        initialCommand ??
+                        resumePreset?.command,
+                    mcp: useSettings.getState().mcpServer,
+                    settingsLoaded: settingsLoaded()
+                })
+            if (consentNeeded) {
+                void askHooksConsent({
+                    confirm,
+                    markAsked: () => useSettings.getState().setMcpServer({ hooksAsked: true }),
+                    enable: () => useSettings.getState().enableMcpServerNow()
+                }).then(() => {
+                    if (alive.current) spawn(useStore.getState().takeLaunchCommand(termId) ?? initialCommand)
+                })
+            } else if (!heldFor) {
                 // A fresh pane whose first prompt travels as the agent's launch
                 // argument starts with that line once; every later spawn (restart,
                 // remount) uses the stored command, so the task is never replayed.

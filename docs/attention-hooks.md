@@ -11,6 +11,17 @@ page is how to wire that up. It takes one file and about a minute.
 
 You do not have to do this. Without it, everything works as before.
 
+> **Claude panes DevDeck starts are already wired.** With the local server on
+> (DevDeck asks once, the first time you start a Claude agent pane, or use
+> Settings → MCP), DevDeck launches its own `claude` panes with
+> `--settings "<DevDeck data folder>\claude-hooks.json"`. That file holds these
+> hooks plus `SubagentStart`/`SubagentStop`, and Claude merges them with your own
+> hooks rather than replacing them. Nothing is written to `~/.claude` or to your
+> project. The manual setup below is for an agent DevDeck did not start
+> with that flag: a `claude` you typed into a pane yourself, a custom preset, or
+> another CLI. If you have both, each event is reported twice, which DevDeck
+> handles without double-counting.
+
 ---
 
 ## Before you start
