@@ -1,5 +1,6 @@
 import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
 import type { WatchEntry } from "../../shared/boardWatch"
+import { isClaudeCommand } from "../../shared/hookLaunch"
 
 export type BoardColumn = "todo" | "doing" | "review" | "done"
 
@@ -106,17 +107,10 @@ export function restoreBoardPrefs(raw: unknown): Record<string, BoardPrefs> {
     return out
 }
 
-/**
- * True when a preset's command launches Claude Code: the program word (basename,
- * any .exe/.cmd/.ps1 dropped) is `claude`, whatever flags follow. Matched on the
- * command rather than the preset id for the same reason `resumeIdArgsFor` is: a
- * renamed or duplicated Claude preset is still `claude`.
- */
-export function isClaudeCommand(command: string): boolean {
-    const first = command.trim().split(/\s+/)[0] ?? ""
-    const base = first.replace(/^["']|["']$/g, "").split(/[\\/]/).pop() ?? ""
-    return base.toLowerCase().replace(/\.(exe|cmd|ps1)$/, "") === "claude"
-}
+// One definition of "this command is Claude Code", shared with main, which adds
+// the hooks `--settings` flag to exactly the lines this matches. Moved to shared
+// so the Board's transcript matching and the launch flag cannot disagree.
+export { isClaudeCommand }
 
 /**
  * The cards main should tail transcripts for: dispatched cards (a `termId` and a
@@ -281,11 +275,17 @@ export function cardStatusLabel(
     status: string,
     column: BoardColumn,
     quiet: string,
-    checkFailed: boolean
+    checkFailed: boolean,
+    hooked = false
 ): string {
     const parts = [STATUS_WORDS[status] ?? status]
     if (quiet && status !== "working") parts.push(`quiet ${quiet}`)
-    if (column === "doing" && status !== "working") {
+    // A hooked card does not move on file changes after a quiet spell; it moves
+    // when its agent declares `Stop`. Saying "no file changes yet" there would
+    // name a rule that is not the one being applied.
+    if (column === "doing" && status !== "working" && status !== "not-running" && hooked) {
+        parts.push("moves to Review when the agent says its turn has ended")
+    } else if (column === "doing" && status !== "working") {
         parts.push(
             checkFailed
                 ? "couldn't check for file changes - staying in Doing"
