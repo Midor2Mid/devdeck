@@ -113,18 +113,25 @@ function evidenceNotes(ev: string[], brief: Brief | undefined): string {
  * unedited: decisions are keyed by a hash of lens + title, and dispatch sends
  * only the title. Notes are display-only on the card, clipped to the board's cap.
  * The report date is absolute because the note outlives "today".
+ * `column` is always Todo and the type says so: a card in Doing auto-starts an
+ * agent when the project's Board auto-start is on, and accepting an idea is a
+ * decision to consider it, not an instruction to run it. Accept adds through
+ * `addBoardTask`, which has no column argument and creates Todo only.
  * Title and notes are cleaned again here (main's parser already does it): a
  * report on disk may predate that, and the title is typed into an agent on
  * dispatch, so control bytes and a leading CLI sigil must not reach the card.
  */
-export function acceptToCard(f: Finalist, report: Pick<IdeasReport, "finishedAt" | "brief">): { title: string; notes: string } {
+export function acceptToCard(
+    f: Finalist,
+    report: Pick<IdeasReport, "finishedAt" | "brief">
+): { title: string; notes: string; column: "todo" } {
     const notes = [
         `Problem: ${f.problem}`,
         `Proposal: ${f.proposal}`,
         evidenceNotes(f.evidence, report.brief),
         `From the Ideas report of ${fmtAbs(report.finishedAt)}.`
     ].join("\n\n")
-    return { title: cleanTitle(f.title), notes: cleanText(notes).slice(0, MAX_NOTES_LENGTH) }
+    return { title: cleanTitle(f.title), notes: cleanText(notes).slice(0, MAX_NOTES_LENGTH), column: "todo" }
 }
 
 /** The newest decision per idea. Main already keeps one per id; this stays right if that ever changes. */
