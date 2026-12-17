@@ -5,15 +5,16 @@
  * HONESTY RULE. A session's hand-over state ("waiting on you") is either
  * DECLARED - the agent said so over its hook, see declaredSignal.ts - or
  * GUESSED by DevDeck from the terminal's bytes. A declared state is stated as a
- * fact; a guessed one says "looks like". Provenance is shown for the hand-over
- * states only, which is the scope declaredSignal.ts already settled: a
+ * fact; a guessed one says "possibly". A wait you have already looked at is
+ * still a wait, so it reads "waiting (seen)" - never "idle". Provenance is
+ * shown for the hand-over states only, which is the scope declaredSignal.ts already settled: a
  * declared `working` holds nothing in the store, and "working" read off live
  * output is an observation, not a guess about intent.
  *
  * Pure and store-free, so the grammar is pinned by tests/missionSentence.test.ts.
  */
 
-export type SentenceState = "working" | "waiting" | "idle"
+export type SentenceState = "working" | "waiting" | "seen" | "idle"
 
 export interface SentenceAgent {
     project: string
@@ -41,7 +42,7 @@ export function projectList(names: string[]): string {
 interface Clause {
     n: number
     /** The rest of the clause after the count (and after "agent(s)" on the first clause). */
-    tail: (plural: boolean) => string
+    tail: () => string
 }
 
 /**
@@ -54,6 +55,7 @@ export function missionSentence(agents: SentenceAgent[]): string {
     const working = agents.filter((a) => a.state === "working")
     const said = agents.filter((a) => a.state === "waiting" && a.declared)
     const guessed = agents.filter((a) => a.state === "waiting" && !a.declared)
+    const seen = agents.filter((a) => a.state === "seen")
     const idle = agents.filter((a) => a.state === "idle")
 
     const where = (list: SentenceAgent[]): string => {
@@ -63,10 +65,8 @@ export function missionSentence(agents: SentenceAgent[]): string {
     const all: Clause[] = [
         { n: working.length, tail: () => "working" },
         { n: said.length, tail: () => `waiting on you${where(said)}` },
-        {
-            n: guessed.length,
-            tail: (plural) => `${plural ? "look like they're" : "looks like it's"} waiting on you${where(guessed)}`
-        },
+        { n: guessed.length, tail: () => `possibly waiting on you${where(guessed)}` },
+        { n: seen.length, tail: () => "waiting (seen)" },
         { n: idle.length, tail: () => "idle" }
     ]
     const clauses = all.filter((c) => c.n > 0)
@@ -75,18 +75,22 @@ export function missionSentence(agents: SentenceAgent[]): string {
         const count = countWord(c.n)
         const lead =
             i === 0 ? count.charAt(0).toUpperCase() + count.slice(1) + (c.n === 1 ? " agent" : " agents") : count
-        return `${lead} ${c.tail(c.n !== 1)}`
+        return `${lead} ${c.tail()}`
     })
     return parts.join(", ")
 }
 
-/** The headline's tooltip: what "looks like" means, only when the sentence uses it. */
+/**
+ * The headline's tooltip: what "possibly" means, only when the sentence uses
+ * it. Every line ends in a full stop because the tooltip layer collapses
+ * newlines - without one, two lines run together as one sentence.
+ */
 export function missionSentenceTip(agents: SentenceAgent[]): string | undefined {
     const guessed = agents.some((a) => a.state === "waiting" && !a.declared)
     const said = agents.some((a) => a.state === "waiting" && a.declared)
     if (!guessed && !said) return undefined
     const lines: string[] = []
     if (said) lines.push("\"Waiting on you\" means the agent said so itself, over its hook.")
-    if (guessed) lines.push("\"Looks like\" is DevDeck's reading of the terminal - the agent didn't say so.")
+    if (guessed) lines.push("\"Possibly\" is DevDeck's reading of the terminal - the agent didn't say so.")
     return lines.join("\n")
 }

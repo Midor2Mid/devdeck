@@ -10,8 +10,13 @@ import { defaultBranch } from "./worktreeHousekeeping"
  * worktrees of one repo produce comparable strings.
  */
 
-/** More than this and the list is clipped; a warning needs one shared name, not all of them. */
-export const MAX_TOUCHED = 2000
+/**
+ * A ceiling on the IPC payload, set far above any real agent's edit set so the
+ * comparison in the renderer sees every file in practice. Past it the list is
+ * marked `clipped`: an overlap inside the first MAX_TOUCHED is still found, one
+ * past it is not, and the flag says so.
+ */
+export const MAX_TOUCHED = 50_000
 
 /**
  * Paths out of `git status --porcelain -z`. Pure.
@@ -29,7 +34,7 @@ export function parseStatusZ(out: string): string[] {
         if (f.length < 4) continue
         const xy = f.slice(0, 2)
         paths.push(f.slice(3))
-        if (xy[0] === "R" || xy[0] === "C") i++
+        if (xy[0] === "R" || xy[0] === "C" || xy[1] === "R" || xy[1] === "C") i++
     }
     return paths
 }
@@ -43,6 +48,8 @@ export interface Touched {
     /** False when git status did not answer: the list is unknown, not empty. */
     ok: boolean
     files: string[]
+    /** True when the list hit MAX_TOUCHED and is incomplete. */
+    clipped?: boolean
 }
 
 export async function touchedFiles(cwd: string, git: GitRun = realGit): Promise<Touched> {
@@ -55,8 +62,12 @@ export async function touchedFiles(cwd: string, git: GitRun = realGit): Promise<
     // is still true, and a fresh branch has no commits of its own anyway.
     const base = await defaultBranch(cwd, git)
     if (base) {
-        const diff = await git(cwd, ["diff", "--name-only", "-z", `${base}...HEAD`])
+        // `base` is validated by defaultBranch; --end-of-options is the second
+        // lock, so even a name that got past it is a revision, not `--output=`.
+        const diff = await git(cwd, ["diff", "--name-only", "-z", "--end-of-options", `${base}...HEAD`])
         if (diff.ok) for (const f of parseNamesZ(diff.stdout)) set.add(f)
     }
-    return { ok: true, files: [...set].slice(0, MAX_TOUCHED) }
+    const all = [...set]
+    if (all.length > MAX_TOUCHED) return { ok: true, files: all.slice(0, MAX_TOUCHED), clipped: true }
+    return { ok: true, files: all }
 }

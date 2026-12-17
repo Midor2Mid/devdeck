@@ -1,5 +1,4 @@
-/// <reference types="electron-vite/node" />
-import createSizeWorker from "./dirSizeWorker?nodeWorker"
+import { runFsWorker } from "./fsWorker"
 import { normDir } from "../shared/paths"
 import type { DirSize } from "./dirSize"
 
@@ -18,37 +17,6 @@ export interface SizeEntry extends DirSize {
 const cache = new Map<string, SizeEntry>()
 const inFlight = new Map<string, Promise<SizeEntry | null>>()
 
-/** A worker that never answers must not hold the window's "sizing…" forever. */
-const WORKER_TIMEOUT_MS = 120_000
-
-function walk(paths: string[]): Promise<Map<string, DirSize>> {
-    return new Promise((resolve) => {
-        const out = new Map<string, DirSize>()
-        let worker: ReturnType<typeof createSizeWorker>
-        try {
-            worker = createSizeWorker({ workerData: { paths } })
-        } catch (err) {
-            console.error("[worktreeSize] could not start the size worker:", err)
-            resolve(out)
-            return
-        }
-        const timer = setTimeout(() => {
-            void worker.terminate()
-            resolve(out)
-        }, WORKER_TIMEOUT_MS)
-        worker.once("message", (rows: { path: string; size: DirSize }[]) => {
-            for (const r of rows) out.set(r.path, r.size)
-        })
-        // `exit` fires after `message`, and also when the worker died without
-        // one - either way this is the moment we know all we are going to.
-        worker.once("exit", () => {
-            clearTimeout(timer)
-            resolve(out)
-        })
-        worker.once("error", (err) => console.error("[worktreeSize] size worker failed:", err))
-    })
-}
-
 /**
  * Sizes for `paths`, keyed by the path as given. A path we could not size is
  * absent rather than 0 - an unmeasured folder is not an empty one.
@@ -63,7 +31,7 @@ export async function worktreeSizes(paths: string[], refresh: boolean): Promise<
     }
     const fresh = todo.filter((p) => !inFlight.has(normDir(p)))
     if (fresh.length) {
-        const batch = walk(fresh)
+        const batch = runFsWorker<DirSize>("size", fresh)
         for (const p of fresh) {
             const key = normDir(p)
             const one = batch.then((m) => {

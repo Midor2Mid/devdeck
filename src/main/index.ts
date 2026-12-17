@@ -54,6 +54,8 @@ import * as worktrees from "./worktrees"
 import * as housekeeping from "./worktreeHousekeeping"
 import * as worktreeSize from "./worktreeSize"
 import * as touched from "./touchedFiles"
+import { removeWorktreeFolder } from "./worktreeRemove"
+import { runFsWorker } from "./fsWorker"
 import * as changes from "./changes"
 import { createAzurePr } from "./azurepr"
 import * as pr from "./pr"
@@ -1304,26 +1306,57 @@ function registerIpc(): void {
         guardPath(repoPath)
         return housekeeping.worktreeReport(repoPath, liveCwds())
     })
-    // Sizes only for this repo's own non-main worktrees, read back from git -
-    // the renderer names the repo, never the folders to walk.
+    // Sizes only for this repo's own non-main, reachable worktrees, read back
+    // from git - the renderer names the repo, never the folders to walk.
     ipcMain.handle("git:worktreeSizes", async (_e, arg: unknown) => {
         const { repoPath, refresh } = (arg ?? {}) as { repoPath?: unknown; refresh?: unknown }
         if (typeof repoPath !== "string") throw new Error("Path is outside any open project.")
         guardPath(repoPath)
         const r = await worktrees.listWorktrees(repoPath)
         if (!r.ok) return {}
-        return worktreeSize.worktreeSizes(
-            r.list.filter((w) => !w.main).map((w) => w.path),
-            refresh === true
-        )
+        return worktreeSize.worktreeSizes(housekeeping.sizablePaths(r.list), refresh === true)
     })
-    // The only removal channel. No force flag exists on it: the handler
-    // recomputes merged / clean / idle itself and refuses otherwise.
-    ipcMain.handle("git:worktreeRemoveMerged", async (_e, arg: unknown) => {
+    // Both removal doors go through removeWorktreeFolder, which unlinks every
+    // junction/symlink in the tree first: git's recursive delete follows a
+    // junction and wipes its target. The link walk runs in the worker thread.
+    const linkWalk = async (root: string) =>
+        (await runFsWorker<{ links: string[]; complete: boolean }>("links", [root])).get(root)
+    const remover: housekeeping.Remover = (repo, wtPath, opts) =>
+        removeWorktreeFolder(repo, wtPath, opts, linkWalk)
+    const unpack = (arg: unknown): { repoPath: string; path: unknown } => {
         const { repoPath, path } = (arg ?? {}) as { repoPath?: unknown; path?: unknown }
         if (typeof repoPath !== "string") throw new Error("Path is outside any open project.")
         guardPath(repoPath)
-        const res = await housekeeping.removeMergedWorktree(repoPath, path, liveCwds())
+        return { repoPath, path }
+    }
+    // One click: nothing would be lost. No force flag exists on it.
+    ipcMain.handle("git:worktreeRemoveMerged", async (_e, arg: unknown) => {
+        const { repoPath, path } = unpack(arg)
+        const res = await housekeeping.removeMergedWorktree(repoPath, path, liveCwds(), remover)
+        if (res.ok && typeof path === "string") worktreeSize.forgetSize(path)
+        return res
+    })
+    // Confirmed: the worktree holds work. The dialog is shown HERE, from main,
+    // naming what will be lost - consent a renderer cannot forge. Cancel is the
+    // default button.
+    ipcMain.handle("git:worktreeRemoveConfirmed", async (e, arg: unknown) => {
+        const { repoPath, path } = unpack(arg)
+        const win = BrowserWindow.fromWebContents(e.sender) ?? mainWindow
+        const ask: housekeeping.AskRemove = async (q) => {
+            const opts = {
+                type: "warning" as const,
+                title: "Remove worktree",
+                message: `Remove the worktree "${q.branch}"?`,
+                detail: `${q.path}\n\n${q.lines.join("\n")}`,
+                buttons: ["Keep worktree", "Delete folder and its files"],
+                defaultId: 0,
+                cancelId: 0,
+                noLink: true
+            }
+            const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
+            return r.response === 1
+        }
+        const res = await housekeeping.removeConfirmedWorktree(repoPath, path, liveCwds(), ask, remover)
         if (res.ok && typeof path === "string") worktreeSize.forgetSize(path)
         return res
     })

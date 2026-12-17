@@ -25,6 +25,8 @@ export interface Worktree {
     head: string
     /** True for the repo's primary working tree (not removable). */
     main: boolean
+    /** Git marks it prunable: its folder is gone or its gitdir is broken. */
+    prunable?: boolean
 }
 
 /** Where this repo's managed worktrees live (a sibling directory). */
@@ -50,7 +52,15 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
     const out: Worktree[] = []
     let cur: Partial<Worktree> = {}
     const flush = (): void => {
-        if (cur.path) out.push({ path: cur.path, branch: cur.branch ?? "", head: cur.head ?? "", main: false })
+        if (cur.path) {
+            out.push({
+                path: cur.path,
+                branch: cur.branch ?? "",
+                head: cur.head ?? "",
+                main: false,
+                ...(cur.prunable ? { prunable: true } : {})
+            })
+        }
         cur = {}
     }
     for (const raw of porcelain.split("\n")) {
@@ -62,6 +72,8 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
             cur.head = line.slice("HEAD ".length).slice(0, 8)
         } else if (line.startsWith("branch ")) {
             cur.branch = line.slice("branch ".length).replace(/^refs\/heads\//, "")
+        } else if (line === "prunable" || line.startsWith("prunable ")) {
+            cur.prunable = true
         } else if (line === "detached") {
             cur.branch = "(detached)"
         }
@@ -126,18 +138,6 @@ export async function addWorktree(
     return { ok: true, path, branch }
 }
 
-/**
- * Remove a worktree's folder, never with `--force`.
- *
- * The force path is gone on purpose. It used to be reachable from the
- * Worktrees window after a confirm, and one click on the wrong row deleted
- * every uncommitted file in it. Removal now goes through
- * `worktreeHousekeeping.removeMergedWorktree`, which only gets here for a
- * clean, merged worktree with nothing running in it - and git itself still
- * refuses a dirty one, which is the second lock on the same door.
- */
-export async function removeWorktree(repoPath: string, worktreePath: string): Promise<{ ok: boolean; error?: string }> {
-    const r = await git(repoPath, ["worktree", "remove", worktreePath])
-    if (!r.ok) return { ok: false, error: r.stderr.trim() || "git worktree remove failed" }
-    return { ok: true }
-}
+// Removal lives in worktreeRemove.ts, and only there: it unlinks every link in
+// the tree before git is allowed to delete anything (a junction followed by
+// git's recursive delete wipes the junction's target).

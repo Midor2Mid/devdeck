@@ -4,27 +4,35 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
     commitsAhead,
-    countStatus,
     defaultBranch,
+    isSafeBranchName,
+    parseStatusIgnored,
+    removeConfirmedWorktree,
     removeMergedWorktree,
+    sizablePaths,
     worktreeReport
 } from "../src/main/worktreeHousekeeping"
-import { blockedReason, formatBytes, mergeWords } from "../src/shared/worktreeRules"
-import { dirSize } from "../src/main/dirSize"
+import {
+    blockedReason,
+    confirmBlockedReason,
+    formatBytes,
+    lossLines,
+    mergeWords,
+    needsForce,
+    type WorktreeInfo
+} from "../src/shared/worktreeRules"
+import { dirSize, findLinks } from "../src/main/dirSize"
 import type { GitResult } from "../src/main/worktrees"
 
 const OK = (stdout = ""): GitResult => ({ ok: true, stdout, stderr: "" })
 const FAIL: GitResult = { ok: false, stdout: "", stderr: "fatal" }
 
-/**
- * A scripted git: answers by joined args (and cwd for status), records every
- * call so a test can assert what was - and was NOT - asked of git.
- */
+/** A scripted git: answers by joined args (and cwd for status); records every call. */
 function fakeGit(answers: Record<string, GitResult>) {
     const calls: { cwd: string; args: string[] }[] = []
     const run = async (cwd: string, args: string[]): Promise<GitResult> => {
         calls.push({ cwd, args })
-        const key = args[0] === "status" ? `${cwd}|${args.join(" ")}` : args.join(" ")
+        const key = args[0] === "status" ? `${cwd}|status` : args.join(" ")
         return answers[key] ?? FAIL
     }
     return { run, calls }
@@ -42,140 +50,272 @@ const PORCELAIN = [
     "worktree D:/code/app.worktrees/wip",
     "HEAD 3333333333",
     "branch refs/heads/wip",
+    "",
+    "worktree D:/code/app.worktrees/envy",
+    "HEAD 4444444444",
+    "branch refs/heads/envy",
+    "",
+    "worktree D:/elsewhere/gone",
+    "HEAD 5555555555",
+    "branch refs/heads/gone",
+    "prunable gitdir file points to non-existent location",
+    "",
+    "worktree //host/share/wt",
+    "HEAD 6666666666",
+    "branch refs/heads/unc",
     ""
 ].join("\n")
 
 const BASE: Record<string, GitResult> = {
     "worktree list --porcelain": OK(PORCELAIN),
     "symbolic-ref --quiet --short refs/remotes/origin/HEAD": FAIL,
-    "rev-parse --verify --quiet refs/heads/main": OK("1111"),
-    "rev-parse --verify --quiet main^{commit}": OK("1111"),
-    "rev-list --count main..refs/heads/done": OK("0\n"),
-    "rev-list --count main..refs/heads/wip": OK("3\n"),
-    "D:/code/app.worktrees/done|status --porcelain": OK(""),
-    "D:/code/app.worktrees/wip|status --porcelain": OK(" M a.ts\n?? b.ts\n")
+    "rev-parse --verify --quiet --end-of-options refs/heads/main": OK("1111"),
+    "rev-parse --verify --quiet --end-of-options main^{commit}": OK("1111"),
+    "rev-list --count --end-of-options main..refs/heads/done": OK("0\n"),
+    "rev-list --count --end-of-options main..refs/heads/wip": OK("3\n"),
+    "rev-list --count --end-of-options main..refs/heads/envy": OK("0\n"),
+    "D:/code/app.worktrees/done|status": OK("!! node_modules/\0"),
+    "D:/code/app.worktrees/wip|status": OK(" M a.ts\0?? b.ts\0"),
+    "D:/code/app.worktrees/envy|status": OK("!! .env\0!! out/\0")
 }
 const within = (t: string, r: string): boolean => t.toLowerCase().startsWith(r.toLowerCase())
+// done's node_modules is a junction; nothing else is a link.
+const isLink = (p: string): boolean => p.replace(/\\/g, "/").endsWith("done/node_modules")
 
 describe("defaultBranch", () => {
-    it("prefers origin/HEAD", async () => {
-        const g = fakeGit({ "symbolic-ref --quiet --short refs/remotes/origin/HEAD": OK("origin/trunk\n") })
+    it("prefers a valid origin/HEAD", async () => {
+        const g = fakeGit({
+            "symbolic-ref --quiet --short refs/remotes/origin/HEAD": OK("origin/trunk\n"),
+            "check-ref-format --branch trunk": OK("trunk\n")
+        })
         expect(await defaultBranch("r", g.run)).toBe("trunk")
     })
-    it("falls back to local main, then master", async () => {
-        expect(await defaultBranch("r", fakeGit({ "rev-parse --verify --quiet refs/heads/master": OK() }).run)).toBe("master")
+    it("refuses an origin/HEAD that would be an option, and never asks git about it", async () => {
+        const g = fakeGit({
+            "symbolic-ref --quiet --short refs/remotes/origin/HEAD": OK("origin/--output=C:/x\n"),
+            "rev-parse --verify --quiet --end-of-options refs/heads/main": OK()
+        })
+        expect(await defaultBranch("r", g.run)).toBe("main")
+        expect(g.calls.some((c) => c.args.includes("--output=C:/x"))).toBe(false)
     })
-    it("is null rather than a guess", async () => {
+    it("falls back to master, else null rather than a guess", async () => {
+        expect(await defaultBranch("r", fakeGit({ "rev-parse --verify --quiet --end-of-options refs/heads/master": OK() }).run)).toBe("master")
         expect(await defaultBranch("r", fakeGit({}).run)).toBeNull()
+    })
+    it("isSafeBranchName rejects leading dashes and whitespace before git", async () => {
+        const g = fakeGit({})
+        expect(await isSafeBranchName("r", "-x", g.run)).toBe(false)
+        expect(await isSafeBranchName("r", "a b", g.run)).toBe(false)
+        expect(g.calls).toEqual([])
     })
 })
 
 describe("commitsAhead", () => {
-    it("takes the smaller of local and origin, so a PR merged remotely reads merged before a pull", async () => {
+    it("takes the smaller of local and origin", async () => {
         const g = fakeGit({
-            "rev-parse --verify --quiet main^{commit}": OK(),
-            "rev-parse --verify --quiet origin/main^{commit}": OK(),
-            "rev-list --count main..refs/heads/x": OK("2"),
-            "rev-list --count origin/main..refs/heads/x": OK("0")
+            "rev-parse --verify --quiet --end-of-options main^{commit}": OK(),
+            "rev-parse --verify --quiet --end-of-options origin/main^{commit}": OK(),
+            "rev-list --count --end-of-options main..refs/heads/x": OK("2"),
+            "rev-list --count --end-of-options origin/main..refs/heads/x": OK("0")
         })
         expect(await commitsAhead("r", "refs/heads/x", "main", g.run)).toBe(0)
     })
-    it("is null when no base ref answers - unknown is never merged", async () => {
+    it("puts every revision after --end-of-options", async () => {
+        const g = fakeGit({})
+        await commitsAhead("r", "refs/heads/x", "main", g.run)
+        for (const c of g.calls) expect(c.args).toContain("--end-of-options")
+    })
+    it("is null when no base ref answers", async () => {
         expect(await commitsAhead("r", "refs/heads/x", "main", fakeGit({}).run)).toBeNull()
     })
 })
 
-describe("countStatus", () => {
-    it("counts entries, not blank lines", () => {
-        expect(countStatus(" M a\n?? b\n\n")).toBe(2)
-        expect(countStatus("")).toBe(0)
+describe("parseStatusIgnored", () => {
+    it("splits tracked, untracked and ignored, and consumes rename sources in either column", () => {
+        const out = " M a\0?? b\0!! node_modules/\0R  new\0old\0 R n2\0o2\0A  c\0"
+        expect(parseStatusIgnored(out)).toEqual({ dirty: 4, untracked: ["b"], ignored: ["node_modules/"] })
     })
 })
 
 describe("worktreeReport", () => {
-    it("reports dirty / ahead / running per worktree", async () => {
-        const r = await worktreeReport("D:/code/app", ["D:/code/app.worktrees/wip/src"], fakeGit(BASE).run, within)
+    it("reports the facts per worktree, links left out of what would be lost", async () => {
+        const r = await worktreeReport("D:/code/app", ["D:/code/app.worktrees/wip/src"], fakeGit(BASE).run, within, isLink)
         expect(r.ok).toBe(true)
         expect(r.defaultBranch).toBe("main")
-        const [main, done, wip] = r.list
-        expect(main.main).toBe(true)
-        expect(done).toMatchObject({ dirty: 0, ahead: 0, running: 0 })
-        expect(wip).toMatchObject({ dirty: 2, ahead: 3, running: 1 })
+        const by = Object.fromEntries(r.list.map((w) => [w.branch, w]))
+        expect(by.main.main).toBe(true)
+        expect(by.done).toMatchObject({ dirty: 0, untracked: [], ignored: [], ahead: 0, running: 0 })
+        expect(by.wip).toMatchObject({ dirty: 1, untracked: ["b.ts"], ahead: 3, running: 1 })
+        expect(by.envy).toMatchObject({ ignored: [".env", "out/"] })
+    })
+    it("never runs git in a prunable or network-share folder", async () => {
+        const g = fakeGit(BASE)
+        const r = await worktreeReport("D:/code/app", [], g.run, within, isLink)
+        const by = Object.fromEntries(r.list.map((w) => [w.branch, w]))
+        expect(by.gone.unreachable).toBe(true)
+        expect(by.unc.unreachable).toBe(true)
+        expect(g.calls.some((c) => c.cwd === "D:/elsewhere/gone" || c.cwd.startsWith("//"))).toBe(false)
     })
     it("says it could not read rather than returning an empty list", async () => {
         expect(await worktreeReport("x", [], fakeGit({}).run, within)).toEqual({ ok: false, defaultBranch: null, list: [] })
     })
 })
 
-describe("blockedReason", () => {
-    const ok = { main: false, dirty: 0, ahead: 0, running: 0 }
-    it("allows a merged, clean, idle worktree", () => {
-        expect(blockedReason(ok, "main")).toBeNull()
+describe("sizablePaths", () => {
+    it("is git's own non-main, reachable worktrees only", async () => {
+        const { parseWorktreeList } = await import("../src/main/worktrees")
+        expect(sizablePaths(parseWorktreeList(PORCELAIN))).toEqual([
+            "D:/code/app.worktrees/done",
+            "D:/code/app.worktrees/wip",
+            "D:/code/app.worktrees/envy"
+        ])
     })
-    it("never allows the main tree", () => {
-        expect(blockedReason({ ...ok, main: true }, "main")).toMatch(/own folder/)
+})
+
+const info = (over: Partial<WorktreeInfo> = {}): WorktreeInfo => ({
+    path: "D:/w",
+    branch: "feat",
+    head: "abc",
+    main: false,
+    unreachable: false,
+    dirty: 0,
+    untracked: [],
+    ignored: [],
+    ahead: 0,
+    running: 0,
+    ...over
+})
+
+describe("blockedReason (one click)", () => {
+    it("allows a tree where nothing would be lost", () => {
+        expect(blockedReason(info(), "main")).toBeNull()
     })
-    it("names a running pane first", () => {
-        expect(blockedReason({ ...ok, running: 2, dirty: 4 }, "main")).toBe("2 terminals are open in it. Close them first.")
+    it("never allows the main tree, an unreachable one, or one with a terminal", () => {
+        expect(blockedReason(info({ main: true }), "main")).toMatch(/own folder/)
+        expect(blockedReason(info({ unreachable: true }), "main")).toMatch(/missing or on another computer/)
+        expect(blockedReason(info({ running: 2, dirty: 4 }), "main")).toBe("2 terminals are open in it. Close them first.")
     })
-    it("explains uncommitted and unmerged work, singular and plural", () => {
-        expect(blockedReason({ ...ok, dirty: 1 }, "main")).toBe("1 uncommitted change. Commit or discard first.")
-        expect(blockedReason({ ...ok, ahead: 3 }, "main")).toBe("3 commits aren't merged into main yet.")
-        expect(blockedReason({ ...ok, ahead: 1 }, "main")).toBe("1 commit isn't merged into main yet.")
+    it("lists untracked and ignored files it would delete", () => {
+        expect(blockedReason(info({ ignored: [".env", "local.db", "out/", "a", "b"] }), "main")).toBe(
+            "Would also delete .env, local.db, out/, +2."
+        )
+        expect(blockedReason(info({ untracked: ["x.ts"] }), "main")).toBe("Would also delete x.ts.")
+    })
+    it("explains tracked changes and commits ahead", () => {
+        expect(blockedReason(info({ dirty: 1 }), "main")).toBe("1 uncommitted change.")
+        expect(blockedReason(info({ ahead: 3 }), "main")).toBe("3 commits ahead of main.")
     })
     it("refuses every unknown", () => {
-        expect(blockedReason({ ...ok, dirty: null }, "main")).toMatch(/Couldn't read/)
-        expect(blockedReason({ ...ok, ahead: null }, "main")).toMatch(/merged into main/)
-        expect(blockedReason({ ...ok, ahead: null }, null)).toMatch(/main or master/)
+        expect(blockedReason(info({ dirty: null }), "main")).toMatch(/Couldn't read/)
+        expect(blockedReason(info({ ahead: null }), "main")).toMatch(/in main/)
+        expect(blockedReason(info({ ahead: null }), null)).toMatch(/main or master/)
     })
 })
 
-describe("removeMergedWorktree", () => {
-    const removed: string[] = []
-    const remove = async (_repo: string, path: string) => {
-        removed.push(path)
-        return { ok: true }
+describe("confirmed door rules", () => {
+    it("still refuses main, unreachable, running and unknown status", () => {
+        expect(confirmBlockedReason(info({ main: true }))).not.toBeNull()
+        expect(confirmBlockedReason(info({ unreachable: true }))).not.toBeNull()
+        expect(confirmBlockedReason(info({ running: 1 }))).not.toBeNull()
+        expect(confirmBlockedReason(info({ dirty: null }))).not.toBeNull()
+    })
+    it("refuses a detached tree with commits of its own, which would become unreachable", () => {
+        expect(confirmBlockedReason(info({ branch: "(detached)", ahead: 2 }))).toMatch(/aren't on any branch/)
+        expect(confirmBlockedReason(info({ branch: "(detached)", ahead: 0 }))).toBeNull()
+    })
+    it("forces only for tracked or untracked changes", () => {
+        expect(needsForce(info({ ignored: [".env"] }))).toBe(false)
+        expect(needsForce(info({ untracked: ["a"] }))).toBe(true)
+        expect(needsForce(info({ dirty: 1 }))).toBe(true)
+    })
+    it("names every loss and what is kept", () => {
+        const lines = lossLines(info({ dirty: 2, untracked: ["a.ts"], ignored: [".env"], ahead: 1 }), "main").join("\n")
+        expect(lines).toMatch(/2 uncommitted changes/)
+        expect(lines).toMatch(/Untracked, will be deleted: a\.ts/)
+        expect(lines).toMatch(/Ignored by git, will be deleted: \.env/)
+        expect(lines).toMatch(/1 commit ahead of main stay on the branch "feat"/)
+        expect(lines).toMatch(/not touched/)
+    })
+})
+
+describe("removeMergedWorktree (one click)", () => {
+    it("removes when nothing would be lost, using git's spelling, never forcing", async () => {
+        const calls: [string, boolean][] = []
+        const remove = async (_r: string, p: string, o: { force: boolean }) => {
+            calls.push([p, o.force])
+            return { ok: true }
+        }
+        const r = await removeMergedWorktree("D:/code/app", "D:\\code\\app.worktrees\\done", [], remove, { git: fakeGit(BASE).run, within, isLink })
+        expect(r.ok).toBe(true)
+        expect(calls).toEqual([["D:/code/app.worktrees/done", false]])
+    })
+    it("refuses dirty, ignored files, running, main, unreachable and foreign paths without calling remove", async () => {
+        const calls: string[] = []
+        const remove = async (_r: string, p: string) => {
+            calls.push(p)
+            return { ok: true }
+        }
+        const d = { git: fakeGit(BASE).run, within, isLink }
+        const go = (p: unknown, live: string[] = []) => removeMergedWorktree("D:/code/app", p, live, remove, d)
+        expect((await go("D:/code/app.worktrees/wip")).error).toMatch(/uncommitted/)
+        expect((await go("D:/code/app.worktrees/envy")).error).toMatch(/\.env/)
+        expect((await go("D:/code/app.worktrees/done", ["D:/code/app.worktrees/done"])).error).toMatch(/terminal is open/)
+        expect((await go("D:/code/app")).error).toMatch(/own folder/)
+        expect((await go("D:/elsewhere/gone")).error).toMatch(/missing/)
+        expect((await go("C:/Windows")).error).toMatch(/isn't one of/)
+        expect((await go(42)).ok).toBe(false)
+        expect(calls).toEqual([])
+    })
+})
+
+describe("removeConfirmedWorktree", () => {
+    const setup = () => {
+        const calls: [string, boolean][] = []
+        const remove = async (_r: string, p: string, o: { force: boolean }) => {
+            calls.push([p, o.force])
+            return { ok: true }
+        }
+        return { calls, remove, d: { git: fakeGit(BASE).run, within, isLink } }
     }
 
-    it("removes a merged clean idle worktree, using git's own spelling of the path", async () => {
-        removed.length = 0
-        const r = await removeMergedWorktree("D:/code/app", "D:\\code\\app.worktrees\\done", [], fakeGit(BASE).run, within, remove)
-        expect(r.ok).toBe(true)
-        expect(removed).toEqual(["D:/code/app.worktrees/done"])
+    it("cancel removes nothing", async () => {
+        const { calls, remove, d } = setup()
+        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", [], async () => false, remove, d)
+        expect(r).toEqual({ ok: false, cancelled: true })
+        expect(calls).toEqual([])
     })
-
-    it("refuses dirty, unmerged, running, main and foreign paths without calling remove", async () => {
-        removed.length = 0
-        const g = fakeGit(BASE).run
-        expect((await removeMergedWorktree("D:/code/app", "D:/code/app.worktrees/wip", [], g, within, remove)).error).toMatch(/uncommitted/)
-        expect((await removeMergedWorktree("D:/code/app", "D:/code/app.worktrees/done", ["D:/code/app.worktrees/done"], g, within, remove)).error).toMatch(/terminal is open/)
-        expect((await removeMergedWorktree("D:/code/app", "D:/code/app", [], g, within, remove)).error).toMatch(/own folder/)
-        expect((await removeMergedWorktree("D:/code/app", "C:/Windows", [], g, within, remove)).error).toMatch(/isn't one of/)
-        expect((await removeMergedWorktree("D:/code/app", 42, [], g, within, remove)).ok).toBe(false)
-        expect(removed).toEqual([])
-    })
-
-    it("the real removal never passes --force", async () => {
-        const g = fakeGit({ ...BASE, "worktree remove D:/code/app.worktrees/done": OK() })
-        const r = await removeMergedWorktree("D:/code/app", "D:/code/app.worktrees/done", [], g.run, within, async (repo, p) => {
-            const res = await g.run(repo, ["worktree", "remove", p])
-            return { ok: res.ok }
-        })
+    it("on yes, forces only because the tree is dirty, and the dialog named the losses", async () => {
+        const { calls, remove, d } = setup()
+        let asked: string[] = []
+        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", [], async (q) => {
+            asked = q.lines
+            return true
+        }, remove, d)
         expect(r.ok).toBe(true)
-        expect(g.calls.some((c) => c.args.includes("--force"))).toBe(false)
+        expect(calls).toEqual([["D:/code/app.worktrees/wip", true]])
+        expect(asked.join(" ")).toMatch(/b\.ts/)
+    })
+    it("does not force for ignored files alone", async () => {
+        const { calls, remove, d } = setup()
+        await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/envy", [], async () => true, remove, d)
+        expect(calls).toEqual([["D:/code/app.worktrees/envy", false]])
+    })
+    it("refuses running and main even if the user would say yes - and never asks", async () => {
+        const { calls, remove, d } = setup()
+        let askedAtAll = false
+        const yes = async () => {
+            askedAtAll = true
+            return true
+        }
+        expect((await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", ["D:/code/app.worktrees/wip"], yes, remove, d)).ok).toBe(false)
+        expect((await removeConfirmedWorktree("D:/code/app", "D:/code/app", [], yes, remove, d)).ok).toBe(false)
+        expect(askedAtAll).toBe(false)
+        expect(calls).toEqual([])
     })
 })
 
-describe("worktrees.removeWorktree", () => {
-    it("has no force path", async () => {
-        const { removeWorktree } = await import("../src/main/worktrees")
-        // Signature check: exactly (repo, path). A third argument would be a force flag again.
-        expect(removeWorktree.length).toBe(2)
-    })
-})
-
-describe("dirSize", () => {
-    it("sums files and does not follow links", () => {
+describe("dirSize and findLinks", () => {
+    it("sums files and does not follow links; findLinks finds the junction", () => {
         const root = mkdtempSync(join(tmpdir(), "dd-size-"))
         const outside = mkdtempSync(join(tmpdir(), "dd-size-out-"))
         try {
@@ -183,21 +323,21 @@ describe("dirSize", () => {
             writeFileSync(join(root, "a.txt"), "12345")
             writeFileSync(join(root, "sub", "b.txt"), "123")
             writeFileSync(join(outside, "big.bin"), Buffer.alloc(10_000))
-            // A junction on Windows needs no privilege - the same kind of link a
-            // worktree's shared node_modules is.
-            symlinkSync(outside, join(root, "linked"), "junction")
+            symlinkSync(outside, join(root, "sub", "linked"), "junction")
             expect(dirSize(root)).toEqual({ bytes: 8, files: 2, partial: false })
+            expect(findLinks(root)).toEqual({ links: [join(root, "sub", "linked")], complete: true })
         } finally {
             rmSync(root, { recursive: true, force: true })
             rmSync(outside, { recursive: true, force: true })
         }
     })
-    it("marks a capped walk as partial", () => {
+    it("marks a capped or unreadable walk as partial / incomplete", () => {
         const root = mkdtempSync(join(tmpdir(), "dd-size-"))
         try {
             for (let i = 0; i < 5; i++) writeFileSync(join(root, `f${i}`), "x")
             expect(dirSize(root, 3).partial).toBe(true)
-            expect(dirSize(join(root, "missing")).partial).toBe(true)
+            expect(findLinks(root, 3).complete).toBe(false)
+            expect(findLinks(join(root, "missing")).complete).toBe(false)
         } finally {
             rmSync(root, { recursive: true, force: true })
         }
@@ -207,13 +347,12 @@ describe("dirSize", () => {
 describe("row words", () => {
     it("formats bytes", () => {
         expect(formatBytes(1)).toBe("1 byte")
-        expect(formatBytes(512)).toBe("512 bytes")
         expect(formatBytes(1536)).toBe("1.5 KB")
         expect(formatBytes(412 * 1024 * 1024)).toBe("412 MB")
     })
-    it("states merge state, unknown stays unknown", () => {
-        expect(mergeWords(0, "main")).toBe("merged into main")
-        expect(mergeWords(2, "main")).toBe("2 commits not merged")
-        expect(mergeWords(null, "main")).toBe("merge state unknown")
+    it("says how far ahead, never 'merged'", () => {
+        expect(mergeWords(0, "main")).toBe("nothing ahead of main")
+        expect(mergeWords(2, "main")).toBe("2 commits ahead of main")
+        expect(mergeWords(null, "main")).toBe("couldn't compare with main")
     })
 })

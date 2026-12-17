@@ -1,8 +1,12 @@
 import { parentPort, workerData } from "worker_threads"
-import { dirSize } from "./dirSize"
+import { dirSize, findLinks } from "./dirSize"
 
-// Worker entry: walks each folder in `workerData.paths` and posts one result
-// per path, in order. Bundled by electron-vite's `?nodeWorker` import in
-// worktreeSize.ts, so it ships as its own file next to index.js.
+// Worker entry, bundled by electron-vite's `?nodeWorker` import (fsWorker.ts).
+// Posts one message per path as it finishes, then `done`, so a timeout keeps
+// every answer that had already arrived.
+const op: string = workerData?.op === "links" ? "links" : "size"
 const paths: string[] = Array.isArray(workerData?.paths) ? workerData.paths : []
-parentPort?.postMessage(paths.map((p) => ({ path: p, size: dirSize(p) })))
+for (const p of paths) {
+    parentPort?.postMessage({ path: p, result: op === "links" ? findLinks(p) : dirSize(p) })
+}
+parentPort?.postMessage({ done: true })

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { useStore, SHELL } from "../store"
 import { useSettings } from "../settings"
 import { Modal, ModalBoundary } from "./Modal"
-import { blockedReason, formatBytes, mergeWords } from "../../../shared/worktreeRules"
+import { blockedReason, confirmBlockedReason, formatBytes, mergeWords } from "../../../shared/worktreeRules"
 import type { WorktreeInfo, WorktreeReport, WorktreeSize } from "../../../preload/index"
 
 /**
@@ -112,16 +112,20 @@ function WorktreesBody(): JSX.Element {
         refresh()
     }
 
-    // One click, no confirm: the button is only live for a worktree that is
-    // merged, clean and has no terminal in it, so removing it loses nothing -
-    // the branch is kept. Main re-checks all of that before it acts, and says
-    // why if the row changed since this window last looked.
-    const remove = async (wt: WorktreeInfo): Promise<void> => {
+    // Two doors. `quick`: one click, no confirm - only live when nothing ahead
+    // of the default branch, no changes, no untracked or ignored files and no
+    // terminal, and the branch is kept. Otherwise `confirmed`: main shows its
+    // own dialog naming what will be lost. Main re-checks everything either
+    // way and says why if the row changed since this window last looked.
+    const remove = async (wt: WorktreeInfo, mode: "quick" | "confirmed"): Promise<void> => {
         setBusy(true)
         setErr("")
         try {
-            const res = await window.api.git.worktreeRemoveMerged(project.path, wt.path)
-            if (!res.ok) setErr(res.error || "git worktree remove failed")
+            const res =
+                mode === "quick"
+                    ? await window.api.git.worktreeRemoveMerged(project.path, wt.path)
+                    : await window.api.git.worktreeRemoveConfirmed(project.path, wt.path)
+            if (!res.ok && !("cancelled" in res && res.cancelled)) setErr(res.error || "git worktree remove failed")
         } catch {
             setErr("Couldn't remove the worktree.")
         }
@@ -196,7 +200,11 @@ function WorktreesBody(): JSX.Element {
                 )}
                 <div className="wt-list">
                     {(read?.ok && read.list.some((w) => !w.main) ? read.list : []).map((wt) => {
-                        const why = wt.main ? null : blockedReason(wt, read?.defaultBranch ?? null)
+                        const base = read?.defaultBranch ?? null
+                        const why = wt.main ? null : blockedReason(wt, base)
+                        // Blocked for one click but holding work a dialog can
+                        // name: offer the confirmed door instead of a dead button.
+                        const canConfirm = !!why && confirmBlockedReason(wt) === null
                         return (
                             <div key={wt.path} className="wt-row">
                                 <span className="wt-icon">{wt.main ? "★" : "⑂"}</span>
@@ -210,7 +218,7 @@ function WorktreesBody(): JSX.Element {
                                         <div className="wt-facts">
                                             <span data-tip={sizeTip(wt)}>{sizeText(wt)}</span>
                                             {" · "}
-                                            {mergeWords(wt.ahead, read?.defaultBranch ?? null)}
+                                            {mergeWords(wt.ahead, base)}
                                         </div>
                                     )}
                                     {why && <div className="wt-why">{why}</div>}
@@ -218,7 +226,19 @@ function WorktreesBody(): JSX.Element {
                                 <button className="btn-min" onClick={() => openChanges(wt.path, wt.branch || wt.head)}>
                                     review
                                 </button>
-                                {!wt.main && (
+                                {!wt.main && canConfirm && (
+                                    <button
+                                        className="btn-min danger"
+                                        aria-disabled={busy || undefined}
+                                        data-tip="Asks first, listing what will be deleted. The branch is kept."
+                                        onClick={() => {
+                                            if (!busy) void remove(wt, "confirmed")
+                                        }}
+                                    >
+                                        remove…
+                                    </button>
+                                )}
+                                {!wt.main && !canConfirm && (
                                     // aria-disabled, not disabled: a disabled button
                                     // gets no hover, so its tip could never be read
                                     // (DESIGN.md, Disabled controls). The reason is
@@ -228,7 +248,7 @@ function WorktreesBody(): JSX.Element {
                                         aria-disabled={busy || !!why || undefined}
                                         data-tip={why ?? "Delete this folder. The branch is kept."}
                                         onClick={() => {
-                                            if (!busy && !why) void remove(wt)
+                                            if (!busy && !why) void remove(wt, "quick")
                                         }}
                                     >
                                         remove
@@ -247,8 +267,9 @@ function WorktreesBody(): JSX.Element {
                 )}
                 <p className="settings-hint">
                     Worktrees live in a sibling <code>{project.name}.worktrees</code> folder.
-                    Remove works once a worktree is merged, has no uncommitted changes and no open
-                    terminal. It deletes the folder and keeps the branch. Sizes are measured in the
+                    Remove is one click when nothing would be lost. Otherwise remove… asks first and
+                    lists what will be deleted. Either way the branch is kept, and linked folders such
+                    as a shared node_modules are unlinked, never emptied. Sizes are measured in the
                     background and kept until you re-measure.
                 </p>
             </div>

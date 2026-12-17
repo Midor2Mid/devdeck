@@ -12,16 +12,19 @@ describe("missionSentence", () => {
             "Two agents working, one waiting on you in api-server"
         )
     })
-    it("labels a guessed wait as a guess, singular and plural", () => {
-        expect(missionSentence([a("waiting")])).toBe("One agent looks like it's waiting on you in api-server")
+    it("labels a guessed wait as a guess", () => {
+        expect(missionSentence([a("waiting")])).toBe("One agent possibly waiting on you in api-server")
         expect(missionSentence([a("working"), a("waiting"), a("waiting", "web")])).toBe(
-            "One agent working, two look like they're waiting on you in api-server and web"
+            "One agent working, two possibly waiting on you in api-server and web"
         )
     })
     it("keeps stated and guessed waits apart", () => {
         expect(missionSentence([a("waiting", "api", true), a("waiting", "web", false), a("idle")])).toBe(
-            "One agent waiting on you in api, one looks like it's waiting on you in web, one idle"
+            "One agent waiting on you in api, one possibly waiting on you in web, one idle"
         )
+    })
+    it("never calls a wait you have seen idle", () => {
+        expect(missionSentence([a("seen"), a("idle")])).toBe("One agent waiting (seen), one idle")
     })
     it("lists many projects compactly", () => {
         expect(projectList(["a", "b", "a"])).toBe("a and b")
@@ -38,9 +41,10 @@ describe("missionSentence", () => {
 })
 
 describe("missionSentenceTip", () => {
-    it("explains only the provenance the sentence uses", () => {
+    it("explains only the provenance the sentence uses, each line a full sentence", () => {
         expect(missionSentenceTip([a("working")])).toBeUndefined()
         expect(missionSentenceTip([a("waiting")])).toMatch(/DevDeck's reading/)
-        expect(missionSentenceTip([a("waiting", "x", true)])).toMatch(/said so itself/)
+        const both = missionSentenceTip([a("waiting", "x", true), a("waiting")])!
+        for (const line of both.split("\n")) expect(line).toMatch(/\.$/)
     })
 })

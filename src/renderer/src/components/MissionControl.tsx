@@ -340,9 +340,16 @@ export function MissionControl(): JSX.Element {
                 const declaredHere = declaredFor(declared, r.s.termId, r.keyStatus) !== null
                 return { project: r.s.projectName, state: "waiting" as const, declared: declaredHere }
             }
+            // Still waiting, but already looked at: wantsYou dims it (the deck
+            // flag's ruling) and the sentence must not then call it idle.
+            const seenWait = wantsYou(r.input, now, false)
             return {
                 project: r.s.projectName,
-                state: r.keyStatus === "working" ? ("working" as const) : ("idle" as const),
+                state: seenWait
+                    ? ("seen" as const)
+                    : r.keyStatus === "working"
+                      ? ("working" as const)
+                      : ("idle" as const),
                 declared: false
             }
         })
@@ -397,9 +404,13 @@ export function MissionControl(): JSX.Element {
                 <div className="mission-head">
                     {/* One sentence, replacing the AGENTS label + "N running"
                         counter - see missionSentence.ts for the wording rules. */}
-                    <span className="mission-sentence" data-tip={missionSentenceTip(headline)}>
-                        {missionSentence(headline)}
-                    </span>
+                    {/* Not rendered with no sessions at all: the empty state
+                        below already says so, and saying it twice reads as noise. */}
+                    {totalAgents > 0 && (
+                        <span className="mission-sentence" data-tip={missionSentenceTip(headline)}>
+                            {missionSentence(headline)}
+                        </span>
+                    )}
                     <button
                         className="btn-min mission-liveboard"
                         onClick={openLiveBoard}

@@ -20,7 +20,7 @@ import { checkFailedFor } from "../agentSignals"
 import { useKeyStatus } from "../keyStatus"
 import { cardProgress } from "../hookProgress"
 import { useCardCollisions } from "../useCardCollisions"
-import { collisionText, collisionTip } from "../collision"
+import { CardCollision } from "./CardCollision"
 import { boardCostTotal, cardCostText, cardCostTip } from "../cardCostView"
 
 const COL_LABEL: Record<BoardColumn, string> = {
@@ -443,10 +443,7 @@ export function TaskBoard(): JSX.Element {
                                             </div>
                                         )}
                                         {t.column === "doing" && collisions[t.id] && (
-                                            <div className="board-collision" data-tip={collisionTip(collisions[t.id])}>
-                                                <Icon name="gitBranch" size={12} />
-                                                <span>{collisionText(collisions[t.id])}</span>
-                                            </div>
+                                            <CardCollision hits={collisions[t.id]} />
                                         )}
                                         {progress && (
                                             <div className="board-activity">

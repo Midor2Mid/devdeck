@@ -5129,11 +5129,11 @@ input.browser-url:focus-visible {
 }
 .btn-min.danger:hover { color: var(--danger-ink); }
 /* Housekeeping facts under a worktree's path: size and merge state, then -
-   only when the row can't be removed - the reason in words. The reason is
-   plain --muted text, not a danger tone: nothing is wrong with an unmerged
-   worktree, it just isn't finished. */
+   only when the row can't be removed with one click - the reason in words.
+   Plain --muted, not a danger tone and not italic: nothing is wrong with an
+   unfinished worktree. */
 .wt-facts { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
-.wt-why { font-size: var(--fs-label); color: var(--muted); font-style: italic; }
+.wt-why { font-size: var(--fs-label); color: var(--muted); }
 .wt-sizes { display: flex; justify-content: flex-end; margin-top: 6px; }
 /* aria-disabled, not disabled, so the tip can still say why (DESIGN.md,
    Disabled controls); the dim and the withdrawn hover are restored here. */
@@ -5142,7 +5142,15 @@ input.browser-url:focus-visible {
     opacity: 0.4;
     cursor: default;
 }
-.wt-row .btn-min.danger[aria-disabled="true"]:hover { color: inherit; }
+/* Withdraw the hover entirely: colour back to the resting --muted, and no
+   background or border any style might add on hover. */
+.wt-row .btn-min[aria-disabled="true"]:hover,
+.wt-sizes .btn-min[aria-disabled="true"]:hover {
+    color: var(--muted);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
 
 /* ---------- Changes (diff review) modal ---------- */
 /* The one bare `.modal-head` in a modal that sets `padding: 0`, so it supplies
@@ -6871,27 +6879,35 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     font-size: var(--fs-sm);
     color: var(--muted);
 }
-/* Collision heads-up: another running card touches the same files. There is no
-   warning colour in this system (DESIGN.md, Color), so the FORM carries it -
-   the left stripe, the branch glyph, and the sentence - and the text stays
-   --text so it reads in all six skins without borrowing --danger, which is
-   reserved for destructive acts. Non-blocking: nothing on the card is
-   disabled by it. */
+/* Collision line: another running card's folder has changed the same file.
+   There is no warning colour in this system (DESIGN.md, Color), so the FORM
+   carries it - the --border-strong stripe and the branch glyph. The text is
+   --muted and one line, ellipsised, so it sits below the title rather than
+   outranking it; the tooltip has every file. Non-blocking: nothing on the
+   card is disabled by it. */
 .board-collision {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 6px;
     padding-left: 6px;
     border-left: 2px solid var(--border-strong);
     font-size: var(--fs-sm);
-    color: var(--text);
+    color: var(--muted);
     min-width: 0;
-    overflow-wrap: anywhere;
 }
 .board-collision svg {
     flex: none;
-    margin-top: 2px;
     color: var(--muted);
+}
+.board-collision-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-collision-text code {
+    font-family: var(--font-mono);
+    font-size: var(--fs-label);
 }
 .board-activity-tally {
     display: flex;

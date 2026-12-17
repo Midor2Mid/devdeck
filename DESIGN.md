@@ -1034,6 +1034,12 @@ attention color the accent already owns.
 A machine-readable value inside the sentence (a filename, a path) is set in
 `--font-mono` via `<code>`, per the sans-for-names/mono-for-values rule.
 
+The same `--border-strong` stripe has one inline consumer: the Board card's
+**collision line** (`.board-collision`, "`src/x.ts` also changed in Card B's
+folder" - file first, so the ellipsis cuts the title, not the value). It is a line inside a card, not a bar, so its stripe is 2px like
+a list row's. Its text is `--muted`, one line and ellipsised, with the branch
+glyph for form; the file is in `<code>`. It never disables anything on the card.
+
 ### Overflow and the scroll affordance
 
 **A surface that can outgrow its box scrolls, and says so.** The pattern is a
