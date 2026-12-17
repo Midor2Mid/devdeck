@@ -5,7 +5,6 @@ import { useSettings, aiModeAgents, type AgentPreset } from "../settings"
 import {
     tasksByColumn,
     COLUMNS,
-    formatCost,
     cardStatusLabel,
     DEFAULT_BOARD_PREFS,
     type BoardColumn,
@@ -22,6 +21,7 @@ import { useKeyStatus } from "../keyStatus"
 import { cardProgress } from "../hookProgress"
 import { useCardCollisions } from "../useCardCollisions"
 import { collisionText, collisionTip } from "../collision"
+import { boardCostTotal, cardCostText, cardCostTip } from "../cardCostView"
 
 const COL_LABEL: Record<BoardColumn, string> = {
     todo: "Todo",
@@ -341,6 +341,7 @@ export function TaskBoard(): JSX.Element {
                 prefs={prefs}
                 noAiAgents={aiAgents.length === 0}
                 setPref={(key, value) => setBoardPref(activeProject.id, key, value)}
+                total={boardCostTotal(boardTasks, activeProject.id)}
             />
             <div className="board-cols">
                 {COLUMNS.map((col) => (
@@ -472,16 +473,16 @@ export function TaskBoard(): JSX.Element {
                                                     data-tip={label}
                                                 />
                                             )}
-                                            {t.cost !== undefined && t.cost > 0 && (
+                                            {/* The card's OWN session (matched transcript), not
+                                                the project-wide window figure in `t.cost`, which
+                                                counts every agent in the folder and now feeds only
+                                                the run ledger. No match: nothing, never a guess. */}
+                                            {t.activity?.usage && (
                                                 <span
                                                     className="board-card-cost"
-                                                    data-tip={
-                                                        `About ${formatCost(t.cost)} of agent work` +
-                                                        (t.costTokens ? ` · ${t.costTokens.toLocaleString()} tokens` : "") +
-                                                        `\nEverything this project's agents did while the card was open${t.endedAt ? "" : " (still running)"}.`
-                                                    }
+                                                    data-tip={cardCostTip(t.activity.usage, t.activity.partial, !t.endedAt)}
                                                 >
-                                                    {formatCost(t.cost)}
+                                                    {cardCostText(t.activity.usage)}
                                                 </span>
                                             )}
                                             {t.column === "todo" && (

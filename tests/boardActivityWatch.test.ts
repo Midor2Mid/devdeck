@@ -166,6 +166,46 @@ describe("board activity watcher", () => {
         expect(pushes[1][1].edits).toBe(1)
     })
 
+    it("adds the matched session's tokens to the card, reading only new bytes", async () => {
+        const usageRow = (id: string, output: number, at = T0 + 1000): string =>
+            JSON.stringify({
+                type: "assistant",
+                timestamp: iso(at),
+                requestId: "req_" + id,
+                message: {
+                    id,
+                    model: "claude-opus-5-5",
+                    content: [{ type: "text", text: "ok" }],
+                    usage: { input_tokens: 2, output_tokens: output, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 }
+                }
+            }) + "\n"
+        const f = transcript("sess-a", usageRow("m1", 5) + usageRow("m1", 40))
+        // A decoy in the same folder whose tokens must never reach the card.
+        transcript("sess-b", usageRow("z", 999_999))
+        h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
+        setWatchList([{ cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true }], opts())
+        await tick()
+        expect(pushes.at(-1)![1].usage).toMatchObject({ input: 2, output: 40, cacheRead: 100, cacheCreate: 10 })
+        appendFileSync(f, usageRow("m2", 7, T0 + 2000))
+        await tick()
+        expect(pushes.at(-1)![1].usage).toMatchObject({ input: 4, output: 47, cacheRead: 200, cacheCreate: 20 })
+    })
+
+    it("an unmatched card gets no usage at all", async () => {
+        // Two cards, one transcript, no hook: neither is matched, nothing is pushed.
+        const f = transcript("sess-a", edit("a.ts"))
+        fs.utimesSync(f, new Date(T0 + 5_000), new Date(T0 + 5_000))
+        setWatchList(
+            [
+                { cardId: "c1", termId: "t1", cwd, dispatchedAt: T0, doing: true },
+                { cardId: "c2", termId: "t2", cwd, dispatchedAt: T0, doing: true }
+            ],
+            opts()
+        )
+        await tick()
+        expect(pushes).toHaveLength(0)
+    })
+
     it("pushes only on change", async () => {
         transcript("sess-a", edit("a.ts"))
         h.sessions["t1"] = { cliSessionId: "sess-a", cwd, agentId: "claude", updatedAt: T0 }
