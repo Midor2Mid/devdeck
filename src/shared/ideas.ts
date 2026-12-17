@@ -7,9 +7,20 @@
 /** Which `claude --model` alias runs the stages. */
 export type IdeaModel = "sonnet" | "opus" | "haiku"
 
-/** The Ideas toggles. All three default on; `includeWeb` only gates the Market lens. */
+/**
+ * The Ideas toggles. `auto` defaults OFF: a run spends up to 8 Claude sessions
+ * on the user's plan, so nothing starts one unprompted until they ask. The other
+ * two default on; `includeWeb` only gates the Market lens.
+ *
+ * `auto` replaced `enabled` (default true). The renderer saves the whole
+ * `ideas` block on every settings write, so a stored `enabled: true` is the
+ * old default and an explicit opt-in looking exactly alike - they cannot be
+ * told apart. A new key resolves it: `enabled` is ignored, so everyone starts
+ * off and anyone who wanted it re-ticks one box. An old `enabled: false` is
+ * already off. Reading `enabled: true` as consent would be the silent-spend bug.
+ */
 export interface IdeasSettings {
-    enabled: boolean
+    auto: boolean
     includeConversations: boolean
     includeWeb: boolean
     model: IdeaModel
@@ -17,7 +28,7 @@ export interface IdeasSettings {
 
 /** Defaults for a settings.json that predates the feature. */
 export const IDEAS_DEFAULTS: IdeasSettings = {
-    enabled: true,
+    auto: false,
     includeConversations: true,
     includeWeb: true,
     model: "sonnet"
@@ -35,7 +46,7 @@ export function normalizeIdeasSettings(raw: unknown): IdeasSettings {
     const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
     const flag = (v: unknown, d: boolean): boolean => (typeof v === "boolean" ? v : d)
     return {
-        enabled: flag(r.enabled, IDEAS_DEFAULTS.enabled),
+        auto: flag(r.auto, IDEAS_DEFAULTS.auto),
         includeConversations: flag(r.includeConversations, IDEAS_DEFAULTS.includeConversations),
         includeWeb: flag(r.includeWeb, IDEAS_DEFAULTS.includeWeb),
         model: MODELS.includes(r.model as IdeaModel) ? (r.model as IdeaModel) : IDEAS_DEFAULTS.model

@@ -181,7 +181,7 @@ export function getStatus(): IdeasStatus {
  * an npm install that could not be resolved; an unknown claude is let through
  * and resolved inside the run, which is the auto path), or `locked`
  * (another process holds run.lock). `ideas:generate` works whether or not the
- * feature is enabled; `enabled` only gates the automatic run.
+ * automatic runs are on; `auto` only gates the automatic run.
  */
 export function startRun(trigger: "auto" | "manual"): GenerateResult {
     // The automatic run is below normal priority (spec 5.2); one the user asked
@@ -300,7 +300,7 @@ function autoReleased(now: number): boolean {
  */
 export function scheduleAuto(): void {
     const due = (): boolean => {
-        if (!readIdeasSettings().enabled) return false
+        if (!readIdeasSettings().auto) return false
         if (!autoReleased(Date.now())) return false
         const last = store.lastFinishedAt()
         return last === undefined || Date.now() - last > AUTO_AFTER_MS

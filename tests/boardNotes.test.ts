@@ -241,3 +241,30 @@ describe("board card notes", () => {
         expect(written[written.length - 1]).toBe("Fix it[Z[Z\r")
     })
 })
+
+describe("accepting an idea never starts an agent", () => {
+    it("lands in Todo with Board auto-start on, and dispatches nothing", () => {
+        written.length = 0
+        stubApi()
+        const dispatch = vi.fn()
+        useStore.setState({
+            boardTasks: [],
+            boardPrefs: { p1: { autoStart: true, worktree: false } },
+            dispatchBoardTask: dispatch
+        })
+        const f = {
+            id: "i1", lens: "friction", title: "Remember my last layout", problem: "p", evidence: [],
+            proposal: "q", size: "S", risk: "r", rank: 1, why: "w", ruling: "fits"
+        } as unknown as Finalist
+        const card = acceptToCard(f, { finishedAt: 1, brief: { usage: [], conversations: [] } })
+        expect(card.column).toBe("todo")
+        useStore.getState().addBoardTask("p1", card.title, card.notes)
+        const cards = useStore.getState().boardTasks
+        expect(cards).toHaveLength(1)
+        expect(cards[0].column).toBe("todo")
+        expect(cards[0].dispatchedAt).toBeUndefined()
+        expect(dispatch).not.toHaveBeenCalled()
+        expect(written).toEqual([])
+        expect(useStore.getState().startingCards).toEqual({})
+    })
+})
