@@ -8,6 +8,7 @@
  * agent prose.
  */
 import { cleanLine } from "./safeText"
+import { emptyUsage, foldUsageRow, isCardUsage, type CardUsage, type CountedMessage } from "./cardUsage"
 
 /** What the agent is doing now. `thinking` is derived by the UI from a stale `updatedAt`, never set here. */
 export type ActivityPhase = "reading" | "editing" | "testing" | "running" | "thinking"
@@ -32,6 +33,14 @@ export interface ActivitySummary {
      * the frozen "took" figure on a filed card would grow with every launch.
      */
     updatedAt: number
+    /**
+     * Tokens and estimated cost of this card's own session, counted from
+     * `dispatchedAt`. Absent until the matched transcript has carried at least
+     * one usage row, so a card with no matched session shows nothing at all.
+     * Undercounts (never overcounts) when `partial` is set: the skipped head
+     * of the transcript is not in it.
+     */
+    usage?: CardUsage
 }
 
 /** The internal accumulator behind a summary. */
@@ -49,6 +58,10 @@ export interface ActivityState {
      * own, so whatever an oversized entry ended with could be counted.
      */
     skip: boolean
+    /** Running usage total; copied into `summary.usage` once a row has counted. */
+    usage: CardUsage
+    /** Recent message identities, for folding a streamed message's repeated rows. */
+    seen: Map<string, CountedMessage>
 }
 
 const PHASES: Record<ActivityPhase, true> = { reading: true, editing: true, testing: true, running: true, thinking: true }
@@ -75,7 +88,9 @@ export function emptyActivity(): ActivityState {
         files: new Set(),
         pending: new Map(),
         carry: "",
-        skip: false
+        skip: false,
+        usage: emptyUsage(),
+        seen: new Map()
     }
 }
 
@@ -104,7 +119,8 @@ export function isActivitySummary(v: unknown): v is ActivitySummary {
         (o.lastCheck === "passed" || o.lastCheck === "failed" || o.lastCheck === null) &&
         typeof o.partial === "boolean" &&
         typeof o.updatedAt === "number" &&
-        Number.isFinite(o.updatedAt)
+        Number.isFinite(o.updatedAt) &&
+        (o.usage === undefined || isCardUsage(o.usage))
     )
 }
 
@@ -196,8 +212,11 @@ function applyToolResult(s: ActivityState, block: Record<string, unknown>, ts: n
 
 /** Parse one complete transcript line into the state. */
 function applyLine(s: ActivityState, line: string, sinceMs: number, nowMs: number): void {
-    // Cheap guard: only tool_use / tool_result lines can matter.
-    if (!line.includes("tool_use") && !line.includes("tool_result")) return
+    // Cheap guard: only tool_use / tool_result lines, and lines carrying a
+    // usage block, can matter. Everything else is skipped without a parse.
+    const toolish = line.includes("tool_use") || line.includes("tool_result")
+    const usageish = line.includes('"usage"')
+    if (!toolish && !usageish) return
     let obj: unknown
     try {
         obj = JSON.parse(line)
@@ -208,7 +227,15 @@ function applyLine(s: ActivityState, line: string, sinceMs: number, nowMs: numbe
     const rec = obj as Record<string, unknown>
     const ts = typeof rec.timestamp === "string" ? Date.parse(rec.timestamp) : NaN
     if (!Number.isFinite(ts)) return
+    // Before dispatch is not this card's work: a resumed session copies older
+    // history into the new file with its original timestamps.
     if (ts < sinceMs) return
+    // Usage does not move `updatedAt`: that stamp means "the agent acted", and
+    // a reply with no tool call has always left it alone.
+    if (usageish && rec.type === "assistant" && foldUsageRow(s.usage, s.seen, rec)) {
+        s.summary.usage = { ...s.usage }
+    }
+    if (!toolish) return
     const msg = rec.message
     const content = typeof msg === "object" && msg !== null ? (msg as Record<string, unknown>).content : undefined
     if (!Array.isArray(content)) return
@@ -241,7 +268,9 @@ export function feedActivity(
         files: new Set(state.files),
         pending: new Map(state.pending),
         carry: "",
-        skip: false
+        skip: false,
+        usage: { ...state.usage },
+        seen: new Map(state.seen)
     }
     let text = state.carry + chunk
     if (state.skip) {

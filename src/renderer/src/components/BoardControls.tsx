@@ -11,11 +11,14 @@ import type { BoardPrefs } from "../board"
 export function BoardControls({
     prefs,
     noAiAgents,
-    setPref
+    setPref,
+    total
 }: {
     prefs: BoardPrefs
     noAiAgents: boolean
     setPref: (key: keyof BoardPrefs, value: boolean) => void
+    /** Tokens + est. cost over the board's matched sessions; null hides it. */
+    total?: { text: string; tip: string } | null
 }): JSX.Element {
     return (
         <div className="board-controls">
@@ -48,6 +51,11 @@ export function BoardControls({
                 />
                 Give the agent its own worktree
             </label>
+            {total && (
+                <span className="board-cost-total" data-tip={total.tip}>
+                    {total.text}
+                </span>
+            )}
         </div>
     )
 }

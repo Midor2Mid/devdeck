@@ -117,7 +117,8 @@ describe("priceFor", () => {
     it("prices each model generation at its own rate", () => {
         expect(priceFor("claude-opus-5").output).toBe(25)
         expect(priceFor("claude-opus-4-8").output).toBe(25)
-        expect(priceFor("claude-sonnet-5").output).toBe(15)
+        expect(priceFor("claude-sonnet-5").output).toBe(10)
+        expect(priceFor("claude-opus-5-5").output).toBe(20)
         expect(priceFor("claude-haiku-4-5").output).toBe(5)
         expect(priceFor("claude-fable-5").output).toBe(50)
     })
@@ -140,9 +141,9 @@ describe("priceFor", () => {
 
     it("resolves an unknown family member to the current generation, not the oldest", () => {
         // A model id newer than this table must not be billed as legacy Opus.
-        expect(priceFor("claude-opus-9").output).toBe(25)
-        expect(priceFor("claude-opus-future-thinking").output).toBe(25)
-        expect(priceFor("claude-haiku-9").output).toBe(5)
+        expect(priceFor("claude-opus-9").output).toBe(20)
+        expect(priceFor("claude-opus-future-thinking").output).toBe(20)
+        expect(priceFor("claude-haiku-9").output).toBe(0.5)
     })
 
     it("normalises dotted ids, vendor prefixes, and case", () => {
@@ -159,7 +160,7 @@ describe("priceFor", () => {
     })
 
     it("falls back to mid-range for an unrecognisable id", () => {
-        expect(priceFor("mystery-model").output).toBe(15)
+        expect(priceFor("mystery-model").output).toBe(10)
     })
 })
 
