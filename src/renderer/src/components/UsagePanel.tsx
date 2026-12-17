@@ -14,6 +14,7 @@ import {
     type RunHistory
 } from "../ledgerView"
 import type { RunExclusionReason, RunKind, RunRecord, UsageSummary } from "../../../preload/index"
+import { bucketCost } from "../usageCostView"
 
 function fmtTok(n: number): string {
     if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M"
@@ -344,7 +345,11 @@ export function UsagePanel(): JSX.Element {
                             <span className="section-label">
                                 Tokens &amp; cost · last {tokens.sinceDays}d
                             </span>
-                            <span className="usage-cost-total">${tokens.total.cost.toFixed(2)}</span>
+                            {bucketCost(tokens.total).text && (
+                                <span className="usage-cost-total" data-tip={bucketCost(tokens.total).tip}>
+                                    {bucketCost(tokens.total).text}
+                                </span>
+                            )}
                         </div>
                         <div className="usage-tokens-sub muted small">
                             {fmtTok(tokens.total.tokens)} tokens · estimated from Claude Code local logs
@@ -354,7 +359,10 @@ export function UsagePanel(): JSX.Element {
                                 <div key={b.label} className="usage-tok-row">
                                     <span className="usage-tok-label">{b.label}</span>
                                     <span className="muted small">{fmtTok(b.tokens)}</span>
-                                    <span className="usage-tok-cost">${b.cost.toFixed(2)}</span>
+                                    {/* Unpriced-only bucket: tokens alone, never "$0.00". */}
+                                    <span className="usage-tok-cost" data-tip={bucketCost(b).tip}>
+                                        {bucketCost(b).text ?? ""}
+                                    </span>
                                 </div>
                             ))}
                         </div>
@@ -362,7 +370,11 @@ export function UsagePanel(): JSX.Element {
                             <div className="usage-tok-models muted small">
                                 {tokens.byModel
                                     .slice(0, 4)
-                                    .map((b) => `${b.label.replace("claude-", "")} $${b.cost.toFixed(2)}`)
+                                    .map((b) => {
+                                        const c = bucketCost(b).text
+                                        const name = b.label.replace("claude-", "")
+                                        return c ? `${name} ${c}` : `${name} ${fmtTok(b.tokens)} tok, no price`
+                                    })
                                     .join(" · ")}
                             </div>
                         )}

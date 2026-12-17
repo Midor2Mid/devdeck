@@ -153,8 +153,13 @@ export interface UsageBucket {
     cacheRead: number
     cacheCreate: number
     tokens: number
-    /** Estimated USD. */
+    /** Estimated USD, over priced rows only (see `unpriced`). */
     cost: number
+    /**
+     * Tokens from models DevDeck has no price for; included in `tokens`, not
+     * in `cost`. Optional so a bucket built without it still reads as zero.
+     */
+    unpriced?: number
 }
 export interface UsageSummary {
     sinceDays: number

@@ -123,15 +123,20 @@ export function costOf(r: UsageRec): number {
 }
 
 function mkBucket(label: string): UsageBucket {
-    return { label, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0 }
+    return { label, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0, unpriced: 0 }
 }
 function addTo(b: UsageBucket, r: UsageRec): void {
     b.input += r.input
     b.output += r.output
     b.cacheRead += r.cacheRead
     b.cacheCreate += r.cacheCreate
-    b.tokens += r.input + r.output + r.cacheRead + r.cacheCreate
-    b.cost += costOf(r)
+    const tokens = r.input + r.output + r.cacheRead + r.cacheCreate
+    b.tokens += tokens
+    // An unpriced row's tokens are kept apart so the panel can say its dollar
+    // figure leaves them out, instead of showing them as "$0.00" (free).
+    const cost = costOfTokens(r)
+    if (cost === null) b.unpriced = (b.unpriced ?? 0) + tokens
+    else b.cost += cost
 }
 function getOr(map: Map<string, UsageBucket>, key: string): UsageBucket {
     let b = map.get(key)
