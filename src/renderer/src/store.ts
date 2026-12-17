@@ -31,6 +31,8 @@ import {
 } from "./closedSessions"
 import { paneRegistry } from "./paneRegistry"
 import { diffDelivery, diffFallbackPrompt, type DiffAiKind } from "./diffai"
+import { diffCommentsDelivery, resolveCommentTarget, reworkCardId, type PaneInfo } from "./diffComments"
+import { useCommentQueue, queueKey } from "./diffCommentQueue"
 import { LENSES, reviewPrompt, type Lens } from "./reviewLenses"
 import {
     recordTail,
@@ -160,6 +162,16 @@ export interface AppNotification {
     termId: string
     text: string
 }
+
+/** What happened to a "Send to agent" from Changes. */
+export type DiffCommentSend =
+    | { ok: true; label: string; reopened: boolean }
+    /**
+     * empty: nothing queued; none: no agent pane here; idle: only panes waiting
+     * to be resumed or restarted; pick: more than one, choose; gone: the picked
+     * pane is no longer running here.
+     */
+    | { ok: false; reason: "empty" | "none" | "idle" | "pick" | "gone" }
 
 export type ActivityKind = "start" | "attention" | "close" | "pipeline"
 export interface ActivityEvent {
@@ -638,6 +650,14 @@ interface AppState extends Persisted {
     respondApproval: (termId: string, keys: string) => void
     /** Send a line of text to a session, as if typed into its terminal. */
     replySession: (termId: string, text: string) => void
+    /** Live agent panes with their working directory, for Changes' comment target. */
+    diffCommentPanes: () => PaneInfo[]
+    /**
+     * Send the comments queued on `cwd`'s diff to the agent pane that owns it
+     * (or `picked`), as one message. Clears the queue and moves the pane's card
+     * from Review back to Doing on success; sends nothing otherwise.
+     */
+    sendDiffComments: (cwd: string, picked?: string) => DiffCommentSend
     /**
      * The user typed straight into this session's terminal.
      *
@@ -3961,6 +3981,47 @@ export const useStore = create<AppState>((set, get) => {
             if (!line) return
             writePty(termId, line + "\r")
             pushActivity("attention", termId, "replied")
+        },
+
+        diffCommentPanes: () => {
+            // Real tab leaves, not every termAgents key, and each marked live
+            // only the way devServerAlive judges it: a restored pane awaiting
+            // resume, or one whose process exited, has no pty, and a write to it
+            // is dropped by main without a word.
+            const s = get()
+            const out: PaneInfo[] = []
+            for (const tabs of Object.values(s.tabsByProject))
+                for (const tab of tabs)
+                    for (const id of collectLeaves(tab.root)) {
+                        if (!isAgentId(s.termAgents[id] ?? "")) continue
+                        const live = spawnedThisRun.has(id) && hasProcess({ exitCode: exitCodeOf(id) }, s.paneHold[id])
+                        out.push({ termId: id, cwd: sessionCwd(id), label: labelForTerm(id), live })
+                    }
+            return out
+        },
+
+        sendDiffComments: (cwd, picked) => {
+            const comments = useCommentQueue.getState().byDir[queueKey(cwd)] ?? []
+            if (!comments.length) return { ok: false, reason: "empty" }
+            // Resolved again at the moment of sending, not trusted from the
+            // render that drew the button: the pane may have closed since.
+            const target = resolveCommentTarget(cwd, get().diffCommentPanes(), get().boardTasks, picked)
+            if (target.kind === "none") return { ok: false, reason: target.idle ? "idle" : "none" }
+            if (target.kind === "gone") return { ok: false, reason: "gone" }
+            if (target.kind === "pick") return { ok: false, reason: "pick" }
+            const termId = target.termId
+            writePty(termId, diffCommentsDelivery(comments, paneRegistry.get(termId)?.term.modes.bracketedPasteMode))
+            useCommentQueue.getState().clear(cwd)
+            // Comments on a card waiting in Review mean it is being reworked.
+            // moveBoardTask, not a bare column write: entering Doing rebases the
+            // card's file evidence, so it is not yanked back to Review on the
+            // next quiet pause having done nothing new.
+            const cardId = reworkCardId(get().boardTasks, termId)
+            if (cardId) get().moveBoardTask(cardId, "doing")
+            set({ lastAgentTermId: termId })
+            const label = labelForTerm(termId)
+            pushActivity("attention", termId, `review comments sent (${comments.length})`)
+            return { ok: true, label, reopened: !!cardId }
         },
 
         // A Set write and no `set()`, so a keystroke costs no render. Nothing

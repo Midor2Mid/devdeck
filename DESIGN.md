@@ -497,6 +497,7 @@ rather than left to be discovered:
 | **Document tab** (terminal, editor) | 2px accent **bottom underline** |
 | **Segment** (Edit/Split/Preview, AI/normal, panel mode switchers) | `--seg-tint` fill **+ font-weight 600** |
 | **Focused pane** in a split | brighter accent **border** |
+| **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
 
 A segment needs *both* the tint and the weight. The tint alone cannot carry it:
 18% accent over Washi's ground is 1.2:1, and even a 100% accent fill is only
@@ -532,6 +533,25 @@ them as precedent:
   or text color only. The table has no axis for toggles; that's a gap in both.
 - Menu/keyboard-cursor highlights (`.mention-item.active`) intentionally share
   their rule with `:hover` — a transient cursor, not a persisted selection.
+
+### Diff row stripes
+
+Rows of the Changes diff that can take a comment use the list-row stripe at
+**line** scale: a 2px `inset` left box-shadow, so it never shifts the code and
+sits on top of the `+`/`-` row tints in every skin. One axis, three values:
+
+| Row state | Stripe | Form that also carries it |
+| --- | --- | --- |
+| Hover (you can act here) | `--border-strong` | pointer cursor |
+| In the range being commented (where you are, one range per diff) | `--accent` | the comment box opens under the range, with its own accent left border |
+| Has a queued comment | `--muted` | the comment itself is drawn under the row, with edit / remove |
+
+The stripe is never the only carrier: selection and "commented" each come with
+a box under the row, so the state survives a colour-vision difference and the
+light theme. Diff text is set with `font-variant-ligatures: none` — code is
+shown as typed, in every skin. Known gap: the rows are mouse-only; keyboard entry
+(a roving tabindex on `.diff`, arrows to move, Enter to comment, Shift+arrows to
+extend) is a filed follow-up, not a precedent.
 
 ### Mission tile state chip
 

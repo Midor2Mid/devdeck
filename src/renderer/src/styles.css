@@ -5196,6 +5196,9 @@ input.browser-url:focus-visible {
     font-family: var(--mono, monospace);
     font-size: var(--fs-sm);
     line-height: 1.5;
+    /* Code is shown as typed: a mono font's ligatures fused `--` in the
+       `diff --git` and `--- a/` rows into one glyph in some skins. */
+    font-variant-ligatures: none;
 }
 .d-line { padding: 0 12px; white-space: pre; }
 .d-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: color-mix(in srgb, var(--ok) 55%, var(--text)); }
@@ -5204,6 +5207,58 @@ input.browser-url:focus-visible {
 .d-meta { color: var(--faint); }
 .d-ctx { color: var(--muted); }
 .diff-empty { padding: 24px; color: var(--faint); font-size: var(--fs-body); }
+/* Diff-line comments. Every marker is an inset left stripe, so it never shifts
+   the text and survives the +/- row tints in every skin: hover is a faint
+   stripe (you can act here), the range being commented carries the accent
+   stripe (where you are, one per diff), and a line with a queued comment a
+   --muted one, with the comment itself drawn under it as the form. */
+.d-can { cursor: pointer; }
+.d-can:hover { box-shadow: inset 2px 0 0 var(--border-strong); }
+.d-commented { box-shadow: inset 2px 0 0 var(--muted); }
+.d-sel, .d-sel:hover { box-shadow: inset 2px 0 0 var(--accent); }
+.ch-diff-hint { font-size: var(--fs-label); color: var(--faint); white-space: nowrap; }
+.dc-compose, .dc-note {
+    margin: 4px 12px 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--border-soft);
+    border-left: 2px solid var(--muted);
+    border-radius: var(--radius, 6px);
+    background: var(--bg-2);
+    font-family: var(--font-ui);
+    font-size: var(--fs-sm);
+    white-space: normal;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.dc-compose { border-left-color: var(--accent); }
+.dc-compose textarea, .dc-note textarea { width: 100%; resize: vertical; font-size: var(--fs-sm); }
+.dc-where { font-family: var(--mono, monospace); font-size: var(--fs-label); color: var(--faint); }
+.dc-text { color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dc-actions { display: flex; gap: 6px; }
+.dc-queue {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--border-soft);
+    min-width: 0;
+}
+.dc-list { display: flex; gap: 4px; flex-wrap: wrap; min-width: 0; }
+.dc-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 2px 1px 6px;
+    border: 1px solid var(--border-soft);
+    border-radius: 999px;
+    font-family: var(--mono, monospace);
+    font-size: var(--fs-label);
+    color: var(--muted);
+}
+.dc-x { background: none; border: none; padding: 0 4px; color: var(--faint); cursor: pointer; font-size: var(--fs-sm); }
+.dc-x:hover { color: var(--text); }
+.dc-queue .ch-note { white-space: normal; }
 .ch-commit {
     display: flex;
     align-items: center;
