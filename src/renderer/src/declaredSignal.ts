@@ -97,6 +97,7 @@ export function saidLine(d: DeclaredSignal): string {
 
 /** How the hook was attributed to this pane, in a clause a stranger can read. */
 const ROUTE: Record<DeclaredSignal["matchedBy"], string> = {
+    "session-token": "proven by the credential DevDeck gave this pane",
     "session-env": "matched by the session id DevDeck gave it",
     "cli-session": "matched by the session id it sent earlier in this run",
     cwd: "matched by its folder — it was the only agent running there",

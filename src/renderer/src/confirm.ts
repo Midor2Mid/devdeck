@@ -11,6 +11,15 @@ export interface ConfirmOptions {
     confirmLabel?: string
     cancelLabel?: string
     danger?: boolean
+    /**
+     * An opt-in that must never be given by default: Enter does not confirm and
+     * focus starts on Cancel, exactly as for `danger`, but the confirm button
+     * keeps the accent rather than the danger red. For a dialog that can open
+     * on its own (a Board auto-start, a pipeline step) while the user is typing
+     * into a terminal, where the next reflexive Enter or Space would otherwise
+     * answer it (security review S2, round 4).
+     */
+    deliberate?: boolean
 }
 
 interface ConfirmRequest extends ConfirmOptions {
@@ -53,6 +62,11 @@ export function confirm(opts: ConfirmOptions): Promise<boolean> {
  * confirms on Enter - its focus starts on Cancel - so a reflexive keypress
  * cannot delete a worktree, a project or a tab of panes.
  */
-export function enterAnswer(opts: Pick<ConfirmOptions, "danger">): true | null {
-    return opts.danger ? null : true
+export function enterAnswer(opts: Pick<ConfirmOptions, "danger" | "deliberate">): true | null {
+    return opts.danger || opts.deliberate ? null : true
+}
+
+/** Whether focus starts on Cancel: a destructive or deliberate prompt never defaults to yes. */
+export function focusCancel(opts: Pick<ConfirmOptions, "danger" | "deliberate">): boolean {
+    return !!(opts.danger || opts.deliberate)
 }

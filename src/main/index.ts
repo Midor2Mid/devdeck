@@ -26,6 +26,7 @@ import {
 import { readMcp, writeMcp, registerDevdeck, unregisterDevdeck, type McpServer } from "./mcp"
 import * as mcpserver from "./mcpserver"
 import * as attention from "./attention"
+import * as claudeHooks from "./claudeHooks"
 import * as agentSessions from "./agentSessions"
 // Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
 // load, and that must be main startup, not the first resume.
@@ -656,6 +657,28 @@ function registerIpc(): void {
         // is the only layer that knows both the live server port and the pty id
         // at the moment of the spawn. See mcpserver.hookEnv.
         Object.assign(env, mcpserver.hookEnv(opts.id, !!opts.agentId))
+        // A Claude agent pane gets `--settings <DevDeck hooks file>` while the
+        // listener is up, so it reports working / waiting / done itself. Here,
+        // next to hookEnv, for the same reason: only main knows at this instant
+        // whether the server is live and the file is on disk. The path is
+        // DevDeck's own, never a client string; see shared/hookLaunch.ts.
+        // Rewritten for this spawn (S4), so the flag never points at a file
+        // something else edited since the listener started.
+        const hooksPath = claudeHooks.hooksPathForSpawn(
+            app.getPath("userData"),
+            mcpserver.status(),
+            opts.initialCommand,
+            !!opts.agentId
+        )
+        opts = {
+            ...opts,
+            initialCommand: claudeHooks.hookedInitialCommand(
+                opts.initialCommand,
+                !!opts.agentId,
+                opts.shell?.file || ptyMgr.defaultShell().file,
+                hooksPath
+            )
+        }
         // Whether this id already had output BEFORE the create decides if the
         // replay below is a re-attach or an echo. A spawn that fails writes its
         // corpse notice during `createPty` and emits it live on the shared `data`
@@ -1013,14 +1036,29 @@ function registerIpc(): void {
         // Only the exact session-env branch calls this (see attention.ts), so the
         // store never holds a guess. The store is a no-op-on-unchanged write.
         recordSession: (termId, cliSessionId, cwd, agentId) =>
-            agentSessions.record(termId, cliSessionId, cwd, agentId)
+            agentSessions.record(termId, cliSessionId, cwd, agentId),
+        // Non-state facts (session start, sub-agent start/stop). Same no-queue
+        // rule as `emit`: a fact for a window that is gone is gone.
+        emitFact: (fact) => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send("attention:fact", fact)
+            }
+        }
     })
+    // The hooks file follows the listener (main/claudeHooks.ts): written for the
+    // live port once a start has really bound, removed on stop or failure. Done
+    // BEFORE the handler returns, so a renderer that awaits the start (the
+    // consent click) spawns its pane with the file already on disk.
+    const userData = app.getPath("userData")
+    claudeHooks.syncHooksFile(userData, mcpserver.status())
     ipcMain.handle("mcpsrv:start", async (_e, cfg: { port: number; token: string }) => {
         const res = await mcpserver.start(cfg, mcpDeps)
+        claudeHooks.syncHooksFile(userData, mcpserver.status())
         return { ...res, ...mcpserver.status() }
     })
     ipcMain.handle("mcpsrv:stop", async () => {
         await mcpserver.stop()
+        claudeHooks.syncHooksFile(userData, mcpserver.status())
         return mcpserver.status()
     })
     ipcMain.handle("mcpsrv:status", () => mcpserver.status())

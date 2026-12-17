@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { toast } from "./toast"
 import { applyTheme, applyStyle, migrateAppearance, THEMES, type ThemeId, type StyleId } from "./themes"
 import type { Pipeline, PipelineTrigger } from "./pipeline"
 import type { SplitDir } from "./layout"
@@ -448,6 +449,12 @@ export interface AppSettings {
         enabled: boolean
         port: number
         token: string
+        /**
+         * Whether DevDeck has asked, once, to turn this on so its Claude panes
+         * can report their own state (hooksConsent.ts). Set by either answer:
+         * "Not now" is remembered, and the Settings toggle is the way back.
+         */
+        hooksAsked?: boolean
     }
     /** Upstream corporate proxy, injected into spawned terminals + child processes. */
     proxy: {
@@ -484,6 +491,22 @@ export interface AppSettings {
     defaultAgentId: string
     /** Ideas report toggles and model. Old settings.json files lack the key and load as IDEAS_DEFAULTS. */
     ideas: IdeasSettings
+}
+
+/**
+ * Whether `load()` has applied settings.json (or found none). Module-level and
+ * read synchronously by a caller that must not act on the DEFAULTS this store
+ * starts on: the hooks-consent question would otherwise be asked of a user who
+ * already answered it, whenever a restored pane mounts before settings load.
+ */
+let settingsApplied = false
+export function settingsLoaded(): boolean {
+    return settingsApplied
+}
+
+/** Test seam: `load()` needs the whole bridge, and a store test needs only this flag. */
+export function __setSettingsLoadedForTest(v: boolean): void {
+    settingsApplied = v
 }
 
 function generateToken(): string {
@@ -654,6 +677,13 @@ const DEFAULTS: AppSettings = {
 }
 
 interface SettingsState extends AppSettings {
+    /**
+     * Which listener run this is: bumped on every start or stop DevDeck asks
+     * of the MCP server. Main mints a new hook secret per start, so a Claude
+     * pane hooked under an older run can no longer be heard (hookProgress.ts
+     * `epoch`). Runtime-only; never persisted.
+     */
+    listenerEpoch: number
     settingsOpen: boolean
     /** Section to land on when opening Settings (null = keep the last one). */
     settingsSection: string | null
@@ -690,6 +720,14 @@ interface SettingsState extends AppSettings {
      */
     restartServer: () => Promise<void>
     setMcpServer: (patch: Partial<AppSettings["mcpServer"]>) => void
+    /**
+     * Turn the listener on and WAIT for it to bind (and for main to write the
+     * Claude hooks file) before resolving - the consent path spawns a pane right
+     * after, and that pane must find the server up. One start, not
+     * `setMcpServer`'s fire-and-forget plus a second awaited one: two
+     * overlapping starts race for the port. Resolves whether it is running.
+     */
+    enableMcpServerNow: () => Promise<boolean>
     setProxy: (patch: Partial<AppSettings["proxy"]>) => void
     setNotifications: (patch: Partial<AppSettings["notifications"]>) => void
     setWorkspacePresets: (presets: WorkspacePreset[]) => void
@@ -831,6 +869,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     }
 
     const applyMcpServer = (): void => {
+        set((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
         const { enabled, port, token } = get().mcpServer
         if (enabled && token) void window.api.mcpsrv.start({ port, token })
         else void window.api.mcpsrv.stop()
@@ -849,6 +888,7 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     return {
         ...DEFAULTS,
+        listenerEpoch: 0,
         settingsOpen: false,
         settingsSection: null,
         remoteBindError: null,
@@ -1028,6 +1068,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             applyMcpServer()
             applyTriggers()
             applyProxy()
+            settingsApplied = true
         },
 
         setTerminal: (patch) => {
@@ -1107,6 +1148,31 @@ export const useSettings = create<SettingsState>((set, get) => {
                 applyServerTimer = null
             }
             await doApplyServer()
+        },
+        enableMcpServerNow: async () => {
+            set((s) => ({
+                mcpServer: {
+                    ...s.mcpServer,
+                    enabled: true,
+                    hooksAsked: true,
+                    token: s.mcpServer.token || generateToken()
+                }
+            }))
+            persist()
+            set((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
+            const { port, token } = get().mcpServer
+            let error = "the listener did not start"
+            try {
+                const res = await window.api.mcpsrv.start({ port, token })
+                if (res.running) return true
+                if (res.error) error = res.error
+            } catch {
+                /* reported below */
+            }
+            // Said, not swallowed: the pane then starts un-hooked, which claims
+            // nothing false, but the user turned something on and it is not on.
+            toast(`Couldn't turn on DevDeck's local listener: ${error}`)
+            return false
         },
         setMcpServer: (patch) => {
             set((s) => {

@@ -3,7 +3,7 @@ import ts from "typescript"
 import { readFileSync } from "node:fs"
 import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
-import { start, stop, hookEnv } from "../src/main/mcpserver"
+import { start, stop, hookEnv, hookTokenFor, status } from "../src/main/mcpserver"
 import { setDeps, __resetBindingsForTest, type LiveSession } from "../src/main/attention"
 import {
     parseHook,
@@ -12,8 +12,10 @@ import {
     SESSION_HEADER,
     DEVDECK_SESSION_ENV,
     DEVDECK_HOOK_URL_ENV,
+    DEVDECK_HOOK_TOKEN_ENV,
     MAX_MESSAGE,
-    type DeclaredSignal
+    type DeclaredSignal,
+    type HookFact
 } from "../src/shared/attention"
 import { DEVDECK_TOKEN_ENV } from "../src/shared/mcpEnv"
 
@@ -23,6 +25,8 @@ const base = `http://127.0.0.1:${PORT}`
 
 // The two things the route is allowed to touch, both recorded.
 let emitted: DeclaredSignal[] = []
+/** Non-state facts the route handed on (session start, sub-agent start/stop). */
+let facts: HookFact[] = []
 let live: LiveSession[] = []
 /** Every `recordSession` call the correlator made: [termId, cliSessionId, cwd, agentId]. */
 let recorded: string[][] = []
@@ -78,6 +82,7 @@ beforeAll(async () => {
     setDeps({
         liveSessions: () => live,
         emit: (s) => emitted.push(s),
+        emitFact: (f) => facts.push(f),
         now: () => 1_700_000_000_000,
         recordSession: (termId, cliSessionId, cwd, agentId) =>
             recorded.push([termId, cliSessionId, cwd, agentId])
@@ -92,6 +97,7 @@ afterAll(async () => {
 
 beforeEach(() => {
     emitted = []
+    facts = []
     recorded = []
     ptyWrites.length = 0
     __resetBindingsForTest()
@@ -557,6 +563,8 @@ describe("the hook writes nothing to any pty", () => {
             { hook_event_name: "Stop", last_assistant_message: "done" },
             { hook_event_name: "UserPromptSubmit", user_input: "go" },
             { hook_event_name: "SessionStart" },
+            { hook_event_name: "SubagentStart", agent_id: "sa-1", agent_type: "Explore" },
+            { hook_event_name: "SubagentStop", agent_id: "sa-1" },
             { hook_event_name: "PostToolUse" },
             { event: "x", state: "attention" },
             { nonsense: true }
@@ -941,5 +949,236 @@ describe("nothing on the hook path can reach the network or the filesystem", () 
             // silenced by its own noise protects nothing.
             expect(scan('const m = new Map()\nexport const x = m.get("k")')).toEqual([])
         })
+    })
+})
+
+// Sub-agent and session-start facts: what lets a Board card say "2 sub-agents
+// running" and wait on a declared Stop. None of them is a state, so none may
+// reach `emit` (the provenance of agentStatus) - that is the invariant pinned.
+describe("non-state facts from a hooked session", () => {
+    it("hands a sub-agent start and stop on as facts, never as a declared state", async () => {
+        const a = await post(
+            { hook_event_name: "SubagentStart", session_id: "cc-sess-1", agent_id: "sa-1", agent_type: "Explore" },
+            { session: "term-a" }
+        )
+        const b = await post(
+            { hook_event_name: "SubagentStop", session_id: "cc-sess-1", agent_id: "sa-1" },
+            { session: "term-a" }
+        )
+        expect(a.status).toBe(204)
+        expect(a.headers.get("x-devdeck-hook")).toBe("accepted")
+        expect(b.headers.get("x-devdeck-hook")).toBe("accepted")
+        expect(await a.text()).toBe("")
+        expect(emitted).toEqual([])
+        expect(facts).toEqual([
+            {
+                termId: "term-a",
+                kind: "subagent-start",
+                matchedBy: "session-env",
+                at: 1_700_000_000_000,
+                subagentId: "sa-1",
+                subagentType: "Explore"
+            },
+            {
+                termId: "term-a",
+                kind: "subagent-stop",
+                matchedBy: "session-env",
+                at: 1_700_000_000_000,
+                subagentId: "sa-1",
+                subagentType: undefined
+            }
+        ])
+    })
+
+    it("says unmatched, and hands nothing on, for a sub-agent event it cannot place", async () => {
+        const res = await post({ hook_event_name: "SubagentStart", agent_id: "sa-2", cwd: "C:/nowhere" })
+        expect(res.headers.get("x-devdeck-hook")).toBe("unmatched")
+        expect(facts).toEqual([])
+    })
+
+    it("refuses a sub-agent id it would not key a map on", async () => {
+        await post({ hook_event_name: "SubagentStart", agent_id: "bad id; rm -rf" }, { session: "term-a" })
+        expect(facts[0]?.subagentId).toBeUndefined()
+    })
+
+    it("lets an explicit state override the sub-agent reading", async () => {
+        // The wrapper door stays open: a body that says its state is a signal.
+        await post({ hook_event_name: "SubagentStop", state: "waiting" }, { session: "term-a" })
+        expect(emitted[0]?.state).toBe("waiting")
+        expect(facts).toEqual([])
+    })
+
+    it("reports a session start as proof the pane is hooked, outcome unchanged", async () => {
+        const res = await post({ hook_event_name: "SessionStart", session_id: "cc-x" }, { session: "term-a" })
+        expect(res.headers.get("x-devdeck-hook")).toBe("ignored")
+        expect(facts).toEqual([
+            { termId: "term-a", kind: "session-start", matchedBy: "session-env", at: 1_700_000_000_000 }
+        ])
+        expect(emitted).toEqual([])
+    })
+
+    it("hands on no fact for an unattributed session start", async () => {
+        await post({ hook_event_name: "SessionStart", cwd: "C:/nowhere" })
+        expect(facts).toEqual([])
+    })
+
+    it("still needs the token", async () => {
+        const res = await post({ hook_event_name: "SubagentStart", agent_id: "sa-1" }, { token: null, session: "term-a" })
+        expect(res.status).toBe(401)
+        expect(facts).toEqual([])
+    })
+})
+
+describe("parseHook on the sub-agent events", () => {
+    it("carries them on the ignored branch, with the id and type cleaned", () => {
+        expect(parseHook({ hook_event_name: "SubagentStart", agent_id: "a-1", agent_type: "Explore\n" })).toMatchObject({
+            kind: "ignored",
+            subagent: { phase: "start", id: "a-1" }
+        })
+        expect(parseHook({ hook_event_name: "SubagentStop" })).toEqual({
+            kind: "ignored",
+            event: "SubagentStop",
+            sessionId: undefined,
+            cwd: undefined,
+            subagent: { phase: "stop" }
+        })
+    })
+})
+
+// Security review S1 (round 4): with only the shared MCP token, pane A's process
+// could post `X-DevDeck-Session: paneB` and be matched EXACTLY to pane B - and a
+// declared Stop now moves B's card and ends B's pipeline step. Each pane now has
+// its own credential (an HMAC of its session id under a per-run secret), and
+// only a hook sent with it is `session-token`, the one match that counts.
+describe("each pane's own hook credential", () => {
+    it("is put in an agent pane's env, differs per pane, and is withheld from a shell", () => {
+        const a = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        const b = hookEnv("term-b", true)[DEVDECK_HOOK_TOKEN_ENV]
+        expect(a).toBeTruthy()
+        expect(a).not.toBe(b)
+        expect(a).not.toBe(TOKEN)
+        expect(hookEnv("term-shell", false)[DEVDECK_HOOK_TOKEN_ENV]).toBeUndefined()
+    })
+
+    it("proves the session it names: the match is session-token", async () => {
+        const own = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        const res = await post({ hook_event_name: "Stop" }, { token: own, session: "term-a" })
+        expect(res.status).toBe(204)
+        expect(emitted[0]).toMatchObject({ termId: "term-a", matchedBy: "session-token" })
+    })
+
+    it("cannot speak for another pane: pane A's credential naming pane B is refused", async () => {
+        const ownA = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        const res = await post({ hook_event_name: "Stop", session_id: "forged-1" }, { token: ownA, session: "term-b" })
+        expect(res.status).toBe(401)
+        expect(await res.text()).toBe("")
+        expect(emitted).toEqual([])
+        const ss = await post({ hook_event_name: "SessionStart" }, { token: ownA, session: "term-b" })
+        expect(ss.status).toBe(401)
+        expect(facts).toEqual([])
+    })
+
+    it("cannot be redirected by the body or the cwd once proven", async () => {
+        const ownA = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        await post(
+            { hook_event_name: "Stop", devdeck_session: "term-b", cwd: "C:/repos/other" },
+            { token: ownA, session: "term-a" }
+        )
+        expect(emitted.map((e) => e.termId)).toEqual(["term-a"])
+    })
+
+    it("says unmatched, not a guess, when the proven pane is gone", async () => {
+        const ghost = hookEnv("term-gone", true)[DEVDECK_HOOK_TOKEN_ENV]
+        const res = await post({ hook_event_name: "Stop", cwd: "C:/repos/web-api" }, { token: ghost, session: "term-gone" })
+        expect(res.headers.get("x-devdeck-hook")).toBe("unmatched")
+        expect(emitted[0]?.termId).toBeNull()
+    })
+
+    it("the shared token still works, but its claim is only session-env (never counts)", async () => {
+        // The PoC's forgery, inverted: still accepted for status painting (the
+        // manual setup), never as a proven match.
+        await post({ hook_event_name: "Stop", session_id: "forged-1" }, { session: "term-b" })
+        expect(emitted[0]).toMatchObject({ termId: "term-b", matchedBy: "session-env" })
+        await post({ hook_event_name: "SessionStart" }, { session: "term-b" })
+        expect(facts[0]?.matchedBy).toBe("session-env")
+    })
+
+    it("does not open /mcp", async () => {
+        const own = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]!
+        const res = await fetch(`${base}/mcp`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${own}`, "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+        })
+        expect(res.status).toBe(401)
+    })
+})
+
+// Security re-review Minor 1: the resume target is a conversation DevDeck later
+// opens unattended, and the shared token is held by every agent pane.
+describe("who may set a pane's resume target", () => {
+    it("a shared-token hook cannot overwrite it once the pane has proven itself", async () => {
+        const own = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        await post({ hook_event_name: "SessionStart", session_id: "real-1" }, { token: own, session: "term-a" })
+        expect(recorded).toEqual([["term-a", "real-1", "C:/repos/web-api", "claude"]])
+        // Any other agent pane, holding the shared token, names term-a.
+        await post({ hook_event_name: "Stop", session_id: "forged-9" }, { session: "term-a" })
+        expect(recorded).toEqual([["term-a", "real-1", "C:/repos/web-api", "claude"]])
+        // The pane itself can still move on to a new conversation.
+        await post({ hook_event_name: "SessionStart", session_id: "real-2" }, { token: own, session: "term-a" })
+        expect(recorded.at(-1)).toEqual(["term-a", "real-2", "C:/repos/web-api", "claude"])
+    })
+
+    it("a pane that never proved itself still records from the shared token (manual setup)", async () => {
+        await post({ hook_event_name: "Stop", session_id: "manual-1" }, { session: "term-b" })
+        expect(recorded).toEqual([["term-b", "manual-1", "C:/repos/other", "codex"]])
+    })
+})
+
+// Security review S3 and review I2. These restart the shared server, so they
+// run last and leave it running for nothing after them.
+describe("listener restarts", () => {
+    // A pooled keep-alive socket to the server that was just closed resets on
+    // first reuse; that is the test client's pool, not the route. One retry.
+    const postFresh = async (...args: Parameters<typeof post>): Promise<Response> => {
+        try {
+            return await post(...args)
+        } catch {
+            return post(...args)
+        }
+    }
+    it("rotate every pane's hook credential: the old one is dead (S3)", async () => {
+        const old = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        await stop()
+        expect(hookTokenFor("term-a")).toBeNull()
+        await start({ port: PORT, token: TOKEN }, { projects: () => [] })
+        const fresh = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        expect(fresh).not.toBe(old)
+        const res = await postFresh({ hook_event_name: "Stop" }, { token: old, session: "term-a" })
+        expect(res.status).toBe(401)
+        expect(emitted).toEqual([])
+    })
+
+    it("a port change through start() rotates the credential too", async () => {
+        const before = hookTokenFor("term-a")
+        await start({ port: PORT + 1, token: TOKEN }, { projects: () => [] })
+        expect(status()).toEqual({ running: true, port: PORT + 1 })
+        expect(hookTokenFor("term-a")).not.toBe(before)
+        expect(hookTokenFor("term-a")).toBeTruthy()
+        // Back on the suite's port for the case below.
+        await start({ port: PORT, token: TOKEN }, { projects: () => [] })
+    })
+
+    it("overlapping starts leave ONE healthy server, not a 503 zombie (I2)", async () => {
+        const [a, b] = await Promise.all([
+            start({ port: PORT, token: TOKEN }, { projects: () => [] }),
+            start({ port: PORT, token: TOKEN }, { projects: () => [] })
+        ])
+        expect(a.ok).toBe(true)
+        expect(b.ok).toBe(true)
+        expect(status()).toEqual({ running: true, port: PORT })
+        const own = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        const res = await postFresh({ hook_event_name: "Stop" }, { token: own, session: "term-a" })
+        expect(res.status).toBe(204)
     })
 })

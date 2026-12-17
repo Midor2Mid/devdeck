@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { useStore } from "../store"
+import { useStore, actedAfter } from "../store"
 import { useSettings, aiModeAgents, type AgentPreset } from "../settings"
 import {
     tasksByColumn,
@@ -19,6 +19,7 @@ import { Icon } from "./Icon"
 import { getLastAt, relTime } from "../missionTail"
 import { checkFailedFor } from "../agentSignals"
 import { useKeyStatus } from "../keyStatus"
+import { cardProgress } from "../hookProgress"
 
 const COL_LABEL: Record<BoardColumn, string> = {
     todo: "Todo",
@@ -235,6 +236,15 @@ export function TaskBoard(): JSX.Element {
     // The card whose notes text is under the pointer: not draggable while it is.
     const [notesHover, setNotesHover] = useState<string | null>(null)
     const agentStatus = useStore((s) => s.agentStatus)
+    // The stable record, derived per card below (never a derived selector: a
+    // fresh object per render is the getSnapshot loop).
+    const hooked = useStore((s) => s.hooked)
+    const isHooked = useStore((s) => s.isHooked)
+    // `isHooked` reads these from settings; subscribing makes a listener
+    // toggle or restart re-render the card lines instead of waiting for the
+    // next store change. Primitives, so no getSnapshot loop.
+    useSettings((s) => s.mcpServer.enabled)
+    useSettings((s) => s.listenerEpoch)
     // A card's dot and its label describe the agent working the card, so they
     // read the derived status: `agentStatus` is what that agent last DID and it
     // outlives the process, so a card whose session had exited still carried
@@ -384,14 +394,25 @@ export function TaskBoard(): JSX.Element {
                                 // the pty stream and must not churn React. The board
                                 // already re-renders on its own cost tick, which is
                                 // often enough for a duration measured in minutes.
+                                const hookedHere = !!t.termId && isHooked(t.termId)
                                 const label = status
                                     ? cardStatusLabel(
                                           status,
                                           t.column,
                                           t.termId ? relTime(Date.now(), getLastAt(t.termId)) : "",
-                                          !!t.termId && checkFailedFor(t.termId)
+                                          !!t.termId && checkFailedFor(t.termId),
+                                          hookedHere
                                       )
                                     : ""
+                                // What the agent itself said, for a hooked pane only.
+                                // `actedAfter` is a module read like getLastAt: an act
+                                // since the declaration hands the card back to the guess.
+                                const h = hookedHere && t.termId ? hooked[t.termId] : undefined
+                                const progress = cardProgress(
+                                    h,
+                                    status,
+                                    !!t.termId && !!h?.last && actedAfter(t.termId, h.last.at)
+                                )
                                 // Starting: the card waits on its own dispatch (and
                                 // any confirm it opens) in Todo. It cannot be moved,
                                 // dragged or deleted out from under that dispatch.
@@ -414,6 +435,13 @@ export function TaskBoard(): JSX.Element {
                                         {t.column === "todo" && !t.dispatchedAt && failedStarts[t.id] && !starting && (
                                             <div className="board-activity-note">
                                                 Couldn't start the agent. Use Dispatch to try again.
+                                            </div>
+                                        )}
+                                        {progress && (
+                                            <div className="board-activity">
+                                                <div className="board-activity-now" data-tip={progress.tip}>
+                                                    <span className="board-activity-text">{progress.text}</span>
+                                                </div>
                                             </div>
                                         )}
                                         <CardActivity task={t} status={status} agentCommand={agentCommand} now={now} />

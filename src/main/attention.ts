@@ -28,6 +28,7 @@ import {
     CONTEXT_RESET_SOURCES,
     parseHook,
     type DeclaredSignal,
+    type HookFact,
     type MatchedBy,
     type ParsedHook,
     SESSION_HEADER
@@ -57,6 +58,12 @@ export interface AttentionDeps {
      * Optional, so a test that does not care need not supply it.
      */
     recordSession?: (termId: string, cliSessionId: string, cwd: string, agentId: string) => void
+    /**
+     * Hand a non-state fact (session start, sub-agent start/stop) to the
+     * renderer. Optional so the existing deps keep compiling; absent means the
+     * fact is dropped, which costs a display and claims nothing.
+     */
+    emitFact?: (fact: HookFact) => void
 }
 
 let deps: AttentionDeps = { liveSessions: () => [], emit: () => {} }
@@ -86,9 +93,22 @@ export function setDeps(d: AttentionDeps): void {
 const bindings = new Map<string, string>()
 const MAX_BINDINGS = 200
 
+/**
+ * Panes that have proven themselves with their own per-pane credential this
+ * run. Once a pane has, a hook on the SHARED token naming it may no longer write
+ * its resume target: that token is held by every agent pane, so such a hook can
+ * come from any of them, and the resume target is a conversation DevDeck later
+ * opens unattended (security re-review, Minor 1). A pane that never proved
+ * itself - the manual setup - keeps recording from the shared token as before.
+ * Pruned at read time like `bindings`: a dead pane's entry is dropped when next
+ * consulted, and the set is bounded by live panes in practice.
+ */
+const provenPanes = new Set<string>()
+
 /** Test seam: the map outlives a module import, so a case could leak into the next. */
 export function __resetBindingsForTest(): void {
     bindings.clear()
+    provenPanes.clear()
 }
 
 function bind(cliSession: string, termId: string): void {
@@ -142,9 +162,27 @@ export interface Attribution {
  *
  * Otherwise `null`, and the caller says so out loud.
  */
-export function attribute(hook: ParsedHook, headerSession: string): Attribution {
+export function attribute(hook: ParsedHook, headerSession: string, proven: string | null = null): Attribution {
     const live = deps.liveSessions()
     const liveById = new Map(live.map((s) => [s.id, s]))
+
+    // Rule 0, and it ends the lookup either way: the bearer was this session's
+    // OWN credential (mcpserver.ts `hookTokenFor`), so the session is a proven
+    // fact, not a claim. Nothing in the body, the cwd or a binding may
+    // redirect it - and if that session is gone, the answer is "none", never a
+    // fallback to a rule a forger could steer.
+    if (proven) {
+        const own = liveById.get(proven)
+        if (!own) return { termId: null, matchedBy: "none" }
+        provenPanes.add(proven)
+        if (hook.sessionId) {
+            bind(hook.sessionId, proven)
+            if (own.agentId) deps.recordSession?.(proven, hook.sessionId, own.cwd, own.agentId)
+        }
+        return { termId: proven, matchedBy: "session-token" }
+    }
+
+    for (const id of provenPanes) if (!liveById.has(id)) provenPanes.delete(id)
 
     const claimed = headerSession.trim() || hook.declaredSession || ""
     if (claimed && liveById.has(claimed)) {
@@ -155,7 +193,7 @@ export function attribute(hook: ParsedHook, headerSession: string): Attribution 
             // which conversation this pane owns, and writing either one would
             // turn a guess into a command we later run unattended.
             const live = liveById.get(claimed)
-            if (live?.agentId) {
+            if (live?.agentId && !provenPanes.has(claimed)) {
                 deps.recordSession?.(claimed, hook.sessionId, live.cwd, live.agentId)
             }
         }
@@ -219,22 +257,44 @@ export type HookOutcome =
  * state. An empty body cannot be injected on any vendor, under any flag, so the
  * route sends none — `mcpserver.ts` holds that half.
  */
-export function ingest(raw: unknown, headerSession: string): HookOutcome {
+export function ingest(raw: unknown, headerSession: string, proven: string | null = null): HookOutcome {
     const parsed = parseHook(raw)
     if (parsed.kind === "invalid") return "invalid"
     const at = (deps.now ?? Date.now)()
 
     if (parsed.kind === "ignored") {
-        // Accepted, and silent on every surface — but run through `attribute`
-        // anyway, FOR THE BINDING. `SessionStart` is the event that earns this:
+        // Accepted, and silent on the STATUS axis — but run through `attribute`
+        // anyway, FOR THE BINDING (and for the non-state facts below). `SessionStart` is the event that earns this:
         // it declares nothing to paint, it arrives first, and it carries the
         // exact header, so binding here is what lets every later event of the
-        // run correlate even if the header goes missing. The returned
-        // attribution is deliberately unused; the map write is the whole call.
-        attribute(
+        // run correlate even if the header goes missing.
+        const where = attribute(
             { state: "working", event: parsed.event, sessionId: parsed.sessionId, cwd: parsed.cwd },
-            headerSession
+            headerSession,
+            proven
         )
+        // Facts, not states. A sub-agent event is ATTRIBUTED like any signal and
+        // reported as `accepted`/`unmatched`, because it was understood; it just
+        // writes nothing to `agentStatus` (see `subagent` in shared/attention.ts).
+        if (parsed.subagent) {
+            if (!where.termId || where.matchedBy === "none") return "unmatched"
+            deps.emitFact?.({
+                termId: where.termId,
+                kind: parsed.subagent.phase === "start" ? "subagent-start" : "subagent-stop",
+                matchedBy: where.matchedBy,
+                at,
+                subagentId: parsed.subagent.id,
+                subagentType: parsed.subagent.type
+            })
+            return "accepted"
+        }
+        // `SessionStart` is the earliest proof a pane is hooked, and a Board card
+        // needs that proof BEFORE the first turn ends: from then on its move to
+        // Review waits on a declared Stop instead of the quiet timer. The outcome
+        // below is unchanged - still `ignored`/`context-reset`.
+        if (parsed.event === "SessionStart" && where.termId && where.matchedBy !== "none") {
+            deps.emitFact?.({ termId: where.termId, kind: "session-start", matchedBy: where.matchedBy, at })
+        }
         // O1. A `/clear` (and its automatic cousin, a compaction) has always
         // arrived here correlated to the right pane and been thrown away with
         // the rest of `SessionStart`. It is now named.
@@ -258,7 +318,7 @@ export function ingest(raw: unknown, headerSession: string): HookOutcome {
             : "ignored"
     }
 
-    const { termId, matchedBy } = attribute(parsed.hook, headerSession)
+    const { termId, matchedBy } = attribute(parsed.hook, headerSession, proven)
     deps.emit({
         termId,
         state: parsed.hook.state,

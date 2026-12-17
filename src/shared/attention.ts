@@ -41,6 +41,23 @@ export const DEVDECK_SESSION_ENV = "DEVDECK_SESSION"
  */
 export const DEVDECK_HOOK_URL_ENV = "DEVDECK_HOOK_URL"
 
+/**
+ * Env var carrying THIS pane's own hook credential: an HMAC of its session id
+ * under a secret main mints per listener run (`main/mcpserver.ts`).
+ *
+ * Why not the shared MCP token. Every agent pane — and every child of one: the
+ * agent's Bash tool, `npm test`, a postinstall script — holds
+ * `DEVDECK_MCP_TOKEN`, and with only that a single `curl` naming another pane
+ * in `X-DevDeck-Session` was accepted as an exact match for that pane (round 4
+ * security review S1). Now that a declared Stop moves a Board card and ends a
+ * pipeline step, that is a cross-pane forgery. A per-pane credential makes the
+ * BEARER decide which session a hook is about; the header can only agree with
+ * it. The secret rotates on every listener start and is dropped on stop, so a
+ * credential a running pane keeps posting to a port DevDeck no longer owns is
+ * dead (S3).
+ */
+export const DEVDECK_HOOK_TOKEN_ENV = "DEVDECK_HOOK_TOKEN"
+
 /** The one route. Sits on the MCP server's existing 127.0.0.1 listener. */
 export const HOOK_PATH = "/hook"
 
@@ -58,8 +75,17 @@ export const SESSION_HEADER = "x-devdeck-session"
 /** What an agent can say about itself. A strict subset of `AgentStatus`. */
 export type DeclaredState = "attention" | "waiting" | "working"
 
-/** How the addressing was resolved. `none` means it was not. */
-export type MatchedBy = "session-env" | "cli-session" | "cwd" | "none"
+/**
+ * How the addressing was resolved. `none` means it was not.
+ *
+ * `session-token` is the only one PROVEN: the hook carried the per-pane
+ * credential for exactly that session. It is the only one allowed to move a
+ * Board card, finish a pipeline step or mark a pane hooked. The others came in
+ * on the shared MCP token (the manual setup in docs/attention-hooks.md), where
+ * any agent pane can name any other; they still paint a status, as before this
+ * branch, and do nothing more.
+ */
+export type MatchedBy = "session-token" | "session-env" | "cli-session" | "cwd" | "none"
 
 /**
  * One declaration, as it reaches the renderer.
@@ -204,6 +230,41 @@ export type SessionStartSource = (typeof SESSION_START_SOURCES)[number]
 /** The sources that mean the context was just discarded. */
 export const CONTEXT_RESET_SOURCES: readonly SessionStartSource[] = ["clear", "compact"]
 
+/** One sub-agent lifecycle event, validated. */
+export interface SubagentEvent {
+    phase: "start" | "stop"
+    /** The CLI's own id for the sub-agent, when it sent a usable one. */
+    id?: string
+    /** The sub-agent's type name ("Explore", "general-purpose"), cleaned. */
+    type?: string
+}
+
+/** Claude Code's sub-agent events -> the phase they report. */
+export const SUBAGENT_EVENTS: Record<string, SubagentEvent["phase"]> = {
+    SubagentStart: "start",
+    SubagentStop: "stop"
+}
+
+/**
+ * A fact about a session's run that is not a state, as it reaches the renderer.
+ *
+ * Kept off `DeclaredSignal` on purpose: that record is the provenance of
+ * `agentStatus`, and none of these is a status. `session-start` proves the pane
+ * is hooked before its first turn ends (the Board stops trusting the quiet timer
+ * for it); the sub-agent pair lets a card say "2 sub-agents running" as a count
+ * of things the CLI said, not a guess. Only ever emitted for an ATTRIBUTED hook:
+ * a fact about no session in particular has nowhere to be shown.
+ */
+export interface HookFact {
+    termId: string
+    kind: "session-start" | "subagent-start" | "subagent-stop"
+    matchedBy: Exclude<MatchedBy, "none">
+    /** ms epoch, stamped by main. */
+    at: number
+    subagentId?: string
+    subagentType?: string
+}
+
 function cleanSource(v: unknown): SessionStartSource | undefined {
     return typeof v === "string" && (SESSION_START_SOURCES as readonly string[]).includes(v)
         ? (v as SessionStartSource)
@@ -294,6 +355,16 @@ export type ParseResult =
            * about the run, and the run's facts live here.
            */
           source?: SessionStartSource
+          /**
+           * `SubagentStart` / `SubagentStop`, when the CLI sent one. Also on the
+           * IGNORED branch, and for the same reason as `source`: a sub-agent
+           * starting or finishing says nothing about whether the MAIN agent is
+           * working or waiting on you. A background sub-agent can finish after
+           * the main turn has stopped, so mapping its stop to any
+           * `DeclaredState` would repaint a finished session as working. It is
+           * a fact about the run, carried to the renderer as a `HookFact`.
+           */
+          subagent?: SubagentEvent
       }
     /** Not a hook payload at all. */
     | { kind: "invalid"; reason: string }
@@ -326,6 +397,17 @@ export function parseHook(raw: unknown): ParseResult {
     // a payload attach "clear" to something that never resets anything.
     const source = event === "SessionStart" ? cleanSource(b.source) : undefined
     const common = { event, sessionId, cwd }
+    // Before the state mapping, and only when no explicit `state` overrides it:
+    // a sub-agent event declares no state (see `subagent` on `ParseResult`).
+    const phase = b.state === undefined && event in SUBAGENT_EVENTS ? SUBAGENT_EVENTS[event] : undefined
+    if (phase) {
+        const subagent: SubagentEvent = { phase }
+        const id = cleanId(b.agent_id)
+        const type = clean(b.agent_type, 64)
+        if (id) subagent.id = id
+        if (type) subagent.type = type
+        return { kind: "ignored", ...common, subagent }
+    }
 
     let state: DeclaredState | null | undefined
     if (b.state !== undefined) {
@@ -420,4 +502,33 @@ export function hookSettingsFragment(port: number): {
             SessionStart: [{ hooks: [one] }]
         }
     }
+}
+
+/**
+ * The whole content of the hooks file DevDeck hands its own Claude panes with
+ * `--settings` (`main/claudeHooks.ts` writes it, `shared/hookLaunch.ts` adds the
+ * flag).
+ *
+ * The manual fragment's events plus the two sub-agent events, sending the
+ * per-pane credential rather than the shared token. Separate from
+ * `hookSettingsFragment` because that one is pinned to the pasted example in
+ * `docs/attention-hooks.md`, and the manual setup has no use for a sub-agent
+ * count. Same hook entry, so the same four decisions hold: a literal url, both
+ * env vars in `allowedEnvVars`, a short timeout, the session header. NO SECRET:
+ * the token and the session id are `${VAR}` references resolved from the pane's
+ * own environment at post time, so the file is safe to leave on disk.
+ */
+export function devdeckHooksFile(port: number): ReturnType<typeof hookSettingsFragment> {
+    // The manual entry, re-keyed to the PER-PANE credential: what this file's
+    // hooks send proves which pane they came from (see DEVDECK_HOOK_TOKEN_ENV).
+    const one = {
+        ...(hookSettingsFragment(port).hooks.Stop[0].hooks[0] as Record<string, unknown>),
+        headers: {
+            Authorization: `Bearer \${${DEVDECK_HOOK_TOKEN_ENV}}`,
+            "X-DevDeck-Session": `\${${DEVDECK_SESSION_ENV}}`
+        },
+        allowedEnvVars: [DEVDECK_HOOK_TOKEN_ENV, DEVDECK_SESSION_ENV]
+    }
+    const events = ["Notification", "Stop", "UserPromptSubmit", "SessionStart", "SubagentStart", "SubagentStop"]
+    return { hooks: Object.fromEntries(events.map((e) => [e, [{ hooks: [{ ...one }] }]])) }
 }

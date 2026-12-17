@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import type { NotifyState, BadgeState, Project, ChangeFile } from "../../preload/index"
-import { useSettings, aiModeAgents, acceptsPromptArg } from "./settings"
+import { useSettings, aiModeAgents, acceptsPromptArg, settingsLoaded } from "./settings"
 import type { PresetNode, PresetTab, ShellKind } from "./settings"
 import {
     type LayoutNode,
@@ -79,9 +79,12 @@ import { confirm } from "./confirm"
 import { trackIfAllowed } from "./track"
 import { cleanLine } from "../../shared/safeText"
 import { withInitialPrompt, launchShellOf, cardLaunchPrompt } from "../../shared/launchPrompt"
+import { applyDeclared, applyFact, stepFinished, proven, type HookedPane } from "./hookProgress"
+import { isClaudeCommand } from "../../shared/hookLaunch"
+import { askHooksConsentNow, shouldAskHooksConsent } from "./hooksConsent"
 import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
-import type { DeclaredSignal } from "../../shared/attention"
+import type { DeclaredSignal, HookFact } from "../../shared/attention"
 import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
 import {
     restoreBrowserState,
@@ -512,6 +515,21 @@ interface AppState extends Persisted {
     /** One declared signal from an agent CLI's hook (main correlates it). */
     noteDeclared: (signal: DeclaredSignal) => void
     /**
+     * What each HOOKED pane has said about its run (see hookProgress.ts): the
+     * last declared state, untouched by inference; how many `Stop`s; which
+     * sub-agents are running. Presence is what "hooked" means. Runtime-only,
+     * for the same reason as `declared`.
+     */
+    hooked: Record<string, HookedPane>
+    /** A non-state fact from a hooked session (session start, sub-agent start/stop). */
+    noteHookFact: (fact: HookFact) => void
+    /**
+     * Whether this pane's agent reports its own state right now: it has hooked
+     * this run AND the listener is still on. Off means no `Stop` can arrive, so
+     * every reader falls back to the guess rather than wait forever.
+     */
+    isHooked: (termId: string) => boolean
+    /**
      * Sessions whose current state you have already looked at or acted on.
      *
      * An ACKNOWLEDGEMENT axis, not a state: `waiting` stays `waiting` whether
@@ -806,6 +824,21 @@ const pendingSince = new Map<string, number>()
 const actedOn = new Set<string>()
 
 /**
+ * When the user last acted on each pane (any write on their behalf, or a
+ * keystroke of their own). Unlike `actedOn` it is never cleared by a hand-back
+ * or a bell: it answers one question, "has the user done something since the
+ * agent last declared its state?", which decides whether a Board card may keep
+ * repeating that declaration (hookProgress.ts `cardProgress`). A module Map for
+ * the reason `actedOn` is a Set: written per keystroke, and must cost no render.
+ */
+const lastActAt = new Map<string, number>()
+
+/** True when the user acted on `termId` after `at` (ms epoch). */
+export function actedAfter(termId: string, at: number): boolean {
+    return (lastActAt.get(termId) ?? 0) > at
+}
+
+/**
  * Sessions that have produced output since they handed back — one chunk of it.
  *
  * The evidence bar for the `waiting` half of the output gate, and it exists
@@ -873,6 +906,7 @@ const screenAt = new Map<string, string>()
  */
 export function clearActed(termId: string): void {
     actedOn.delete(termId)
+    lastActAt.delete(termId)
     spokeSinceHandback.delete(termId)
     screenAt.delete(termId)
 }
@@ -893,6 +927,7 @@ function writePty(termId: string, data: string): void {
     // it goes.
     window.api.pty.input(termId, data)
     actedOn.add(termId)
+    lastActAt.set(termId, Date.now())
 }
 
 let dataSubscribed = false
@@ -1981,7 +2016,12 @@ export const useStore = create<AppState>((set, get) => {
                     // Doing and letting the agent add one more line leaves it in
                     // Doing for the rest of the session
                     // (tests/cardReview.test.ts).
-                    if (wasWorking || spoke) void fileCardOnEvidence(id)
+                    //
+                    // NOT for a hooked pane. Its agent says when its turn ends,
+                    // and a declared `Stop` files the card (noteDeclared). The
+                    // quiet timer is the guess that statement replaces: a test
+                    // run is silent for minutes, and silence is not an ending.
+                    if ((wasWorking || spoke) && !get().isHooked(id)) void fileCardOnEvidence(id)
                 },
                 useSettings.getState().agentIdleMs
             )
@@ -2071,6 +2111,30 @@ export const useStore = create<AppState>((set, get) => {
         }
     }
 
+    /**
+     * A hooked card's agent declared `Stop`: Doing -> Review. No file-change
+     * evidence is asked for, unlike the quiet path: that evidence exists because
+     * silence alone could be a pause, and a stated end of turn is not a pause.
+     * A turn that ended on a question in prose is still the user's move, which
+     * is what Review means.
+     */
+    /** An agent pane whose command is Claude Code - the only kind given DevDeck's hooks. */
+    const isClaudePane = (termId: string): boolean => {
+        const agentId = get().agentOf(termId)
+        if (!isAgentId(agentId)) return false
+        const cmd = get().termInit[termId] ?? useSettings.getState().agentById(agentId)?.command
+        return !!cmd && isClaudeCommand(cmd)
+    }
+
+    const fileCardOnStop = (termId: string): void => {
+        const task = get().boardTasks.find((t) => t.termId === termId && t.column === "doing")
+        if (!task) return
+        set((s) => ({
+            boardTasks: s.boardTasks.map((t) => (t.id === task.id && t.column === "doing" ? { ...t, column: "review" } : t))
+        }))
+        persist()
+    }
+
     const forget = (termId: string): void => {
         const t = idleTimers.get(termId)
         if (t) clearTimeout(t)
@@ -2114,6 +2178,7 @@ export const useStore = create<AppState>((set, get) => {
                 // live turn, so it must not outlive the pty and be inherited by
                 // a pane that reuses the id.
                 declared: omit(s.declared, termId),
+                hooked: omit(s.hooked, termId),
                 // A closed pane holds no conversation; left here, other cards
                 // would report it open in a pane that no longer exists.
                 resumedThisRun: omit(s.resumedThisRun, termId),
@@ -2404,6 +2469,7 @@ export const useStore = create<AppState>((set, get) => {
         pendingEditorOpen: null,
         agentStatus: {},
         declared: {},
+        hooked: {},
         unmatchedHooks: 0,
         seen: {},
         answered: {},
@@ -2518,6 +2584,9 @@ export const useStore = create<AppState>((set, get) => {
                     // self-healing lie (cleared by the next output, in onPtyData),
                     // not the bug this guards.
                     if (stale) return
+                    // A dead process runs no sub-agents and will send no Stop;
+                    // a respawn in this id re-hooks with its own SessionStart.
+                    if (get().hooked[id]) set((s) => ({ hooked: omit(s.hooked, id) }))
                     // The corpse's output is not what a respawn in this id will say.
                     liveTails.delete(id)
                     // A prompt waiting on this process will never be read by it.
@@ -2533,6 +2602,29 @@ export const useStore = create<AppState>((set, get) => {
                 // are not looking at, and that is precisely the case the signal
                 // exists to serve.
                 window.api.attention.onDeclared((signal) => get().noteDeclared(signal))
+                // Optional call: test stubs that predate the channel do not
+                // carry it, and a missing fact costs a display, never a claim.
+                window.api.attention.onFact?.((fact) => get().noteHookFact(fact))
+                // A listener stop or restart kills every running hooked pane's
+                // credential (a new hook secret per start) and leaves its hooks
+                // pointed at the old port - Claude reads them once, at launch.
+                // Nothing DevDeck can do reaches into those processes, so it
+                // says so (security review S3).
+                useSettings.subscribe((now, before) => {
+                    if (now.listenerEpoch === before.listenerEpoch) return
+                    const live = get().termAgents
+                    const stale = Object.entries(get().hooked).filter(
+                        ([id, h]) => h.epoch === before.listenerEpoch && !!live[id]
+                    ).length
+                    if (stale === 0) return
+                    const panes = stale === 1 ? "1 Claude pane" : `${stale} Claude panes`
+                    toast(
+                        `${panes} can no longer report working / waiting / done: DevDeck's listener ` +
+                            `${now.mcpServer.enabled ? "restarted" : "stopped"}. Until restarted, ` +
+                            `${stale === 1 ? "it keeps" : "they keep"} trying to post to the old port ` +
+                            "with a credential DevDeck no longer accepts. Restart them to report again."
+                    )
+                })
                 window.api.triggers.onFired(({ triggerId }) => get().fireTrigger(triggerId))
                 // Clicking a desktop notification lands on the session it names.
                 // Main raises the window (the renderer cannot focus itself
@@ -3440,6 +3532,23 @@ export const useStore = create<AppState>((set, get) => {
             // run is observed ending. recordPipelineRun ignores a run it has
             // already written, so a previous run that finished cleanly is not
             // recorded twice as "stopped".
+            // The hooks-consent question, asked HERE when a step would start the
+            // first Claude pane - not by the pane mid-run. Asked by the pane, it
+            // held the spawn past the step's first-byte wait, so the prompt went
+            // into a pty that did not exist yet and the step then hung or passed
+            // on nothing (round 4 review I3). Single-flight: the pane's own check
+            // then finds it answered.
+            const settings = useSettings.getState()
+            const claudeStep = steps.some((st) =>
+                shouldAskHooksConsent({
+                    isAgent: isAgentId(st.agentId),
+                    command: settings.agentById(st.agentId)?.command,
+                    mcp: settings.mcpServer,
+                    settingsLoaded: settingsLoaded()
+                })
+            )
+            if (claudeStep) await askHooksConsentNow()
+
             recordPipelineRun(get().pipelineRun, "stopped")
             pipelineToken += 1
             const token = pipelineToken
@@ -3500,14 +3609,18 @@ export const useStore = create<AppState>((set, get) => {
              * is impossible rather than merely wrong.
              */
             const waitForIdle = async (
-                termId: string
+                termId: string,
+                stopsBefore: number
             ): Promise<{ ok: true } | { ok: false; reason: "stopped" | "gone" }> => {
                 const start = Date.now()
                 let sawWork = false
+                let quietSince = 0
                 for (;;) {
                     if (stale()) return { ok: false, reason: "stopped" }
                     if (!get().termAgents[termId]) return { ok: false, reason: "gone" }
                     const st = get().agentStatus[termId]
+                    if (st !== "waiting") quietSince = 0
+                    else if (!quietSince) quietSince = Date.now()
                     if (st === "working") sawWork = true
                     if (st === "attention") setRun({ status: "waiting" })
                     else if (get().pipelineRun?.status === "waiting") setRun({ status: "running" })
@@ -3520,7 +3633,22 @@ export const useStore = create<AppState>((set, get) => {
                     // which is the opposite of finished. Left as it was, this loop's
                     // own 4s grace would have marked a step DONE - a tick in the
                     // pipeline bar - on an agent that had never produced a byte.
-                    if (st === "waiting" && (sawWork || elapsed > 4000) && elapsed > 1500)
+                    // A HOOKED pane is finished when its agent says so: a
+                    // declared `Stop` after this step's prompt (`stopsBefore`
+                    // was read before the prompt went in). Read per tick, so a
+                    // pane that hooks mid-step - or a listener switched off
+                    // mid-step - moves between the two rules honestly.
+                    if (
+                        stepFinished({
+                            hooked: get().isHooked(termId),
+                            stopsNow: get().hooked[termId]?.stops ?? 0,
+                            stopsBefore,
+                            status: st,
+                            sawWork,
+                            elapsed,
+                            quietMs: quietSince ? Date.now() - quietSince : 0
+                        })
+                    )
                         return { ok: true }
                     await sleep(300)
                 }
@@ -3651,10 +3779,13 @@ export const useStore = create<AppState>((set, get) => {
                             buf += data
                             if (buf.length > 200_000) buf = buf.slice(buf.length - 200_000)
                         })
+                        // Read BEFORE the prompt goes in: a fast agent's Stop can
+                        // land inside the 600 ms below.
+                        const stopsBefore = get().hooked[termId]?.stops ?? 0
                         writePty(termId, step.prompt + "\r")
                         set({ lastAgentTermId: termId })
                         await sleep(600)
-                        const result = await waitForIdle(termId)
+                        const result = await waitForIdle(termId, stopsBefore)
                         off()
                         if (!result.ok) {
                             // "stopped" is the user's Stop: the run is already being
@@ -3836,8 +3967,27 @@ export const useStore = create<AppState>((set, get) => {
         // is recorded in `answered`: that is a record of what DEVDECK sent and
         // is shown to the user as `Sent "y" · waiting …`, and typing the answer
         // yourself must not print a confirmation for something you did.
+        noteHookFact: (fact) => {
+            // Proven, and a Claude pane: a forged `SessionStart` must never mark
+            // a pane hooked - a Codex pane marked hooked would wait for ever for
+            // a Stop it never sends (security review S1).
+            if (!proven(fact.matchedBy) || !isClaudePane(fact.termId)) return
+            const epoch = useSettings.getState().listenerEpoch
+            set((st) => ({ hooked: { ...st.hooked, [fact.termId]: applyFact(st.hooked[fact.termId], fact, epoch) } }))
+        },
+
+        isHooked: (termId) => {
+            const h = get().hooked[termId]
+            const s = useSettings.getState()
+            // Same listener run, still on: otherwise the pane's credential is
+            // dead and its hooks point at a port that has moved, and no Stop
+            // can arrive (round 4 review I1).
+            return !!h && s.mcpServer.enabled && h.epoch === s.listenerEpoch
+        },
+
         notePaneInput: (termId) => {
             actedOn.add(termId)
+            lastActAt.set(termId, Date.now())
         },
 
         /**
@@ -3887,7 +4037,23 @@ export const useStore = create<AppState>((set, get) => {
                 return
             }
             const was = get().agentStatus[termId]
-            set((st) => ({ declared: { ...st.declared, [termId]: signal } }))
+            // Only a PROVEN hook (the pane's own credential) feeds the Board's
+            // record, and only on a Claude pane - the only kind launched with
+            // DevDeck's hooks. A hook on the shared token can name any pane, so
+            // it paints the status below and nothing more (security review S1).
+            const counts = proven(signal.matchedBy) && isClaudePane(termId)
+            const epoch = useSettings.getState().listenerEpoch
+            set((st) => ({
+                declared: { ...st.declared, [termId]: signal },
+                hooked: counts
+                    ? { ...st.hooked, [termId]: applyDeclared(st.hooked[termId], signal, epoch) }
+                    : st.hooked
+            }))
+            // A declared `Stop` is the end of the turn, stated: the card leaves
+            // Doing for Review now, not after the quiet timer's guess. Only
+            // `Stop` - a `Notification` hand-back (`agent_completed`) is about a
+            // background agent, and `attention` is a question mid-turn.
+            if (signal.event === "Stop" && counts) fileCardOnStop(termId)
             // `declared` is set FIRST so the hold is already standing when the
             // agent's next byte arrives - a chunk racing a declaration must not
             // find the gate open.

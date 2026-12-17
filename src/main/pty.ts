@@ -137,7 +137,8 @@ export interface CreateOpts {
     agentId?: string
 }
 
-function defaultShell(): { file: string; args: string[] } {
+/** The shell a pane gets when none is named. Exported so `pty:create` can quote for it. */
+export function defaultShell(): { file: string; args: string[] } {
     if (process.platform === "win32") {
         return { file: "powershell.exe", args: ["-NoLogo"] }
     }

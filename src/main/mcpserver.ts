@@ -42,7 +42,7 @@
  *    the user opts in.
  */
 import { createServer, type Server, type IncomingMessage, type ServerResponse } from "http"
-import { randomBytes } from "crypto"
+import { randomBytes, createHmac } from "crypto"
 import { tokenOk } from "./guards"
 import { TOOLS, callTool, type McpDeps } from "./mcptools"
 import { ingest, HOOK_SESSION_HEADER } from "./attention"
@@ -50,7 +50,8 @@ import {
     HOOK_PATH,
     MAX_HOOK_BODY_BYTES,
     DEVDECK_SESSION_ENV,
-    DEVDECK_HOOK_URL_ENV
+    DEVDECK_HOOK_URL_ENV,
+    DEVDECK_HOOK_TOKEN_ENV
 } from "../shared/attention"
 import { DEVDECK_TOKEN_ENV } from "../shared/mcpEnv"
 
@@ -65,6 +66,15 @@ export interface McpServerConfig {
 
 let server: Server | null = null
 let current: McpServerConfig | null = null
+/**
+ * The per-run secret behind every pane's own hook credential (`hookTokenFor`).
+ * Minted on each start, dropped on stop: a credential handed to a pane under
+ * one listener run is dead under the next, so a running Claude pane that keeps
+ * posting to a port DevDeck has left (its hooks are snapshotted at launch)
+ * carries nothing a squatter on that port can use (security review S3). The
+ * shared MCP token is NOT rotated - running panes need it for the MCP tools.
+ */
+let hookSecret: Buffer | null = null
 let deps: McpDeps = { projects: () => [] }
 
 export function generateToken(): string {
@@ -197,7 +207,28 @@ function hookReply(res: ServerResponse, status: number, outcome: string): void {
     res.end()
 }
 
-async function handleHook(req: IncomingMessage, res: ServerResponse): Promise<void> {
+/**
+ * One pane's hook credential under the current listener run, or null when the
+ * server is not running. HMAC of the session id, so main holds one secret and
+ * no table, and a credential names exactly one session.
+ */
+export function hookTokenFor(sessionId: string): string | null {
+    if (!hookSecret || !sessionId) return null
+    return createHmac("sha256", hookSecret).update(sessionId).digest("base64url")
+}
+
+/**
+ * Which session a bearer is the per-pane credential FOR, given the session the
+ * request claims. Null when it is not one. The claim only selects which HMAC
+ * to compare against; it is the comparison that decides.
+ */
+function provenSession(bearer: string, claimed: string): string | null {
+    const s = claimed.trim()
+    const expected = hookTokenFor(s)
+    return expected && tokenOk(bearer, expected) ? s : null
+}
+
+async function handleHook(req: IncomingMessage, res: ServerResponse, proven: string | null): Promise<void> {
     const done = (status: number, outcome: string): void => hookReply(res, status, outcome)
     if (!fromThisMachine(req)) return done(403, "not-local")
     if (req.method !== "POST") return done(405, "method-not-allowed")
@@ -216,7 +247,7 @@ async function handleHook(req: IncomingMessage, res: ServerResponse): Promise<vo
     } catch {
         return done(400, "not-json")
     }
-    const outcome = ingest(parsed, String(req.headers[HOOK_SESSION_HEADER] ?? ""))
+    const outcome = ingest(parsed, String(req.headers[HOOK_SESSION_HEADER] ?? ""), proven)
     // 204 for everything DevDeck understood, `unmatched` included: the CLI did
     // its part correctly and telling it otherwise would put an error in the
     // user's agent for a DevDeck-side configuration gap. The gap is reported
@@ -248,12 +279,18 @@ async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise
     // hook route. Same constant-time comparison, same token, no exemption.
     const auth = req.headers.authorization ?? ""
     const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : ""
-    if (!tokenOk(bearer, current.token)) {
+    // The hook route takes either credential. The per-pane one PROVES the
+    // session it names and is what DevDeck's own hooks file sends; the shared
+    // token is the manual setup's, and a hook on it is addressed by its claim
+    // alone - which is why only a proven hook may move a card or end a step
+    // (see `MatchedBy` in shared/attention.ts). /mcp takes the shared token only.
+    const proven = isHook ? provenSession(bearer, String(req.headers[HOOK_SESSION_HEADER] ?? "")) : null
+    if (!proven && !tokenOk(bearer, current.token)) {
         if (isHook) return hookReply(res, 401, "unauthorized")
         return send(401, rpcError(null, -32001, "unauthorized"))
     }
 
-    if (isHook) return handleHook(req, res)
+    if (isHook) return handleHook(req, res, proven)
     if (path !== "/mcp") return send(404, rpcError(null, -32601, "not found"))
 
     // A GET on the endpoint is how clients open a server→client SSE channel. We
@@ -330,14 +367,41 @@ export function hookEnv(sessionId: string, isAgent: boolean): Record<string, str
         [DEVDECK_SESSION_ENV]: sessionId,
         [DEVDECK_HOOK_URL_ENV]: `http://127.0.0.1:${current.port}${HOOK_PATH}`
     }
-    if (isAgent) env[DEVDECK_TOKEN_ENV] = current.token
+    if (isAgent) {
+        env[DEVDECK_TOKEN_ENV] = current.token
+        // This pane's own hook credential (see `hookTokenFor`). Agent panes
+        // only, on the same reasoning as the token above.
+        const own = hookTokenFor(sessionId)
+        if (own) env[DEVDECK_HOOK_TOKEN_ENV] = own
+    }
     return env
 }
 
-export async function start(config: McpServerConfig, d: McpDeps): Promise<{ ok: boolean; error?: string }> {
-    await stop()
+/**
+ * Start and stop run ONE AT A TIME. Two overlapping starts (the Settings toggle
+ * used to fire two; the Port field fires one per keystroke) both saw `server`
+ * still null before either `listen` returned, so the second never closed the
+ * first: the first bound, the second hit EADDRINUSE and nulled `current`, and an
+ * unreferenced server was left holding the port and answering 503 to everything
+ * until restart (round 4 review I2). A promise chain makes each call see the
+ * state the previous one left.
+ */
+let chain: Promise<unknown> = Promise.resolve()
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = chain.then(fn, fn)
+    chain = run.catch(() => undefined)
+    return run
+}
+
+export function start(config: McpServerConfig, d: McpDeps): Promise<{ ok: boolean; error?: string }> {
+    return serial(() => doStart(config, d))
+}
+
+async function doStart(config: McpServerConfig, d: McpDeps): Promise<{ ok: boolean; error?: string }> {
+    await doStop()
     deps = d
     current = config
+    hookSecret = randomBytes(32)
     return new Promise((resolve) => {
         const s = createServer((req, res) => {
             void handleRequest(req, res).catch(() => {
@@ -352,6 +416,7 @@ export async function start(config: McpServerConfig, d: McpDeps): Promise<{ ok: 
         s.on("error", (err: NodeJS.ErrnoException) => {
             server = null
             current = null
+            hookSecret = null
             const msg =
                 err.code === "EADDRINUSE"
                     ? `Port ${config.port} is already in use — pick another in Settings.`
@@ -370,10 +435,15 @@ export async function start(config: McpServerConfig, d: McpDeps): Promise<{ ok: 
 }
 
 export function stop(): Promise<void> {
+    return serial(doStop)
+}
+
+function doStop(): Promise<void> {
     return new Promise((resolve) => {
         const s = server
         server = null
         current = null
+        hookSecret = null
         if (!s) return resolve()
         s.close(() => resolve())
         // Don't let a lingering keep-alive socket hold shutdown open.
