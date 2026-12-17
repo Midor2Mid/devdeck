@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Claude reports its own state
+
+- Claude panes that DevDeck starts can now tell DevDeck themselves when they
+  are working, waiting for you, running sub-agents, or done. Your own Claude
+  hooks keep working, and nothing is written to your Claude settings.
+  DevDeck asks once before turning on its local listener, which only accepts
+  connections from this computer.
+- Board cards show that live progress and move to Review when Claude says it's
+  done, not after a few seconds of quiet. Pipeline steps wait for the same
+  signal. Codex and custom agents keep the old quiet-based behaviour.
+- Each pane gets its own credential, so one pane can't report for another.
+  The credential is replaced every time the listener restarts, and DevDeck
+  tells you which panes need restarting to keep reporting.
+
+### Ideas
+
+- Automatic Ideas runs are now off by default. **If you had them on, tick
+  "Generate automatically" again**: the old setting couldn't tell "chosen" from
+  "never touched", so it is reset. Generate still works on demand.
+- The list of DevDeck features the Ideas agents get is now checked by a test,
+  so they stop proposing things DevDeck already does.
+
 ### Fixes and hardening
 
 - A board card started with Claude Code or Codex now passes its task on the
