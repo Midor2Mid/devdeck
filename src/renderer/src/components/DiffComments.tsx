@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useStore } from "../store"
 import { useCommentQueue, queueKey, NO_COMMENTS } from "../diffCommentQueue"
 import { parseDiffRows, isCommentable, citeRows, type DiffComment, type DiffRow } from "../diffComments"
+import { cleanText } from "../../../shared/safeText"
 
 /**
  * The diff of one file, where a click on a line (shift-click for a range)
@@ -48,9 +49,12 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
     }
     const save = (): void => {
         const where = citeRows(rows, lo, hi)
-        if (!where || !draft.trim()) return
+        if (!where || !cleanText(draft).trim()) return
         const quoted = rows.slice(lo, hi + 1).map((r) => r.text)
-        add(cwd, { id: crypto.randomUUID(), path, fromRow: lo, toRow: hi, where, quoted, text: draft.trim() })
+        // Cleaned when stored, not only when sent, so the note on screen is the
+        // note the agent gets: a pasted control character would otherwise show
+        // here and silently vanish from the message.
+        add(cwd, { id: crypto.randomUUID(), path, fromRow: lo, toRow: hi, where, quoted, text: cleanText(draft).trim() })
         cancel()
     }
 
@@ -192,7 +196,8 @@ function QueuedComment({ cwd, c }: { cwd: string; c: DiffComment }): JSX.Element
     const [editing, setEditing] = useState(false)
     const [text, setText] = useState(c.text)
     const commit = (): void => {
-        if (text.trim()) update(cwd, c.id, text.trim())
+        const clean = cleanText(text).trim()
+        if (clean) update(cwd, c.id, clean)
         setEditing(false)
     }
     return (
