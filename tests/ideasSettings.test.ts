@@ -12,8 +12,20 @@ describe("normalizeIdeasSettings", () => {
     })
     it("keeps valid values and repairs bad fields independently", () => {
         expect(
-            normalizeIdeasSettings({ enabled: false, includeWeb: "yes", includeConversations: false, model: "opus" })
-        ).toEqual({ enabled: false, includeConversations: false, includeWeb: true, model: "opus" })
+            normalizeIdeasSettings({ auto: true, includeWeb: "yes", includeConversations: false, model: "opus" })
+        ).toEqual({ auto: true, includeConversations: false, includeWeb: true, model: "opus" })
+    })
+    it("defaults automatic runs to off", () => {
+        expect(IDEAS_DEFAULTS.auto).toBe(false)
+        expect(normalizeIdeasSettings({}).auto).toBe(false)
+    })
+    it("treats a legacy enabled:true as off: it cannot be told from the old default", () => {
+        expect(normalizeIdeasSettings({ enabled: true, model: "opus" }).auto).toBe(false)
+        expect(normalizeIdeasSettings({ enabled: false }).auto).toBe(false)
+    })
+    it("keeps an explicit auto choice", () => {
+        expect(normalizeIdeasSettings({ auto: true }).auto).toBe(true)
+        expect(normalizeIdeasSettings({ auto: "yes" }).auto).toBe(false)
     })
     it("does not hand out the shared defaults object", () => {
         expect(normalizeIdeasSettings(undefined)).not.toBe(IDEAS_DEFAULTS)

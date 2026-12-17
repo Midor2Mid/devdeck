@@ -17,7 +17,7 @@ const h = vi.hoisted(() => {
         agent: null as null | ((exe: unknown, call: AgentCall) => Promise<AgentOutcome>),
         resolve: async (): Promise<string | null> => "C:/fake/claude.exe",
         prompts: { text: "", folders: [] as string[] },
-        settings: { enabled: true, includeConversations: true, includeWeb: true, model: "sonnet" } as IdeasSettings,
+        settings: { auto: true, includeConversations: true, includeWeb: true, model: "sonnet" } as IdeasSettings,
         gitSpawns: [] as { cmd: string; args: string[]; opts: { shell?: boolean } }[],
         git: {} as Record<string, string>,
         extractCalls: 0,
@@ -165,7 +165,7 @@ const reportsDir = (): string => join(h.dir, "ideas", "reports")
 beforeEach(() => {
     rmSync(join(h.dir, "ideas"), { recursive: true, force: true })
     resetIdeasForTest()
-    h.settings = { enabled: true, includeConversations: true, includeWeb: true, model: "sonnet" }
+    h.settings = { auto: true, includeConversations: true, includeWeb: true, model: "sonnet" }
     h.prompts = { text: "- please restart the dev server", folders: [] }
     h.resolve = async () => "C:/fake/claude.exe"
     h.git = {}
@@ -768,14 +768,14 @@ describe("scheduleAuto", () => {
     it("starts 3 minutes after arming when enabled and no run in 20 h; not when disabled or recent", async () => {
         wire(script())
         plantUsageAge(5)
-        h.settings = { ...h.settings, enabled: false }
+        h.settings = { ...h.settings, auto: false }
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
         try {
             scheduleAuto()
             vi.advanceTimersByTime(4 * 60_000)
             expect(getStatus().running).toBe(false)
 
-            h.settings = { ...h.settings, enabled: true }
+            h.settings = { ...h.settings, auto: true }
             scheduleAuto()
             vi.advanceTimersByTime(3 * 60_000 - 1000)
             expect(getStatus().running).toBe(false)

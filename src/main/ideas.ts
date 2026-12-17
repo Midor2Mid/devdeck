@@ -300,7 +300,7 @@ function autoReleased(now: number): boolean {
  */
 export function scheduleAuto(): void {
     const due = (): boolean => {
-        if (!readIdeasSettings().enabled) return false
+        if (!readIdeasSettings().auto) return false
         if (!autoReleased(Date.now())) return false
         const last = store.lastFinishedAt()
         return last === undefined || Date.now() - last > AUTO_AFTER_MS

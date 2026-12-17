@@ -61,7 +61,7 @@ export function IdeasStateBlock({
     onRunDetails: () => void
     onSettings: () => void
 }): JSX.Element | null {
-    const autoOn = useSettings((s) => s.ideas.enabled)
+    const autoOn = useSettings((s) => s.ideas.auto)
 
     switch (state) {
         case "A":

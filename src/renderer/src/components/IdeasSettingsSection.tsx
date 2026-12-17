@@ -49,14 +49,14 @@ export function IdeasSettingsSection(): JSX.Element {
                         id="ideas-enabled"
                         type="checkbox"
                         className="checkbox"
-                        checked={ideas.enabled}
-                        onChange={(e) => setIdeas({ enabled: e.target.checked })}
+                        checked={ideas.auto}
+                        onChange={(e) => setIdeas({ auto: e.target.checked })}
                     />
                 </div>
                 <p className="settings-hint">
-                    About once a day, 3 minutes after DevDeck starts, if the last run is over 20 hours old. The first one waits
-                    until DevDeck has 3 days of usage to read, unless you press Generate now before then. Generate now works
-                    either way.
+                    Off unless you turn it on. When on: about once a day, 3 minutes after DevDeck starts, if the last run is over
+                    20 hours old. The first one waits until DevDeck has 3 days of usage to read, unless you press Generate now
+                    before then. A run uses up to 8 Claude sessions on your own plan. Generate now works either way.
                 </p>
             </div>
             <div className="ideas-setting">
