@@ -181,7 +181,7 @@ export function getStatus(): IdeasStatus {
  * an npm install that could not be resolved; an unknown claude is let through
  * and resolved inside the run, which is the auto path), or `locked`
  * (another process holds run.lock). `ideas:generate` works whether or not the
- * feature is enabled; `enabled` only gates the automatic run.
+ * automatic runs are on; `auto` only gates the automatic run.
  */
 export function startRun(trigger: "auto" | "manual"): GenerateResult {
     // The automatic run is below normal priority (spec 5.2); one the user asked
