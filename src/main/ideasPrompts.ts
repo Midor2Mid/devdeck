@@ -7,21 +7,11 @@
  * no tools (market: web only) and their output is schema-checked by
  * ideasParse.ts, which is what actually limits the damage.
  */
+import { renderFeatures } from "./devdeckFeatures"
 import type { DecisionRec, Finalist, Idea, Lens } from "../shared/ideas"
 
-/** Condensed from README.md. Plain text; no personal or client names. */
-export const DEVDECK_FEATURES = `DevDeck is a Windows-only Electron desktop app: a terminal-first cockpit where a project is the unit of context. It drives Claude Code, Codex or Gemini CLIs across several projects at once.
-What it already has:
-- Terminal panes backed by a real Windows pty. Sessions outlive panes: a pane can detach and re-attach, and a session only ends when explicitly killed.
-- Mission, an overview screen: agent sessions, uncommitted changes across projects, listening ports on the machine.
-- A bottom deck of a few main views, switched by keyboard (Ctrl+1..4), and a top bar.
-- Agent attention: it shows which agent needs the user, and says whether that came from a hook the CLI sent or a guess from watching the terminal. It stays silent when it cannot tell.
-- Projects with their own environment, git status and changes, a code editor, file search, and a pull-request view.
-- Skills and agent definitions discovery, token and cost tracking per agent session.
-- An optional, off-by-default, token-guarded remote server so a paired phone can reach terminals.
-- Many colour themes and a few shape/depth styles; one accent colour; state shown in form as well as colour.
-- A daily Ideas report (this feature): proposals for DevDeck itself, kept or dismissed by the user.
-Not in DevDeck: a language server, a debugger, a packet analyzer, macOS or Linux support.`
+/** What exists today; the data and the test that keeps it honest are in devdeckFeatures.ts. */
+export const DEVDECK_FEATURES = renderFeatures()
 
 /** Condensed from the product director's brief and README.md. */
 export const DEVDECK_IDENTITY = `DevDeck is a terminal-first desktop cockpit for one developer running several coding agents at once. Audience: terminal-first developers driving AI CLIs. What they do instead today: run the agent CLI in several terminals, or use a terminal multiplexer or an IDE panel.

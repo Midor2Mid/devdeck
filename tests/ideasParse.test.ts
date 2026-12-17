@@ -264,8 +264,9 @@ describe("prompts", () => {
         expect(briefPrompt("conversations", "").system).toContain("user's own typed prompts to coding agents")
     })
     it("bundled constants are short and free of emails", () => {
-        for (const c of [DEVDECK_FEATURES, DEVDECK_IDENTITY]) {
-            expect(c.length).toBeLessThan(2500)
+        // The feature list grew past 2500 once it stopped omitting shipped things; it is one prompt block, still small.
+        for (const [c, cap] of [[DEVDECK_FEATURES, 4000], [DEVDECK_IDENTITY, 2500]] as const) {
+            expect(c.length).toBeLessThan(cap)
             expect(c).not.toMatch(/@\w+\.\w+/)
         }
     })
