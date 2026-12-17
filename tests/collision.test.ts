@@ -51,6 +51,15 @@ describe("collision words", () => {
         for (const line of tip.split("\n")) expect(line.trim()).toMatch(/\.$/)
         expect(tip).toMatch(/Nothing is blocked\.$/)
     })
+    it("a clipped list is flagged as possibly incomplete in the tip", () => {
+        const hits = findCollisions([
+            { id: "a", title: "A", cwd: "D:/a", files: ["x"], clipped: true },
+            { id: "b", title: "B", cwd: "D:/b", files: ["x"] }
+        ]).b!
+        expect(hits[0].incomplete).toBe(true)
+        expect(collisionTip(hits)).toMatch(/may be incomplete\./)
+        expect(collisionTip(findCollisions([card("a", "D:/a", ["x"]), card("b", "D:/b", ["x"])]).a!)).not.toMatch(/incomplete/)
+    })
     it("clips long titles", () => {
         expect(shortTitle("a".repeat(60)).length).toBe(40)
         expect(collisionParts([{ otherId: "b", otherTitle: "a".repeat(60), files: ["x"] }]).rest.length).toBeLessThan(60)

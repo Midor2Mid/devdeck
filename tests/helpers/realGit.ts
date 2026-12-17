@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 /** Run real git synchronously in `cwd`. Test helper. */
 export const g = (cwd: string, ...a: string[]): string =>
-    execFileSync("git", ["-c", "user.email=t@example.invalid", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" })
+    execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...a], { cwd, encoding: "utf8" })
 
 /** A throwaway repo on `main` with one commit and `.gitignore` = node_modules, .env. */
 export function tempRepo(prefix = "dd-r5c-"): string {

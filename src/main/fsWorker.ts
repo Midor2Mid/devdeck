@@ -2,15 +2,16 @@
 import createFsWorker from "./dirSizeWorker?nodeWorker"
 
 /**
- * Run a folder walk (`size` or `links`) in a worker thread. Main's event loop
- * carries every terminal's output; a sync walk through a node_modules on it
- * would freeze them all for seconds.
+ * Run a folder walk in a worker thread: `size` (worktreeSize.ts) or `remove`
+ * (worktreeRemove.ts, via removeTree). Main's event loop carries every
+ * terminal's output; a sync walk through a node_modules on it would freeze
+ * them all for seconds.
  *
  * Resolves with whatever arrived before the worker exited or timed out: a
  * path missing from the map was not answered, and every caller treats that as
  * unknown.
  */
-export function runFsWorker<T>(op: "size" | "links", paths: string[], timeoutMs = 120_000): Promise<Map<string, T>> {
+export function runFsWorker<T>(op: "size" | "remove", paths: string[], timeoutMs = 120_000): Promise<Map<string, T>> {
     return new Promise((resolve) => {
         const out = new Map<string, T>()
         let worker: ReturnType<typeof createFsWorker>

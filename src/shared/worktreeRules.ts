@@ -9,7 +9,7 @@
  *    default branch, no tracked changes, no untracked files, no ignored files
  *    (a `.env`, a local database and build output are all ignored, and
  *    `git worktree remove` deletes ignored files without asking). Links don't
- *    count: removal unlinks them first and never touches their target.
+ *    count: removal deletes them as links and never touches their target.
  *  - CONFIRMED (`confirmBlockedReason` + `lossLines`): main shows a dialog
  *    naming what will be lost, and only then removes - with --force when git
  *    would otherwise refuse.
@@ -129,7 +129,7 @@ export function lossLines(info: WorktreeInfo, base: string | null): string[] {
                 : "Its commits stay"
         lines.push(`${what} on the branch "${info.branch}", which is kept.`)
     }
-    lines.push("Linked folders inside it are unlinked first. What they point to is not touched.")
+    lines.push("Linked folders inside it are removed as links. What they point to is not touched.")
     return lines
 }
 

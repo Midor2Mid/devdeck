@@ -55,6 +55,7 @@ import * as housekeeping from "./worktreeHousekeeping"
 import * as worktreeSize from "./worktreeSize"
 import * as touched from "./touchedFiles"
 import { removeWorktreeFolder } from "./worktreeRemove"
+import { normDir } from "../shared/paths"
 import { runFsWorker } from "./fsWorker"
 import * as changes from "./changes"
 import { createAzurePr } from "./azurepr"
@@ -1316,13 +1317,18 @@ function registerIpc(): void {
         if (!r.ok) return {}
         return worktreeSize.worktreeSizes(housekeeping.sizablePaths(r.list), refresh === true)
     })
-    // Both removal doors go through removeWorktreeFolder, which unlinks every
-    // junction/symlink in the tree first: git's recursive delete follows a
-    // junction and wipes its target. The link walk runs in the worker thread.
-    const linkWalk = async (root: string) =>
-        (await runFsWorker<{ links: string[]; complete: boolean }>("links", [root])).get(root)
+    // Both removal doors go through removeWorktreeFolder: removeTree deletes
+    // the folder in a worker without ever following a link (git's delete AND
+    // Node 24's rmSync both follow junctions and wipe the target), then git
+    // only drops its record. No timeout worth the name: killing a delete
+    // halfway helps nobody, so it gets 30 minutes.
+    const workerRm = async (p: string): Promise<void> => {
+        const res = (await runFsWorker<{ ok: boolean; code?: string }>("remove", [p], 30 * 60_000)).get(p)
+        if (!res) throw Object.assign(new Error("remove worker gave no answer"), { code: "EWORKER" })
+        if (!res.ok) throw Object.assign(new Error("remove failed"), { code: res.code })
+    }
     const remover: housekeeping.Remover = (repo, wtPath, opts) =>
-        removeWorktreeFolder(repo, wtPath, opts, linkWalk)
+        removeWorktreeFolder(repo, wtPath, opts, undefined, workerRm)
     const unpack = (arg: unknown): { repoPath: string; path: unknown } => {
         const { repoPath, path } = (arg ?? {}) as { repoPath?: unknown; path?: unknown }
         if (typeof repoPath !== "string") throw new Error("Path is outside any open project.")
@@ -1332,16 +1338,29 @@ function registerIpc(): void {
     // One click: nothing would be lost. No force flag exists on it.
     ipcMain.handle("git:worktreeRemoveMerged", async (_e, arg: unknown) => {
         const { repoPath, path } = unpack(arg)
-        const res = await housekeeping.removeMergedWorktree(repoPath, path, liveCwds(), remover)
+        const res = await housekeeping.removeMergedWorktree(repoPath, path, liveCwds, remover)
         if (res.ok && typeof path === "string") worktreeSize.forgetSize(path)
         return res
     })
     // Confirmed: the worktree holds work. The dialog is shown HERE, from main,
     // naming what will be lost - consent a renderer cannot forge. Cancel is the
     // default button.
+    // One dialog per worktree: a second request for a row whose dialog is
+    // already open is refused rather than queued behind it.
+    const confirmOpen = new Set<string>()
     ipcMain.handle("git:worktreeRemoveConfirmed", async (e, arg: unknown) => {
         const { repoPath, path } = unpack(arg)
-        const win = BrowserWindow.fromWebContents(e.sender) ?? mainWindow
+        const key = typeof path === "string" ? normDir(path) : ""
+        if (key && confirmOpen.has(key)) return { ok: false, error: "A confirmation for this worktree is already open." }
+        if (key) confirmOpen.add(key)
+        try {
+            return await confirmedRemoval(e.sender, repoPath, path)
+        } finally {
+            if (key) confirmOpen.delete(key)
+        }
+    })
+    const confirmedRemoval = async (sender: Electron.WebContents, repoPath: string, path: unknown) => {
+        const win = BrowserWindow.fromWebContents(sender) ?? mainWindow
         const ask: housekeeping.AskRemove = async (q) => {
             const opts = {
                 type: "warning" as const,
@@ -1356,10 +1375,11 @@ function registerIpc(): void {
             const r = win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
             return r.response === 1
         }
-        const res = await housekeeping.removeConfirmedWorktree(repoPath, path, liveCwds(), ask, remover)
+        // `liveCwds` as a getter: panes are read again after the dialog closes.
+        const res = await housekeeping.removeConfirmedWorktree(repoPath, path, liveCwds, ask, remover)
         if (res.ok && typeof path === "string") worktreeSize.forgetSize(path)
         return res
-    })
+    }
     // Files a card's tree has touched, for the Board's collision warning.
     ipcMain.handle("git:touchedFiles", (_e, cwd: string) => {
         guardRepo(cwd)

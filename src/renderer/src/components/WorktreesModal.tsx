@@ -269,7 +269,7 @@ function WorktreesBody(): JSX.Element {
                     Worktrees live in a sibling <code>{project.name}.worktrees</code> folder.
                     Remove is one click when nothing would be lost. Otherwise remove… asks first and
                     lists what will be deleted. Either way the branch is kept, and linked folders such
-                    as a shared node_modules are unlinked, never emptied. Sizes are measured in the
+                    as a shared node_modules are removed as links, never emptied. Sizes are measured in the
                     background and kept until you re-measure.
                 </p>
             </div>

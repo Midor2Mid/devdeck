@@ -38,16 +38,17 @@ export function useCardCollisions(projectId: string | undefined, projectPath: st
             dirs.map((d) =>
                 window.api.git
                     .touchedFiles(d)
-                    .then((r) => [d, r.ok ? r.files : null] as const)
+                    .then((r) => [d, r.ok ? { files: r.files, clipped: !!r.clipped } : null] as const)
                     // A refused or failed read is unknown, and unknown warns nobody.
                     .catch(() => [d, null] as const)
             )
         ).then((rows) => {
             if (cancelled) return
-            const byDir = new Map<string, string[] | null>(rows)
+            const byDir = new Map<string, { files: string[]; clipped: boolean } | null>(rows)
             const input: CardFiles[] = cards.map((t) => {
                 const cwd = t.worktree || projectPath
-                return { id: t.id, title: t.title, cwd, files: byDir.get(cwd) ?? null }
+                const read = byDir.get(cwd) ?? null
+                return { id: t.id, title: t.title, cwd, files: read?.files ?? null, clipped: read?.clipped }
             })
             setResult(findCollisions(input))
         })

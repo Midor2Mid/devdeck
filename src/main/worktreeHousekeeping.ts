@@ -243,11 +243,11 @@ async function freshRow(
 export async function removeMergedWorktree(
     repo: string,
     path: unknown,
-    liveCwds: string[],
+    liveCwds: () => string[],
     remove: Remover,
     d: Deps = {}
 ): Promise<{ ok: boolean; error?: string }> {
-    const found = await freshRow(repo, path, liveCwds, d)
+    const found = await freshRow(repo, path, liveCwds(), d)
     if ("error" in found) return { ok: false, error: found.error }
     const why = blockedReason(found.row, found.base)
     if (why) return { ok: false, error: why }
@@ -266,21 +266,38 @@ export type AskRemove = (q: { branch: string; path: string; lines: string[] }) =
  * in its own dialog. --force is passed only when git would otherwise refuse
  * (tracked or untracked changes), and only after the user said yes - a
  * renderer cannot fake that click.
+ *
+ * The dialog is modal and can sit open for minutes, so a YES is a yes to what
+ * it LISTED. Everything is read again after it - panes from a fresh
+ * `liveCwds()` (a getter for exactly this reason), git status, untracked and
+ * ignored files, commits ahead - and if any of it differs from what was shown,
+ * nothing is removed. An agent the Board auto-started in the folder meanwhile,
+ * or a file written while the user read, is never deleted on a stale yes.
  */
 export async function removeConfirmedWorktree(
     repo: string,
     path: unknown,
-    liveCwds: string[],
+    liveCwds: () => string[],
     ask: AskRemove,
     remove: Remover,
     d: Deps = {}
 ): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> {
-    const found = await freshRow(repo, path, liveCwds, d)
+    const found = await freshRow(repo, path, liveCwds(), d)
     if ("error" in found) return { ok: false, error: found.error }
     const { row, base } = found
     const why = confirmBlockedReason(row)
     if (why) return { ok: false, error: why }
-    const yes = await ask({ branch: row.branch || row.head, path: row.path, lines: lossLines(row, base) })
+    const shown = lossLines(row, base)
+    const yes = await ask({ branch: row.branch || row.head, path: row.path, lines: shown })
     if (!yes) return { ok: false, cancelled: true }
-    return remove(repo, row.path, { force: needsForce(row) })
+
+    const again = await freshRow(repo, row.path, liveCwds(), d)
+    if ("error" in again) return { ok: false, error: again.error }
+    const whyNow = confirmBlockedReason(again.row)
+    if (whyNow) return { ok: false, error: `${whyNow} Nothing was removed.` }
+    const changed =
+        JSON.stringify(lossLines(again.row, again.base)) !== JSON.stringify(shown) ||
+        needsForce(again.row) !== needsForce(row)
+    if (changed) return { ok: false, error: "Its contents changed while you were deciding, so nothing was removed. Look again and retry." }
+    return remove(repo, again.row.path, { force: needsForce(again.row) })
 }

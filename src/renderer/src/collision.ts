@@ -26,6 +26,8 @@ export interface CardFiles {
     cwd: string
     /** Files that folder has changed; null = git could not tell us (unknown, not none). */
     files: string[] | null
+    /** The list hit main's ceiling, so a shared file past it would be missed. */
+    clipped?: boolean
 }
 
 export interface Collision {
@@ -33,6 +35,8 @@ export interface Collision {
     otherTitle: string
     /** Files changed in both folders, as git prints them (repo-relative). */
     files: string[]
+    /** Either folder's list was clipped, so this list may be incomplete. */
+    incomplete?: boolean
 }
 
 /**
@@ -52,7 +56,9 @@ export function findCollisions(cards: CardFiles[]): Record<string, Collision[]> 
         for (const y of cards) {
             if (y.id === x.id || !y.files || sameDir(x.cwd, y.cwd)) continue
             const files = y.files.filter((f) => mine.has(f))
-            if (files.length) hits.push({ otherId: y.id, otherTitle: y.title, files })
+            if (!files.length) continue
+            const incomplete = !!(x.clipped || y.clipped)
+            hits.push({ otherId: y.id, otherTitle: y.title, files, ...(incomplete ? { incomplete } : {}) })
         }
         if (hits.length) out[x.id] = hits
     }
@@ -98,8 +104,12 @@ export function collisionTip(hits: Collision[]): string {
         const extra = h.files.length > 10 ? ` and ${h.files.length - 10} more` : ""
         return `Also changed in Card “${shortTitle(h.otherTitle)}”'s folder: ${listed}${extra}.`
     })
+    const partial = hits.some((h) => h.incomplete)
+        ? "\nOne of these folders has so many changed files that DevDeck stopped listing them, so this list may be incomplete."
+        : ""
     return (
         lines.join("\n") +
+        partial +
         "\nChanges in either folder may be yours or an agent's. Two agents changing one file can overwrite each other when merged. Nothing is blocked."
     )
 }

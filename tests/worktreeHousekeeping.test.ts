@@ -21,7 +21,7 @@ import {
     needsForce,
     type WorktreeInfo
 } from "../src/shared/worktreeRules"
-import { dirSize, findLinks } from "../src/main/dirSize"
+import { dirSize } from "../src/main/dirSize"
 import type { GitResult } from "../src/main/worktrees"
 
 const OK = (stdout = ""): GitResult => ({ ok: true, stdout, stderr: "" })
@@ -245,7 +245,7 @@ describe("removeMergedWorktree (one click)", () => {
             calls.push([p, o.force])
             return { ok: true }
         }
-        const r = await removeMergedWorktree("D:/code/app", "D:\\code\\app.worktrees\\done", [], remove, { git: fakeGit(BASE).run, within, isLink })
+        const r = await removeMergedWorktree("D:/code/app", "D:\\code\\app.worktrees\\done", () => [], remove, { git: fakeGit(BASE).run, within, isLink })
         expect(r.ok).toBe(true)
         expect(calls).toEqual([["D:/code/app.worktrees/done", false]])
     })
@@ -256,7 +256,7 @@ describe("removeMergedWorktree (one click)", () => {
             return { ok: true }
         }
         const d = { git: fakeGit(BASE).run, within, isLink }
-        const go = (p: unknown, live: string[] = []) => removeMergedWorktree("D:/code/app", p, live, remove, d)
+        const go = (p: unknown, live: string[] = []) => removeMergedWorktree("D:/code/app", p, () => live, remove, d)
         expect((await go("D:/code/app.worktrees/wip")).error).toMatch(/uncommitted/)
         expect((await go("D:/code/app.worktrees/envy")).error).toMatch(/\.env/)
         expect((await go("D:/code/app.worktrees/done", ["D:/code/app.worktrees/done"])).error).toMatch(/terminal is open/)
@@ -280,14 +280,14 @@ describe("removeConfirmedWorktree", () => {
 
     it("cancel removes nothing", async () => {
         const { calls, remove, d } = setup()
-        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", [], async () => false, remove, d)
+        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", () => [], async () => false, remove, d)
         expect(r).toEqual({ ok: false, cancelled: true })
         expect(calls).toEqual([])
     })
     it("on yes, forces only because the tree is dirty, and the dialog named the losses", async () => {
         const { calls, remove, d } = setup()
         let asked: string[] = []
-        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", [], async (q) => {
+        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", () => [], async (q) => {
             asked = q.lines
             return true
         }, remove, d)
@@ -297,8 +297,34 @@ describe("removeConfirmedWorktree", () => {
     })
     it("does not force for ignored files alone", async () => {
         const { calls, remove, d } = setup()
-        await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/envy", [], async () => true, remove, d)
+        await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/envy", () => [], async () => true, remove, d)
         expect(calls).toEqual([["D:/code/app.worktrees/envy", false]])
+    })
+    it("a pane opened while the dialog was up refuses the removal (re-read after yes)", async () => {
+        const { calls, remove, d } = setup()
+        const live: string[] = []
+        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", () => live, async () => {
+            live.push("D:/code/app.worktrees/wip")
+            return true
+        }, remove, d)
+        expect(r.ok).toBe(false)
+        expect(r.error).toMatch(/terminal is open/)
+        expect(calls).toEqual([])
+    })
+    it("files that appeared while the dialog was up refuse the removal", async () => {
+        const answers = { ...BASE }
+        const git = fakeGit(answers).run
+        const calls: string[] = []
+        const r = await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", () => [], async () => {
+            answers["D:/code/app.worktrees/wip|status"] = OK(" M a.ts\0?? b.ts\0?? later.txt\0")
+            return true
+        }, async (_r, p) => {
+            calls.push(p)
+            return { ok: true }
+        }, { git, within, isLink })
+        expect(r.ok).toBe(false)
+        expect(r.error).toMatch(/changed while you were deciding/)
+        expect(calls).toEqual([])
     })
     it("refuses running and main even if the user would say yes - and never asks", async () => {
         const { calls, remove, d } = setup()
@@ -307,15 +333,15 @@ describe("removeConfirmedWorktree", () => {
             askedAtAll = true
             return true
         }
-        expect((await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", ["D:/code/app.worktrees/wip"], yes, remove, d)).ok).toBe(false)
-        expect((await removeConfirmedWorktree("D:/code/app", "D:/code/app", [], yes, remove, d)).ok).toBe(false)
+        expect((await removeConfirmedWorktree("D:/code/app", "D:/code/app.worktrees/wip", () => ["D:/code/app.worktrees/wip"], yes, remove, d)).ok).toBe(false)
+        expect((await removeConfirmedWorktree("D:/code/app", "D:/code/app", () => [], yes, remove, d)).ok).toBe(false)
         expect(askedAtAll).toBe(false)
         expect(calls).toEqual([])
     })
 })
 
-describe("dirSize and findLinks", () => {
-    it("sums files and does not follow links; findLinks finds the junction", () => {
+describe("dirSize", () => {
+    it("sums files and does not follow links", () => {
         const root = mkdtempSync(join(tmpdir(), "dd-size-"))
         const outside = mkdtempSync(join(tmpdir(), "dd-size-out-"))
         try {
@@ -325,19 +351,17 @@ describe("dirSize and findLinks", () => {
             writeFileSync(join(outside, "big.bin"), Buffer.alloc(10_000))
             symlinkSync(outside, join(root, "sub", "linked"), "junction")
             expect(dirSize(root)).toEqual({ bytes: 8, files: 2, partial: false })
-            expect(findLinks(root)).toEqual({ links: [join(root, "sub", "linked")], complete: true })
         } finally {
             rmSync(root, { recursive: true, force: true })
             rmSync(outside, { recursive: true, force: true })
         }
     })
-    it("marks a capped or unreadable walk as partial / incomplete", () => {
+    it("marks a capped or unreadable walk as partial", () => {
         const root = mkdtempSync(join(tmpdir(), "dd-size-"))
         try {
             for (let i = 0; i < 5; i++) writeFileSync(join(root, `f${i}`), "x")
             expect(dirSize(root, 3).partial).toBe(true)
-            expect(findLinks(root, 3).complete).toBe(false)
-            expect(findLinks(join(root, "missing")).complete).toBe(false)
+            expect(dirSize(join(root, "missing")).partial).toBe(true)
         } finally {
             rmSync(root, { recursive: true, force: true })
         }
