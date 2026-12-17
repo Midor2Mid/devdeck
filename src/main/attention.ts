@@ -93,9 +93,22 @@ export function setDeps(d: AttentionDeps): void {
 const bindings = new Map<string, string>()
 const MAX_BINDINGS = 200
 
+/**
+ * Panes that have proven themselves with their own per-pane credential this
+ * run. Once a pane has, a hook on the SHARED token naming it may no longer write
+ * its resume target: that token is held by every agent pane, so such a hook can
+ * come from any of them, and the resume target is a conversation DevDeck later
+ * opens unattended (security re-review, Minor 1). A pane that never proved
+ * itself - the manual setup - keeps recording from the shared token as before.
+ * Pruned at read time like `bindings`: a dead pane's entry is dropped when next
+ * consulted, and the set is bounded by live panes in practice.
+ */
+const provenPanes = new Set<string>()
+
 /** Test seam: the map outlives a module import, so a case could leak into the next. */
 export function __resetBindingsForTest(): void {
     bindings.clear()
+    provenPanes.clear()
 }
 
 function bind(cliSession: string, termId: string): void {
@@ -161,12 +174,15 @@ export function attribute(hook: ParsedHook, headerSession: string, proven: strin
     if (proven) {
         const own = liveById.get(proven)
         if (!own) return { termId: null, matchedBy: "none" }
+        provenPanes.add(proven)
         if (hook.sessionId) {
             bind(hook.sessionId, proven)
             if (own.agentId) deps.recordSession?.(proven, hook.sessionId, own.cwd, own.agentId)
         }
         return { termId: proven, matchedBy: "session-token" }
     }
+
+    for (const id of provenPanes) if (!liveById.has(id)) provenPanes.delete(id)
 
     const claimed = headerSession.trim() || hook.declaredSession || ""
     if (claimed && liveById.has(claimed)) {
@@ -177,7 +193,7 @@ export function attribute(hook: ParsedHook, headerSession: string, proven: strin
             // which conversation this pane owns, and writing either one would
             // turn a guess into a command we later run unattended.
             const live = liveById.get(claimed)
-            if (live?.agentId) {
+            if (live?.agentId && !provenPanes.has(claimed)) {
                 deps.recordSession?.(claimed, hook.sessionId, live.cwd, live.agentId)
             }
         }

@@ -1114,6 +1114,27 @@ describe("each pane's own hook credential", () => {
     })
 })
 
+// Security re-review Minor 1: the resume target is a conversation DevDeck later
+// opens unattended, and the shared token is held by every agent pane.
+describe("who may set a pane's resume target", () => {
+    it("a shared-token hook cannot overwrite it once the pane has proven itself", async () => {
+        const own = hookEnv("term-a", true)[DEVDECK_HOOK_TOKEN_ENV]
+        await post({ hook_event_name: "SessionStart", session_id: "real-1" }, { token: own, session: "term-a" })
+        expect(recorded).toEqual([["term-a", "real-1", "C:/repos/web-api", "claude"]])
+        // Any other agent pane, holding the shared token, names term-a.
+        await post({ hook_event_name: "Stop", session_id: "forged-9" }, { session: "term-a" })
+        expect(recorded).toEqual([["term-a", "real-1", "C:/repos/web-api", "claude"]])
+        // The pane itself can still move on to a new conversation.
+        await post({ hook_event_name: "SessionStart", session_id: "real-2" }, { token: own, session: "term-a" })
+        expect(recorded.at(-1)).toEqual(["term-a", "real-2", "C:/repos/web-api", "claude"])
+    })
+
+    it("a pane that never proved itself still records from the shared token (manual setup)", async () => {
+        await post({ hook_event_name: "Stop", session_id: "manual-1" }, { session: "term-b" })
+        expect(recorded).toEqual([["term-b", "manual-1", "C:/repos/other", "codex"]])
+    })
+})
+
 // Security review S3 and review I2. These restart the shared server, so they
 // run last and leave it running for nothing after them.
 describe("listener restarts", () => {
