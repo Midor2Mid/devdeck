@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### Review, cost and housekeeping
+
+- **Comment on diff lines.** In Changes, click a line (or shift-click a range)
+  and write a comment. Comments queue on the diff, and "Send to agent" sends
+  them all in one message to the agent working in that folder. A card in
+  Review goes back to Doing. Nothing is sent to a pane that has closed or
+  stopped, and your comments are kept.
+- **What each card cost.** Board cards show their own Claude session's tokens
+  and an estimated cost (`2.1M tok · est. $1.23`), with a total in the Board
+  header. It is read from Claude's local session logs: no keys, no network.
+  Prices are updated, including the higher price of 1-hour cache writes, so
+  the Usage panel's figures change too. A model without a known price shows
+  tokens only, never "$0.00".
+- **Worktree housekeeping.** Each worktree shows its disk size and whether its
+  branch has anything not yet in main. A clean, merged worktree can be
+  removed in one click. Anything else lists what would be lost and asks
+  first. Linked folders such as a `node_modules` junction are unlinked, never
+  emptied. Worktrees that are locked in git or have an open pane are never
+  removed. Removing a worktree with uncommitted changes now always shows a
+  confirmation that names what will be lost.
+- **Collision note.** A running card shows when a file it changed was also
+  changed in another running card's folder. It never blocks.
+- **Mission headline.** One plain sentence ("Two agents working, one waiting on
+  you") replaces the agent counter.
+- The diff view no longer joins characters in the Washi theme's code font.
+
 ### Claude reports its own state
 
 - Claude panes that DevDeck starts can now tell DevDeck themselves when they
