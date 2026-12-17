@@ -149,9 +149,24 @@ export interface Attribution {
  *
  * Otherwise `null`, and the caller says so out loud.
  */
-export function attribute(hook: ParsedHook, headerSession: string): Attribution {
+export function attribute(hook: ParsedHook, headerSession: string, proven: string | null = null): Attribution {
     const live = deps.liveSessions()
     const liveById = new Map(live.map((s) => [s.id, s]))
+
+    // Rule 0, and it ends the lookup either way: the bearer was this session's
+    // OWN credential (mcpserver.ts `hookTokenFor`), so the session is a proven
+    // fact, not a claim. Nothing in the body, the cwd or a binding may
+    // redirect it - and if that session is gone, the answer is "none", never a
+    // fallback to a rule a forger could steer.
+    if (proven) {
+        const own = liveById.get(proven)
+        if (!own) return { termId: null, matchedBy: "none" }
+        if (hook.sessionId) {
+            bind(hook.sessionId, proven)
+            if (own.agentId) deps.recordSession?.(proven, hook.sessionId, own.cwd, own.agentId)
+        }
+        return { termId: proven, matchedBy: "session-token" }
+    }
 
     const claimed = headerSession.trim() || hook.declaredSession || ""
     if (claimed && liveById.has(claimed)) {
@@ -226,7 +241,7 @@ export type HookOutcome =
  * state. An empty body cannot be injected on any vendor, under any flag, so the
  * route sends none — `mcpserver.ts` holds that half.
  */
-export function ingest(raw: unknown, headerSession: string): HookOutcome {
+export function ingest(raw: unknown, headerSession: string, proven: string | null = null): HookOutcome {
     const parsed = parseHook(raw)
     if (parsed.kind === "invalid") return "invalid"
     const at = (deps.now ?? Date.now)()
@@ -239,7 +254,8 @@ export function ingest(raw: unknown, headerSession: string): HookOutcome {
         // run correlate even if the header goes missing.
         const where = attribute(
             { state: "working", event: parsed.event, sessionId: parsed.sessionId, cwd: parsed.cwd },
-            headerSession
+            headerSession,
+            proven
         )
         // Facts, not states. A sub-agent event is ATTRIBUTED like any signal and
         // reported as `accepted`/`unmatched`, because it was understood; it just
@@ -286,7 +302,7 @@ export function ingest(raw: unknown, headerSession: string): HookOutcome {
             : "ignored"
     }
 
-    const { termId, matchedBy } = attribute(parsed.hook, headerSession)
+    const { termId, matchedBy } = attribute(parsed.hook, headerSession, proven)
     deps.emit({
         termId,
         state: parsed.hook.state,

@@ -17,8 +17,9 @@
  * The decision is pure; the ask is single-flight, so six panes restored at once
  * produce one dialog and all six wait on the same answer.
  */
-import type { ConfirmOptions } from "./confirm"
+import { confirm, type ConfirmOptions } from "./confirm"
 import { isClaudeCommand } from "../../shared/hookLaunch"
+import { useSettings } from "./settings"
 
 /**
  * The copy. Every clause is a checked claim: the listener binds 127.0.0.1 and
@@ -38,7 +39,10 @@ export const HOOKS_CONSENT: ConfirmOptions = {
         "your Claude settings or your project.\n\n" +
         "You can turn it off at any time in Settings → MCP.",
     confirmLabel: "Turn it on",
-    cancelLabel: "Not now"
+    cancelLabel: "Not now",
+    // It can open by itself (auto-start, a pipeline step) mid-typing: Enter and
+    // Space must not mean yes, so focus starts on "Not now".
+    deliberate: true
 }
 
 /**
@@ -94,4 +98,13 @@ export function askHooksConsent(deps: ConsentDeps): Promise<void> {
     })
     inflight = p
     return p
+}
+
+/** The ask, wired to the real dialog and settings. Shared by the pane and the pipeline runner. */
+export function askHooksConsentNow(): Promise<void> {
+    return askHooksConsent({
+        confirm,
+        markAsked: () => useSettings.getState().setMcpServer({ hooksAsked: true }),
+        enable: () => useSettings.getState().enableMcpServerNow()
+    })
 }

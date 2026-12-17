@@ -23,6 +23,14 @@ import type { DeckKeyStatus } from "./deck"
 import { saidTip } from "./declaredSignal"
 
 export interface HookedPane {
+    /**
+     * The listener run this pane hooked under (`settings.listenerEpoch`). Every
+     * listener start mints a new hook secret, so a pane hooked under an older
+     * run can no longer be heard: its credential is dead and its hooks still
+     * point at the old port. Readers treat such a record as un-hooked rather
+     * than wait for a Stop that cannot arrive (round 4 review I1).
+     */
+    epoch: number
     /** The last STATE the agent declared, kept off the status axis. */
     last?: DeclaredSignal
     /**
@@ -35,14 +43,32 @@ export interface HookedPane {
     subagents: string[]
 }
 
+/** A hooked pipeline step with no Stop ends after this much unbroken quiet. */
+export const HOOKED_QUIET_FALLBACK_MS = 10 * 60_000
+
 /** More than this many open sub-agents is a lost stop, not a real fan-out. */
 export const MAX_TRACKED_SUBAGENTS = 64
 
-const fresh = (): HookedPane => ({ stops: 0, subagents: [] })
+const fresh = (epoch: number): HookedPane => ({ epoch, stops: 0, subagents: [] })
 
-/** Fold one declaration into the pane's record. */
-export function applyDeclared(prev: HookedPane | undefined, s: DeclaredSignal): HookedPane {
-    const h = prev ?? fresh()
+/** A record from an older listener run describes a run that can no longer report. */
+const current = (prev: HookedPane | undefined, epoch: number): HookedPane | undefined =>
+    prev && prev.epoch === epoch ? prev : undefined
+
+/**
+ * Only a PROVEN hook counts here (`matchedBy: "session-token"`): one sent with
+ * the pane's own credential. A hook on the shared MCP token is addressed by
+ * whatever session it names, so any agent pane could send one for any other
+ * (security review S1); it may paint a status, but it never makes a pane
+ * hooked, never counts a Stop, never files a card.
+ */
+export function proven(matchedBy: DeclaredSignal["matchedBy"]): boolean {
+    return matchedBy === "session-token"
+}
+
+/** Fold one declaration into the pane's record. Callers pass proven signals only. */
+export function applyDeclared(prev: HookedPane | undefined, s: DeclaredSignal, epoch: number): HookedPane {
+    const h = current(prev, epoch) ?? fresh(epoch)
     return { ...h, last: s, stops: s.event === "Stop" ? h.stops + 1 : h.stops }
 }
 
@@ -54,8 +80,9 @@ export function applyDeclared(prev: HookedPane | undefined, s: DeclaredSignal): 
  * where the same hook is wired twice — DevDeck's `--settings` file and a
  * hand-written project hook both fire — so one sub-agent is never counted as two.
  */
-export function applyFact(prev: HookedPane | undefined, f: HookFact): HookedPane {
-    const h = prev ?? fresh()
+export function applyFact(prev: HookedPane | undefined, f: HookFact, epoch: number): HookedPane {
+    const was = current(prev, epoch)
+    const h = was ?? fresh(epoch)
     if (f.kind === "subagent-start") {
         const id = f.subagentId ?? `#${f.at}:${h.subagents.length}`
         if (h.subagents.includes(id)) return h
@@ -69,7 +96,7 @@ export function applyFact(prev: HookedPane | undefined, f: HookFact): HookedPane
     }
     // session-start: proof of hooking, nothing to fold. A fresh session is a
     // fresh run, so sub-agents of a previous one are not carried into it.
-    return prev ? { ...h, subagents: [] } : h
+    return was ? { ...h, subagents: [] } : h
 }
 
 /** What a card says about its hooked agent. */
@@ -129,7 +156,16 @@ export function stepFinished(a: {
     status: string | undefined
     sawWork: boolean
     elapsed: number
+    /** How long the session has read `waiting` without a break, ms. */
+    quietMs: number
 }): boolean {
-    if (a.hooked) return a.stopsNow > a.stopsBefore
+    // The safety net: a hooked step still ends after a LONG unbroken quiet.
+    // A Stop can fail to come - Claude sends none for an Esc interrupt, a hook
+    // can be refused - and a pipeline that waits on it for ever is a hang
+    // (security review S1, review M3). Ten minutes of silence is far past any
+    // test run this was written for, and short enough not to be a hang.
+    if (a.hooked) {
+        return a.stopsNow > a.stopsBefore || (a.status === "waiting" && a.quietMs >= HOOKED_QUIET_FALLBACK_MS)
+    }
     return a.status === "waiting" && (a.sawWork || a.elapsed > 4000) && a.elapsed > 1500
 }

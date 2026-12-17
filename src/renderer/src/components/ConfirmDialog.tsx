@@ -1,5 +1,5 @@
 import { useEffect } from "react"
-import { useConfirm, enterAnswer } from "../confirm"
+import { useConfirm, enterAnswer, focusCancel } from "../confirm"
 
 // Renders the active confirmation request (if any). Mount once in App.
 export function ConfirmDialog(): JSX.Element | null {
@@ -24,12 +24,12 @@ export function ConfirmDialog(): JSX.Element | null {
                 {current.title && <div className="confirm-title">{current.title}</div>}
                 <div className="confirm-message">{current.message}</div>
                 <div className="confirm-actions">
-                    <button autoFocus={!!current.danger} onClick={() => answer(false)}>
+                    <button autoFocus={focusCancel(current)} onClick={() => answer(false)}>
                         {current.cancelLabel ?? "Cancel"}
                     </button>
                     <button
                         className={current.danger ? "danger-btn" : "accent"}
-                        autoFocus={!current.danger}
+                        autoFocus={!focusCancel(current)}
                         onClick={() => answer(true)}
                     >
                         {current.confirmLabel ?? "Confirm"}

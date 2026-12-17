@@ -19,8 +19,16 @@ You do not have to do this. Without it, everything works as before.
 > hooks rather than replacing them. Nothing is written to `~/.claude` or to your
 > project. The manual setup below is for an agent DevDeck did not start
 > with that flag: a `claude` you typed into a pane yourself, a custom preset, or
-> another CLI. If you have both, each event is reported twice, which DevDeck
-> handles without double-counting.
+> another CLI. If you have both, each event is reported twice. Only DevDeck's
+> own copy counts for the Board and pipelines: it carries a credential unique to
+> that pane (`DEVDECK_HOOK_TOKEN`), while the manual hooks below use the shared
+> `DEVDECK_MCP_TOKEN`, which any agent pane holds and could send for any other
+> pane. A hook on the shared token updates the pane's status and nothing more:
+> it never moves a Board card or ends a pipeline step.
+>
+> That credential changes every time the local server starts. If you stop the
+> server or change its port, running Claude panes cannot report again until you
+> restart them, and DevDeck tells you how many are affected.
 
 ---
 

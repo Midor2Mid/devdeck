@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { toast } from "./toast"
 import { applyTheme, applyStyle, migrateAppearance, THEMES, type ThemeId, type StyleId } from "./themes"
 import type { Pipeline, PipelineTrigger } from "./pipeline"
 import type { SplitDir } from "./layout"
@@ -503,6 +504,11 @@ export function settingsLoaded(): boolean {
     return settingsApplied
 }
 
+/** Test seam: `load()` needs the whole bridge, and a store test needs only this flag. */
+export function __setSettingsLoadedForTest(v: boolean): void {
+    settingsApplied = v
+}
+
 function generateToken(): string {
     const bytes = new Uint8Array(24)
     crypto.getRandomValues(bytes)
@@ -671,6 +677,13 @@ const DEFAULTS: AppSettings = {
 }
 
 interface SettingsState extends AppSettings {
+    /**
+     * Which listener run this is: bumped on every start or stop DevDeck asks
+     * of the MCP server. Main mints a new hook secret per start, so a Claude
+     * pane hooked under an older run can no longer be heard (hookProgress.ts
+     * `epoch`). Runtime-only; never persisted.
+     */
+    listenerEpoch: number
     settingsOpen: boolean
     /** Section to land on when opening Settings (null = keep the last one). */
     settingsSection: string | null
@@ -856,6 +869,7 @@ export const useSettings = create<SettingsState>((set, get) => {
     }
 
     const applyMcpServer = (): void => {
+        set((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
         const { enabled, port, token } = get().mcpServer
         if (enabled && token) void window.api.mcpsrv.start({ port, token })
         else void window.api.mcpsrv.stop()
@@ -874,6 +888,7 @@ export const useSettings = create<SettingsState>((set, get) => {
 
     return {
         ...DEFAULTS,
+        listenerEpoch: 0,
         settingsOpen: false,
         settingsSection: null,
         remoteBindError: null,
@@ -1144,13 +1159,20 @@ export const useSettings = create<SettingsState>((set, get) => {
                 }
             }))
             persist()
+            set((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
             const { port, token } = get().mcpServer
+            let error = "the listener did not start"
             try {
                 const res = await window.api.mcpsrv.start({ port, token })
-                return !!res.running
+                if (res.running) return true
+                if (res.error) error = res.error
             } catch {
-                return false
+                /* reported below */
             }
+            // Said, not swallowed: the pane then starts un-hooked, which claims
+            // nothing false, but the user turned something on and it is not on.
+            toast(`Couldn't turn on DevDeck's local listener: ${error}`)
+            return false
         },
         setMcpServer: (patch) => {
             set((s) => {

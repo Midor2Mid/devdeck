@@ -4,6 +4,8 @@ import {
     applyFact,
     cardProgress,
     stepFinished,
+    proven,
+    HOOKED_QUIET_FALLBACK_MS,
     type HookedPane
 } from "../src/renderer/src/hookProgress"
 import type { DeclaredSignal, HookFact } from "../src/shared/attention"
@@ -11,7 +13,7 @@ import type { DeclaredSignal, HookFact } from "../src/shared/attention"
 const sig = (over: Partial<DeclaredSignal> = {}): DeclaredSignal => ({
     termId: "t1",
     state: "working",
-    matchedBy: "session-env",
+    matchedBy: "session-token",
     at: 1000,
     event: "UserPromptSubmit",
     ...over
@@ -20,18 +22,18 @@ const sig = (over: Partial<DeclaredSignal> = {}): DeclaredSignal => ({
 const fact = (over: Partial<HookFact> = {}): HookFact => ({
     termId: "t1",
     kind: "subagent-start",
-    matchedBy: "session-env",
+    matchedBy: "session-token",
     at: 1000,
     ...over
 })
 
 describe("folding declarations", () => {
     it("keeps the last state and counts Stops only", () => {
-        let h = applyDeclared(undefined, sig())
+        let h = applyDeclared(undefined, sig(), 1)
         expect(h.stops).toBe(0)
-        h = applyDeclared(h, sig({ state: "waiting", event: "Stop" }))
+        h = applyDeclared(h, sig({ state: "waiting", event: "Stop" }), 1)
         expect(h.stops).toBe(1)
-        h = applyDeclared(h, sig({ state: "waiting", event: "Notification" }))
+        h = applyDeclared(h, sig({ state: "waiting", event: "Notification" }), 1)
         expect(h.stops).toBe(1)
         expect(h.last?.event).toBe("Notification")
     })
@@ -39,38 +41,38 @@ describe("folding declarations", () => {
 
 describe("folding sub-agent facts", () => {
     it("counts starts and stops by id, and dedupes a hook wired twice", () => {
-        let h = applyFact(undefined, fact({ subagentId: "a" }))
-        h = applyFact(h, fact({ subagentId: "a" }))
-        h = applyFact(h, fact({ subagentId: "b" }))
+        let h = applyFact(undefined, fact({ subagentId: "a" }), 1)
+        h = applyFact(h, fact({ subagentId: "a" }), 1)
+        h = applyFact(h, fact({ subagentId: "b" }), 1)
         expect(h.subagents).toEqual(["a", "b"])
-        h = applyFact(h, fact({ kind: "subagent-stop", subagentId: "a" }))
+        h = applyFact(h, fact({ kind: "subagent-stop", subagentId: "a" }), 1)
         expect(h.subagents).toEqual(["b"])
         // A stop for an id never started changes nothing.
-        h = applyFact(h, fact({ kind: "subagent-stop", subagentId: "zzz" }))
+        h = applyFact(h, fact({ kind: "subagent-stop", subagentId: "zzz" }), 1)
         expect(h.subagents).toEqual(["b"])
     })
 
     it("pairs id-less starts and stops", () => {
-        let h = applyFact(undefined, fact())
-        h = applyFact(h, fact({ at: 2000 }))
+        let h = applyFact(undefined, fact(), 1)
+        h = applyFact(h, fact({ at: 2000 }), 1)
         expect(h.subagents).toHaveLength(2)
-        h = applyFact(h, fact({ kind: "subagent-stop" }))
-        h = applyFact(h, fact({ kind: "subagent-stop" }))
+        h = applyFact(h, fact({ kind: "subagent-stop" }), 1)
+        h = applyFact(h, fact({ kind: "subagent-stop" }), 1)
         expect(h.subagents).toHaveLength(0)
-        h = applyFact(h, fact({ kind: "subagent-stop" }))
+        h = applyFact(h, fact({ kind: "subagent-stop" }), 1)
         expect(h.subagents).toHaveLength(0)
     })
 
     it("treats a session start as proof of hooking, and a fresh run", () => {
-        const first = applyFact(undefined, fact({ kind: "session-start" }))
-        expect(first).toEqual({ stops: 0, subagents: [] })
-        const withOne = applyFact(first, fact({ subagentId: "a" }))
-        expect(applyFact(withOne, fact({ kind: "session-start" })).subagents).toEqual([])
+        const first = applyFact(undefined, fact({ kind: "session-start" }), 1)
+        expect(first).toEqual({ epoch: 1, stops: 0, subagents: [] })
+        const withOne = applyFact(first, fact({ subagentId: "a" }), 1)
+        expect(applyFact(withOne, fact({ kind: "session-start" }), 1).subagents).toEqual([])
     })
 })
 
 describe("what a card says", () => {
-    const hooked = (over: Partial<HookedPane> = {}): HookedPane => ({ stops: 0, subagents: [], ...over })
+    const hooked = (over: Partial<HookedPane> = {}): HookedPane => ({ epoch: 1, stops: 0, subagents: [], ...over })
 
     it("says nothing for a pane that is not hooked", () => {
         expect(cardProgress(undefined, "working", false)).toBeNull()
@@ -119,7 +121,7 @@ describe("what a card says", () => {
 })
 
 describe("when a pipeline step is finished", () => {
-    const base = { stopsNow: 0, stopsBefore: 0, status: "waiting", sawWork: true, elapsed: 10_000 }
+    const base = { stopsNow: 0, stopsBefore: 0, status: "waiting", sawWork: true, elapsed: 10_000, quietMs: 10_000 }
 
     it("hooked: waits for a Stop after the prompt, whatever the quiet says", () => {
         expect(stepFinished({ ...base, hooked: true })).toBe(false)
@@ -129,11 +131,34 @@ describe("when a pipeline step is finished", () => {
         expect(stepFinished({ ...base, hooked: true, stopsNow: 1, status: "working" })).toBe(true)
     })
 
+    it("hooked: never hangs - a long unbroken quiet ends it with no Stop", () => {
+        expect(stepFinished({ ...base, hooked: true, quietMs: HOOKED_QUIET_FALLBACK_MS - 1 })).toBe(false)
+        expect(stepFinished({ ...base, hooked: true, quietMs: HOOKED_QUIET_FALLBACK_MS })).toBe(true)
+        // Quiet only counts while it reads waiting.
+        expect(stepFinished({ ...base, hooked: true, status: "working", quietMs: HOOKED_QUIET_FALLBACK_MS })).toBe(false)
+    })
+
     it("un-hooked: the quiet heuristic, unchanged", () => {
         expect(stepFinished({ ...base, hooked: false })).toBe(true)
         expect(stepFinished({ ...base, hooked: false, status: "working" })).toBe(false)
         expect(stepFinished({ ...base, hooked: false, sawWork: false, elapsed: 3000 })).toBe(false)
         expect(stepFinished({ ...base, hooked: false, sawWork: false, elapsed: 4500 })).toBe(true)
         expect(stepFinished({ ...base, hooked: false, elapsed: 1000 })).toBe(false)
+    })
+})
+
+describe("which hooks count", () => {
+    it("only a hook proven by the pane's own credential", () => {
+        expect(proven("session-token")).toBe(true)
+        for (const m of ["session-env", "cli-session", "cwd", "none"] as const) expect(proven(m)).toBe(false)
+    })
+
+    it("starts afresh when the listener run changes", () => {
+        const old = applyDeclared(undefined, sig({ state: "waiting", event: "Stop" }), 1)
+        expect(old.stops).toBe(1)
+        const next = applyDeclared(old, sig(), 2)
+        expect(next).toMatchObject({ epoch: 2, stops: 0 })
+        const f = applyFact({ ...old, subagents: ["a"] }, fact({ subagentId: "b" }), 2)
+        expect(f.subagents).toEqual(["b"])
     })
 })

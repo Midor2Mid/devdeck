@@ -41,6 +41,23 @@ export const DEVDECK_SESSION_ENV = "DEVDECK_SESSION"
  */
 export const DEVDECK_HOOK_URL_ENV = "DEVDECK_HOOK_URL"
 
+/**
+ * Env var carrying THIS pane's own hook credential: an HMAC of its session id
+ * under a secret main mints per listener run (`main/mcpserver.ts`).
+ *
+ * Why not the shared MCP token. Every agent pane — and every child of one: the
+ * agent's Bash tool, `npm test`, a postinstall script — holds
+ * `DEVDECK_MCP_TOKEN`, and with only that a single `curl` naming another pane
+ * in `X-DevDeck-Session` was accepted as an exact match for that pane (round 4
+ * security review S1). Now that a declared Stop moves a Board card and ends a
+ * pipeline step, that is a cross-pane forgery. A per-pane credential makes the
+ * BEARER decide which session a hook is about; the header can only agree with
+ * it. The secret rotates on every listener start and is dropped on stop, so a
+ * credential a running pane keeps posting to a port DevDeck no longer owns is
+ * dead (S3).
+ */
+export const DEVDECK_HOOK_TOKEN_ENV = "DEVDECK_HOOK_TOKEN"
+
 /** The one route. Sits on the MCP server's existing 127.0.0.1 listener. */
 export const HOOK_PATH = "/hook"
 
@@ -58,8 +75,17 @@ export const SESSION_HEADER = "x-devdeck-session"
 /** What an agent can say about itself. A strict subset of `AgentStatus`. */
 export type DeclaredState = "attention" | "waiting" | "working"
 
-/** How the addressing was resolved. `none` means it was not. */
-export type MatchedBy = "session-env" | "cli-session" | "cwd" | "none"
+/**
+ * How the addressing was resolved. `none` means it was not.
+ *
+ * `session-token` is the only one PROVEN: the hook carried the per-pane
+ * credential for exactly that session. It is the only one allowed to move a
+ * Board card, finish a pipeline step or mark a pane hooked. The others came in
+ * on the shared MCP token (the manual setup in docs/attention-hooks.md), where
+ * any agent pane can name any other; they still paint a status, as before this
+ * branch, and do nothing more.
+ */
+export type MatchedBy = "session-token" | "session-env" | "cli-session" | "cwd" | "none"
 
 /**
  * One declaration, as it reaches the renderer.
@@ -483,7 +509,8 @@ export function hookSettingsFragment(port: number): {
  * `--settings` (`main/claudeHooks.ts` writes it, `shared/hookLaunch.ts` adds the
  * flag).
  *
- * The manual fragment above plus the two sub-agent events. Separate from
+ * The manual fragment's events plus the two sub-agent events, sending the
+ * per-pane credential rather than the shared token. Separate from
  * `hookSettingsFragment` because that one is pinned to the pasted example in
  * `docs/attention-hooks.md`, and the manual setup has no use for a sub-agent
  * count. Same hook entry, so the same four decisions hold: a literal url, both
@@ -492,13 +519,16 @@ export function hookSettingsFragment(port: number): {
  * own environment at post time, so the file is safe to leave on disk.
  */
 export function devdeckHooksFile(port: number): ReturnType<typeof hookSettingsFragment> {
-    const frag = hookSettingsFragment(port)
-    const entry = frag.hooks.Stop
-    return {
-        hooks: {
-            ...frag.hooks,
-            SubagentStart: [{ hooks: [...entry[0].hooks] }],
-            SubagentStop: [{ hooks: [...entry[0].hooks] }]
-        }
+    // The manual entry, re-keyed to the PER-PANE credential: what this file's
+    // hooks send proves which pane they came from (see DEVDECK_HOOK_TOKEN_ENV).
+    const one = {
+        ...(hookSettingsFragment(port).hooks.Stop[0].hooks[0] as Record<string, unknown>),
+        headers: {
+            Authorization: `Bearer \${${DEVDECK_HOOK_TOKEN_ENV}}`,
+            "X-DevDeck-Session": `\${${DEVDECK_SESSION_ENV}}`
+        },
+        allowedEnvVars: [DEVDECK_HOOK_TOKEN_ENV, DEVDECK_SESSION_ENV]
     }
+    const events = ["Notification", "Stop", "UserPromptSubmit", "SessionStart", "SubagentStart", "SubagentStop"]
+    return { hooks: Object.fromEntries(events.map((e) => [e, [{ hooks: [{ ...one }] }]])) }
 }

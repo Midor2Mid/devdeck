@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { shouldAskHooksConsent, askHooksConsent, HOOKS_CONSENT } from "../src/renderer/src/hooksConsent"
+import { enterAnswer, focusCancel } from "../src/renderer/src/confirm"
 
 const off = { enabled: false }
 
@@ -94,5 +95,19 @@ describe("asking", () => {
         expect(HOOKS_CONSENT.message).toContain("Settings → MCP")
         expect(HOOKS_CONSENT.cancelLabel).toBe("Not now")
         expect(HOOKS_CONSENT.danger).toBeUndefined()
+    })
+
+    // Security review S2: the dialog can open by itself while the user is
+    // typing into a terminal. Enter must not consent, and focus must start on
+    // "Not now" so a reflexive Space cannot either.
+    it("is not answered yes by a bare Enter, and focus starts on Not now", () => {
+        expect(enterAnswer(HOOKS_CONSENT)).toBeNull()
+        expect(focusCancel(HOOKS_CONSENT)).toBe(true)
+    })
+
+    it("leaves ordinary confirms as they were", () => {
+        expect(enterAnswer({})).toBe(true)
+        expect(focusCancel({})).toBe(false)
+        expect(enterAnswer({ danger: true })).toBeNull()
     })
 })

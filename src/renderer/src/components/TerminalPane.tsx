@@ -11,8 +11,7 @@ import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { ptyCreateOpts } from "../paneSpawn"
-import { askHooksConsent, shouldAskHooksConsent } from "../hooksConsent"
-import { confirm } from "../confirm"
+import { askHooksConsentNow, shouldAskHooksConsent } from "../hooksConsent"
 import type { ExchangePreview } from "../../../preload/index"
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -658,11 +657,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     settingsLoaded: settingsLoaded()
                 })
             if (consentNeeded) {
-                void askHooksConsent({
-                    confirm,
-                    markAsked: () => useSettings.getState().setMcpServer({ hooksAsked: true }),
-                    enable: () => useSettings.getState().enableMcpServerNow()
-                }).then(() => {
+                void askHooksConsentNow().then(() => {
                     if (alive.current) spawn(useStore.getState().takeLaunchCommand(termId) ?? initialCommand)
                 })
             } else if (!heldFor) {

@@ -240,6 +240,11 @@ export function TaskBoard(): JSX.Element {
     // fresh object per render is the getSnapshot loop).
     const hooked = useStore((s) => s.hooked)
     const isHooked = useStore((s) => s.isHooked)
+    // `isHooked` reads these from settings; subscribing makes a listener
+    // toggle or restart re-render the card lines instead of waiting for the
+    // next store change. Primitives, so no getSnapshot loop.
+    useSettings((s) => s.mcpServer.enabled)
+    useSettings((s) => s.listenerEpoch)
     // A card's dot and its label describe the agent working the card, so they
     // read the derived status: `agentStatus` is what that agent last DID and it
     // outlives the process, so a card whose session had exited still carried

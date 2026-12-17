@@ -662,7 +662,14 @@ function registerIpc(): void {
         // next to hookEnv, for the same reason: only main knows at this instant
         // whether the server is live and the file is on disk. The path is
         // DevDeck's own, never a client string; see shared/hookLaunch.ts.
-        const hooksPath = mcpserver.status().running ? claudeHooks.activePath() : null
+        // Rewritten for this spawn (S4), so the flag never points at a file
+        // something else edited since the listener started.
+        const hooksPath = claudeHooks.hooksPathForSpawn(
+            app.getPath("userData"),
+            mcpserver.status(),
+            opts.initialCommand,
+            !!opts.agentId
+        )
         opts = {
             ...opts,
             initialCommand: claudeHooks.hookedInitialCommand(

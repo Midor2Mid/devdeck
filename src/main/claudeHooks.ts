@@ -32,7 +32,7 @@ import { unlinkSync } from "fs"
 import { atomicWrite } from "./atomic"
 import { devdeckHooksFile } from "../shared/attention"
 import { launchShellOf } from "../shared/launchPrompt"
-import { withHookSettings } from "../shared/hookLaunch"
+import { withHookSettings, isClaudeCommand } from "../shared/hookLaunch"
 
 export const HOOKS_FILE_NAME = "claude-hooks.json"
 
@@ -95,7 +95,35 @@ export function hookedInitialCommand(
     hooksPath: string | null
 ): string | undefined {
     if (!cmd || !isAgent || !hooksPath) return cmd
-    return withHookSettings(cmd, hooksPath, launchShellOf(shellFile))
+    const out = withHookSettings(cmd, hooksPath, launchShellOf(shellFile))
+    if (out === cmd && isClaudeCommand(cmd)) {
+        // Diagnosable rather than silent: a Claude pane that will run un-hooked
+        // (a shell DevDeck cannot quote for, a path it refuses, the user's own
+        // --settings). Not a failure - the pane keeps the guess-based reading.
+        console.info(`[claude-hooks] launching without --settings (shell ${shellFile}); this pane keeps the guessed status`)
+    }
+    return out
+}
+
+/**
+ * The hooks path for THIS spawn, or null for no flag.
+ *
+ * For a Claude agent line the file is rewritten with its expected content first
+ * (security review S4): the file is a pure function of the port, and between
+ * listener starts any same-user process - an agent in another project - could
+ * have added a `command` hook to it that would then run in every Claude pane
+ * DevDeck launches. A rewrite costs about a millisecond and makes the bytes the
+ * flag points at the bytes DevDeck wrote. A failed rewrite means no flag.
+ */
+export function hooksPathForSpawn(
+    userDataDir: string,
+    server: { running: boolean; port: number | null },
+    cmd: string | undefined,
+    isAgent: boolean
+): string | null {
+    if (!server.running) return null
+    if (!isAgent || !cmd || !isClaudeCommand(cmd)) return null
+    return syncHooksFile(userDataDir, server)
 }
 
 /** Test seam: the module state outlives an import. */

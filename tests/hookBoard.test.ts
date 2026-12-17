@@ -2,6 +2,9 @@ import { stubApi } from "./helpers/stubApi"
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest"
 import { useStore, actedAfter, SHELL } from "../src/renderer/src/store"
 import { useSettings } from "../src/renderer/src/settings"
+import { useConfirm } from "../src/renderer/src/confirm"
+import { HOOKS_CONSENT } from "../src/renderer/src/hooksConsent"
+import { HOOKED_QUIET_FALLBACK_MS } from "../src/renderer/src/hookProgress"
 import { captureBaseline, forgetSignals } from "../src/renderer/src/agentSignals"
 import { leaf } from "../src/renderer/src/layout"
 import type { BoardColumn } from "../src/renderer/src/board"
@@ -77,19 +80,19 @@ const columnOf = (id: string): BoardColumn | undefined =>
 const declared = (over: Partial<DeclaredSignal> = {}): DeclaredSignal => ({
     termId: TERM,
     state: "waiting",
-    matchedBy: "session-env",
+    matchedBy: "session-token",
     at: Date.now(),
     event: "Stop",
     ...over
 })
-const sessionStart = (termId = TERM): HookFact => ({ termId, kind: "session-start", matchedBy: "session-env", at: Date.now() })
+const sessionStart = (termId = TERM): HookFact => ({ termId, kind: "session-start", matchedBy: "session-token", at: Date.now() })
 
 function seedSession(): void {
     useStore.setState({
         view: "mission",
         activeId: "p1",
         projects: [{ id: "p1", name: "P1", path: CWD, addedAt: Date.now() }],
-        termAgents: { [TERM]: "claude", "t-shell": SHELL },
+        termAgents: { [TERM]: "claude", "t-shell": SHELL, "t-codex": "codex" },
         termCwd: { [TERM]: CWD },
         agentStatus: {},
         declared: {},
@@ -187,8 +190,8 @@ describe("a hooked Board card", () => {
     })
 
     it("counts sub-agents from facts, and ignores facts about a shell pane", () => {
-        factSink({ termId: TERM, kind: "subagent-start", matchedBy: "session-env", at: 1, subagentId: "a" })
-        factSink({ termId: TERM, kind: "subagent-start", matchedBy: "session-env", at: 2, subagentId: "b" })
+        factSink({ termId: TERM, kind: "subagent-start", matchedBy: "session-token", at: 1, subagentId: "a" })
+        factSink({ termId: TERM, kind: "subagent-start", matchedBy: "session-token", at: 2, subagentId: "b" })
         expect(useStore.getState().hooked[TERM]?.subagents).toEqual(["a", "b"])
         factSink(sessionStart("t-shell"))
         expect(useStore.getState().hooked["t-shell"]).toBeUndefined()
@@ -198,6 +201,53 @@ describe("a hooked Board card", () => {
         factSink(sessionStart())
         ptyExit({ id: TERM, exitCode: 0 })
         expect(useStore.getState().hooked[TERM]).toBeUndefined()
+    })
+
+    // Security review S1: a hook on the SHARED token can name any pane (any
+    // agent pane or child process holds that token), so it may paint a status
+    // but must never count for the pane it names.
+    it("a Stop on the shared token (session-env) paints status but never files the card", () => {
+        factSink(sessionStart())
+        useStore.getState().noteDeclared(declared({ matchedBy: "session-env" }))
+        expect(useStore.getState().agentStatus[TERM]).toBe("waiting")
+        expect(columnOf("c1")).toBe("doing")
+        expect(useStore.getState().hooked[TERM]?.stops).toBe(0)
+    })
+
+    it("a session start on the shared token never marks a pane hooked", () => {
+        factSink({ ...sessionStart(), matchedBy: "session-env" })
+        expect(useStore.getState().isHooked(TERM)).toBe(false)
+    })
+
+    it("even a proven session start never marks a non-Claude pane hooked", () => {
+        // Codex is not launched with DevDeck's hooks and never sends a Stop: a
+        // hooked Codex pane would hang its pipeline step and strand its card.
+        factSink(sessionStart("t-codex"))
+        useStore.getState().noteDeclared(declared({ termId: "t-codex" }))
+        expect(useStore.getState().hooked["t-codex"]).toBeUndefined()
+        expect(useStore.getState().isHooked("t-codex")).toBe(false)
+    })
+
+    // Review I1: a listener restart (port or token change, or off/on) mints a
+    // new hook secret; a pane hooked before it can no longer be heard.
+    it("a pane hooked before a listener restart falls back to the quiet rule", async () => {
+        factSink(sessionStart())
+        expect(useStore.getState().isHooked(TERM)).toBe(true)
+        useSettings.setState((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
+        expect(useStore.getState().isHooked(TERM)).toBe(false)
+        await seedEvidence()
+        ptyData({ id: TERM, data: "still going\n" })
+        await tick(IDLE_MS * 4)
+        expect(columnOf("c1")).toBe("review")
+    })
+
+    it("says so when a listener restart leaves running hooked panes unheard (S3)", async () => {
+        const { useToasts } = await import("../src/renderer/src/toast")
+        useToasts.setState({ toasts: [] })
+        factSink(sessionStart())
+        useSettings.setState((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
+        const texts = useToasts.getState().toasts.map((t) => t.text)
+        expect(texts.some((t) => t.includes("1 Claude pane can no longer report") && t.includes("Restart"))).toBe(true)
     })
 
     it("records an act after the declaration, which withdraws it from the card", () => {
@@ -227,6 +277,64 @@ describe("a pipeline step on a hooked pane", () => {
         })
         seedSession()
         useStore.setState({ boardTasks: [] })
+    })
+
+    it("never hangs: with no Stop, a long unbroken quiet ends the step", async () => {
+        vi.useFakeTimers()
+        try {
+            void useStore.getState().runPipeline("pl", true)
+            await vi.advanceTimersByTimeAsync(3500)
+            const termId = inputs.find((i) => i.data.startsWith("do the thing"))!.id
+            factSink(sessionStart(termId))
+            useStore.setState((s) => ({ agentStatus: { ...s.agentStatus, [termId]: "waiting" } }))
+            await vi.advanceTimersByTimeAsync(HOOKED_QUIET_FALLBACK_MS - 60_000)
+            expect(useStore.getState().pipelineRun?.steps[0].status).toBe("running")
+            // Just past the fallback; a finished run clears itself 4 s later.
+            await vi.advanceTimersByTimeAsync(61_000)
+            expect(useStore.getState().pipelineRun?.steps[0].status).toBe("done")
+        } finally {
+            useStore.getState().stopPipeline()
+            vi.useRealTimers()
+        }
+    })
+
+    it("a forged Stop on the shared token does not end the step (S1)", async () => {
+        vi.useFakeTimers()
+        try {
+            void useStore.getState().runPipeline("pl", true)
+            await vi.advanceTimersByTimeAsync(3500)
+            const termId = inputs.find((i) => i.data.startsWith("do the thing"))!.id
+            factSink(sessionStart(termId))
+            useStore.setState((s) => ({ agentStatus: { ...s.agentStatus, [termId]: "working" } }))
+            useStore.getState().noteDeclared(declared({ termId, matchedBy: "session-env", at: Date.now() }))
+            // The forged Stop paints "waiting"; reset it to working as the real
+            // agent's next byte would, and nothing must have finished.
+            useStore.setState((s) => ({ agentStatus: { ...s.agentStatus, [termId]: "working" } }))
+            await vi.advanceTimersByTimeAsync(5000)
+            expect(useStore.getState().pipelineRun?.steps[0].status).toBe("running")
+        } finally {
+            useStore.getState().stopPipeline()
+            vi.useRealTimers()
+        }
+    })
+
+    // Review I3: the consent is asked BEFORE the run, not by the pane mid-step,
+    // so the step's first-byte wait never races a dialog.
+    it("asks the hooks consent before the first step when the listener is off", async () => {
+        useSettings.setState({ mcpServer: { enabled: false, port: 8787, token: "tok" } })
+        const { __setSettingsLoadedForTest } = await import("../src/renderer/src/settings")
+        __setSettingsLoadedForTest(true)
+        useConfirm.setState({ current: null })
+        void useStore.getState().runPipeline("pl", true)
+        await vi.waitFor(() => expect(useConfirm.getState().current?.title).toBe(HOOKS_CONSENT.title))
+        // Nothing launched or typed while the question is open.
+        expect(inputs).toEqual([])
+        expect(useStore.getState().pipelineRun).toBeNull()
+        useConfirm.getState().answer(false)
+        await vi.waitFor(() => expect(useStore.getState().pipelineRun).not.toBeNull())
+        expect(useSettings.getState().mcpServer.hooksAsked).toBe(true)
+        useStore.getState().stopPipeline()
+        __setSettingsLoadedForTest(false)
     })
 
     it("waits for a declared Stop, not for the quiet", async () => {

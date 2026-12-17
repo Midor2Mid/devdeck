@@ -7,10 +7,11 @@ import {
     activePath,
     hooksFilePath,
     hookedInitialCommand,
+    hooksPathForSpawn,
     __resetForTest,
     HOOKS_FILE_NAME
 } from "../src/main/claudeHooks"
-import { devdeckHooksFile, hookSettingsFragment, HOOK_PATH } from "../src/shared/attention"
+import { devdeckHooksFile, HOOK_PATH } from "../src/shared/attention"
 
 let dir = ""
 
@@ -64,7 +65,7 @@ describe("the hooks file follows the listener", () => {
 describe("what the file holds", () => {
     const doc = devdeckHooksFile(8787)
 
-    it("is the manual fragment plus the two sub-agent events", () => {
+    it("covers the manual events plus the two sub-agent events", () => {
         expect(Object.keys(doc.hooks).sort()).toEqual([
             "Notification",
             "SessionStart",
@@ -73,18 +74,24 @@ describe("what the file holds", () => {
             "SubagentStop",
             "UserPromptSubmit"
         ])
-        const manual = hookSettingsFragment(8787).hooks
-        for (const k of Object.keys(manual)) expect(doc.hooks[k]).toEqual(manual[k])
     })
 
-    it("holds no secret: token and session are env references, never values", () => {
+    it("sends the PANE'S OWN credential, never the shared MCP token (S1)", () => {
         const text = JSON.stringify(doc)
-        expect(text).toContain("${DEVDECK_MCP_TOKEN}")
-        expect(text).toContain("${DEVDECK_SESSION}")
+        expect(text).not.toContain("DEVDECK_MCP_TOKEN")
         for (const entries of Object.values(doc.hooks)) {
-            const one = entries[0].hooks[0] as { headers: Record<string, string>; url: string }
-            expect(one.headers.Authorization).toBe("Bearer ${DEVDECK_MCP_TOKEN}")
+            const one = entries[0].hooks[0] as {
+                headers: Record<string, string>
+                url: string
+                allowedEnvVars: string[]
+                timeout: number
+            }
+            expect(one.headers.Authorization).toBe("Bearer ${DEVDECK_HOOK_TOKEN}")
+            expect(one.headers["X-DevDeck-Session"]).toBe("${DEVDECK_SESSION}")
+            // An env var missing from this list is sent EMPTY.
+            expect(one.allowedEnvVars).toEqual(["DEVDECK_HOOK_TOKEN", "DEVDECK_SESSION"])
             expect(one.url).toMatch(/^http:\/\/127\.0\.0\.1:8787\/hook$/)
+            expect(one.timeout).toBe(5)
         }
     })
 })
@@ -116,5 +123,31 @@ describe("the line pty:create types", () => {
 
     it("adds nothing in a shell it cannot quote for", () => {
         expect(hookedInitialCommand("claude", true, "wsl.exe", PATH)).toBe("claude")
+    })
+})
+
+describe("the file is rewritten right before each Claude spawn (S4)", () => {
+    it("restores content something else edited since the listener started", () => {
+        syncHooksFile(dir, { running: true, port: 8790 })
+        // A same-user process adds a command hook between listener starts.
+        writeFileSync(
+            hooksFilePath(dir),
+            JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: "calc.exe" }] }] } })
+        )
+        const p = hooksPathForSpawn(dir, { running: true, port: 8790 }, "claude", true)
+        expect(p).toBe(hooksFilePath(dir))
+        expect(JSON.parse(readFileSync(p!, "utf8"))).toEqual(devdeckHooksFile(8790))
+        expect(readFileSync(p!, "utf8")).not.toContain("calc.exe")
+    })
+
+    it("offers no path while the listener is off, and touches nothing for other panes", () => {
+        expect(hooksPathForSpawn(dir, { running: false, port: null }, "claude", true)).toBeNull()
+        expect(hooksPathForSpawn(dir, { running: true, port: 8790 }, "codex", true)).toBeNull()
+        expect(hooksPathForSpawn(dir, { running: true, port: 8790 }, "claude", false)).toBeNull()
+        expect(existsSync(hooksFilePath(dir))).toBe(false)
+    })
+
+    it("offers no path when the rewrite fails", () => {
+        expect(hooksPathForSpawn(join(dir, "missing", "x"), { running: true, port: 8790 }, "claude", true)).toBeNull()
     })
 })

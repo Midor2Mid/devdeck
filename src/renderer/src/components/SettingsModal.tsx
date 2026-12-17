@@ -114,14 +114,17 @@ function DevdeckMcpBlock(): JSX.Element {
 
     const toggle = async (enabled: boolean): Promise<void> => {
         setErr("")
-        setMcpServer({ enabled })
-        // setMcpServer starts/stops the server; surface a bind failure (port in use).
         if (enabled) {
-            const s = useSettings.getState().mcpServer
-            const res = await window.api.mcpsrv.start({ port: s.port, token: s.token })
-            if (!res.ok) setErr(res.error ?? "Could not start")
-            setStatus({ running: res.running, port: res.port })
+            // ONE start, awaited. This used to call setMcpServer (which fires a
+            // start) and then await a second start; the two raced for the port
+            // and could leave a server listening that answered 503 to
+            // everything (round 4 review I2). Main now serialises them too.
+            const running = await useSettings.getState().enableMcpServerNow()
+            const st = await window.api.mcpsrv.status()
+            if (!running) setErr("Could not start the listener.")
+            setStatus({ running: st.running, port: st.port })
         } else {
+            setMcpServer({ enabled })
             setStatus(await window.api.mcpsrv.stop())
         }
     }
