@@ -13,7 +13,8 @@ import {
     DEVDECK_SESSION_ENV,
     DEVDECK_HOOK_URL_ENV,
     MAX_MESSAGE,
-    type DeclaredSignal
+    type DeclaredSignal,
+    type HookFact
 } from "../src/shared/attention"
 import { DEVDECK_TOKEN_ENV } from "../src/shared/mcpEnv"
 
@@ -23,6 +24,8 @@ const base = `http://127.0.0.1:${PORT}`
 
 // The two things the route is allowed to touch, both recorded.
 let emitted: DeclaredSignal[] = []
+/** Non-state facts the route handed on (session start, sub-agent start/stop). */
+let facts: HookFact[] = []
 let live: LiveSession[] = []
 /** Every `recordSession` call the correlator made: [termId, cliSessionId, cwd, agentId]. */
 let recorded: string[][] = []
@@ -78,6 +81,7 @@ beforeAll(async () => {
     setDeps({
         liveSessions: () => live,
         emit: (s) => emitted.push(s),
+        emitFact: (f) => facts.push(f),
         now: () => 1_700_000_000_000,
         recordSession: (termId, cliSessionId, cwd, agentId) =>
             recorded.push([termId, cliSessionId, cwd, agentId])
@@ -92,6 +96,7 @@ afterAll(async () => {
 
 beforeEach(() => {
     emitted = []
+    facts = []
     recorded = []
     ptyWrites.length = 0
     __resetBindingsForTest()
@@ -557,6 +562,8 @@ describe("the hook writes nothing to any pty", () => {
             { hook_event_name: "Stop", last_assistant_message: "done" },
             { hook_event_name: "UserPromptSubmit", user_input: "go" },
             { hook_event_name: "SessionStart" },
+            { hook_event_name: "SubagentStart", agent_id: "sa-1", agent_type: "Explore" },
+            { hook_event_name: "SubagentStop", agent_id: "sa-1" },
             { hook_event_name: "PostToolUse" },
             { event: "x", state: "attention" },
             { nonsense: true }
@@ -940,6 +947,99 @@ describe("nothing on the hook path can reach the network or the filesystem", () 
             // The false positive that took `get` off the list. A scanner
             // silenced by its own noise protects nothing.
             expect(scan('const m = new Map()\nexport const x = m.get("k")')).toEqual([])
+        })
+    })
+})
+
+// Sub-agent and session-start facts: what lets a Board card say "2 sub-agents
+// running" and wait on a declared Stop. None of them is a state, so none may
+// reach `emit` (the provenance of agentStatus) - that is the invariant pinned.
+describe("non-state facts from a hooked session", () => {
+    it("hands a sub-agent start and stop on as facts, never as a declared state", async () => {
+        const a = await post(
+            { hook_event_name: "SubagentStart", session_id: "cc-sess-1", agent_id: "sa-1", agent_type: "Explore" },
+            { session: "term-a" }
+        )
+        const b = await post(
+            { hook_event_name: "SubagentStop", session_id: "cc-sess-1", agent_id: "sa-1" },
+            { session: "term-a" }
+        )
+        expect(a.status).toBe(204)
+        expect(a.headers.get("x-devdeck-hook")).toBe("accepted")
+        expect(b.headers.get("x-devdeck-hook")).toBe("accepted")
+        expect(await a.text()).toBe("")
+        expect(emitted).toEqual([])
+        expect(facts).toEqual([
+            {
+                termId: "term-a",
+                kind: "subagent-start",
+                matchedBy: "session-env",
+                at: 1_700_000_000_000,
+                subagentId: "sa-1",
+                subagentType: "Explore"
+            },
+            {
+                termId: "term-a",
+                kind: "subagent-stop",
+                matchedBy: "session-env",
+                at: 1_700_000_000_000,
+                subagentId: "sa-1",
+                subagentType: undefined
+            }
+        ])
+    })
+
+    it("says unmatched, and hands nothing on, for a sub-agent event it cannot place", async () => {
+        const res = await post({ hook_event_name: "SubagentStart", agent_id: "sa-2", cwd: "C:/nowhere" })
+        expect(res.headers.get("x-devdeck-hook")).toBe("unmatched")
+        expect(facts).toEqual([])
+    })
+
+    it("refuses a sub-agent id it would not key a map on", async () => {
+        await post({ hook_event_name: "SubagentStart", agent_id: "bad id; rm -rf" }, { session: "term-a" })
+        expect(facts[0]?.subagentId).toBeUndefined()
+    })
+
+    it("lets an explicit state override the sub-agent reading", async () => {
+        // The wrapper door stays open: a body that says its state is a signal.
+        await post({ hook_event_name: "SubagentStop", state: "waiting" }, { session: "term-a" })
+        expect(emitted[0]?.state).toBe("waiting")
+        expect(facts).toEqual([])
+    })
+
+    it("reports a session start as proof the pane is hooked, outcome unchanged", async () => {
+        const res = await post({ hook_event_name: "SessionStart", session_id: "cc-x" }, { session: "term-a" })
+        expect(res.headers.get("x-devdeck-hook")).toBe("ignored")
+        expect(facts).toEqual([
+            { termId: "term-a", kind: "session-start", matchedBy: "session-env", at: 1_700_000_000_000 }
+        ])
+        expect(emitted).toEqual([])
+    })
+
+    it("hands on no fact for an unattributed session start", async () => {
+        await post({ hook_event_name: "SessionStart", cwd: "C:/nowhere" })
+        expect(facts).toEqual([])
+    })
+
+    it("still needs the token", async () => {
+        const res = await post({ hook_event_name: "SubagentStart", agent_id: "sa-1" }, { token: null, session: "term-a" })
+        expect(res.status).toBe(401)
+        expect(facts).toEqual([])
+    })
+})
+
+describe("parseHook on the sub-agent events", () => {
+    it("carries them on the ignored branch, with the id and type cleaned", () => {
+        expect(parseHook({ hook_event_name: "SubagentStart", agent_id: "a-1", agent_type: "Explore\n" })).toMatchObject({
+            kind: "ignored",
+            subagent: { phase: "start", id: "a-1" }
+        })
+        expect(parseHook({ hook_event_name: "SubagentStop" })).toEqual({
+            kind: "ignored",
+            event: "SubagentStop",
+            sessionId: undefined,
+            cwd: undefined,
+            subagent: { phase: "stop" }
         })
     })
 })

@@ -15,7 +15,7 @@ import type { PublicRemoteDevice } from "../main/devices"
 import type { ServerConfig, ServerStartResult } from "../main/server"
 import type { NotifyState } from "../main/notify"
 import type { BadgeState } from "../main/badge"
-import type { DeclaredSignal } from "../shared/attention"
+import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
 import type { PickedElement } from "../shared/browserPick"
@@ -593,6 +593,17 @@ const api = {
             const h = (_e: unknown, signal: DeclaredSignal): void => cb(signal)
             ipcRenderer.on("attention:declared", h)
             return () => ipcRenderer.removeListener("attention:declared", h)
+        },
+        /**
+         * Non-state facts about a hooked session: it started (proof the pane is
+         * hooked), or a sub-agent started/stopped. Only attributed hooks arrive
+         * here - main drops a fact it cannot place, because it has nowhere to
+         * be shown.
+         */
+        onFact: (cb: (fact: HookFact) => void): (() => void) => {
+            const h = (_e: unknown, fact: HookFact): void => cb(fact)
+            ipcRenderer.on("attention:fact", h)
+            return () => ipcRenderer.removeListener("attention:fact", h)
         }
     },
     /** Ground-truth checks for pipeline command gates: run it, read the exit code. */

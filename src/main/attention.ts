@@ -28,6 +28,7 @@ import {
     CONTEXT_RESET_SOURCES,
     parseHook,
     type DeclaredSignal,
+    type HookFact,
     type MatchedBy,
     type ParsedHook,
     SESSION_HEADER
@@ -57,6 +58,12 @@ export interface AttentionDeps {
      * Optional, so a test that does not care need not supply it.
      */
     recordSession?: (termId: string, cliSessionId: string, cwd: string, agentId: string) => void
+    /**
+     * Hand a non-state fact (session start, sub-agent start/stop) to the
+     * renderer. Optional so the existing deps keep compiling; absent means the
+     * fact is dropped, which costs a display and claims nothing.
+     */
+    emitFact?: (fact: HookFact) => void
 }
 
 let deps: AttentionDeps = { liveSessions: () => [], emit: () => {} }
@@ -225,16 +232,37 @@ export function ingest(raw: unknown, headerSession: string): HookOutcome {
     const at = (deps.now ?? Date.now)()
 
     if (parsed.kind === "ignored") {
-        // Accepted, and silent on every surface — but run through `attribute`
-        // anyway, FOR THE BINDING. `SessionStart` is the event that earns this:
+        // Accepted, and silent on the STATUS axis — but run through `attribute`
+        // anyway, FOR THE BINDING (and for the non-state facts below). `SessionStart` is the event that earns this:
         // it declares nothing to paint, it arrives first, and it carries the
         // exact header, so binding here is what lets every later event of the
-        // run correlate even if the header goes missing. The returned
-        // attribution is deliberately unused; the map write is the whole call.
-        attribute(
+        // run correlate even if the header goes missing.
+        const where = attribute(
             { state: "working", event: parsed.event, sessionId: parsed.sessionId, cwd: parsed.cwd },
             headerSession
         )
+        // Facts, not states. A sub-agent event is ATTRIBUTED like any signal and
+        // reported as `accepted`/`unmatched`, because it was understood; it just
+        // writes nothing to `agentStatus` (see `subagent` in shared/attention.ts).
+        if (parsed.subagent) {
+            if (!where.termId || where.matchedBy === "none") return "unmatched"
+            deps.emitFact?.({
+                termId: where.termId,
+                kind: parsed.subagent.phase === "start" ? "subagent-start" : "subagent-stop",
+                matchedBy: where.matchedBy,
+                at,
+                subagentId: parsed.subagent.id,
+                subagentType: parsed.subagent.type
+            })
+            return "accepted"
+        }
+        // `SessionStart` is the earliest proof a pane is hooked, and a Board card
+        // needs that proof BEFORE the first turn ends: from then on its move to
+        // Review waits on a declared Stop instead of the quiet timer. The outcome
+        // below is unchanged - still `ignored`/`context-reset`.
+        if (parsed.event === "SessionStart" && where.termId && where.matchedBy !== "none") {
+            deps.emitFact?.({ termId: where.termId, kind: "session-start", matchedBy: where.matchedBy, at })
+        }
         // O1. A `/clear` (and its automatic cousin, a compaction) has always
         // arrived here correlated to the right pane and been thrown away with
         // the rest of `SessionStart`. It is now named.
