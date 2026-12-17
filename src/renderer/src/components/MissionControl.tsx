@@ -18,6 +18,7 @@ import { resolveTileState, wantsYou, hasProcess } from "../tileState"
 import { useKeyStatus } from "../keyStatus"
 import { declaredFor, saidLine, saidFullTip } from "../declaredSignal"
 import { Icon } from "./Icon"
+import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
 import type { SystemInfo } from "../../../preload/index"
 
 
@@ -288,7 +289,7 @@ export function MissionControl(): JSX.Element {
     }
 
     // Resolve every tile's state ONCE per render, here, rather than inside the
-    // grid's map: the header's "N need attention" count and the grid itself
+    // grid's map: the header's sentence and the grid itself
     // must agree on what each tile is saying, and resolving twice (once for
     // the count, once per tile) would double the per-tile work this component
     // already does once a second for no reason.
@@ -324,11 +325,27 @@ export function MissionControl(): JSX.Element {
     // The same predicate the deck bar's flag reads (tileState's wantsYou) — see
     // its doc comment for why this app cannot afford two counts for one
     // question again.
-    const attention = resolved.filter((r) => wantsYou(r.input, now, !!seen[r.s.termId])).length
-    // Sessions with a process behind them — NOT `sessions.length`, which counts
-    // tabs and read "5 running" for five restored panes that had started
-    // nothing. See hasProcess in tileState.
-    const running = resolved.filter((r) => hasProcess(r.input, r.input.held)).length
+    //
+    // The headline sentence. "Running" is hasProcess - NOT `sessions.length`,
+    // which counts tabs and read "5 running" for five restored panes that had
+    // started nothing. "Waiting on you" is wantsYou (the deck flag's predicate,
+    // `seen` included), so the sentence and the flag cannot disagree about who
+    // wants you. It is DECLARED only when the agent stated the very state the
+    // tile paints over its hook (declaredFor's two gates); anything else -
+    // including a stall over an undeclared pane - is DevDeck's reading.
+    const headline: SentenceAgent[] = resolved
+        .filter((r) => hasProcess(r.input, r.input.held))
+        .map((r) => {
+            if (wantsYou(r.input, now, !!seen[r.s.termId])) {
+                const declaredHere = declaredFor(declared, r.s.termId, r.keyStatus) !== null
+                return { project: r.s.projectName, state: "waiting" as const, declared: declaredHere }
+            }
+            return {
+                project: r.s.projectName,
+                state: r.keyStatus === "working" ? ("working" as const) : ("idle" as const),
+                declared: false
+            }
+        })
 
     /**
      * The AGENTS empty state's one control — the only accent on this screen.
@@ -378,9 +395,10 @@ export function MissionControl(): JSX.Element {
         <div className="mission">
             <div className="mission-section">
                 <div className="mission-head">
-                    <span className="section-label">AGENTS</span>
-                    <span className="muted small">
-                        {running} running{attention ? ` · ${attention} need attention` : ""}
+                    {/* One sentence, replacing the AGENTS label + "N running"
+                        counter - see missionSentence.ts for the wording rules. */}
+                    <span className="mission-sentence" data-tip={missionSentenceTip(headline)}>
+                        {missionSentence(headline)}
                     </span>
                     <button
                         className="btn-min mission-liveboard"

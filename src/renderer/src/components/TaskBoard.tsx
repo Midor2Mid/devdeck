@@ -20,6 +20,8 @@ import { getLastAt, relTime } from "../missionTail"
 import { checkFailedFor } from "../agentSignals"
 import { useKeyStatus } from "../keyStatus"
 import { cardProgress } from "../hookProgress"
+import { useCardCollisions } from "../useCardCollisions"
+import { collisionText, collisionTip } from "../collision"
 
 const COL_LABEL: Record<BoardColumn, string> = {
     todo: "Todo",
@@ -278,6 +280,8 @@ export function TaskBoard(): JSX.Element {
     const jumpToTerm = useStore((s) => s.jumpToTerm)
     const openChanges = useStore((s) => s.openChanges)
     const refreshTaskCost = useStore((s) => s.refreshTaskCost)
+    // Running cards whose trees touch the same files. A heads-up, never a block.
+    const collisions = useCardCollisions(activeProject?.id, activeProject?.path)
 
     // Select the stable slices and derive in the render body — filtering or
     // routing *inside* a useSettings/useStore selector returns a fresh array or
@@ -435,6 +439,12 @@ export function TaskBoard(): JSX.Element {
                                         {t.column === "todo" && !t.dispatchedAt && failedStarts[t.id] && !starting && (
                                             <div className="board-activity-note">
                                                 Couldn't start the agent. Use Dispatch to try again.
+                                            </div>
+                                        )}
+                                        {t.column === "doing" && collisions[t.id] && (
+                                            <div className="board-collision" data-tip={collisionTip(collisions[t.id])}>
+                                                <Icon name="gitBranch" size={12} />
+                                                <span>{collisionText(collisions[t.id])}</span>
                                             </div>
                                         )}
                                         {progress && (

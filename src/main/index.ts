@@ -51,6 +51,9 @@ import * as ledger from "./ledger"
 import * as triggers from "./triggers"
 import type { PipelineTrigger } from "./triggers"
 import * as worktrees from "./worktrees"
+import * as housekeeping from "./worktreeHousekeeping"
+import * as worktreeSize from "./worktreeSize"
+import * as touched from "./touchedFiles"
 import * as changes from "./changes"
 import { createAzurePr } from "./azurepr"
 import * as pr from "./pr"
@@ -1293,9 +1296,41 @@ function registerIpc(): void {
         guardPath(repoPath)
         return worktrees.addWorktree(repoPath, branch, base)
     })
-    ipcMain.handle("git:worktreeRemove", (_e, { repoPath, path, deleteBranch, force }) => {
+    // Housekeeping. Where a pane is running comes from main's own pty table,
+    // never from the renderer: the "never remove a folder a terminal is in"
+    // rule is only as good as its source.
+    const liveCwds = (): string[] => ptyMgr.liveSessions().map((x) => x.cwd)
+    ipcMain.handle("git:worktreeReport", (_e, repoPath: string) => {
         guardPath(repoPath)
-        return worktrees.removeWorktree(repoPath, path, deleteBranch, force === true)
+        return housekeeping.worktreeReport(repoPath, liveCwds())
+    })
+    // Sizes only for this repo's own non-main worktrees, read back from git -
+    // the renderer names the repo, never the folders to walk.
+    ipcMain.handle("git:worktreeSizes", async (_e, arg: unknown) => {
+        const { repoPath, refresh } = (arg ?? {}) as { repoPath?: unknown; refresh?: unknown }
+        if (typeof repoPath !== "string") throw new Error("Path is outside any open project.")
+        guardPath(repoPath)
+        const r = await worktrees.listWorktrees(repoPath)
+        if (!r.ok) return {}
+        return worktreeSize.worktreeSizes(
+            r.list.filter((w) => !w.main).map((w) => w.path),
+            refresh === true
+        )
+    })
+    // The only removal channel. No force flag exists on it: the handler
+    // recomputes merged / clean / idle itself and refuses otherwise.
+    ipcMain.handle("git:worktreeRemoveMerged", async (_e, arg: unknown) => {
+        const { repoPath, path } = (arg ?? {}) as { repoPath?: unknown; path?: unknown }
+        if (typeof repoPath !== "string") throw new Error("Path is outside any open project.")
+        guardPath(repoPath)
+        const res = await housekeeping.removeMergedWorktree(repoPath, path, liveCwds())
+        if (res.ok && typeof path === "string") worktreeSize.forgetSize(path)
+        return res
+    })
+    // Files a card's tree has touched, for the Board's collision warning.
+    ipcMain.handle("git:touchedFiles", (_e, cwd: string) => {
+        guardRepo(cwd)
+        return touched.touchedFiles(cwd)
     })
 
     // --- Git changes (diff review) ---

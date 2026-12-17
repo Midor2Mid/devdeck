@@ -10,6 +10,15 @@ import { basename, dirname, join } from "path"
 
 const OPTS = { timeout: 8000, windowsHide: true } as const
 
+export interface GitResult {
+    ok: boolean
+    stdout: string
+    stderr: string
+}
+
+/** How a git call is made - injectable so the guards are testable without a repo. */
+export type GitRun = (cwd: string, args: string[]) => Promise<GitResult>
+
 export interface Worktree {
     path: string
     branch: string
@@ -62,7 +71,8 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
     return out
 }
 
-function git(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+/** Run git in `cwd`, never throwing: a failure is `ok: false`. */
+export function git(cwd: string, args: string[]): Promise<GitResult> {
     return new Promise((resolve) => {
         execFile("git", args, { cwd, ...OPTS }, (err, stdout, stderr) => {
             resolve({ ok: !err, stdout: stdout ?? "", stderr: stderr ?? "" })
@@ -117,18 +127,17 @@ export async function addWorktree(
 }
 
 /**
- * Remove a worktree's folder. Without `force`, git refuses a worktree holding
- * modified or untracked files, so uncommitted work can only be destroyed after
- * the renderer has asked the user (see renderer/worktreeRemoval.ts).
+ * Remove a worktree's folder, never with `--force`.
+ *
+ * The force path is gone on purpose. It used to be reachable from the
+ * Worktrees window after a confirm, and one click on the wrong row deleted
+ * every uncommitted file in it. Removal now goes through
+ * `worktreeHousekeeping.removeMergedWorktree`, which only gets here for a
+ * clean, merged worktree with nothing running in it - and git itself still
+ * refuses a dirty one, which is the second lock on the same door.
  */
-export async function removeWorktree(
-    repoPath: string,
-    worktreePath: string,
-    deleteBranch?: string,
-    force = false
-): Promise<{ ok: boolean; error?: string }> {
-    const r = await git(repoPath, ["worktree", "remove", worktreePath, ...(force ? ["--force"] : [])])
+export async function removeWorktree(repoPath: string, worktreePath: string): Promise<{ ok: boolean; error?: string }> {
+    const r = await git(repoPath, ["worktree", "remove", worktreePath])
     if (!r.ok) return { ok: false, error: r.stderr.trim() || "git worktree remove failed" }
-    if (deleteBranch) await git(repoPath, ["branch", "-D", safeBranch(deleteBranch)])
     return { ok: true }
 }

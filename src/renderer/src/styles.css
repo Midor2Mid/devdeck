@@ -613,6 +613,14 @@ button .ic,
     margin-left: auto;
     align-self: center;
 }
+/* The headline sentence that replaced "AGENTS · N running". Body text, not the
+   uppercase section label: it is a sentence, and a sentence set in letter-
+   spaced micro caps stops reading as one. */
+.mission-sentence {
+    font-size: var(--fs-body);
+    color: var(--text);
+    min-width: 0;
+}
 .mission-empty {
     padding: 10px 2px;
     font-size: var(--fs-body);
@@ -5120,6 +5128,21 @@ input.browser-url:focus-visible {
     white-space: nowrap;
 }
 .btn-min.danger:hover { color: var(--danger-ink); }
+/* Housekeeping facts under a worktree's path: size and merge state, then -
+   only when the row can't be removed - the reason in words. The reason is
+   plain --muted text, not a danger tone: nothing is wrong with an unmerged
+   worktree, it just isn't finished. */
+.wt-facts { font-size: var(--fs-label); color: var(--muted); font-variant-numeric: tabular-nums; }
+.wt-why { font-size: var(--fs-label); color: var(--muted); font-style: italic; }
+.wt-sizes { display: flex; justify-content: flex-end; margin-top: 6px; }
+/* aria-disabled, not disabled, so the tip can still say why (DESIGN.md,
+   Disabled controls); the dim and the withdrawn hover are restored here. */
+.wt-row .btn-min[aria-disabled="true"],
+.wt-sizes .btn-min[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.wt-row .btn-min.danger[aria-disabled="true"]:hover { color: inherit; }
 
 /* ---------- Changes (diff review) modal ---------- */
 /* The one bare `.modal-head` in a modal that sets `padding: 0`, so it supplies
@@ -6782,6 +6805,28 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 }
 .board-activity-note {
     font-size: var(--fs-sm);
+    color: var(--muted);
+}
+/* Collision heads-up: another running card touches the same files. There is no
+   warning colour in this system (DESIGN.md, Color), so the FORM carries it -
+   the left stripe, the branch glyph, and the sentence - and the text stays
+   --text so it reads in all six skins without borrowing --danger, which is
+   reserved for destructive acts. Non-blocking: nothing on the card is
+   disabled by it. */
+.board-collision {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding-left: 6px;
+    border-left: 2px solid var(--border-strong);
+    font-size: var(--fs-sm);
+    color: var(--text);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.board-collision svg {
+    flex: none;
+    margin-top: 2px;
     color: var(--muted);
 }
 .board-activity-tally {
