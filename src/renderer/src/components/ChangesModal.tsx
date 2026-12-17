@@ -4,34 +4,14 @@ import { useSettings, aiModeAgents } from "../settings"
 import { Modal, ModalBoundary } from "./Modal"
 import { ipcMessage } from "../../../shared/ipcError"
 import type { ChangeFile } from "../../../preload/index"
+import { CommentableDiff, CommentQueueBar } from "./DiffComments"
 
 /**
  * Review a repo's pending changes (a project or a worktree): see each file's
  * diff, then stage, discard, or commit. Post-hoc review of what the agents
- * wrote, in one place, before it lands as a commit.
+ * wrote, in one place, before it lands as a commit. A click on a diff line
+ * queues a comment; the queue goes back to the agent as one message.
  */
-function DiffView({ patch }: { patch: string }): JSX.Element {
-    if (!patch.trim()) return <div className="diff-empty">No textual diff (binary or no changes).</div>
-    const lines = patch.split("\n")
-    return (
-        <div className="diff">
-            {lines.map((ln, i) => {
-                let cls = "d-ctx"
-                if (ln.startsWith("+++") || ln.startsWith("---")) cls = "d-meta"
-                else if (ln.startsWith("@@")) cls = "d-hunk"
-                else if (ln.startsWith("diff ") || ln.startsWith("index ") || ln.startsWith("new ") || ln.startsWith("deleted ")) cls = "d-meta"
-                else if (ln.startsWith("+")) cls = "d-add"
-                else if (ln.startsWith("-")) cls = "d-del"
-                return (
-                    <div key={i} className={"d-line " + cls}>
-                        {ln || " "}
-                    </div>
-                )
-            })}
-        </div>
-    )
-}
-
 export function ChangesModal(): JSX.Element | null {
     const close = useStore((s) => s.closeChanges)
     return (
@@ -204,6 +184,7 @@ function ChangesBody(): JSX.Element | null {
                         <>
                             <div className="ch-diff-bar">
                                 <span className="ch-diff-name">{sel.path}</span>
+                                <span className="ch-diff-hint">Click a line to comment, shift-click for a range</span>
                                 <span className="spacer" />
                                 {sel.staged ? (
                                     <button className="btn-min" disabled={busy} onClick={() => act(() => window.api.git.unstage(cwd, sel.path), "Unstaged.", "Unstage failed.")}>
@@ -229,13 +210,15 @@ function ChangesBody(): JSX.Element | null {
                                     discard
                                 </button>
                             </div>
-                            <DiffView patch={patch} />
+                            <CommentableDiff cwd={cwd} path={sel.path} patch={patch} />
                         </>
                     ) : (
                         <div className="diff-empty">Select a file to see its diff.</div>
                     )}
                 </div>
             </div>
+
+            <CommentQueueBar cwd={cwd} />
 
             <div className="ch-ai">
                 <span className="ch-ai-label">AI</span>
