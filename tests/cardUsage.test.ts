@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { emptyActivity, feedActivity, isActivitySummary } from "../src/shared/boardActivity"
 import { foldUsageRow, emptyUsage, formatTokens, isCardUsage, sumUsage, SEEN_MAX, type CountedMessage } from "../src/shared/cardUsage"
-import { costOf, priceFor } from "../src/shared/pricing"
+import { costOf, priceFor, pricingKey } from "../src/shared/pricing"
 
 const T0 = Date.parse("2026-12-16T10:00:00.000Z")
 const iso = (ms: number): string => new Date(ms).toISOString()
@@ -16,6 +16,7 @@ function row(o: {
     output?: number
     cr?: number
     cc?: number
+    cc1h?: number
     content?: unknown[]
 }): string {
     return JSON.stringify({
@@ -33,6 +34,9 @@ function row(o: {
                 output_tokens: o.output ?? 0,
                 cache_read_input_tokens: o.cr ?? 0,
                 cache_creation_input_tokens: o.cc ?? 0,
+                ...(o.cc1h === undefined
+                    ? {}
+                    : { cache_creation: { ephemeral_5m_input_tokens: (o.cc ?? 0) - o.cc1h, ephemeral_1h_input_tokens: o.cc1h } }),
                 service_tier: "standard"
             }
         }
@@ -138,10 +142,51 @@ describe("card usage from transcript lines", () => {
     })
 })
 
+describe("cache write duration and unpriced models", () => {
+    it("prices 1-hour cache writes at 2x input and 5-minute ones at 1.25x", () => {
+        // Opus 5.5, $4 input: 1M one-hour writes = $8, 1M five-minute = $5.
+        const s = feed([row({ id: "m1", cc: 2_000_000, cc1h: 1_000_000 })])
+        expect(s.summary.usage).toMatchObject({ cacheCreate: 2_000_000, cacheCreate1h: 1_000_000 })
+        expect(s.summary.usage!.cost).toBeCloseTo(8 + 5, 6)
+    })
+    it("prices a write without the duration split as 5-minute", () => {
+        const s = feed([row({ id: "m1", cc: 1_000_000 })])
+        expect(s.summary.usage!.cacheCreate1h).toBe(0)
+        expect(s.summary.usage!.cost).toBeCloseTo(5, 6)
+    })
+    it("folds the 1-hour share of a streamed message like the other classes", () => {
+        const s = feed([row({ id: "m1", cc: 1000, cc1h: 400 }), row({ id: "m1", cc: 1000, cc1h: 1000, output: 3 })])
+        expect(s.summary.usage).toMatchObject({ cacheCreate: 1000, cacheCreate1h: 1000, output: 3 })
+    })
+    it("counts tokens from an unpriced model without inventing a cost for them", () => {
+        const s = feed([
+            row({ id: "a", model: "claude-3-5-haiku-20241022", input: 10, output: 90 }),
+            row({ id: "b", model: "claude-opus-5-5", output: 1_000_000 })
+        ])
+        expect(s.summary.usage!.unpriced).toBe(100)
+        expect(s.summary.usage!.output).toBe(1_000_090)
+        expect(s.summary.usage!.cost).toBeCloseTo(20, 6)
+    })
+    it("prices a long Haiku 5.5 prompt at the long-prompt tier for the whole request", () => {
+        // 150K prompt: over 100K, so $0.50 in and $2.50 out, even on the
+        // later stream row that only adds output.
+        const s = feed([
+            row({ id: "h", model: "claude-haiku-5-5", input: 150_000 }),
+            row({ id: "h", model: "claude-haiku-5-5", input: 150_000, output: 1_000_000 })
+        ])
+        expect(s.summary.usage!.cost).toBeCloseTo(150_000 * 0.5 / 1e6 + 2.5, 8)
+        const short = feed([row({ id: "h", model: "claude-haiku-5-5", input: 50_000, output: 1_000_000 })])
+        expect(short.summary.usage!.cost).toBeCloseTo(50_000 * 0.1 / 1e6 + 0.5, 8)
+    })
+})
+
 describe("persisted summaries with usage", () => {
     const base = emptyActivity().summary
     it("accepts a well-formed usage and a summary without one", () => {
         expect(isActivitySummary(base)).toBe(true)
+        expect(isCardUsage(emptyUsage())).toBe(true)
+        expect(isCardUsage({ ...emptyUsage(), cacheCreate1h: -1 })).toBe(false)
+        expect(isCardUsage({ ...emptyUsage(), unpriced: 0.5 })).toBe(false)
         expect(isActivitySummary({ ...base, usage: { input: 1, output: 2, cacheRead: 3, cacheCreate: 4, cost: 0.01 } })).toBe(true)
     })
     it("rejects a malformed usage", () => {
@@ -160,16 +205,50 @@ describe("persisted summaries with usage", () => {
 })
 
 describe("pricing math", () => {
+    it("prices Fable 5.1 cache reads at $0.25, not 0.1x input", () => {
+        expect(priceFor("claude-fable-5-1")!.cacheRead).toBe(0.25)
+        expect(priceFor("claude-fable-5")!.cacheRead).toBeCloseTo(1, 10)
+        expect(priceFor("claude-fable-5-2")!.cacheRead).toBe(0.2)
+    })
+    it("prices each Mythos as the Fable of the same number", () => {
+        expect(pricingKey("claude-mythos-5-2")).toBe("fable-5-2")
+        expect(pricingKey("claude-mythos-5-1")).toBe("fable-5-1")
+        expect(pricingKey("claude-mythos-5")).toBe("fable-5")
+        expect(priceFor("claude-mythos-5")).toMatchObject({ input: 10, output: 50 })
+        expect(priceFor("claude-mythos-5")!.cacheRead).toBeCloseTo(1, 10)
+        expect(priceFor("claude-mythos-preview")).toBeNull()
+    })
+    it("has no price for the retired Claude 3 family rather than a current model's", () => {
+        for (const m of [
+            "claude-3-5-haiku-20241022",
+            "claude-3-7-sonnet-20250219",
+            "claude-3-haiku-20240307",
+            "claude-3-opus-20240229",
+            "claude-3-5-sonnet-20241022",
+            "claude-3-sonnet-20240229",
+            "claude-haiku-3-5"
+        ]) {
+            expect(priceFor(m)).toBeNull()
+            expect(costOf({ model: m, input: 1, output: 1, cacheRead: 0, cacheCreate: 0 })).toBeNull()
+        }
+    })
+    it("prices the 1-hour cache write at 2x input for every model", () => {
+        expect(priceFor("claude-fable-5-2")).toMatchObject({ cacheCreate: 10, cacheCreate1h: 16 })
+        expect(priceFor("claude-opus-5-5")).toMatchObject({ cacheCreate: 5, cacheCreate1h: 8 })
+        expect(costOf({ model: "claude-sonnet-4-6", input: 0, output: 0, cacheRead: 0, cacheCreate: 1_000_000, cacheCreate1h: 1_000_000 })).toBeCloseTo(6, 10)
+        // A 1-hour count larger than the total is clamped, never priced above it.
+        expect(costOf({ model: "claude-sonnet-4-6", input: 0, output: 0, cacheRead: 0, cacheCreate: 10, cacheCreate1h: 999 })).toBeCloseTo(60 / 1e6, 12)
+    })
     it("prices Opus 5.5 at its own rate, not Opus 5's", () => {
         expect(priceFor("claude-opus-5-5")).toMatchObject({ input: 4, output: 20, cacheRead: 0.2 })
-        expect(priceFor("claude-opus-5").output).toBe(25)
-        expect(priceFor("claude-opus-5-20260101").output).toBe(25)
-        expect(priceFor("claude-sonnet-5-5").cacheRead).toBeCloseTo(0.1, 10)
-        expect(priceFor("claude-fable-5-2").output).toBe(40)
-        expect(priceFor("claude-fable-5-1").output).toBe(50)
-        expect(priceFor("claude-haiku-5-5").output).toBe(0.5)
-        expect(priceFor("claude-opus-4-5-20251101").output).toBe(25)
-        expect(priceFor("claude-sonnet-4-20250514").output).toBe(15)
+        expect(priceFor("claude-opus-5")!.output).toBe(25)
+        expect(priceFor("claude-opus-5-20260101")!.output).toBe(25)
+        expect(priceFor("claude-sonnet-5-5")!.cacheRead).toBeCloseTo(0.1, 10)
+        expect(priceFor("claude-fable-5-2")!.output).toBe(40)
+        expect(priceFor("claude-fable-5-1")!.output).toBe(50)
+        expect(priceFor("claude-haiku-5-5")!.output).toBe(0.5)
+        expect(priceFor("claude-opus-4-5-20251101")!.output).toBe(25)
+        expect(priceFor("claude-sonnet-4-20250514")!.output).toBe(15)
     })
     it("adds the four classes at their per-Mtok rates", () => {
         const c = costOf({ model: "claude-sonnet-4-6", input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheCreate: 1_000_000 })
@@ -182,7 +261,7 @@ describe("totals and formatting", () => {
         expect(sumUsage([undefined, undefined])).toBeNull()
         const one = { input: 1, output: 2, cacheRead: 3, cacheCreate: 4, cost: 0.5 }
         expect(sumUsage([one, undefined, one])).toEqual({
-            usage: { input: 2, output: 4, cacheRead: 6, cacheCreate: 8, cost: 1 },
+            usage: { input: 2, output: 4, cacheRead: 6, cacheCreate: 8, cacheCreate1h: 0, cost: 1, unpriced: 0 },
             cards: 2
         })
     })

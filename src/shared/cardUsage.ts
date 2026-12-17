@@ -15,7 +15,7 @@
  * GROWTH of each token class is added, so a later, more complete row of a
  * message tops up what an earlier row counted instead of counting again.
  */
-import { costOf } from "./pricing"
+import { costOf, promptTokens } from "./pricing"
 
 /** What a card shows: the session's tokens by class, and their estimated USD. */
 export interface CardUsage {
@@ -23,8 +23,19 @@ export interface CardUsage {
     output: number
     cacheRead: number
     cacheCreate: number
-    /** Estimated at local list prices (shared/pricing.ts). Never a bill. */
+    /** How many of `cacheCreate` went to the 1-hour cache (2x input, not 1.25x). */
+    cacheCreate1h?: number
+    /**
+     * Estimated at local list prices (shared/pricing.ts). Never a bill. Covers
+     * priced rows only: see `unpriced`.
+     */
     cost: number
+    /**
+     * Tokens from rows whose model DevDeck has no price for. When non-zero the
+     * card shows tokens without a dollar figure, because `cost` would then be
+     * a partial sum presented as the whole.
+     */
+    unpriced?: number
 }
 
 /** A message's tokens as counted so far, kept to fold its later stream rows. */
@@ -34,6 +45,7 @@ export interface CountedMessage {
     output: number
     cacheRead: number
     cacheCreate: number
+    cacheCreate1h: number
 }
 
 /**
@@ -44,7 +56,7 @@ export interface CountedMessage {
 export const SEEN_MAX = 256
 
 export function emptyUsage(): CardUsage {
-    return { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, cost: 0 }
+    return { input: 0, output: 0, cacheRead: 0, cacheCreate: 0, cacheCreate1h: 0, cost: 0, unpriced: 0 }
 }
 
 /** A token count from a transcript: a finite, non-negative number, else 0. */
@@ -84,12 +96,14 @@ export function foldUsageRow(usage: CardUsage, seen: Map<string, CountedMessage>
     // The same gate main/usage.ts uses: a usage block without output_tokens is
     // not a finished-or-streaming message count.
     if (typeof raw.output_tokens !== "number") return false
+    const cacheCreate = count(raw.cache_creation_input_tokens)
     const row: CountedMessage = {
         model: trimmed(m.model) || "unknown",
         input: count(raw.input_tokens),
         output: count(raw.output_tokens),
         cacheRead: count(raw.cache_read_input_tokens),
-        cacheCreate: count(raw.cache_creation_input_tokens)
+        cacheCreate,
+        cacheCreate1h: oneHourWrites(raw.cache_creation, cacheCreate)
     }
     const key = messageKey(rec, m)
     const prev = key === null ? undefined : seen.get(key)
@@ -101,15 +115,20 @@ export function foldUsageRow(usage: CardUsage, seen: Map<string, CountedMessage>
         input: Math.max(0, row.input - (prev?.input ?? 0)),
         output: Math.max(0, row.output - (prev?.output ?? 0)),
         cacheRead: Math.max(0, row.cacheRead - (prev?.cacheRead ?? 0)),
-        cacheCreate: Math.max(0, row.cacheCreate - (prev?.cacheCreate ?? 0))
+        cacheCreate: Math.max(0, row.cacheCreate - (prev?.cacheCreate ?? 0)),
+        cacheCreate1h: Math.max(0, row.cacheCreate1h - (prev?.cacheCreate1h ?? 0))
     }
     usage.input += add.input
     usage.output += add.output
     usage.cacheRead += add.cacheRead
     usage.cacheCreate += add.cacheCreate
+    usage.cacheCreate1h = (usage.cacheCreate1h ?? 0) + add.cacheCreate1h
     // Priced at the row's own model, so a session that switches model mid-way
-    // prices each message at the rate it actually ran at.
-    usage.cost += costOf(add)
+    // prices each message at the rate it actually ran at. The prompt size is
+    // the whole row's: Haiku 5.5's long-prompt tier belongs to the request.
+    const cost = costOf(add, promptTokens(row))
+    if (cost === null) usage.unpriced = (usage.unpriced ?? 0) + add.input + add.output + add.cacheRead + add.cacheCreate
+    else usage.cost += cost
     if (key !== null) {
         const next: CountedMessage = prev
             ? {
@@ -117,7 +136,8 @@ export function foldUsageRow(usage: CardUsage, seen: Map<string, CountedMessage>
                   input: Math.max(prev.input, row.input),
                   output: Math.max(prev.output, row.output),
                   cacheRead: Math.max(prev.cacheRead, row.cacheRead),
-                  cacheCreate: Math.max(prev.cacheCreate, row.cacheCreate)
+                  cacheCreate: Math.max(prev.cacheCreate, row.cacheCreate),
+                  cacheCreate1h: Math.max(prev.cacheCreate1h, row.cacheCreate1h)
               }
             : row
         // Delete first so a re-seen key moves to the young end of the order.
@@ -130,6 +150,17 @@ export function foldUsageRow(usage: CardUsage, seen: Map<string, CountedMessage>
         }
     }
     return true
+}
+
+/**
+ * How many of a row's `cacheCreate` tokens went to the 1-hour cache, from
+ * `usage.cache_creation.ephemeral_1h_input_tokens`. A row without the split
+ * reports 0, so its writes price as 5-minute: the API's default TTL, and the
+ * choice that can only understate. Clamped to the row's total.
+ */
+function oneHourWrites(split: unknown, cacheCreate: number): number {
+    if (typeof split !== "object" || split === null) return 0
+    return Math.min(count((split as Record<string, unknown>).ephemeral_1h_input_tokens), cacheCreate)
 }
 
 /** Total tokens across every class. */
@@ -147,6 +178,9 @@ export function isCardUsage(v: unknown): v is CardUsage {
         tokens(o.output) &&
         tokens(o.cacheRead) &&
         tokens(o.cacheCreate) &&
+        // Optional: summaries persisted before these fields existed stay valid.
+        (o.cacheCreate1h === undefined || tokens(o.cacheCreate1h)) &&
+        (o.unpriced === undefined || tokens(o.unpriced)) &&
         typeof o.cost === "number" &&
         Number.isFinite(o.cost) &&
         o.cost >= 0
@@ -164,7 +198,9 @@ export function sumUsage(list: Array<CardUsage | undefined>): { usage: CardUsage
         total.output += u.output
         total.cacheRead += u.cacheRead
         total.cacheCreate += u.cacheCreate
+        total.cacheCreate1h = (total.cacheCreate1h ?? 0) + (u.cacheCreate1h ?? 0)
         total.cost += u.cost
+        total.unpriced = (total.unpriced ?? 0) + (u.unpriced ?? 0)
     }
     return cards ? { usage: total, cards } : null
 }

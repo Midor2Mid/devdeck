@@ -29,6 +29,7 @@ describe("parseUsageLines", () => {
                 output: 273,
                 cacheRead: 22786,
                 cacheCreate: 6088,
+                cacheCreate1h: 0,
                 ts: "2026-06-20T10:47:42.469Z"
             }
         ])
@@ -113,72 +114,101 @@ describe("parseUsageLines", () => {
     })
 })
 
+describe("parseUsageLines cache write duration", () => {
+    it("carries the 1-hour share of cache writes, and prices it at 2x input", () => {
+        const line = JSON.stringify({
+            timestamp: "2026-12-16T10:00:00.000Z",
+            requestId: "r1",
+            message: {
+                id: "m1",
+                model: "claude-opus-5-5",
+                usage: {
+                    output_tokens: 0,
+                    cache_creation_input_tokens: 1_000_000,
+                    cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 1_000_000 }
+                }
+            }
+        })
+        const [rec] = parseUsageLines(line)
+        expect(rec.cacheCreate1h).toBe(1_000_000)
+        expect(costOf(rec)).toBeCloseTo(8, 6)
+    })
+    it("prices an unsplit write as 5-minute, and an unpriced model as nothing", () => {
+        const line = JSON.stringify({ message: { id: "m2", model: "claude-opus-5-5", usage: { output_tokens: 0, cache_creation_input_tokens: 1_000_000 } } })
+        const [rec] = parseUsageLines(line)
+        expect(rec.cacheCreate1h).toBe(0)
+        expect(costOf(rec)).toBeCloseTo(5, 6)
+        expect(costOf({ ...rec, model: "claude-3-opus-20240229" })).toBe(0)
+    })
+})
+
 describe("priceFor", () => {
     it("prices each model generation at its own rate", () => {
-        expect(priceFor("claude-opus-5").output).toBe(25)
-        expect(priceFor("claude-opus-4-8").output).toBe(25)
-        expect(priceFor("claude-sonnet-5").output).toBe(10)
-        expect(priceFor("claude-opus-5-5").output).toBe(20)
-        expect(priceFor("claude-haiku-4-5").output).toBe(5)
-        expect(priceFor("claude-fable-5").output).toBe(50)
+        expect(priceFor("claude-opus-5")!.output).toBe(25)
+        expect(priceFor("claude-opus-4-8")!.output).toBe(25)
+        expect(priceFor("claude-sonnet-5")!.output).toBe(10)
+        expect(priceFor("claude-opus-5-5")!.output).toBe(20)
+        expect(priceFor("claude-haiku-4-5")!.output).toBe(5)
+        expect(priceFor("claude-fable-5")!.output).toBe(50)
     })
 
     it("keeps the legacy Opus generation expensive", () => {
         // Opus 4 / 4.1 really did bill at $15/$75; only 4.5 onwards dropped.
-        expect(priceFor("claude-opus-4").output).toBe(75)
-        expect(priceFor("claude-opus-4-1").output).toBe(75)
-        expect(priceFor("claude-opus-4-20250514").output).toBe(75)
-        expect(priceFor("claude-opus-4-5").output).toBe(25)
+        expect(priceFor("claude-opus-4")!.output).toBe(75)
+        expect(priceFor("claude-opus-4-1")!.output).toBe(75)
+        expect(priceFor("claude-opus-4-20250514")!.output).toBe(75)
+        expect(priceFor("claude-opus-4-5")!.output).toBe(25)
     })
 
     it("does not let a longer version match a shorter rule", () => {
         // The regression that priced this machine's week 3x over: `opus-4-8`
         // matching an `opus-4` rule and inheriting $15/$75.
         for (const m of ["claude-opus-4-5", "claude-opus-4-6", "claude-opus-4-7", "claude-opus-4-8"]) {
-            expect(priceFor(m).output).toBe(25)
+            expect(priceFor(m)!.output).toBe(25)
         }
     })
 
     it("resolves an unknown family member to the current generation, not the oldest", () => {
         // A model id newer than this table must not be billed as legacy Opus.
-        expect(priceFor("claude-opus-9").output).toBe(20)
-        expect(priceFor("claude-opus-future-thinking").output).toBe(20)
-        expect(priceFor("claude-haiku-9").output).toBe(0.5)
+        expect(priceFor("claude-opus-9")!.output).toBe(20)
+        expect(priceFor("claude-opus-future-thinking")!.output).toBe(20)
+        expect(priceFor("claude-haiku-9")!.output).toBe(0.5)
     })
 
     it("normalises dotted ids, vendor prefixes, and case", () => {
-        expect(priceFor("claude-opus-4.8").output).toBe(25)
-        expect(priceFor("anthropic/claude-opus-5").output).toBe(25)
-        expect(priceFor("CLAUDE-OPUS-5").output).toBe(25)
-        expect(priceFor("claude-opus-4.1").output).toBe(75)
+        expect(priceFor("claude-opus-4.8")!.output).toBe(25)
+        expect(priceFor("anthropic/claude-opus-5")!.output).toBe(25)
+        expect(priceFor("CLAUDE-OPUS-5")!.output).toBe(25)
+        expect(priceFor("claude-opus-4.1")!.output).toBe(75)
     })
 
     it("derives cache rates from input at 0.1x and 1.25x", () => {
-        const opus5 = priceFor("claude-opus-5")
+        const opus5 = priceFor("claude-opus-5")!
         expect(opus5.cacheRead).toBeCloseTo(0.5, 5)
         expect(opus5.cacheCreate).toBeCloseTo(6.25, 5)
     })
 
-    it("falls back to mid-range for an unrecognisable id", () => {
-        expect(priceFor("mystery-model").output).toBe(10)
+    it("has no price for an id it cannot place, rather than a neighbour's", () => {
+        expect(priceFor("mystery-model")).toBeNull()
+        expect(priceFor("<synthetic>")).toBeNull()
     })
 })
 
 describe("costOf", () => {
     it("computes USD from per-Mtok rates", () => {
         // 1M input + 1M output on Opus 5 = 5 + 25 = 30
-        const c = costOf({ model: "claude-opus-5", input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheCreate: 0, ts: "" })
+        const c = costOf({ model: "claude-opus-5", input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheCreate: 0, cacheCreate1h: 0, ts: "" })
         expect(c).toBeCloseTo(30, 5)
     })
     it("includes cache read/creation", () => {
-        const c = costOf({ model: "claude-sonnet-4-6", input: 0, output: 0, cacheRead: 1_000_000, cacheCreate: 1_000_000, ts: "" })
+        const c = costOf({ model: "claude-sonnet-4-6", input: 0, output: 0, cacheRead: 1_000_000, cacheCreate: 1_000_000, cacheCreate1h: 0, ts: "" })
         // sonnet cacheRead 0.3 + cacheCreate 3.75 = 4.05
         expect(c).toBeCloseTo(4.05, 5)
     })
     it("prices cache reads at a tenth of input, which is most of a real bill", () => {
         // 98% of a Claude Code week is cache reads; getting this factor wrong
         // moves the headline more than anything else in the table.
-        const c = costOf({ model: "claude-opus-5", input: 0, output: 0, cacheRead: 10_000_000, cacheCreate: 0, ts: "" })
+        const c = costOf({ model: "claude-opus-5", input: 0, output: 0, cacheRead: 10_000_000, cacheCreate: 0, cacheCreate1h: 0, ts: "" })
         expect(c).toBeCloseTo(5, 5)
     })
 })

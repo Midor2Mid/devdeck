@@ -12,6 +12,8 @@ export interface UsageRec {
     output: number
     cacheRead: number
     cacheCreate: number
+    /** How many of `cacheCreate` went to the 1-hour cache; 0 when not split. */
+    cacheCreate1h: number
     ts: string
 }
 
@@ -21,7 +23,11 @@ interface TranscriptRow {
     requestId?: string
     /** Stable row id; survives the history copy a fork makes. */
     uuid?: string
-    message?: { id?: string; model?: string; usage?: Record<string, number> }
+    message?: {
+        id?: string
+        model?: string
+        usage?: Record<string, number> & { cache_creation?: { ephemeral_1h_input_tokens?: number } }
+    }
 }
 
 /**
@@ -82,6 +88,8 @@ export function parseUsageLines(content: string): UsageRec[] {
             output: u.output_tokens ?? 0,
             cacheRead: u.cache_read_input_tokens ?? 0,
             cacheCreate: u.cache_creation_input_tokens ?? 0,
+            // Priced at 2x input instead of 1.25x. Absent split = 5-minute.
+            cacheCreate1h: Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0),
             ts: obj.timestamp ?? ""
         }
         const key = dedupeKey(obj)
@@ -96,6 +104,7 @@ export function parseUsageLines(content: string): UsageRec[] {
         prev.output = Math.max(prev.output, rec.output)
         prev.cacheRead = Math.max(prev.cacheRead, rec.cacheRead)
         prev.cacheCreate = Math.max(prev.cacheCreate, rec.cacheCreate)
+        prev.cacheCreate1h = Math.max(prev.cacheCreate1h, rec.cacheCreate1h)
     }
     return out
 }
@@ -104,9 +113,13 @@ export function parseUsageLines(content: string): UsageRec[] {
 // prices a token exactly as this dashboard does. Re-exported for callers here.
 export { priceFor }
 
-/** Estimated USD cost of one usage record. */
+/**
+ * Estimated USD cost of one usage record. An unpriced model (the retired
+ * Claude 3 family, an unrecognisable id) adds nothing here: its tokens still
+ * count, and no remembered price is passed off as a checked one.
+ */
 export function costOf(r: UsageRec): number {
-    return costOfTokens(r)
+    return costOfTokens(r) ?? 0
 }
 
 function mkBucket(label: string): UsageBucket {
