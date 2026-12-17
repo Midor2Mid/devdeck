@@ -79,6 +79,39 @@ describe.runIf(process.platform === "win32")("removal never empties a junction's
         expect(existsSync(join(t, "precious.txt"))).toBe(true)
     })
 
+    it("a worktree the user locked is not deleted by either door, and stays locked", async () => {
+        const { d, wt } = worktree()
+        writeFileSync(join(wt, "a.txt"), "a")
+        g(wt, "add", "a.txt")
+        g(wt, "commit", "-q", "-m", "a")
+        g(d, "merge", "-q", "feat")
+        g(d, "worktree", "lock", "--reason", "on purpose", wt)
+        const one = await removeMergedWorktree(d, wt, () => [], remover)
+        expect(one.ok).toBe(false)
+        expect(one.error).toBe("Locked in git: on purpose. Unlock it with git worktree unlock to remove it.")
+        let asked = false
+        const two = await removeConfirmedWorktree(d, wt, () => [], async () => {
+            asked = true
+            return true
+        }, remover)
+        expect(two.ok).toBe(false)
+        expect(asked).toBe(false)
+        expect(existsSync(join(wt, "a.txt"))).toBe(true)
+        expect(g(d, "worktree", "list", "--porcelain")).toMatch(/locked on purpose/)
+    })
+
+    it("a lock taken while the confirm dialog is open refuses after the yes", async () => {
+        const { d, wt } = worktree()
+        writeFileSync(join(wt, "work.txt"), "shown")
+        const r = await removeConfirmedWorktree(d, wt, () => [], async () => {
+            g(d, "worktree", "lock", wt)
+            return true
+        }, remover)
+        expect(r.ok).toBe(false)
+        expect(r.error).toMatch(/Locked in git\. Unlock/)
+        expect(existsSync(join(wt, "work.txt"))).toBe(true)
+    })
+
     it("one click refuses an ignored .env, and it survives", async () => {
         const { d, wt } = worktree()
         writeFileSync(join(wt, ".env"), "SECRET=1")
@@ -152,7 +185,7 @@ describe("removeWorktreeFolder", () => {
         expect(r.error).toMatch(/in use by another program \(EBUSY\).*remove it again/)
         expect(asked.some((a) => a[0] === "worktree")).toBe(false)
     })
-    it("a locked record is dropped with force twice, never a repo-wide prune, and checked gone", async () => {
+    it("never retries with force twice or prunes; a failed remove is checked against the list", async () => {
         const asked: string[] = []
         const r = await removeWorktreeFolder("r", "D:/w", { force: true }, async (_c, a) => {
             const k = a.join(" ")
@@ -162,10 +195,10 @@ describe("removeWorktreeFolder", () => {
             return ok()
         }, async () => {})
         expect(r.ok).toBe(true)
-        expect(asked).toContain("worktree remove --force --force D:/w")
+        expect(asked.some((k) => k.includes("--force --force"))).toBe(false)
         expect(asked.some((k) => k.includes("prune"))).toBe(false)
     })
-    it("still listed after both attempts is a failure, not a silent ok", async () => {
+    it("still listed after the remove is a failure, not a silent ok", async () => {
         const r = await removeWorktreeFolder("r", "D:/w", { force: true }, async (_c, a) => {
             if (a[1] === "remove") return { ok: false, stdout: "", stderr: "no" }
             if (a[1] === "list") return ok(LISTED)

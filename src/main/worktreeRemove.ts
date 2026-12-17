@@ -79,13 +79,12 @@ export async function removeWorktreeFolder(
                 : `Couldn't delete every file in it (${code}), so it was only partly deleted. Remove it again to finish.`
         }
     }
-    // The folder is gone; this only drops git's record of THIS worktree.
-    // `remove` exits 0 for a missing folder; a locked record needs force twice,
-    // which for a folder that no longer exists touches nothing on disk. Never
-    // a repo-wide prune: that would drop other worktrees' records too (one on
-    // an unplugged drive, say). Then confirm it is really no longer listed.
-    const r = await git(repo, ["worktree", "remove", ...(opts.force ? ["--force"] : []), worktreePath])
-    if (!r.ok) await git(repo, ["worktree", "remove", "--force", "--force", worktreePath])
+    // The folder is gone; this only drops git's record of THIS worktree, and
+    // `remove` exits 0 for a missing folder. No stronger retry: locked
+    // worktrees are refused before the delete (worktreeRules), and a repo-wide
+    // prune would drop other worktrees' records. Then confirm it is really no
+    // longer listed.
+    await git(repo, ["worktree", "remove", ...(opts.force ? ["--force"] : []), worktreePath])
     const list = await git(repo, ["worktree", "list", "--porcelain"])
     const still = !list.ok || parseWorktreeList(list.stdout).some((w) => sameDir(w.path, worktreePath))
     if (still) {

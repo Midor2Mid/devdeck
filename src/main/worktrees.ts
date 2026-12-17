@@ -27,6 +27,11 @@ export interface Worktree {
     main: boolean
     /** Git marks it prunable: its folder is gone or its gitdir is broken. */
     prunable?: boolean
+    /**
+     * Git marks it locked (`git worktree lock`): "don't remove or prune this".
+     * The reason, or "" when none was given. Absent when not locked.
+     */
+    locked?: string
 }
 
 /** Where this repo's managed worktrees live (a sibling directory). */
@@ -58,7 +63,8 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
                 branch: cur.branch ?? "",
                 head: cur.head ?? "",
                 main: false,
-                ...(cur.prunable ? { prunable: true } : {})
+                ...(cur.prunable ? { prunable: true } : {}),
+                ...(cur.locked !== undefined ? { locked: cur.locked } : {})
             })
         }
         cur = {}
@@ -72,6 +78,8 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
             cur.head = line.slice("HEAD ".length).slice(0, 8)
         } else if (line.startsWith("branch ")) {
             cur.branch = line.slice("branch ".length).replace(/^refs\/heads\//, "")
+        } else if (line === "locked" || line.startsWith("locked ")) {
+            cur.locked = line.slice("locked".length).trim()
         } else if (line === "prunable" || line.startsWith("prunable ")) {
             cur.prunable = true
         } else if (line === "detached") {

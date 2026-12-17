@@ -23,6 +23,8 @@ export interface WorktreeInfo {
     head: string
     /** The repo's primary working tree - never removable. */
     main: boolean
+    /** Locked in git (`git worktree lock`); the reason, or "". Absent when not locked. */
+    locked?: string
     /**
      * Git lists it as prunable (folder gone) or it is a network path. Nothing is
      * run in or measured under such a folder, and it is never removed from here.
@@ -66,8 +68,18 @@ export function looseFiles(info: Pick<WorktreeInfo, "untracked" | "ignored">): s
 }
 
 /** The refusals both doors share. */
-function sharedRefusal(info: Pick<WorktreeInfo, "main" | "unreachable" | "running" | "dirty">): string | null {
+function sharedRefusal(
+    info: Pick<WorktreeInfo, "main" | "unreachable" | "running" | "dirty" | "locked">
+): string | null {
     if (info.main) return "This is the project's own folder, not a worktree."
+    // A lock is the user telling git "don't remove or prune this". The folder
+    // is deleted before git is asked anything, so git's own lock refusal never
+    // gets a vote - it has to be honoured here, by both doors (and so by the
+    // re-check after the confirm dialog too).
+    if (info.locked !== undefined) {
+        const why = info.locked ? `: ${info.locked}` : ""
+        return `Locked in git${why}. Unlock it with git worktree unlock to remove it.`
+    }
     if (info.unreachable) return "Git says this folder is missing or on another computer. Run git worktree prune in a terminal."
     if (info.running > 0) {
         return `${plural(info.running, "terminal is", "terminals are")} open in it. Close ${info.running === 1 ? "it" : "them"} first.`

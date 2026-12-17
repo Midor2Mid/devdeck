@@ -190,6 +190,15 @@ describe("blockedReason (one click)", () => {
     it("allows a tree where nothing would be lost", () => {
         expect(blockedReason(info(), "main")).toBeNull()
     })
+    it("parses git's locked line with and without a reason", async () => {
+        const { parseWorktreeList } = await import("../src/main/worktrees")
+        const list = parseWorktreeList("worktree D:/a\nHEAD 1\nbranch refs/heads/main\n\nworktree D:/b\nHEAD 2\nbranch refs/heads/b\nlocked on purpose\n\nworktree D:/c\nHEAD 3\nbranch refs/heads/c\nlocked\n")
+        expect(list.map((w) => w.locked)).toEqual([undefined, "on purpose", ""])
+    })
+    it("refuses a locked tree in both doors", () => {
+        expect(blockedReason(info({ locked: "" }), "main")).toBe("Locked in git. Unlock it with git worktree unlock to remove it.")
+        expect(confirmBlockedReason(info({ locked: "usb drive" }))).toBe("Locked in git: usb drive. Unlock it with git worktree unlock to remove it.")
+    })
     it("never allows the main tree, an unreachable one, or one with a terminal", () => {
         expect(blockedReason(info({ main: true }), "main")).toMatch(/own folder/)
         expect(blockedReason(info({ unreachable: true }), "main")).toMatch(/missing or on another computer/)
