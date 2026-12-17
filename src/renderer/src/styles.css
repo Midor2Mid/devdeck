@@ -6654,6 +6654,15 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     color: var(--faint);
     cursor: default;
 }
+/* The board's project total: the cost pill's type, pushed to the row's end. */
+.board-cost-total {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: var(--fs-micro);
+    font-variant-numeric: tabular-nums;
+    color: var(--faint);
+    cursor: default;
+}
 .board-btn {
     background: var(--bg-2);
     border: 1px solid var(--border);

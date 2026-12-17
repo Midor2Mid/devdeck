@@ -4,6 +4,7 @@ import { join } from "path"
 import { listProjects } from "./projects"
 import type { UsageSummary, UsageBucket } from "../preload/index"
 import { encodeProjectDir } from "../shared/paths"
+import { costOf as costOfTokens, priceFor } from "../shared/pricing"
 
 export interface UsageRec {
     model: string
@@ -11,6 +12,8 @@ export interface UsageRec {
     output: number
     cacheRead: number
     cacheCreate: number
+    /** How many of `cacheCreate` went to the 1-hour cache; 0 when not split. */
+    cacheCreate1h: number
     ts: string
 }
 
@@ -20,7 +23,11 @@ interface TranscriptRow {
     requestId?: string
     /** Stable row id; survives the history copy a fork makes. */
     uuid?: string
-    message?: { id?: string; model?: string; usage?: Record<string, number> }
+    message?: {
+        id?: string
+        model?: string
+        usage?: Record<string, number> & { cache_creation?: { ephemeral_1h_input_tokens?: number } }
+    }
 }
 
 /**
@@ -81,6 +88,8 @@ export function parseUsageLines(content: string): UsageRec[] {
             output: u.output_tokens ?? 0,
             cacheRead: u.cache_read_input_tokens ?? 0,
             cacheCreate: u.cache_creation_input_tokens ?? 0,
+            // Priced at 2x input instead of 1.25x. Absent split = 5-minute.
+            cacheCreate1h: Math.min(u.cache_creation?.ephemeral_1h_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0),
             ts: obj.timestamp ?? ""
         }
         const key = dedupeKey(obj)
@@ -95,119 +104,39 @@ export function parseUsageLines(content: string): UsageRec[] {
         prev.output = Math.max(prev.output, rec.output)
         prev.cacheRead = Math.max(prev.cacheRead, rec.cacheRead)
         prev.cacheCreate = Math.max(prev.cacheCreate, rec.cacheCreate)
+        prev.cacheCreate1h = Math.max(prev.cacheCreate1h, rec.cacheCreate1h)
     }
     return out
 }
 
-interface Rate {
-    input: number
-    output: number
-    cacheRead: number
-    cacheCreate: number
-}
-
-/** USD per million tokens: list pricing, cache read at 0.1x input, cache write at 1.25x. */
-function rate(input: number, output: number): Rate {
-    return { input, output, cacheRead: input * 0.1, cacheCreate: input * 1.25 }
-}
+// The price table moved to shared/pricing.ts so the Board's per-card figure
+// prices a token exactly as this dashboard does. Re-exported for callers here.
+export { priceFor }
 
 /**
- * List pricing per model id, not per family.
- *
- * Pricing is not a property of the word "opus" — Opus 4 and 4.1 billed at
- * $15/$75, and every Opus from 4.5 on bills at $5/$25. A family-wide table
- * priced this machine's week at $14,672 when the correct list figure was
- * $2,484: three times over on rates, on top of the 1.9x from counting stream
- * rows twice (see `parseUsageLines`). Keyed by id, an old model keeps its old
- * price and a new one cannot silently inherit it.
+ * Estimated USD cost of one usage record. An unpriced model (the retired
+ * Claude 3 family, an unrecognisable id) adds nothing here: its tokens still
+ * count, and no remembered price is passed off as a checked one.
  */
-const MODEL_RATES: Record<string, Rate> = {
-    "fable-5": rate(10, 50),
-    "opus-5": rate(5, 25),
-    "opus-4-8": rate(5, 25),
-    "opus-4-7": rate(5, 25),
-    "opus-4-6": rate(5, 25),
-    "opus-4-5": rate(5, 25),
-    // Opus 4 and 4.1 are the expensive generation, and stay that way.
-    "opus-4-1": rate(15, 75),
-    "opus-4": rate(15, 75),
-    // Sonnet 5's $2/$10 is an introductory rate that ends 2026-08-31. This table
-    // has no date dimension, so it carries the standard rate: wrong for a few
-    // more days, then right indefinitely, which is the better way round.
-    "sonnet-5": rate(3, 15),
-    "sonnet-4-6": rate(3, 15),
-    "sonnet-4-5": rate(3, 15),
-    "sonnet-4": rate(3, 15),
-    "sonnet-3-7": rate(3, 15),
-    "sonnet-3-5": rate(3, 15),
-    "haiku-4-5": rate(1, 5),
-    "haiku-3-5": rate(0.8, 4),
-    "haiku-3": rate(0.25, 1.25)
-}
-
-/** Does `model` name this family at this version — and not a longer version? */
-function isVersion(model: string, family: string, version: string): boolean {
-    return new RegExp(`${family}-${version}(?:$|[^0-9])`).test(model)
-}
-
-/**
- * Resolve a model id to a pricing key.
- *
- * Order matters: the longest version is tested first, so `opus-4-8` is never
- * matched by the bare `opus-4` rule. An unrecognised member of a known family
- * resolves to that family's **current** generation rather than its oldest —
- * guessing cheap for an unknown future model understates a little, where
- * guessing expensive overstated by 3x and did so silently for weeks.
- */
-function pricingKey(model: string): string {
-    const m = model.toLowerCase().trim().replace(/^anthropic[/:]/, "").replace(/\./g, "-")
-    if (isVersion(m, "fable", "5")) return "fable-5"
-    for (const v of ["5", "4-8", "4-7", "4-6", "4-5", "4-1"]) {
-        if (isVersion(m, "opus", v)) return `opus-${v}`
-    }
-    // Bare `opus-4`, or `opus-4-20250514`: the legacy generation.
-    if (/opus-4(?:$|-thinking$|-20\d{6}|@20\d{6})/.test(m)) return "opus-4"
-    if (m.includes("opus")) return "opus-5"
-    for (const v of ["5", "4-6", "4-5", "3-7", "3-5"]) {
-        if (isVersion(m, "sonnet", v)) return `sonnet-${v}`
-    }
-    if (m.includes("sonnet")) return "sonnet-5"
-    if (isVersion(m, "haiku", "4-5")) return "haiku-4-5"
-    if (isVersion(m, "haiku", "3-5")) return "haiku-3-5"
-    if (isVersion(m, "haiku", "3")) return "haiku-3"
-    if (m.includes("haiku")) return "haiku-4-5"
-    // Nothing recognisable. Sonnet is the middle of the range, so a wrong guess
-    // here is wrong by the least in either direction.
-    return "sonnet-5"
-}
-
-/** Pick the rate for a model id. */
-export function priceFor(model: string): Rate {
-    return MODEL_RATES[pricingKey(model)]
-}
-
-/** Estimated USD cost of one usage record. */
 export function costOf(r: UsageRec): number {
-    const p = priceFor(r.model)
-    return (
-        (r.input * p.input +
-            r.output * p.output +
-            r.cacheRead * p.cacheRead +
-            r.cacheCreate * p.cacheCreate) /
-        1_000_000
-    )
+    return costOfTokens(r) ?? 0
 }
 
 function mkBucket(label: string): UsageBucket {
-    return { label, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0 }
+    return { label, input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0, unpriced: 0 }
 }
 function addTo(b: UsageBucket, r: UsageRec): void {
     b.input += r.input
     b.output += r.output
     b.cacheRead += r.cacheRead
     b.cacheCreate += r.cacheCreate
-    b.tokens += r.input + r.output + r.cacheRead + r.cacheCreate
-    b.cost += costOf(r)
+    const tokens = r.input + r.output + r.cacheRead + r.cacheCreate
+    b.tokens += tokens
+    // An unpriced row's tokens are kept apart so the panel can say its dollar
+    // figure leaves them out, instead of showing them as "$0.00" (free).
+    const cost = costOfTokens(r)
+    if (cost === null) b.unpriced = (b.unpriced ?? 0) + tokens
+    else b.cost += cost
 }
 function getOr(map: Map<string, UsageBucket>, key: string): UsageBucket {
     let b = map.get(key)
