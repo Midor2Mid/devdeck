@@ -11,7 +11,8 @@ const paths: string[] = Array.isArray(workerData?.paths) ? workerData.paths : []
 for (const p of paths) {
     if (op === "remove") {
         try {
-            removeTree(p)
+            // `.git` last: a part-way failure leaves the worktree known to git.
+            removeTree(p, [".git"])
             parentPort?.postMessage({ path: p, result: { ok: true } })
         } catch (err) {
             parentPort?.postMessage({ path: p, result: { ok: false, code: (err as NodeJS.ErrnoException).code ?? "error" } })

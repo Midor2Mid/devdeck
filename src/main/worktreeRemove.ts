@@ -1,5 +1,9 @@
+import { lstatSync } from "fs"
+import { join } from "path"
 import { removeTree } from "./removeTree"
-import { git as realGit, type GitRun } from "./worktrees"
+import { parseStatusIgnored } from "./worktreeHousekeeping"
+import { git as realGit, parseWorktreeList, type GitRun } from "./worktrees"
+import { sameDir } from "../shared/paths"
 
 /**
  * The ONE place a worktree folder is deleted.
@@ -19,9 +23,18 @@ import { git as realGit, type GitRun } from "./worktrees"
  * disk. There is no pre-walk and so no entry cap.
  */
 
+/** Is this path a link? Unreadable reads as "not a link", so it refuses one-click. */
+const isLink = (p: string): boolean => {
+    try {
+        return lstatSync(p).isSymbolicLink()
+    } catch {
+        return false
+    }
+}
+
 /** Deletes a folder tree without following links; throws (with `code`) on failure. */
 export type RmTree = (path: string) => Promise<void>
-const inProcessRm: RmTree = async (path) => removeTree(path)
+const inProcessRm: RmTree = async (path) => removeTree(path, [".git"])
 
 /**
  * Delete the worktree folder, then clear git's record of it.
@@ -41,25 +54,42 @@ export async function removeWorktreeFolder(
     rm: RmTree = inProcessRm
 ): Promise<{ ok: boolean; error?: string }> {
     if (!opts.force) {
-        const st = await git(worktreePath, ["status", "--porcelain", "--untracked-files=normal"])
+        // The one-click rule is "nothing would be lost", ignored files
+        // included - re-read at the last moment, so a build output or a fresh
+        // .env written since the report refuses too. Links are not content.
+        const st = await git(worktreePath, ["status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=normal"])
         if (!st.ok) return { ok: false, error: "Couldn't read its git status, so nothing was removed." }
-        if (st.stdout.trim()) return { ok: false, error: "It has changes that appeared just now, so nothing was removed." }
+        const parsed = parseStatusIgnored(st.stdout)
+        const real = [...parsed.untracked, ...parsed.ignored].filter((p) => !isLink(join(worktreePath, p.replace(/\/$/, ""))))
+        if (parsed.dirty > 0 || real.length > 0) {
+            return { ok: false, error: "Files appeared in it just now, so nothing was removed. Look again and retry." }
+        }
     }
     try {
         await rm(worktreePath)
     } catch (err) {
         const code = (err as NodeJS.ErrnoException).code ?? "error"
+        const busy = code === "EBUSY" || code === "EPERM" || code === "EACCES"
+        // `.git` is deleted last, so a part-way failure leaves a worktree git
+        // still lists - the retry this message offers really works.
         return {
             ok: false,
-            error: `Couldn't delete every file in it (${code}); part of the folder may already be gone. Close anything using it and try again.`
+            error: busy
+                ? `A file in it is in use by another program (${code}), so it was only partly deleted. Close that program and remove it again.`
+                : `Couldn't delete every file in it (${code}), so it was only partly deleted. Remove it again to finish.`
         }
     }
-    // The folder is gone; this only drops git's metadata. `remove` exits 0 for
-    // a missing folder; `prune` is the fallback that clears any missing one.
+    // The folder is gone; this only drops git's record of THIS worktree.
+    // `remove` exits 0 for a missing folder; a locked record needs force twice,
+    // which for a folder that no longer exists touches nothing on disk. Never
+    // a repo-wide prune: that would drop other worktrees' records too (one on
+    // an unplugged drive, say). Then confirm it is really no longer listed.
     const r = await git(repo, ["worktree", "remove", ...(opts.force ? ["--force"] : []), worktreePath])
-    if (!r.ok) {
-        const p = await git(repo, ["worktree", "prune"])
-        if (!p.ok) return { ok: false, error: "The folder was deleted, but git still lists it. Run git worktree prune in a terminal." }
+    if (!r.ok) await git(repo, ["worktree", "remove", "--force", "--force", worktreePath])
+    const list = await git(repo, ["worktree", "list", "--porcelain"])
+    const still = !list.ok || parseWorktreeList(list.stdout).some((w) => sameDir(w.path, worktreePath))
+    if (still) {
+        return { ok: false, error: "The folder was deleted, but git still lists the worktree. Run git worktree prune in a terminal." }
     }
     return { ok: true }
 }

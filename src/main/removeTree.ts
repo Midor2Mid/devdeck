@@ -42,8 +42,25 @@ function unlinkFile(p: string): void {
     }
 }
 
-/** Remove `root` and everything under it, links removed as links. Throws on the first failure. */
-export function removeTree(root: string): void {
+/**
+ * Remove `root` and everything under it, links removed as links. Throws on the
+ * first failure.
+ *
+ * At the top level, names in `last` are deleted after everything else. For a
+ * worktree that is `.git`: a delete that fails part way (a file locked by an
+ * editor, the indexer or an antivirus - routine on Windows) must leave the
+ * `.git` pointer in place, so git still knows the worktree, DevDeck can still
+ * read its status, and either remove door can retry. Deleted first, as plain
+ * readdir order would, it strands the folder as "prunable" where the app can't
+ * touch it and any prune orphans what's left.
+ *
+ * Residual, accepted: a concurrent process that renames a listed folder away
+ * and plants a junction in its place in the instant between the identity
+ * re-check and a child's lstat can redirect the delete. Node has no
+ * handle-relative delete to close that, and such a process already has the
+ * same user's write access to the target.
+ */
+export function removeTree(root: string, last: string[] = []): void {
     const st = lstatSync(root)
     if (st.isSymbolicLink()) return unlinkLink(root)
     if (!st.isDirectory()) return unlinkFile(root)
@@ -54,6 +71,8 @@ export function removeTree(root: string): void {
     if (again.isSymbolicLink() || !again.isDirectory() || again.ino !== st.ino || again.dev !== st.dev) {
         throw Object.assign(new Error(`${root} changed while it was being deleted`), { code: "ECHANGED" })
     }
-    for (const name of names) removeTree(join(root, name))
+    const later = names.filter((n) => last.includes(n))
+    for (const name of names) if (!later.includes(name)) removeTree(join(root, name))
+    for (const name of later) removeTree(join(root, name))
     rmdirSync(root)
 }

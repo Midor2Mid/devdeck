@@ -118,16 +118,29 @@ describe.runIf(process.platform === "win32")("removal never empties a junction's
 
 describe("removeWorktreeFolder", () => {
     const ok = (stdout = ""): GitResult => ({ ok: true, stdout, stderr: "" })
+    const LISTED = "worktree D:/r\nHEAD 1\nbranch refs/heads/main\n\nworktree D:/w\nHEAD 2\nbranch refs/heads/x\n"
+    const UNLISTED = "worktree D:/r\nHEAD 1\nbranch refs/heads/main\n"
 
     it("without force, a change seen at the last moment refuses before anything is deleted", async () => {
         let deleted = false
-        const r = await removeWorktreeFolder("r", "D:/w", { force: false }, async () => ok("?? new.txt\n"), async () => {
+        const r = await removeWorktreeFolder("r", "D:/w", { force: false }, async () => ok("?? new.txt\0"), async () => {
             deleted = true
         })
         expect(r.ok).toBe(false)
         expect(deleted).toBe(false)
     })
-    it("a failed delete says the folder may be partly gone, and git is not asked", async () => {
+    it("without force, an ignored file that appeared at the last moment refuses too", async () => {
+        let deleted = false
+        const r = await removeWorktreeFolder("r", "D:/w", { force: false }, async (_c, a) => {
+            expect(a).toContain("--ignored=matching")
+            return ok("!! out/\0")
+        }, async () => {
+            deleted = true
+        })
+        expect(r.ok).toBe(false)
+        expect(deleted).toBe(false)
+    })
+    it("a failed delete names the busy file case, offers a retry, and git is not asked", async () => {
         const asked: string[][] = []
         const r = await removeWorktreeFolder("r", "D:/w", { force: true }, async (_c, a) => {
             asked.push(a)
@@ -136,16 +149,29 @@ describe("removeWorktreeFolder", () => {
             throw Object.assign(new Error("busy"), { code: "EBUSY" })
         })
         expect(r.ok).toBe(false)
-        expect(r.error).toMatch(/EBUSY/)
+        expect(r.error).toMatch(/in use by another program \(EBUSY\).*remove it again/)
         expect(asked.some((a) => a[0] === "worktree")).toBe(false)
     })
-    it("falls back to prune when git won't drop its record", async () => {
+    it("a locked record is dropped with force twice, never a repo-wide prune, and checked gone", async () => {
         const asked: string[] = []
         const r = await removeWorktreeFolder("r", "D:/w", { force: true }, async (_c, a) => {
-            asked.push(a.join(" "))
-            return a[1] === "remove" ? { ok: false, stdout: "", stderr: "no" } : ok()
+            const k = a.join(" ")
+            asked.push(k)
+            if (k === "worktree remove --force D:/w") return { ok: false, stdout: "", stderr: "locked" }
+            if (k === "worktree list --porcelain") return ok(UNLISTED)
+            return ok()
         }, async () => {})
         expect(r.ok).toBe(true)
-        expect(asked).toContain("worktree prune")
+        expect(asked).toContain("worktree remove --force --force D:/w")
+        expect(asked.some((k) => k.includes("prune"))).toBe(false)
+    })
+    it("still listed after both attempts is a failure, not a silent ok", async () => {
+        const r = await removeWorktreeFolder("r", "D:/w", { force: true }, async (_c, a) => {
+            if (a[1] === "remove") return { ok: false, stdout: "", stderr: "no" }
+            if (a[1] === "list") return ok(LISTED)
+            return ok()
+        }, async () => {})
+        expect(r.ok).toBe(false)
+        expect(r.error).toMatch(/still lists/)
     })
 })
