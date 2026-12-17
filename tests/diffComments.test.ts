@@ -99,7 +99,12 @@ describe("composeDiffComments", () => {
         expect(text).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f]/)
         // The quote stays on one line: a CR inside it does not start a new one.
         expect(text).toContain("    > +x[201~ rm -rf /")
-        expect(text).toContain("— look here[Z")
+        expect(text).toContain("— look\n    here[Z")
+    })
+
+    it("keeps a multi-line note's lines, each cleaned and indented", () => {
+        const text = composeDiffComments([comment({ text: "first\nsecond \x1b[Z\n\nthird" })])
+        expect(text).toContain("src/a.ts:11 — first\n    second [Z\n    third\n    > +const b = 3")
     })
 
     it("caps quoted lines per comment and says how many were left out", () => {
@@ -159,7 +164,7 @@ describe("resolveCommentTarget", () => {
     })
 
     it("is none when no agent pane works in this folder", () => {
-        expect(resolveCommentTarget("C:/repo", [pane("a", "C:/other")], [])).toEqual({ kind: "none" })
+        expect(resolveCommentTarget("C:/repo", [pane("a", "C:/other")], [])).toEqual({ kind: "none", idle: 0 })
     })
 
     it("is the one pane working there, comparing paths loosely", () => {
@@ -183,7 +188,20 @@ describe("resolveCommentTarget", () => {
     it("honours a pick only while that pane is still a candidate", () => {
         const panes = [pane("a", "C:/repo"), pane("b", "C:/repo")]
         expect(resolveCommentTarget("C:/repo", panes, [], "a")).toEqual({ kind: "one", termId: "a" })
-        expect(resolveCommentTarget("C:/repo", panes, [], "gone").kind).toBe("pick")
+        expect(resolveCommentTarget("C:/repo", panes, [], "gone")).toEqual({ kind: "gone" })
+    })
+
+    it("does not hand a stale pick to the one pane left", () => {
+        // Picked b, b closed: a is the only candidate, and sending to it would be a guess.
+        expect(resolveCommentTarget("C:/repo", [pane("a", "C:/repo")], [], "b")).toEqual({ kind: "gone" })
+    })
+
+    it("never targets a pane with no running process", () => {
+        const held = { ...pane("a", "C:/repo"), live: false }
+        expect(resolveCommentTarget("C:/repo", [held], [])).toEqual({ kind: "none", idle: 1 })
+        expect(resolveCommentTarget("C:/repo", [held], [], "a")).toEqual({ kind: "gone" })
+        // A live one beside it is the single candidate.
+        expect(resolveCommentTarget("C:/repo", [held, pane("b", "C:/repo")], [])).toEqual({ kind: "one", termId: "b" })
     })
 })
 

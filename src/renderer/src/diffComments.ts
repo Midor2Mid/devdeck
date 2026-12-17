@@ -122,8 +122,15 @@ const one = (s: string, n: number): string => cap(cleanLine(String(s)), n)
 export function composeDiffComments(comments: DiffComment[]): string {
     let text = "Review comments on your changes. Please address each one:\n"
     for (const c of comments) {
-        const note = one(c.text, COMMENT_CAP.text) || "(no comment)"
+        // The note keeps the lines the user broke it into (Shift+Enter), each
+        // cleaned and indented under the first, so what was shown is what is sent.
+        const lines = cap(cleanText(String(c.text)), COMMENT_CAP.text)
+            .split("\n")
+            .map((l) => cleanLine(l))
+            .filter(Boolean)
+        const note = lines[0] ?? "(no comment)"
         text += `\n${one(c.path, COMMENT_CAP.path)}:${one(c.where, 40)} — ${note}\n`
+        for (const l of lines.slice(1)) text += `    ${l}\n`
         const shown = c.quoted.slice(0, COMMENT_CAP.quoted)
         // cleanLine collapses whitespace, which would flatten indentation in a
         // quote; strip controls but keep the line's own leading spaces.
@@ -158,26 +165,37 @@ export function diffCommentsDelivery(comments: DiffComment[], bracketedPaste: bo
     return diffCommentsOneLine(comments) + "\r"
 }
 
-/** A live agent pane, as target resolution needs to see it. */
+/** An agent pane on the grid, as target resolution needs to see it. */
 export interface PaneInfo {
     termId: string
     cwd: string
     label: string
+    /**
+     * Has a running process right now: spawned this run, no recorded exit, not
+     * held for a resume or restart. A pane restored after a restart sits on the
+     * grid with no pty behind it, and a write to it goes nowhere. Absent means
+     * live (tests and callers that already filtered).
+     */
+    live?: boolean
 }
 
 export type CommentTarget =
     | { kind: "one"; termId: string }
     | { kind: "pick"; panes: PaneInfo[] }
-    | { kind: "none" }
+    /** The pane the user picked is no longer running here. */
+    | { kind: "gone" }
+    /** No running agent pane here; `idle` counts the ones on the grid waiting to be resumed or restarted. */
+    | { kind: "none"; idle: number }
 
 /**
  * Which agent pane receives comments on the diff of `cwd`.
  *
- * Candidates are the live agent panes working in that directory. A Board card
- * dispatched into its own worktree owns that worktree outright, so its pane
- * wins even beside others. A pick the user made stands while it is still a
- * candidate. Otherwise exactly one candidate is the target and more than one
- * is the user's choice — never a guess.
+ * Candidates are the RUNNING agent panes working in that directory. A pick the
+ * user made stands while it is still a candidate; once it is not, the answer is
+ * "gone" whatever is left — sending to the one remaining pane would be a guess
+ * the user did not make. A Board card dispatched into its own worktree owns
+ * that worktree outright, so its pane wins even beside others. Otherwise
+ * exactly one candidate is the target and more than one is the user's choice.
  */
 export function resolveCommentTarget(
     cwd: string,
@@ -185,9 +203,10 @@ export function resolveCommentTarget(
     tasks: BoardTask[],
     picked?: string
 ): CommentTarget {
-    const here = panes.filter((p) => sameDir(p.cwd, cwd))
-    if (!here.length) return { kind: "none" }
-    if (picked && here.some((p) => p.termId === picked)) return { kind: "one", termId: picked }
+    const inDir = panes.filter((p) => sameDir(p.cwd, cwd))
+    const here = inDir.filter((p) => p.live !== false)
+    if (picked) return here.some((p) => p.termId === picked) ? { kind: "one", termId: picked } : { kind: "gone" }
+    if (!here.length) return { kind: "none", idle: inDir.length }
     const owners = here.filter((p) =>
         tasks.some((t) => t.termId === p.termId && !!t.worktree && sameDir(t.worktree, cwd))
     )

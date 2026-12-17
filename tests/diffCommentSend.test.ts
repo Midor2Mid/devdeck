@@ -3,6 +3,8 @@ import { describe, it, expect, beforeAll, beforeEach } from "vitest"
 import { useStore, SHELL } from "../src/renderer/src/store"
 import { useCommentQueue } from "../src/renderer/src/diffCommentQueue"
 import { leaf } from "../src/renderer/src/layout"
+import { clearExit } from "../src/renderer/src/termExit"
+import { paneRegistry, type PaneHandle } from "../src/renderer/src/paneRegistry"
 import type { DiffComment } from "../src/renderer/src/diffComments"
 
 // The store half of "Send to agent" in Changes: which pane gets the bytes, that
@@ -11,12 +13,16 @@ import type { DiffComment } from "../src/renderer/src/diffComments"
 const CWD = "/repo"
 const WT = "/repo/.worktrees/fix"
 const inputs: { id: string; data: string }[] = []
+let ptyExit: (e: { id: string; exitCode: number }) => void = () => undefined
 
 function installStub(): void {
     stubApi({
         pty: {
             onData: (): (() => void) => (): void => undefined,
-            onExit: (): (() => void) => (): void => undefined,
+            onExit: (fn) => {
+                ptyExit = fn as typeof ptyExit
+                return (): void => undefined
+            },
             kill: (): void => undefined,
             input: (id: string, data: string): void => {
                 inputs.push({ id, data })
@@ -76,11 +82,14 @@ function seed(): void {
             ]
         },
         activity: [],
+        paneHold: {},
         boardTasks: [
             { id: "k1", projectId: "p1", title: "Fix it", column: "review", termId: "t-wt", worktree: WT, createdAt: 0 }
         ]
     })
     useCommentQueue.setState({ byDir: {} })
+    // Every pane here has a running process unless a test says otherwise.
+    for (const id of ["t-a", "t-b", "t-wt", "t-sh"]) useStore.getState().noteSpawnAttempt(id)
 }
 
 describe("sendDiffComments", () => {
@@ -140,6 +149,45 @@ describe("sendDiffComments", () => {
         expect(useStore.getState().sendDiffComments(WT)).toEqual({ ok: false, reason: "none" })
         expect(inputs).toHaveLength(0)
         expect(useStore.getState().boardTasks[0].column).toBe("review")
+    })
+
+    it("does not send to, clear for, or move the card of a pane held for resume", () => {
+        // The restart case: the card's pane is back on the grid with no pty.
+        useStore.setState({ paneHold: { "t-wt": "resume" } })
+        useCommentQueue.getState().add(WT, comment())
+        expect(useStore.getState().sendDiffComments(WT)).toEqual({ ok: false, reason: "idle" })
+        expect(inputs).toHaveLength(0)
+        expect(useCommentQueue.getState().byDir["/repo/.worktrees/fix"]).toHaveLength(1)
+        expect(useStore.getState().boardTasks[0].column).toBe("review")
+    })
+
+    it("does not send to a pane whose process has exited", () => {
+        ptyExit({ id: "t-wt", exitCode: 0 })
+        useCommentQueue.getState().add(WT, comment())
+        const res = useStore.getState().sendDiffComments(WT)
+        expect(res.ok).toBe(false)
+        expect(inputs).toHaveLength(0)
+        expect(useStore.getState().boardTasks[0].column).toBe("review")
+        clearExit("t-wt")
+    })
+
+    it("refuses a stale pick even when exactly one pane is left", () => {
+        useCommentQueue.getState().add(CWD, comment())
+        useStore.setState({ termAgents: { "t-a": "claude", "t-wt": "claude", "t-sh": SHELL } })
+        expect(useStore.getState().sendDiffComments(CWD, "t-b")).toEqual({ ok: false, reason: "gone" })
+        expect(inputs).toHaveLength(0)
+    })
+
+    it("bracketed-pastes the full message when the mounted pane turned paste on", () => {
+        paneRegistry.set("t-wt", { term: { modes: { bracketedPasteMode: true } } } as unknown as PaneHandle)
+        try {
+            useCommentQueue.getState().add(WT, comment())
+            expect(useStore.getState().sendDiffComments(WT).ok).toBe(true)
+            expect(inputs[0].data.startsWith("\x1b[200~")).toBe(true)
+            expect(inputs[0].data).toContain("src/a.ts:11 — Why 3?\n    > +const b = 3")
+        } finally {
+            paneRegistry.delete("t-wt")
+        }
     })
 
     it("leaves a card that is not in Review where it is", () => {

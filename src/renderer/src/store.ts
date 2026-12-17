@@ -166,8 +166,12 @@ export interface AppNotification {
 /** What happened to a "Send to agent" from Changes. */
 export type DiffCommentSend =
     | { ok: true; label: string; reopened: boolean }
-    /** empty: nothing queued; none: no agent pane here; pick: more than one, choose; gone: the picked pane closed. */
-    | { ok: false; reason: "empty" | "none" | "pick" | "gone" }
+    /**
+     * empty: nothing queued; none: no agent pane here; idle: only panes waiting
+     * to be resumed or restarted; pick: more than one, choose; gone: the picked
+     * pane is no longer running here.
+     */
+    | { ok: false; reason: "empty" | "none" | "idle" | "pick" | "gone" }
 
 export type ActivityKind = "start" | "attention" | "close" | "pipeline"
 export interface ActivityEvent {
@@ -3979,10 +3983,22 @@ export const useStore = create<AppState>((set, get) => {
             pushActivity("attention", termId, "replied")
         },
 
-        diffCommentPanes: () =>
-            Object.keys(get().termAgents)
-                .filter((id) => isAgentId(get().agentOf(id)))
-                .map((termId) => ({ termId, cwd: sessionCwd(termId), label: labelForTerm(termId) })),
+        diffCommentPanes: () => {
+            // Real tab leaves, not every termAgents key, and each marked live
+            // only the way devServerAlive judges it: a restored pane awaiting
+            // resume, or one whose process exited, has no pty, and a write to it
+            // is dropped by main without a word.
+            const s = get()
+            const out: PaneInfo[] = []
+            for (const tabs of Object.values(s.tabsByProject))
+                for (const tab of tabs)
+                    for (const id of collectLeaves(tab.root)) {
+                        if (!isAgentId(s.termAgents[id] ?? "")) continue
+                        const live = spawnedThisRun.has(id) && hasProcess({ exitCode: exitCodeOf(id) }, s.paneHold[id])
+                        out.push({ termId: id, cwd: sessionCwd(id), label: labelForTerm(id), live })
+                    }
+            return out
+        },
 
         sendDiffComments: (cwd, picked) => {
             const comments = useCommentQueue.getState().byDir[queueKey(cwd)] ?? []
@@ -3990,10 +4006,9 @@ export const useStore = create<AppState>((set, get) => {
             // Resolved again at the moment of sending, not trusted from the
             // render that drew the button: the pane may have closed since.
             const target = resolveCommentTarget(cwd, get().diffCommentPanes(), get().boardTasks, picked)
-            if (target.kind === "none") return { ok: false, reason: "none" }
-            // A pick that is no longer a candidate falls through to "pick" in
-            // the resolver; say which pane went rather than just "choose".
-            if (target.kind === "pick") return { ok: false, reason: picked ? "gone" : "pick" }
+            if (target.kind === "none") return { ok: false, reason: target.idle ? "idle" : "none" }
+            if (target.kind === "gone") return { ok: false, reason: "gone" }
+            if (target.kind === "pick") return { ok: false, reason: "pick" }
             const termId = target.termId
             writePty(termId, diffCommentsDelivery(comments, paneRegistry.get(termId)?.term.modes.bracketedPasteMode))
             useCommentQueue.getState().clear(cwd)

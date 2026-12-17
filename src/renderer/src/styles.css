@@ -5196,6 +5196,9 @@ input.browser-url:focus-visible {
     font-family: var(--mono, monospace);
     font-size: var(--fs-sm);
     line-height: 1.5;
+    /* Code is shown as typed: a mono font's ligatures fused `--` in the
+       `diff --git` and `--- a/` rows into one glyph in some skins. */
+    font-variant-ligatures: none;
 }
 .d-line { padding: 0 12px; white-space: pre; }
 .d-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: color-mix(in srgb, var(--ok) 55%, var(--text)); }

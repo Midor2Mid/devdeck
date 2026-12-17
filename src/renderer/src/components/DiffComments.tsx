@@ -36,7 +36,13 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
 
     const pick = (i: number, shift: boolean): void => {
         if (!isCommentable(rows[i])) return
-        if (shift && anchor !== null) setEnd(i)
+        // The mouseup that ends a drag-select to copy text is also a click:
+        // leave the user's selection alone instead of opening a box over it.
+        if (window.getSelection()?.toString()) return
+        // A range stays inside one hunk: across a hunk header it would cite
+        // lines that are not in the diff and quote the header as a line.
+        if (shift && anchor !== null && rows.slice(Math.min(anchor, i), Math.max(anchor, i) + 1).every(isCommentable))
+            setEnd(i)
         else {
             setAnchor(i)
             setEnd(null)
@@ -249,16 +255,34 @@ export function CommentQueueBar({ cwd }: { cwd: string }): JSX.Element | null {
     const [note, setNote] = useState("")
     const [needPick, setNeedPick] = useState(false)
 
+    const paneHold = useStore((s) => s.paneHold)
+    const spawnSeq = useStore((s) => s.spawnSeq)
+    const tabsByProject = useStore((s) => s.tabsByProject)
     const panes = useMemo(
         () => useStore.getState().diffCommentPanes(),
-        // termAgents/termCwd are what diffCommentPanes reads; listed so the
-        // list follows panes opening, closing and changing directory.
-        [termAgents, termCwd]
+        // What diffCommentPanes reads, listed so the picker follows panes
+        // opening, closing, being held and changing directory. The send
+        // re-checks at the click regardless.
+        [termAgents, termCwd, paneHold, spawnSeq, tabsByProject]
     )
     const here = useMemo(
-        () => panes.filter((p) => queueKey(p.cwd) === queueKey(cwd)),
+        () => panes.filter((p) => p.live !== false && queueKey(p.cwd) === queueKey(cwd)),
         [panes, cwd]
     )
+
+    // A note describes the last send attempt. Once the queue changes it would
+    // read as a claim about the comments now showing ("Sent to …" beside an
+    // unsent one), so it goes with the change.
+    const count = queued.length
+    const lastCount = useRef(count)
+    useEffect(() => {
+        if (lastCount.current === count) return
+        lastCount.current = count
+        if (count > 0) {
+            setNote("")
+            setNeedPick(false)
+        }
+    }, [count])
 
     if (!queued.length && !note) return null
 
@@ -277,6 +301,8 @@ export function CommentQueueBar({ cwd }: { cwd: string }): JSX.Element | null {
             setNeedPick(true)
             setPicked("")
             setNote("That agent pane has closed. Choose another, or open one. Nothing was sent.")
+        } else if (res.reason === "idle") {
+            setNote("The agent in this folder is not running. Resume or restart it, then send. Your comments are kept.")
         } else if (res.reason === "none") {
             setNote("No agent pane is open in this folder. Open one, then send. Your comments are kept.")
         }
@@ -288,7 +314,7 @@ export function CommentQueueBar({ cwd }: { cwd: string }): JSX.Element | null {
             {queued.length > 0 && (
                 <span className="dc-list">
                     {queued.map((c) => (
-                        <span key={c.id} className="dc-chip" data-tip={c.text}>
+                        <span key={c.id} className="dc-chip" data-tip={`${c.path}:${c.where} — ${c.text}`}>
                             {c.path.split("/").pop()}:{c.where}
                             <button
                                 className="dc-x"
