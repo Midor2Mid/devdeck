@@ -2,15 +2,14 @@ import { useEffect, useState } from "react"
 import { useStore, SHELL } from "../store"
 import { useSettings } from "../settings"
 import { Modal, ModalBoundary } from "./Modal"
-import { confirm } from "../confirm"
-import { removalPrompt } from "../worktreeRemoval"
-import { sameDir } from "../../../shared/paths"
-import type { Worktree, WorktreeList } from "../../../preload/index"
+import { blockedReason, confirmBlockedReason, formatBytes, mergeWords } from "../../../shared/worktreeRules"
+import type { WorktreeInfo, WorktreeReport, WorktreeSize } from "../../../preload/index"
 
 /**
  * Manage git worktrees for the active project. Spin up an agent (or shell) in a
  * fresh worktree so parallel sessions on one repo don't collide, review a
- * worktree's changes, or remove it when done.
+ * worktree's changes, see what each one costs on disk, and remove one once its
+ * work is merged.
  *
  * The body is private and the export is its boundary — see ModalBoundary for
  * why the wrapper has to be a separate component. This window is the one a
@@ -46,7 +45,12 @@ function WorktreesBody(): JSX.Element {
     // different unknowns and one genuine zero, rendered identically as an empty
     // list. Same defect class as `listChanges` resolving a failed `git status`
     // as a clean tree, fixed there for the same reason.
-    const [read, setRead] = useState<WorktreeList | null>(null)
+    const [read, setRead] = useState<WorktreeReport | null>(null)
+    // Sizes arrive separately and later: main walks the folders in a worker,
+    // and the list must not wait on a walk through someone's node_modules.
+    // `null` = not asked yet; an absent key = asked and could not measure.
+    const [sizes, setSizes] = useState<Record<string, WorktreeSize> | null>(null)
+    const [sizing, setSizing] = useState(false)
     const [branch, setBranch] = useState("")
     const [agentId, setAgentId] = useState(agents[0]?.id ?? "claude")
     const [busy, setBusy] = useState(false)
@@ -58,11 +62,23 @@ function WorktreesBody(): JSX.Element {
         // and could not find out. Without the catch a rejection left the last
         // list on screen, presented as current.
         window.api.git
-            .worktrees(project.path)
+            .worktreeReport(project.path)
             .then(setRead)
-            .catch(() => setRead({ ok: false, list: [] }))
+            .catch(() => setRead({ ok: false, defaultBranch: null, list: [] }))
     }
-    useEffect(refresh, [project?.path])
+    const measure = (fresh: boolean): void => {
+        if (!project) return
+        setSizing(true)
+        window.api.git
+            .worktreeSizes(project.path, fresh)
+            .then(setSizes)
+            .catch(() => setSizes({}))
+            .finally(() => setSizing(false))
+    }
+    useEffect(() => {
+        refresh()
+        measure(false)
+    }, [project?.path])
 
     if (!project) {
         return (
@@ -96,33 +112,39 @@ function WorktreesBody(): JSX.Element {
         refresh()
     }
 
-    const remove = async (wt: Worktree): Promise<void> => {
+    // Two doors. `quick`: one click, no confirm - only live when nothing ahead
+    // of the default branch, no changes, no untracked or ignored files and no
+    // terminal, and the branch is kept. Otherwise `confirmed`: main shows its
+    // own dialog naming what will be lost. Main re-checks everything either
+    // way and says why if the row changed since this window last looked.
+    const remove = async (wt: WorktreeInfo, mode: "quick" | "confirmed"): Promise<void> => {
         setBusy(true)
         setErr("")
-        // Find out what the removal would destroy BEFORE asking git to do it.
-        // This used to pass --force unconditionally, so one click deleted every
-        // uncommitted file in the worktree with no warning.
-        let files: string[] | null
         try {
-            files = (await window.api.git.changes(wt.path)).map((f) => f.path)
+            const res =
+                mode === "quick"
+                    ? await window.api.git.worktreeRemoveMerged(project.path, wt.path)
+                    : await window.api.git.worktreeRemoveConfirmed(project.path, wt.path)
+            if (!res.ok && !("cancelled" in res && res.cancelled)) setErr(res.error || "git worktree remove failed")
         } catch {
-            files = null
+            setErr("Couldn't remove the worktree.")
         }
-        const { termCwd } = useStore.getState()
-        const panes = Object.values(termCwd).filter((dir) => dir && sameDir(dir, wt.path)).length
-        const prompt = removalPrompt({ branch: wt.branch || wt.head, files, panes })
-        if (prompt && !(await confirm(prompt))) {
-            setBusy(false)
-            return
-        }
-        // `{ok, error}` was discarded here while `create` twelve lines above
-        // checks it. A worktree with uncommitted changes, or a locked one, fails
-        // to remove - and the row simply reappeared on the next refresh with no
-        // explanation for why the click did nothing.
-        const res = await window.api.git.worktreeRemove(project.path, wt.path, undefined, prompt !== null)
-        if (!res.ok) setErr(res.error || "git worktree remove failed")
         setBusy(false)
         refresh()
+    }
+
+    const sizeText = (wt: WorktreeInfo): string => {
+        const s = sizes?.[wt.path]
+        if (s) return (s.partial ? "at least " : "") + formatBytes(s.bytes)
+        return sizes === null || sizing ? "measuring size…" : "size unknown"
+    }
+    const sizeTip = (wt: WorktreeInfo): string | undefined => {
+        const s = sizes?.[wt.path]
+        if (!s) return undefined
+        const when = `Measured at ${new Date(s.at).toLocaleTimeString()}`
+        // Links and junctions are not followed, so a shared node_modules is
+        // not billed to every worktree that points at it.
+        return s.partial ? `${when}. Some folders couldn't be read or the walk stopped early, so this is a floor.` : when
     }
 
     return (
@@ -177,30 +199,78 @@ function WorktreesBody(): JSX.Element {
                     </p>
                 )}
                 <div className="wt-list">
-                    {(read?.ok && read.list.some((w) => !w.main) ? read.list : []).map((wt) => (
-                        <div key={wt.path} className="wt-row">
-                            <span className="wt-icon">{wt.main ? "★" : "⑂"}</span>
-                            <div className="wt-info">
-                                <div className="wt-name">
-                                    {wt.branch || "(detached)"}
-                                    {wt.main && <span className="wt-tag">main</span>}
+                    {(read?.ok && read.list.some((w) => !w.main) ? read.list : []).map((wt) => {
+                        const base = read?.defaultBranch ?? null
+                        const why = wt.main ? null : blockedReason(wt, base)
+                        // Blocked for one click but holding work a dialog can
+                        // name: offer the confirmed door instead of a dead button.
+                        const canConfirm = !!why && confirmBlockedReason(wt) === null
+                        return (
+                            <div key={wt.path} className="wt-row">
+                                <span className="wt-icon">{wt.main ? "★" : "⑂"}</span>
+                                <div className="wt-info">
+                                    <div className="wt-name">
+                                        {wt.branch || "(detached)"}
+                                        {wt.main && <span className="wt-tag">main</span>}
+                                    </div>
+                                    <div className="wt-path" data-tip={wt.path}>{wt.path}</div>
+                                    {!wt.main && (
+                                        <div className="wt-facts">
+                                            <span data-tip={sizeTip(wt)}>{sizeText(wt)}</span>
+                                            {" · "}
+                                            {mergeWords(wt.ahead, base)}
+                                        </div>
+                                    )}
+                                    {why && <div className="wt-why">{why}</div>}
                                 </div>
-                                <div className="wt-path" data-tip={wt.path}>{wt.path}</div>
-                            </div>
-                            <button className="btn-min" onClick={() => openChanges(wt.path, wt.branch || wt.head)}>
-                                review
-                            </button>
-                            {!wt.main && (
-                                <button className="btn-min danger" disabled={busy} onClick={() => remove(wt)}>
-                                    remove
+                                <button className="btn-min" onClick={() => openChanges(wt.path, wt.branch || wt.head)}>
+                                    review
                                 </button>
-                            )}
-                        </div>
-                    ))}
+                                {!wt.main && canConfirm && (
+                                    <button
+                                        className="btn-min danger"
+                                        aria-disabled={busy || undefined}
+                                        data-tip="Asks first, listing what will be deleted. The branch is kept."
+                                        onClick={() => {
+                                            if (!busy) void remove(wt, "confirmed")
+                                        }}
+                                    >
+                                        remove…
+                                    </button>
+                                )}
+                                {!wt.main && !canConfirm && (
+                                    // aria-disabled, not disabled: a disabled button
+                                    // gets no hover, so its tip could never be read
+                                    // (DESIGN.md, Disabled controls). The reason is
+                                    // also on the row in words.
+                                    <button
+                                        className="btn-min danger"
+                                        aria-disabled={busy || !!why || undefined}
+                                        data-tip={why ?? "Delete this folder. The branch is kept."}
+                                        onClick={() => {
+                                            if (!busy && !why) void remove(wt, "quick")
+                                        }}
+                                    >
+                                        remove
+                                    </button>
+                                )}
+                            </div>
+                        )
+                    })}
                 </div>
+                {read?.ok && read.list.some((w) => !w.main) && (
+                    <div className="wt-sizes">
+                        <button className="btn-min" aria-disabled={sizing || undefined} onClick={() => !sizing && measure(true)}>
+                            {sizing ? "Measuring…" : "Re-measure sizes"}
+                        </button>
+                    </div>
+                )}
                 <p className="settings-hint">
                     Worktrees live in a sibling <code>{project.name}.worktrees</code> folder.
-                    Removing one deletes that folder but keeps its branch. You're asked first if it holds uncommitted changes.
+                    Remove is one click when nothing would be lost. Otherwise remove… asks first and
+                    lists what will be deleted. Either way the branch is kept, and linked folders such
+                    as a shared node_modules are removed as links, never emptied. Sizes are measured in the
+                    background and kept until you re-measure.
                 </p>
             </div>
         </Modal>

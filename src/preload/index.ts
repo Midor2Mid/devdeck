@@ -15,6 +15,7 @@ import type { PublicRemoteDevice } from "../main/devices"
 import type { ServerConfig, ServerStartResult } from "../main/server"
 import type { NotifyState } from "../main/notify"
 import type { BadgeState } from "../main/badge"
+import type { WorktreeInfo } from "../shared/worktreeRules"
 import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
@@ -353,6 +354,34 @@ export interface Worktree {
 export interface WorktreeList {
     ok: boolean
     list: Worktree[]
+}
+
+/**
+ * One worktree with the facts housekeeping needs. The shape is owned by
+ * shared/worktreeRules.ts, where the removal rules that read it live.
+ */
+export type { WorktreeInfo } from "../shared/worktreeRules"
+
+export interface WorktreeReport {
+    ok: boolean
+    defaultBranch: string | null
+    list: WorktreeInfo[]
+}
+
+/** A measured folder size. `partial` means the number is a floor. */
+export interface WorktreeSize {
+    bytes: number
+    files: number
+    partial: boolean
+    at: number
+}
+
+/** Files a working tree has touched; `ok: false` = unknown, not none. */
+export interface TouchedFiles {
+    ok: boolean
+    files: string[]
+    /** The list hit main's ceiling and is incomplete. */
+    clipped?: boolean
 }
 
 export interface RemoteInfo {
@@ -858,13 +887,23 @@ const api = {
             ipcRenderer.invoke("git:worktrees", repoPath),
         worktreeAdd: (repoPath: string, branch: string, base?: string): Promise<WorktreeAddResult> =>
             ipcRenderer.invoke("git:worktreeAdd", { repoPath, branch, base }),
-        worktreeRemove: (
+        /** Every worktree with dirty / merged / running facts, computed in main. */
+        worktreeReport: (repoPath: string): Promise<WorktreeReport> =>
+            ipcRenderer.invoke("git:worktreeReport", repoPath),
+        /** Disk sizes of the repo's non-main worktrees, keyed by path. Cached in main until `refresh`. */
+        worktreeSizes: (repoPath: string, refresh?: boolean): Promise<Record<string, WorktreeSize>> =>
+            ipcRenderer.invoke("git:worktreeSizes", { repoPath, refresh }),
+        /** One-click remove: only when nothing would be lost. Main re-checks; never forces. */
+        worktreeRemoveMerged: (repoPath: string, path: string): Promise<{ ok: boolean; error?: string }> =>
+            ipcRenderer.invoke("git:worktreeRemoveMerged", { repoPath, path }),
+        /** Remove a worktree that holds work, after main's own dialog names what will be lost. */
+        worktreeRemoveConfirmed: (
             repoPath: string,
-            path: string,
-            deleteBranch?: string,
-            force?: boolean
-        ): Promise<{ ok: boolean; error?: string }> =>
-            ipcRenderer.invoke("git:worktreeRemove", { repoPath, path, deleteBranch, force }),
+            path: string
+        ): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> =>
+            ipcRenderer.invoke("git:worktreeRemoveConfirmed", { repoPath, path }),
+        /** Uncommitted + branch-changed files in a working tree (collision warning). */
+        touchedFiles: (cwd: string): Promise<TouchedFiles> => ipcRenderer.invoke("git:touchedFiles", cwd),
         // Change review
         changes: (cwd: string): Promise<ChangeFile[]> => ipcRenderer.invoke("git:changes", cwd),
         fileDiff: (cwd: string, path: string, staged: boolean, untracked: boolean): Promise<string> =>

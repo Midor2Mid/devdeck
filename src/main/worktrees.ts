@@ -10,12 +10,28 @@ import { basename, dirname, join } from "path"
 
 const OPTS = { timeout: 8000, windowsHide: true } as const
 
+export interface GitResult {
+    ok: boolean
+    stdout: string
+    stderr: string
+}
+
+/** How a git call is made - injectable so the guards are testable without a repo. */
+export type GitRun = (cwd: string, args: string[]) => Promise<GitResult>
+
 export interface Worktree {
     path: string
     branch: string
     head: string
     /** True for the repo's primary working tree (not removable). */
     main: boolean
+    /** Git marks it prunable: its folder is gone or its gitdir is broken. */
+    prunable?: boolean
+    /**
+     * Git marks it locked (`git worktree lock`): "don't remove or prune this".
+     * The reason, or "" when none was given. Absent when not locked.
+     */
+    locked?: string
 }
 
 /** Where this repo's managed worktrees live (a sibling directory). */
@@ -41,7 +57,16 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
     const out: Worktree[] = []
     let cur: Partial<Worktree> = {}
     const flush = (): void => {
-        if (cur.path) out.push({ path: cur.path, branch: cur.branch ?? "", head: cur.head ?? "", main: false })
+        if (cur.path) {
+            out.push({
+                path: cur.path,
+                branch: cur.branch ?? "",
+                head: cur.head ?? "",
+                main: false,
+                ...(cur.prunable ? { prunable: true } : {}),
+                ...(cur.locked !== undefined ? { locked: cur.locked } : {})
+            })
+        }
         cur = {}
     }
     for (const raw of porcelain.split("\n")) {
@@ -53,6 +78,10 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
             cur.head = line.slice("HEAD ".length).slice(0, 8)
         } else if (line.startsWith("branch ")) {
             cur.branch = line.slice("branch ".length).replace(/^refs\/heads\//, "")
+        } else if (line === "locked" || line.startsWith("locked ")) {
+            cur.locked = line.slice("locked".length).trim()
+        } else if (line === "prunable" || line.startsWith("prunable ")) {
+            cur.prunable = true
         } else if (line === "detached") {
             cur.branch = "(detached)"
         }
@@ -62,7 +91,8 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
     return out
 }
 
-function git(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+/** Run git in `cwd`, never throwing: a failure is `ok: false`. */
+export function git(cwd: string, args: string[]): Promise<GitResult> {
     return new Promise((resolve) => {
         execFile("git", args, { cwd, ...OPTS }, (err, stdout, stderr) => {
             resolve({ ok: !err, stdout: stdout ?? "", stderr: stderr ?? "" })
@@ -116,19 +146,6 @@ export async function addWorktree(
     return { ok: true, path, branch }
 }
 
-/**
- * Remove a worktree's folder. Without `force`, git refuses a worktree holding
- * modified or untracked files, so uncommitted work can only be destroyed after
- * the renderer has asked the user (see renderer/worktreeRemoval.ts).
- */
-export async function removeWorktree(
-    repoPath: string,
-    worktreePath: string,
-    deleteBranch?: string,
-    force = false
-): Promise<{ ok: boolean; error?: string }> {
-    const r = await git(repoPath, ["worktree", "remove", worktreePath, ...(force ? ["--force"] : [])])
-    if (!r.ok) return { ok: false, error: r.stderr.trim() || "git worktree remove failed" }
-    if (deleteBranch) await git(repoPath, ["branch", "-D", safeBranch(deleteBranch)])
-    return { ok: true }
-}
+// Removal lives in worktreeRemove.ts, and only there: it unlinks every link in
+// the tree before git is allowed to delete anything (a junction followed by
+// git's recursive delete wipes the junction's target).
