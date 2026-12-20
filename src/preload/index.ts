@@ -240,6 +240,8 @@ export interface RemoteSession {
     badge: string
     isAgent: boolean
     status: "working" | "idle" | "attention" | "waiting"
+    /** The desktop's derived status (`deckKeyStatus`) - what the phone shows. See renderer/remoteSessions.ts. */
+    keyStatus: "working" | "idle" | "attention" | "waiting" | "not-running"
 }
 export interface ServerStatus {
     running: boolean
@@ -669,11 +671,15 @@ const api = {
     mobile: {
         syncSessions: (sessions: RemoteSession[]): void =>
             ipcRenderer.send("mobile:sessions", sessions),
-        onNew: (cb: (p: { projectId: string; shell?: boolean }) => void): (() => void) => {
-            const handler = (_e: unknown, p: { projectId: string; shell?: boolean }): void => cb(p)
+        onNew: (cb: (p: { projectId: string; shell?: boolean; reqId?: string }) => void): (() => void) => {
+            const handler = (_e: unknown, p: { projectId: string; shell?: boolean; reqId?: string }): void =>
+                cb(p)
             ipcRenderer.on("mobile:new", handler)
             return () => ipcRenderer.removeListener("mobile:new", handler)
         },
+        /** Answer a phone launch: no reason = started; else a refusal code (see server.ts NEW_REASONS). */
+        newResult: (reqId: string, reason?: string): void =>
+            ipcRenderer.send("mobile:newResult", { reqId, reason }),
         /** The phone opened a session whose pty has not started: show its pane so it spawns. */
         onOpen: (cb: (termId: string) => void): (() => void) => {
             const handler = (_e: unknown, termId: string): void => cb(String(termId))

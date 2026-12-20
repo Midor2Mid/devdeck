@@ -3892,6 +3892,18 @@ button.swatch:not(:disabled):active {
     color: var(--text);
     word-break: break-all;
 }
+/* A hidden pairing token is dots plus four characters: never worth wrapping,
+   and a wrapped one reads as a broken value rather than a hidden one. */
+.token.masked {
+    white-space: nowrap;
+}
+/* Token + Show + Copy + Regenerate is wider than the settings column at the
+   modal's narrower sizes; wrap the buttons rather than spill past the edge. */
+.token-controls {
+    flex-wrap: wrap;
+    min-width: 0;
+    row-gap: var(--sp-xs);
+}
 .token.url {
     display: inline-block;
     margin-top: 4px;

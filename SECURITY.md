@@ -50,8 +50,8 @@ address — for both sides, with no address disclosed by either.
 If it is unavailable to you for any reason, a public issue is the fallback, and
 please weigh what that means: this repository is public and a filed issue is a
 live disclosure. Prefer a report that describes the *shape* of the problem
-("the remote HTTP relay's address guard can be bypassed by an encoding it does
-not enumerate") over one that carries a working exploit.
+("the phone's file view can read outside an open project through a link it
+does not resolve") over one that carries a working exploit.
 
 ### Do not paste diagnostics into a public report
 
@@ -113,9 +113,11 @@ If you do turn it on, know two things the code knows:
 
 ## What has been attacked, and how
 
-Guards worth your time, and the tests that hold them: `tests/http-ssrf.test.ts`,
+Guards worth your time, and the tests that hold them:
 `tests/server-guards.test.ts`, `tests/guards.test.ts`,
-`tests/files-guard.test.ts`. Every finding in this project's history was closed
+`tests/files-guard.test.ts`, and `tests/server-phone.test.ts` (which proves the
+phone surfaces removed after 0.15.0 - the HTTP relay, file saving, the file
+list - stay removed). Every finding in this project's history was closed
 with a failing test first, and none of them was closed by widening the guard to
 make a test pass.
 
@@ -123,7 +125,8 @@ Two that are worth knowing about because they show the class of mistake this
 codebase actually makes:
 
 - `[::ffff:7f00:1]` reached loopback through an SSRF guard that had already been
-  reviewed. The fix that followed was not "add that spelling" — one instance of
+  reviewed. (That guard and the phone's HTTP relay it protected were removed
+  after 0.15.0; `guards.ts` keeps a note with the lesson.) The fix that followed was not "add that spelling" — one instance of
   a class is not the class — but to judge every IPv4-in-IPv6 embedding
   (`::ffff:/96`, `::/96`, IPv4-translated, NAT64's well-known `64:ff9b::/96`,
   6to4, Teredo) as the IPv4 address it carries. A **network-specific** NAT64
@@ -161,9 +164,10 @@ The section that makes the rest of this file worth reading.
   encryption. It has never happened on the author's machine, it is not
   simulated, and there is no UI that tells a user it happened to them.
 - **Behaviour behind a mandatory corporate proxy.** Terminals inherit the proxy
-  environment; the HTTP paths in the main process use `undici`'s `fetch`, which
-  does not read those variables. Expect the remote relay to fail with a bare
-  error on a managed LAN. Reported by reading the code, not by trying it.
+  environment. The main process's own network calls (the updater, the GitHub
+  token check) have not been tried behind one. The remote HTTP relay this
+  paragraph used to warn about was removed after 0.15.0. Reported by reading
+  the code, not by trying it.
 - **A machine that is not the author's.** Exit-code handling for an antivirus
   that kills the shell, a policy-blocked PowerShell, HiDPI rendering — all of it
   is reasoned. The first-ever CI run failed three times for reasons that could
