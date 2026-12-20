@@ -9,7 +9,6 @@ import { classifyDrop, type DroppedItem } from "./folderDrop"
 import { refreshFolderStates } from "./folderStates"
 import { remoteSnapshot } from "./remoteSessions"
 import { launchFromPhone } from "./phoneLaunch"
-import { exitCodeOf } from "./termExit"
 import { PersistBlockedBar } from "./components/PersistBlockedBar"
 import { FolderNotice } from "./components/FolderNotice"
 import { RegionBoundary } from "./components/RegionBoundary"
@@ -201,7 +200,7 @@ export function App(): JSX.Element {
     // Deny buttons would silently never appear. Main still broadcasts to the
     // phone only when the server is running.
     useEffect(() => {
-        window.api.mobile.syncSessions(remoteSnapshot(sessions(), paneHold, exitCodeOf))
+        window.api.mobile.syncSessions(remoteSnapshot(sessions(), paneHold))
     }, [tabsByProject, agentStatus, termAgents, paneHold, projects, sessions])
 
     /**
