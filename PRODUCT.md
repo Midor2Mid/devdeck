@@ -11,7 +11,7 @@
 
 ## The value proposition
 
-- **What we offer:** One window where a **project** is the unit of context. Pick a project and every panel - terminals, editor, browser - snaps to it. Run many terminals and many agent sessions side by side, labeled and persistent, with one screen that shows every live agent across every project and which of them is waiting on you.
+- **What we offer:** One window where a **project** is the unit of context. Pick a project and every panel - terminals, editor, browser - snaps to it. Run many terminals and many agent sessions side by side, labeled and persistent, with one screen that shows every live agent across every project and which of them is waiting on you. A task Board starts a card's agent in its own worktree, shows its progress from the agent's own signals, its diff (with line comments sent back to it) and what it cost; a Browser pane shows the project's running app.
 - **Why it's better than the status quo:** No more re-`cd`-ing and re-opening across four apps. Terminal-first layout (the terminal is a first-class citizen, not a drawer at the bottom). Agent-CLI affordances no terminal emulator has: one-click new session per project, per-session labels, and a supervision surface that names its source — Herdr and Pane will already tell you which agent needs you; this one also tells you whether that came from a hook the CLI sent or a guess from watching the terminal, and attributes nothing when a hook can't be matched to a session, rather than picking one.
 - **What we deliberately are NOT doing:**
     - Not replacing VS Code for heavy editing; no language servers, no debugger.
@@ -38,11 +38,13 @@ embarrassing on purpose: the whole of the current milestone exists to change it.
   (2026-06-26). A quote from the person who wrote the code is a design note,
   not evidence.
 
-**The milestone is 5–10 real users**, recruited one at a time, every install
-watched and every first session recorded verbatim (`ROADMAP.md`, step 9). Not a
-public launch, not revenue, not a number on a page. Until those sessions exist,
-every claim in this document about what DevDeck is worth to anyone other than
-its author is a hypothesis with n=1.
+**Ruled 2026-12-17: DevDeck is a personal tool first for the next quarter, and
+the 5–10 user beta is paused** (`ROADMAP.md` → Live plan, decision 1). The beta
+milestone set on 2026-09-02 passed its own deadline with nobody invited while four
+features shipped; this says so instead of pretending otherwise. Consequently this
+document claims no audience beyond its author. Every claim here about what DevDeck
+is worth to anyone else remains a hypothesis with n=1, and reopening the beta costs
+one message to one person.
 
 ## Success metrics
 
@@ -53,7 +55,8 @@ whole of this section until 2026-09-04, which was the defect.
 1. **It becomes my daily driver** — I open DevDeck instead of Windows Terminal for a full week of real work.
 2. **Project switch is fast** — switching active project and spinning up its terminals takes < 5 seconds and zero manual `cd`.
 3. **Parallel agent sessions are legible** — I can run ≥3 agent sessions across projects without losing track of which is which, or of which one is blocked on me.
-4. **Somebody else gets it running, and says something back** — 5–10 users, each install watched, each first session recorded verbatim. The one metric nothing in this repo can move on its own, and the one with no data at all.
+4. **The declared signal earns its place** — in the month after 0.15.0, "needs you" and "done" on Claude panes and Board cards come from the agent itself (round 4 wired this; first observed live 2026-12-17), and they tell the author something the guess did not. If they don't, or the author still reaches for three Windows Terminal tabs and a browser, the hooks were not the problem.
+5. *(Paused with the beta)* **Somebody else gets it running, and says something back** — 5–10 users, each first session recorded verbatim. Returns when decision 1 is reopened.
 
 ## Scope
 
@@ -63,7 +66,7 @@ whole of this section until 2026-09-04, which was the defect.
 
 ## Open questions / risks
 
-- **n=1 design.** The largest risk in this document, and the reason the current milestone is recruitment rather than features. Six surfaces and 78 of 84 skins have been built and then deleted; each was defensible to its only user at the time. There is no way to tell a real requirement from the author's habit without somebody else's first five minutes.
+- **n=1 design.** The largest risk in this document. Recruitment was the milestone until 2026-12-17; it is now paused by choice, which accepts this risk rather than retiring it. Six surfaces and 78 of 84 skins have been built and then deleted; each was defensible to its only user at the time. There is no way to tell a real requirement from the author's habit without somebody else's first five minutes.
 - **Native module (pty) on Windows** — mitigated by using `@lydell/node-pty` (ships prebuilt binaries). If it ever fails, fallback is `node-pty-prebuilt-multiarch` or ConPTY directly.
 - **Scope creep** — "all-in-one" was the vision and is no longer: it was ruled Not real on 2026-08-25 and D1 deleted three of the panels that made the phrase mean anything. The terminal and project core must be excellent or the rest is lipstick, and the post-0.12.0 deletions are what enforcing that costs once it has been deferred for a year.
 - **Agent-CLI integration is fragile** — reading CLI output couples us to its format, and the approval prompt DevDeck parses is the most valuable and most brittle thing it does. Prefer UI affordances over a plain pty; only parse output where it is clearly stable, and never let a parse failure render as a confident answer.

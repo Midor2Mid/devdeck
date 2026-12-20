@@ -38,10 +38,77 @@ on it.
 
 ---
 
-## Next — the path to five recorded sessions
+## Live plan — personal tool first (ruled 2026-12-17)
 
-**Everything below the closed-history divider is history.** This section is the
-only live plan; read it first. Ordered by `product-director` on 2026-09-03,
+**This section is the only live plan.** It replaces "the path to five recorded
+sessions" below, which is kept for its reasoning. Source, with the evidence and the
+full item text: `.superpowers/roadmap/ROADMAP-next.md` (product-director,
+2026-12-17). The owner accepted all three of its decisions on 2026-12-17:
+
+1. **Personal tool first for the next quarter; the 5-10 user beta is paused.** The
+   repo stays public and releases keep publishing (the updater needs them). SignPath,
+   Pages and beta-document upkeep stop. Features are no longer argued as "for
+   strangers". Reopening the beta costs one message to one person.
+2. **One consent click turns on the local listener** (127.0.0.1 only, per-pane
+   token) so Claude panes report their own state.
+3. **Claude-first in depth.** Every CLI still runs in a pane and on the Board; exact
+   signals and cost come to Codex when Codex is used weekly.
+
+**Why this order.** Since April every large vendor ships parallel sessions,
+worktree-per-agent, a browser and a diff pane, free with the subscription. DevDeck
+cannot out-feature them; it can out-focus them: one Windows window for a project's
+agents, its running app and its task board, local, no account, and a "needs you"
+that says whether the agent declared it or DevDeck guessed. That last claim had
+never fired on the owner's machine until round 4.
+
+### Now
+
+| # | Item | State |
+|---|------|-------|
+| 1 | Clear machine blockers: Avast *Allowed apps* for `powershell.exe`; remove Orca's hooks from `~/.claude/settings.json` | Orca hooks removed 2026-12-17 (backup kept). **Avast allow-list: owner, open.** |
+| 2 | Publish 0.15.0; delete the stale v0.14.1 draft | **Blocked on 1** (signing/packaging need PowerShell). |
+| 3 | Claude panes report their own state via `--settings <userData>/claude-hooks.json` | Done (round 4). Declared Stop observed live: card Doing → Review, "Agent says it's done". |
+| 4 | Board shows live progress from those signals | Done (round 4). Codex cards keep the guess fallback. |
+| 5 | Ideas stops re-proposing shipped features; automatic runs off by default | Done (round 4). |
+| 6 | Replace this file's live section and PRODUCT.md's stale lines | Done (this edit). |
+
+### Next
+
+| # | Item | State |
+|---|------|-------|
+| 7 | Comment on diff lines in Changes, sent back to the card's agent | Done (round 5). Keyboard entry parked. |
+| 8 | What each card cost (tokens + estimated $, from local session logs) | Done (round 5) for Claude. Codex cost and the 5-hour-window line parked. |
+| 9 | Collision note before starting a card | Done (round 5). |
+| 10 | Worktree housekeeping: disk per worktree, remove merged ones | Done (round 5). |
+| 11 | Browser preview polish from real friction | **Waits for owner-reported friction** after 0.15.0 is the daily build. |
+| 12 | One sentence at the top of Mission | Done (round 5). |
+
+### Later — each waits for its named trigger
+
+Local scheduled agents (items 3-4 live and Board cards started 3+ days a week for a
+month); Codex reports its own state (Codex in the run log in a normal week);
+export/import as plain files (any second user, or before a storage migration);
+private beta (the owner reopens decision 1, or four straight daily-driver weeks);
+Remote/Anywhere beyond security fixes (`remote.enabled` stays on for a week).
+
+### Not doing
+
+Cloud/background agents; a separate review inbox, attention strip or tab badges;
+a sandbox for third-party CLIs; a cross-vendor memory store; Database/HTTP/network
+panels again; a DevDeck relay; agents supervising agents; more skins, macOS/Linux,
+team features, accounts. Reasons and who serves each need: `ROADMAP-next.md`.
+
+**What would prove this wrong:** in the month after 0.15.0, the owner still opens
+three Windows Terminal tabs and a browser instead of DevDeck, or the declared signal
+says nothing the guess didn't. Then the next step is a hard look at what DevDeck
+offers over Claude Code desktop, not more features.
+
+---
+
+## Superseded 2026-12-17 — the path to five recorded sessions
+
+**Not the live plan** (see above); kept for its reasoning. It was the only live
+plan until 2026-12-17. Ordered by `product-director` on 2026-09-03,
 re-ordered 2026-09-04 and 2026-09-08, **re-ruled 2026-09-11**, and **re-ruled
 again 2026-09-15** — both rulings below, the later one first in force. Standing decision in the Decisions log: the ambition is **a product with
 users**, and the next milestone is **five recorded first sessions from people who
