@@ -27,7 +27,7 @@ export function ptyCreateOpts(a: {
     projectId: string | undefined
     agentId: string
     preset: SpawnPreset | undefined
-    /** The model picked for this launch, if one was; `""` is "CLI default" on purpose. */
+    /** The model picked for this launch, if one was; `""` means DevDeck passes none, on purpose. */
     model?: string
     mcp: { enabled: boolean; token: string }
     shell: { file: string; args: string[] } | null

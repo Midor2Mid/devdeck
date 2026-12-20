@@ -2433,7 +2433,7 @@ button .ic,
     gap: 2px;
     padding: 1px 2px 1px 8px;
     border: 1px solid var(--border);
-    border-radius: var(--radius, 6px);
+    border-radius: var(--radius, 7px);
     background: var(--bg-2);
     font-size: var(--fs-sm);
 }
@@ -5662,20 +5662,6 @@ kbd {
 }
 
 /* ---------- Settings → AI ---------- */
-.ai-agent {
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius, 10px);
-    padding: 10px 12px;
-    margin-bottom: 10px;
-    background: var(--bg);
-}
-.ai-agent-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    margin-bottom: 8px;
-}
 .ai-key-set {
     display: inline-flex;
     align-items: center;

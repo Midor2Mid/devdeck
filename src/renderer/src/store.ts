@@ -225,7 +225,7 @@ interface Persisted {
     termNames: Record<string, string>
     /** Per-terminal shell override (else the global default shell). */
     termShells: Record<string, ShellKind>
-    /** Per-terminal model picked at launch (`""` = CLI default); absent = the preset's. */
+    /** Per-terminal model picked at launch (`""` = DevDeck passes none); absent = the preset's. */
     termModels: Record<string, string>
     tabsByProject: Record<string, Tab[]>
     activeTabByProject: Record<string, string | undefined>

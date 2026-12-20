@@ -32,6 +32,10 @@ describe("modelsOnLoad", () => {
         const presets = [{ model: "" }, { model: "claude-opus-4-8" }, { model: undefined }]
         expect(modelsOnLoad(undefined, presets)).toEqual([...DEFAULT_MODELS, "claude-opus-4-8"])
     })
+    it("survives a hand-edited file instead of aborting the load", () => {
+        expect(modelsOnLoad(undefined, [{ model: 5 }, null, { model: "haiku" }])).toEqual([...DEFAULT_MODELS, "haiku"])
+        expect(modelsOnLoad(undefined, "not an array")).toEqual(DEFAULT_MODELS)
+    })
     it("keeps a saved list as the user left it, even an empty one", () => {
         expect(modelsOnLoad([], [{ model: "claude-opus-4-8" }])).toEqual([])
         expect(modelsOnLoad(["haiku"], [{ model: "claude-opus-4-8" }])).toEqual(["haiku"])
@@ -39,8 +43,10 @@ describe("modelsOnLoad", () => {
 })
 
 describe("launchModelOptions", () => {
-    it("offers CLI default first, then the list", () => {
-        expect(launchModelOptions("", ["opus", "sonnet"]).map((o) => o.value)).toEqual(["", "opus", "sonnet"])
+    it("offers 'not set by DevDeck' first, then the list - never claiming the CLI decides", () => {
+        const opts = launchModelOptions("", ["opus", "sonnet"])
+        expect(opts.map((o) => o.value)).toEqual(["", "opus", "sonnet"])
+        expect(opts[0].label).toBe("Not set by DevDeck")
     })
     it("keeps the preset's own default selectable when the list dropped it", () => {
         const opts = launchModelOptions("claude-opus-4-8", ["sonnet"])

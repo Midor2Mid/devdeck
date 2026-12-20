@@ -1053,7 +1053,7 @@ export const useSettings = create<SettingsState>((set, get) => {
                     ideas: normalizeIdeasSettings(raw.ideas),
                     // Seeded from the presets on disk, not the migrated ones: the
                     // list is additive and reads what the user actually has.
-                    models: modelsOnLoad(raw.models, raw.agents?.length ? raw.agents : DEFAULTS.agents)
+                    models: modelsOnLoad(raw.models, Array.isArray(raw.agents) && raw.agents.length ? raw.agents : DEFAULTS.agents)
                 })
                 // Only from here on does the in-memory state actually reflect
                 // settings.json, so only from here on may a save run at all -

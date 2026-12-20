@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useSettings, type AgentPreset } from "../settings"
-import { isModelId, launchModelOptions, MAX_MODELS } from "../models"
+import { isModelId, launchModelOptions, MAX_MODELS, NO_MODEL_LABEL } from "../models"
 
 /**
  * The model and key controls that used to be Settings' separate "AI" tab, now
@@ -36,8 +36,8 @@ export function ModelsYouUse(): JSX.Element {
         <div className="models-you-use">
             <h3>Models you use</h3>
             <p className="settings-hint" style={{ marginTop: -4 }}>
-                The choices in a launch&apos;s <b>Model</b> menu (the ▾ beside <b>+ agent</b>, or
-                the deck&apos;s <b>+</b>). Any id or alias your CLI accepts, e.g.{" "}
+                The choices in a launch&apos;s <b>Model</b> menu: the chevron beside the terminal
+                bar&apos;s <b>+ Claude</b> (your first agent&apos;s name), or the deck&apos;s <b>+</b>. Any id or alias your CLI accepts, e.g.{" "}
                 <code>opus</code> or <code>claude-opus-4-8</code>. What a session actually ran is
                 read from its transcript and shown on its deck key and Mission tile.
             </p>
@@ -93,20 +93,26 @@ export function PresetModelFields({
     const models = useSettings((s) => s.models)
     return (
         <>
-            <label data-tip="Used when a launch doesn't pick one. CLI default = DevDeck passes no model.">
+            <label
+                data-tip={`Used when a launch doesn't pick one. "${NO_MODEL_LABEL}" = DevDeck passes no model of its own; your environment or the CLI decides.`}
+            >
                 Default model
             </label>
-            <select
-                value={preset.model}
-                disabled={!preset.modelEnv}
-                onChange={(e) => onPatch({ model: e.target.value })}
-            >
-                {launchModelOptions(preset.model, models).map((o) => (
-                    <option key={o.value} value={o.value}>
-                        {o.label}
-                    </option>
-                ))}
-            </select>
+            {preset.modelEnv ? (
+                <select value={preset.model} onChange={(e) => onPatch({ model: e.target.value })}>
+                    {launchModelOptions(preset.model, models).map((o) => (
+                        <option key={o.value} value={o.value}>
+                            {o.label}
+                        </option>
+                    ))}
+                </select>
+            ) : (
+                // Said in the control itself, not only in another label's tip:
+                // with no env var there is nothing to pass a model in.
+                <select disabled value="" aria-label="Default model (needs a model env var)">
+                    <option value="">Needs a model env var</option>
+                </select>
+            )}
             <label data-tip="The env var the model is passed in. Blank = this CLI takes no model from DevDeck.">
                 Model env var
             </label>

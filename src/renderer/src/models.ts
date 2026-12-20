@@ -43,24 +43,36 @@ export function normalizeModels(raw: unknown): string[] {
  * model its presets already name, so an existing `claude-opus` preset's
  * `claude-opus-4-8` is offered at launch without that preset being touched.
  */
-export function modelsOnLoad(raw: unknown, presets: Array<{ model?: string }>): string[] {
+export function modelsOnLoad(raw: unknown, presets: Array<{ model?: unknown }> | unknown): string[] {
     if (Array.isArray(raw)) return normalizeModels(raw)
-    return normalizeModels([...DEFAULT_MODELS, ...presets.map((p) => p.model?.trim() ?? "")])
+    // A hand-edited settings file can hold anything here; a throw would abort
+    // the whole load, so a non-array or a non-string model contributes nothing.
+    const named = Array.isArray(presets)
+        ? presets.map((p) => (p && typeof p.model === "string" ? p.model.trim() : ""))
+        : []
+    return normalizeModels([...DEFAULT_MODELS, ...named])
 }
 
-/** One option in the launch popover's Model select. `""` is "let the CLI choose". */
+/**
+ * The label for "DevDeck passes no model". Not "CLI default": a project or
+ * system env can still set the model env var, and then that decides - DevDeck
+ * can only say what IT does.
+ */
+export const NO_MODEL_LABEL = "Not set by DevDeck"
+
+/** One option in the launch popover's Model select. `""` is "DevDeck passes none". */
 export interface ModelOption {
     value: string
     label: string
 }
 
 /**
- * The launch picker's options for one preset: "CLI default", then the list,
+ * The launch picker's options for one preset: NO_MODEL_LABEL, then the list,
  * then the preset's own default if the list no longer has it - a preset must
  * always be launchable the way it is configured.
  */
 export function launchModelOptions(presetModel: string, models: string[]): ModelOption[] {
-    const opts: ModelOption[] = [{ value: "", label: "CLI default" }]
+    const opts: ModelOption[] = [{ value: "", label: NO_MODEL_LABEL }]
     for (const m of models) opts.push({ value: m, label: m })
     const own = presetModel.trim()
     if (own && !models.includes(own)) opts.push({ value: own, label: `${own} (this agent's default)` })
@@ -68,7 +80,7 @@ export function launchModelOptions(presetModel: string, models: string[]): Model
 }
 
 /**
- * The model a spawn passes on. A per-launch choice (`""` included: "CLI default"
+ * The model a spawn passes on. A per-launch choice (`""` included: "pass none"
  * on purpose) wins over the preset's default; a choice that is not a model id -
  * a hand-edited workspace file - is ignored rather than put into an env var.
  */
