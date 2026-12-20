@@ -5,7 +5,7 @@ import * as ptyMgr from "./pty"
 import { readTail } from "./transcripts"
 import { encodeProjectDir, SESSION_ID_RE } from "../shared/paths"
 import { lastModelSince } from "../shared/observedModel"
-import type { ObservedModel } from "../preload/index"
+import type { ObservedModel } from "../shared/observedModel"
 
 /**
  * The model a pane's Claude session actually ran, read from its transcript.

@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { create } from "zustand"
 import { shortModel } from "../../shared/observedModel"
 import { isClaudeCommand } from "../../shared/hookLaunch"
-import type { ObservedModel } from "../../preload/index"
+import type { ObservedModel } from "../../shared/observedModel"
 
 /**
  * The model each pane's process actually ran, as main read it off the pane's

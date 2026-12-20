@@ -65,3 +65,18 @@ export function lastModelSince(text: string, sinceMs: number): string | null {
 export function shortModel(id: string): string {
     return id.replace(/^claude-/, "").replace(/-\d{8}$/, "")
 }
+
+/**
+ * What main could read about a pane's model. `model` is the id the API answered
+ * with, or null. When null, `unbound` says why no transcript was read at all:
+ * "signals-off" - DevDeck cannot tell which transcript is this pane's without
+ * agent signals (the local listener), so nothing will ever be reported;
+ * "pending" - signals are on and the pane has not reported its session yet.
+ * Absent `unbound` with a null model = bound, but no answer since it started.
+ * `spawnedAt` is the process the answer is about (null: none this run).
+ */
+export interface ObservedModel {
+    model: string | null
+    spawnedAt: number | null
+    unbound?: "signals-off" | "pending"
+}

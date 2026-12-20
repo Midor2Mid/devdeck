@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 // letting the two sides drift (the exact gap that hid Task 3's regression).
 import type { BindMode } from "../main/guards"
 import type { TunnelStatus } from "../shared/tunnel"
+import type { ObservedModel } from "../shared/observedModel"
 import type { FolderState, RelocateResult } from "../main/projects"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -173,21 +174,6 @@ export interface UsageSummary {
  * Which CLI conversation a pane was having, as persisted in agent-sessions.json.
  * Declared here with the other IPC payloads; main's agentSessions.ts imports it.
  */
-/**
- * What main could read about a pane's model. `model` is the id the API answered
- * with, or null. When null, `unbound` says why no transcript was read at all:
- * "signals-off" - DevDeck cannot tell which transcript is this pane's without
- * agent signals (the local listener), so nothing will ever be reported;
- * "pending" - signals are on and the pane has not reported its session yet.
- * Absent `unbound` with a null model = bound, but no answer since it started.
- * `spawnedAt` is the process the answer is about (null: none this run).
- */
-export interface ObservedModel {
-    model: string | null
-    spawnedAt: number | null
-    unbound?: "signals-off" | "pending"
-}
-
 export interface AgentSessionEntry {
     /** The CLI's own session id — what `claude --resume` takes. */
     cliSessionId: string

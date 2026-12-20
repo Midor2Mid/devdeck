@@ -9,7 +9,7 @@ import {
     useObservedModels,
     __resetObservedModelsForTest
 } from "../src/renderer/src/observedModels"
-import type { ObservedModel } from "../src/preload/index"
+import type { ObservedModel } from "../src/shared/observedModel"
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 const OPUS: ObservedModel = { model: "claude-opus-4-8", spawnedAt: 1 }
