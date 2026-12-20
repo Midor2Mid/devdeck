@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest"
+import { Terminal } from "@xterm/xterm"
 import {
     isScrollbackId,
     utf8Length,
@@ -228,16 +229,40 @@ describe("prepareForDisk", () => {
 })
 
 describe("enforceFaint", () => {
-    it("re-asserts faint after resets and normal-intensity", () => {
-        expect(enforceFaint(`${ESC}[0m`)).toBe(`${ESC}[0;2m`)
-        expect(enforceFaint(`${ESC}[m`)).toBe(`${ESC}[;2m`)
-        expect(enforceFaint(`${ESC}[22m`)).toBe(`${ESC}[22;2m`)
-        expect(enforceFaint(`${ESC}[1;0;31m`)).toBe(`${ESC}[1;0;31;2m`)
+    it("follows every SGR with a separate faint, whatever it was", () => {
+        for (const sgr of ["0", "", "22", "1;0;31", "31", "38;5;0", "48;2;0;0;0", "0:1", ":", "38:2::1:2:3"]) {
+            expect(enforceFaint(`${ESC}[${sgr}m`)).toBe(`${ESC}[${sgr}m${ESC}[2m`)
+        }
     })
-    it("leaves colour changes alone, including colour index 0", () => {
-        expect(enforceFaint(`${ESC}[31m`)).toBe(`${ESC}[31m`)
-        expect(enforceFaint(`${ESC}[38;5;0m`)).toBe(`${ESC}[38;5;0m`)
-        expect(enforceFaint(`${ESC}[48;2;0;0;0m`)).toBe(`${ESC}[48;2;0;0;0m`)
+    it("leaves text without SGR alone", () => {
+        expect(enforceFaint("plain")).toBe("plain")
+    })
+})
+
+/** Whether each cell of `word`'s first occurrence in the buffer is drawn faint. */
+function dimCells(t: Terminal, word: string): boolean[] {
+    const buf = t.buffer.active
+    for (let y = 0; y < buf.length; y++) {
+        const line = buf.getLine(y)
+        const x = line?.translateToString(true).indexOf(word) ?? -1
+        if (!line || x < 0) continue
+        return [...word].map((_, i) => !!line.getCell(x + i)?.isDim())
+    }
+    throw new Error(`${word} not on screen`)
+}
+
+describe("restored text in a real xterm", () => {
+    // Review S1: colon-form resets are SGR 0 to xterm and beat a parsing approach.
+    it("stays faint after colon-form and every other reset", async () => {
+        const t = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
+        const body = `old\r\n${ESC}[0:1mLIVE\r\n${ESC}[:mALSO\r\n${ESC}[22mNORM\r\n${ESC}[0;31mRED\r\n${ESC}[38;5;0mIDX`
+        await new Promise<void>((r) => t.write(restoredBlock(body), r))
+        for (const w of ["old", "LIVE", "ALSO", "NORM", "RED", "IDX"]) {
+            expect(dimCells(t, w).every(Boolean), w).toBe(true)
+        }
+        // The rule under the block is the one thing at full intensity.
+        expect(dimCells(t, RESTORED_FOOTER).some(Boolean)).toBe(false)
+        t.dispose()
     })
 })
 
@@ -255,7 +280,7 @@ describe("restoredBlock", () => {
         expect(body).toBeGreaterThan(head)
         expect(foot).toBeGreaterThan(body)
         // Faint is on before the body and comes back after the body's reset.
-        expect(out).toContain(`${ESC}[0;2m${ESC}[31mboom${ESC}[0;2m`)
+        expect(out).toContain(`${ESC}[0;2m${ESC}[31m${ESC}[2mboom${ESC}[0m${ESC}[2m`)
         // Ends on a fresh line so the new prompt starts clean.
         expect(out.endsWith("\r\n")).toBe(true)
     })

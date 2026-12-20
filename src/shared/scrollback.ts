@@ -244,27 +244,20 @@ export function prepareForDisk(serialized: string): string {
 }
 
 /**
- * Re-assert faint (SGR 2) after every SGR that would otherwise end it: a reset
- * (`0` or an empty parameter) or `22` (normal intensity). The restored text
- * keeps its colours - a red error is still red - but never reaches full
- * intensity, so it cannot be mistaken for output from the shell now running.
- * Colour arguments of 38/48/58 are skipped so `38;5;0` is not read as a reset.
+ * Re-assert faint (SGR 2) after EVERY SGR in the body, as a separate
+ * sequence. The restored text keeps its colours - a red error is still red -
+ * but never reaches full intensity, so it cannot be mistaken for output from
+ * the shell now running.
+ *
+ * Deliberately not parsed: an earlier version looked for the parameters that
+ * end faint (0, empty, 22) and was beaten by colon-form resets (`ESC[0:1m`,
+ * `ESC[:m`) that xterm reads as SGR 0 - review S1, reachable through a planted
+ * file. Whatever a sequence does, the one after it turns faint back on. A
+ * separate sequence, not `;2` appended inside, because `38;5` + `;2` would be
+ * colour 2, not faint.
  */
 export function enforceFaint(s: string): string {
-    return s.replace(/\x1b\[([0-9;:]*)m/g, (seq, params: string) => {
-        const p = params.split(";")
-        let ends = false
-        for (let i = 0; i < p.length; i++) {
-            const v = p[i]
-            if (v === "38" || v === "48" || v === "58") {
-                if (p[i + 1] === "5") i += 2
-                else if (p[i + 1] === "2") i += 4
-                continue
-            }
-            if (v === "" || v === "0" || v === "22") ends = true
-        }
-        return ends ? `\x1b[${params};2m` : seq
-    })
+    return s.replace(/\x1b\[[0-9;:]*m/g, (seq) => `${seq}\x1b[2m`)
 }
 
 export const RESTORED_HEADING = "Restored output from your last run"
