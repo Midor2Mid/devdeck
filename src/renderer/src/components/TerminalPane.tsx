@@ -14,6 +14,7 @@ import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { ptyCreateOpts } from "../paneSpawn"
 import { askHooksConsentNow, shouldAskHooksConsent } from "../hooksConsent"
+import { scrollbackKeeper } from "../scrollbackRuntime"
 import type { ExchangePreview } from "../../../preload/index"
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -520,11 +521,21 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // started from a phone while the desktop window was minimized sat
         // unspawned (blank on the phone, input dropped) until someone restored
         // the window. Timers still run in the background, merely slowed.
+        // A shell pane's output from the last run (scrollbackKeeper), asked for
+        // now so the read overlaps the first frame. Written after the first fit
+        // so it wraps at the pane's real width, and before the spawn so the new
+        // shell's first bytes land below it. Resolves "" for agent panes and
+        // for anything with nothing to show, so they start exactly as before.
+        const restoring = scrollbackKeeper.restoreFor(termId)
         let started = false
         const start = (): void => {
             if (started) return
             started = true
             clearTimeout(startFallback)
+            void restoring.then(attach)
+        }
+        const attach = (restored: string): void => {
+            if (!alive.current) return
             if (container.clientWidth && container.clientHeight) {
                 try {
                     fit.fit()
@@ -532,6 +543,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     /* noop */
                 }
             }
+            // Display only: term.write never reaches the pty, and the block is
+            // sanitised so it holds nothing xterm would answer through onData.
+            if (restored) term.write(restored)
             // Spawn (first time) or re-attach + replay (already running).
             // A per-terminal cwd override (e.g. a git worktree) wins over the project dir.
             // For agent terminals, inject the configured model (env) + API key (main

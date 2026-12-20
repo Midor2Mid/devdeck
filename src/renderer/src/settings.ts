@@ -415,6 +415,11 @@ export interface AppSettings {
         fontSize: number
         /** Restored agent panes relaunch into their own conversation without a click. */
         autoResumeAgents: boolean
+        /**
+         * Shell panes save their output (userData/scrollback) and show it,
+         * dimmed, when DevDeck reopens. Off deletes what is saved.
+         */
+        persistShellOutput: boolean
     }
     editor: {
         fontSize: number
@@ -581,7 +586,8 @@ const DEFAULTS: AppSettings = {
         customShellPath: "",
         fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
         fontSize: 13,
-        autoResumeAgents: true
+        autoResumeAgents: true,
+        persistShellOutput: true
     },
     editor: {
         fontSize: 13,

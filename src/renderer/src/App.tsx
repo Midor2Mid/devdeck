@@ -43,6 +43,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog"
 import { PromptDialog } from "./components/PromptDialog"
 import { TooltipLayer } from "./components/Tooltip"
 import { ContextMenuLayer } from "./components/ContextMenu"
+import { startScrollbackKeeper } from "./scrollbackRuntime"
 
 const PANE_DIRS: Record<string, PaneDir> = {
     ArrowLeft: "left",
@@ -178,10 +179,15 @@ export function App(): JSX.Element {
         // Bare `init()` swallowed every rejection: there is no unhandledrejection
         // handler, so a failed load left the store on module-load defaults and
         // the beforeunload flush below wrote them over the real workspace.
-        void init().catch((err) => {
-            console.error("[app] workspace init failed:", err)
-            toast("Could not load your workspace - nothing will be saved this session.")
-        })
+        // Two-argument then: a keeper failure must not be reported as a
+        // workspace that failed to load.
+        void init().then(
+            () => startScrollbackKeeper(),
+            (err) => {
+                console.error("[app] workspace init failed:", err)
+                toast("Could not load your workspace - nothing will be saved this session.")
+            }
+        )
         loadSettings()
         // Flush any pending debounced writes before the window tears down.
         const flush = (): void => {

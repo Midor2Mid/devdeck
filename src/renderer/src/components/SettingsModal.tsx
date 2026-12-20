@@ -46,6 +46,7 @@ import { rowMark, pathUnreadable, isBlankCommand } from "../probeView"
 import { Modal } from "./Modal"
 import { IdeasSettingsSection } from "./IdeasSettingsSection"
 import { Icon } from "./Icon"
+import { scrollbackKeeper } from "../scrollbackRuntime"
 import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./AgentModelSettings"
 
 const THEME_LIST = Object.values(THEMES)
@@ -2751,6 +2752,25 @@ export function SettingsModal(): JSX.Element {
                                 DevDeck can tell which one it is, say so when it inferred it, and
                                 ask when it can&rsquo;t. Off: every restored agent pane shows the
                                 Resume / Start fresh card.
+                            </p>
+                            <div className="setting-row">
+                                <label>Keep shell output between runs</label>
+                                <input
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={s.terminal.persistShellOutput}
+                                    onChange={(e) => {
+                                        s.setTerminal({ persistShellOutput: e.target.checked })
+                                        if (!e.target.checked) void scrollbackKeeper.disable()
+                                    }}
+                                />
+                            </div>
+                            <p className="settings-hint">
+                                A reopened shell pane shows its last output, dimmed, above the new
+                                shell. It is saved in DevDeck&rsquo;s folder on this computer and
+                                deleted when you close the pane - including anything a command
+                                printed, such as a token. Agent panes are never saved. Turning this
+                                off deletes everything saved.
                             </p>
                         </div>
                     )}
