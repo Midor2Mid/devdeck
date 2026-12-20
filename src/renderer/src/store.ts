@@ -4228,7 +4228,10 @@ export const useStore = create<AppState>((set, get) => {
                     ...s.tabsByProject,
                     [projectId]: [...(s.tabsByProject[projectId] ?? []), tab]
                 },
-                lastAgentTermId: isAgentId(agentId) ? termId : s.lastAgentTermId,
+                // Not for a background tab: nothing on screen shows it, so
+                // "send to agent" would silently retarget another project's
+                // agent (a phone launch - round 6 review M1).
+                lastAgentTermId: isAgentId(agentId) && !opts?.background ? termId : s.lastAgentTermId,
                 // A background pane (the browser's dev server) must leave the
                 // browser in front: the tab is added, nothing is switched to it.
                 ...(opts?.background
