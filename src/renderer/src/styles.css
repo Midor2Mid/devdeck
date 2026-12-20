@@ -2435,6 +2435,15 @@ button .ic,
 .icon-action:hover {
     color: var(--accent-soft);
 }
+/* An off control still says why (aria-disabled keeps its tip and focus), so
+   the dim and the withdrawn hover live here rather than on :disabled. */
+.icon-action[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.icon-action[aria-disabled="true"]:hover {
+    color: var(--muted);
+}
 .term-stage {
     flex: 1;
     position: relative;
