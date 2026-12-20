@@ -240,6 +240,8 @@ export interface RemoteSession {
     badge: string
     isAgent: boolean
     status: "working" | "idle" | "attention" | "waiting"
+    /** The desktop's derived status (`deckKeyStatus`) - what the phone shows. See renderer/remoteSessions.ts. */
+    keyStatus: "working" | "idle" | "attention" | "waiting" | "not-running"
 }
 export interface ServerStatus {
     running: boolean

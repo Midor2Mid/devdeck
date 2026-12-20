@@ -43,6 +43,10 @@ export const CLIENT_HTML = `<!doctype html>
   .dot.waiting{background:var(--ac);animation:b 2s ease-in-out infinite}
   @keyframes b{0%,100%{box-shadow:0 0 0 0 rgba(184,137,92,.30)}50%{box-shadow:0 0 0 4px rgba(184,137,92,.06)}}
   .dot.idle{opacity:.4} .dot.working{animation:p 1.2s infinite}
+  /* Nothing running behind it: a hollow ring, in form as well as colour, after
+     the kind colour so it wins. A dead pane must not wear idle's filled dot -
+     that is the resting form of a LIVE agent. */
+  .dot.not-running{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mu);animation:none}
   @keyframes p{0%,100%{opacity:.4}50%{opacity:1}}
   .sess .meta{flex:1} .sess .st{font-size:11px;color:var(--mu)}
   .badge{font-size:9px;letter-spacing:1px;color:var(--clay);border:1px solid var(--bd);border-radius:5px;padding:2px 6px}
@@ -227,7 +231,12 @@ export const CLIENT_HTML = `<!doctype html>
 
   function beep(){ try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; var a=new AC(); var o=a.createOscillator(), g=a.createGain(); o.connect(g); g.connect(a.destination); o.type='sine'; o.frequency.value=660; g.gain.value=0.06; o.start(); setTimeout(function(){ try{o.stop();a.close();}catch(e){} },180); }catch(e){} }
 
-  function updateBadge(){ var n=sessions.filter(function(s){return s.status==='attention';}).length; document.title=(n?('('+n+') '):'')+'DevDeck Remote'; }
+  // keyStatus and statusWord come from the host: the desktop's derivation and
+  // the desktop's words. Never re-derive them from 'status' here - the phone
+  // cannot see whether a process is behind a session, and guessing is how a
+  // dead pane came to read 'idle'.
+  function ks(s){ return s.keyStatus||s.status; }
+  function updateBadge(){ var n=sessions.filter(function(s){return ks(s)==='attention';}).length; document.title=(n?('('+n+') '):'')+'DevDeck Remote'; }
 
   // Alert when an agent needs you and you're not already looking at it.
   function notifyAttention(s){
@@ -278,8 +287,8 @@ export const CLIENT_HTML = `<!doctype html>
       if(m.t === 'sessions'){
         if(probeTimer){ clearTimeout(probeTimer); probeTimer=null; }
         openAwaited(m.sessions);
-        m.sessions.forEach(function(s){ if(s.status==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
-        prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=s.status; });
+        m.sessions.forEach(function(s){ if(ks(s)==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
+        prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=ks(s); });
         sessions = m.sessions; updateBadge(); if(!attachedId) renderList(); renderDecision();
       }
       else if(m.t === 'choice:res'){
@@ -346,8 +355,9 @@ export const CLIENT_HTML = `<!doctype html>
       p.items.forEach(function(s){
         var kindClass = s.isAgent ? 'agent' : 'shell';
         var label = s.isAgent ? (s.badge||'AGENT') : 'shell';
-        html+='<div class="sess" data-id="'+esc(s.termId)+'"><span class="dot '+kindClass+' '+esc(s.status)+'"></span>'+
-          '<div class="meta"><div>'+esc(s.tabName)+'</div><div class="st">'+esc(label)+' · '+esc(s.status)+'</div></div>'+
+        html+='<div class="sess" data-id="'+esc(s.termId)+'"><span class="dot '+kindClass+' '+esc(ks(s))+'"></span>'+
+          '<div class="meta"><div>'+esc(s.tabName)+'</div><div class="st">'+esc(label)+' · '+esc(s.statusWord||ks(s))+'</div></div>'+
+          // The same chip a Mission tile shows when a prompt can be answered from it.
           (s.pending?'<span class="badge needs">NEEDS YOU</span>':'')+
           (s.isAgent?'<span class="badge">'+esc(s.badge||'')+'</span>':'')+'</div>';
       });

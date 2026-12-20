@@ -20,6 +20,8 @@ const h = vi.hoisted(() => {
         // Every byte the server sent to a pty: "this writes nothing" has to be
         // shown by recording, not by a no-op mock.
         writes: [] as { id: string; data: string }[],
+        /** What each stubbed pty's screen ends with, for decisions.ts. */
+        tails: {} as Record<string, string>,
         projects: [] as { id: string; name: string; path: string }[]
     }
 })
@@ -28,9 +30,15 @@ vi.mock("electron", () => ({
     app: { getPath: () => h.dir },
     safeStorage: { isEncryptionAvailable: () => false }
 }))
-vi.mock("../src/main/pty", () => {
+vi.mock("../src/main/pty", async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { EventEmitter } = require("events")
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { createHash } = require("crypto")
+    // The real normalisation, as tests/server-remote.test.ts does: a digest
+    // production never computes would make "did the screen move?" meaningless.
+    const { lastLines } =
+        await vi.importActual<typeof import("../src/shared/tail")>("../src/shared/tail")
     return {
         ptyEvents: new EventEmitter(),
         sizeOf: () => null,
@@ -40,8 +48,9 @@ vi.mock("../src/main/pty", () => {
             h.writes.push({ id, data })
         },
         resizePty: () => {},
-        getTail: () => "",
-        tailDigest: () => ""
+        getTail: (id: string, n: number) => lastLines(h.tails[id] ?? "", n),
+        tailDigest: (id: string, n: number) =>
+            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex")
     }
 })
 vi.mock("../src/main/projects", () => ({
@@ -56,6 +65,7 @@ vi.mock("../src/main/guards", async (importOriginal) => {
 
 const { start, stop } = await import("../src/main/server")
 const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
+const { refreshDecision, clearDecision } = await import("../src/main/decisions")
 
 const PORT = 18736
 const base = `http://127.0.0.1:${PORT}`
@@ -205,5 +215,106 @@ describe("the phone's cut surfaces stay cut (item 17)", () => {
         // What remains: the session list and the read-only Files view.
         expect(html).toContain('data-v="list"')
         expect(html).toContain('data-v="files"')
+    })
+})
+
+// B4. The phone printed the raw `status` and had no "not running", so a pane
+// restored after a restart read `idle` - the resting form of a live agent. The
+// renderer now sends the desktop's derived `keyStatus`; the server validates it
+// and adds the desktop's words. These read the literal frame a phone receives.
+describe("the phone gets the desktop's derived status and words (B4)", () => {
+    function session(termId: string, extra: Partial<RemoteSession>): RemoteSession {
+        return {
+            termId,
+            projectId: "p1",
+            projectName: "Proj",
+            projectPath: "D:/proj",
+            tabName: "claude 1",
+            badge: "AI",
+            isAgent: true,
+            status: "idle",
+            ...extra
+        }
+    }
+
+    async function wire(): Promise<Record<string, Record<string, unknown>>> {
+        const d = await device()
+        const before = d.got.filter((f) => f.t === "sessions").length
+        d.ws.send(JSON.stringify({ t: "list" }))
+        await until(() => d.got.filter((f) => f.t === "sessions").length > before)
+        const last = d.got.filter((f) => f.t === "sessions").pop() as { sessions: Record<string, unknown>[] }
+        d.ws.close()
+        return Object.fromEntries(last.sessions.map((s) => [String(s.termId), s]))
+    }
+
+    afterEach(() => {
+        clearDecision("dead")
+        clearDecision("live")
+        h.tails = {}
+    })
+
+    it("says 'not running' for a session with no process, whatever its last status was", async () => {
+        sessions = [
+            session("restored", { status: "idle", keyStatus: "not-running" }),
+            session("exited", { status: "attention", keyStatus: "not-running" })
+        ]
+        const w = await wire()
+        expect(w.restored).toMatchObject({ keyStatus: "not-running", statusWord: "not running", status: "idle" })
+        expect(w.exited).toMatchObject({ keyStatus: "not-running", statusWord: "not running" })
+    })
+
+    it("uses the desktop's words for the live statuses", async () => {
+        sessions = [
+            session("a", { status: "attention", keyStatus: "attention" }),
+            session("w", { status: "waiting", keyStatus: "waiting" }),
+            session("k", { status: "working", keyStatus: "working" }),
+            session("i", { status: "idle", keyStatus: "idle" })
+        ]
+        const w = await wire()
+        expect(w.a.statusWord).toBe("needs you")
+        expect(w.w.statusWord).toBe("waiting for you")
+        expect(w.k.statusWord).toBe("working")
+        expect(w.i.statusWord).toBe("idle")
+    })
+
+    it("never puts a caller's string where the phone builds a class or a word", async () => {
+        sessions = [
+            session("x", { status: "waiting", keyStatus: "<img src=x>" as never }),
+            session("y", { status: "nonsense" as never, keyStatus: undefined }),
+            session("z", { status: "idle", keyStatus: "idle", statusWord: "all good" })
+        ]
+        const w = await wire()
+        // An unknown keyStatus falls back to the raw status, then to idle.
+        expect(w.x).toMatchObject({ keyStatus: "waiting", statusWord: "waiting for you" })
+        expect(w.y).toMatchObject({ keyStatus: "idle", statusWord: "idle" })
+        // The word is main's; a snapshot cannot supply its own.
+        expect(w.z.statusWord).toBe("idle")
+    })
+
+    it("offers no answer card on a session with nothing running behind it", async () => {
+        const tail = ["Do you want to proceed?", "❯ 1. Yes", "  2. No (esc)"].join("\n")
+        h.tails.dead = tail
+        h.tails.live = tail
+        expect(refreshDecision("dead", "attention", true)).toBeTruthy()
+        expect(refreshDecision("live", "attention", true)).toBeTruthy()
+        sessions = [
+            session("dead", { status: "attention", keyStatus: "not-running" }),
+            session("live", { status: "attention", keyStatus: "attention" })
+        ]
+        const w = await wire()
+        expect(w.dead).not.toHaveProperty("pending")
+        expect(w.live.pending).toBeTruthy()
+    })
+
+    it("does not pass a renderer-supplied pending through", async () => {
+        sessions = [
+            session("p", {
+                status: "attention",
+                keyStatus: "attention",
+                pending: { id: "dec:fake", kind: "yesno", question: "q", tail: "", options: [] }
+            })
+        ]
+        const w = await wire()
+        expect(w.p).not.toHaveProperty("pending")
     })
 })

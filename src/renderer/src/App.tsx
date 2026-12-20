@@ -7,6 +7,8 @@ import { useSettings } from "./settings"
 import { useToasts, toast } from "./toast"
 import { classifyDrop, type DroppedItem } from "./folderDrop"
 import { refreshFolderStates } from "./folderStates"
+import { remoteSnapshot } from "./remoteSessions"
+import { exitCodeOf } from "./termExit"
 import { PersistBlockedBar } from "./components/PersistBlockedBar"
 import { FolderNotice } from "./components/FolderNotice"
 import { RegionBoundary } from "./components/RegionBoundary"
@@ -97,6 +99,9 @@ export function App(): JSX.Element {
     const tabsByProject = useStore((s) => s.tabsByProject)
     const agentStatus = useStore((s) => s.agentStatus)
     const termAgents = useStore((s) => s.termAgents)
+    // A pty exit and a workspace restore both stamp this, so it is what
+    // re-sends the snapshot when a session stops having a process (B4).
+    const paneHold = useStore((s) => s.paneHold)
     const projects = useStore((s) => s.projects)
     const projectMru = useStore((s) => s.projectMru)
     const activeId = useStore((s) => s.activeId)
@@ -196,8 +201,8 @@ export function App(): JSX.Element {
     // Deny buttons would silently never appear. Main still broadcasts to the
     // phone only when the server is running.
     useEffect(() => {
-        window.api.mobile.syncSessions(sessions())
-    }, [tabsByProject, agentStatus, termAgents, projects, sessions])
+        window.api.mobile.syncSessions(remoteSnapshot(sessions(), paneHold, exitCodeOf))
+    }, [tabsByProject, agentStatus, termAgents, paneHold, projects, sessions])
 
     /**
      * The folder probe: does each project's path still resolve?

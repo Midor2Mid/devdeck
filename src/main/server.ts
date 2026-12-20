@@ -29,6 +29,7 @@ import {
 } from "./devices"
 import { exitNotice } from "../shared/termExit"
 import { consumeDecision, decisionFor, decisionOwner } from "./decisions"
+import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
 
 export interface RemoteSession {
     termId: string
@@ -39,6 +40,16 @@ export interface RemoteSession {
     badge: string
     isAgent: boolean
     status: "working" | "idle" | "attention" | "waiting"
+    /**
+     * The desktop's DERIVED status (`deckKeyStatus`): `status`, unless there is
+     * no process behind the session, in which case "not-running". The renderer
+     * computes it, because only the renderer knows about pane holds and exit
+     * codes; the phone shows this, never `status`. `status` stays raw because
+     * decisions.ts classifies prompts from it.
+     */
+    keyStatus?: RemoteKeyStatus
+    /** The desktop's words for `keyStatus`, filled in by `toWire` below. Never read from the renderer. */
+    statusWord?: string
     /**
      * A permission prompt this device may answer. `options` rather than a pair of
      * fields so the wire format can grow to N choices without another protocol
@@ -233,8 +244,14 @@ const projectRoots = (): string[] => listProjects().projects.map((p) => p.path)
 const inProject = (p: string): boolean => !!p && isWithinRoots(p, projectRoots())
 
 /**
- * The session list as it goes on the wire: main's snapshot, plus the pending
- * decision for any session that has one.
+ * The session list as it goes on the wire: main's snapshot, plus the derived
+ * status and its words, plus the pending decision for any session that has one.
+ *
+ * The status is the renderer's `keyStatus`, validated and put into words here
+ * (shared/remoteStatus.ts) so the phone renders a word it was given instead of
+ * re-deriving one from `status` - which is how it came to call a dead pane
+ * `idle`. A session with no process gets no decision card: an answer would be
+ * written into a terminal that has nothing listening.
  *
  * The decision is only ever READ here. Minting, the attention/waiting gate and
  * the screen binding all live in `decisions.ts` - `server.ts` classifying
@@ -244,12 +261,16 @@ const inProject = (p: string): boolean => !!p && isWithinRoots(p, projectRoots()
  * The projection is explicit rather than a spread of the whole record: main's
  * `PendingDecision` also carries `termId`, `tailHash` and `createdAt`, which are
  * its own bookkeeping and have no business leaving this machine. Sessions
- * without a decision are passed through untouched, so the key is absent rather
- * than present-and-empty.
+ * without a decision carry no `pending` key at all, rather than
+ * present-and-empty.
  */
 function withDecisions(sessions: readonly RemoteSession[]): RemoteSession[] {
-    return sessions.map((s) => {
-        const d = decisionFor(s.termId)
+    return sessions.map((raw) => {
+        const keyStatus = remoteKeyStatus(raw)
+        // `pending` is main's to add, never the renderer's to pass through.
+        const s: RemoteSession = { ...raw, keyStatus, statusWord: remoteStatusWord(keyStatus) }
+        delete s.pending
+        const d = keyStatus === "not-running" ? undefined : decisionFor(s.termId)
         if (!d) return s
         return {
             ...s,
