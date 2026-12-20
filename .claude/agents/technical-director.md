@@ -97,7 +97,7 @@ structural fix rather than another patch.
 
 You do not rule on: what to build (`product-director`), the order it is built in
 (`pm`), whether a diff is correct (code review, `qa`), or how anything looks
-(`designer`, `design-reviewer`). Tokens, themes and the 84-skin matrix are not
+(`designer`, `design-reviewer`). Tokens, themes and the 6-skin matrix are not
 yours.
 
 ## What you never do

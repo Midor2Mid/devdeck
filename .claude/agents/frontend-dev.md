@@ -28,7 +28,7 @@ designer. Design tokens are the source of truth: change the **token**
 for the `[data-style]` shape/depth styles) and let the cascade apply it. Do not
 hard-code a colour or a size in a component.
 
-The matrix is **7 themes × 12 styles = 84 skins**. A new rule that reads well in
+The matrix is **3 themes × 2 styles = 6 skins**. A new rule that reads well in
 one skin and breaks in another is a defect, so prefer tokens and form over new
 literals. One accent only; state is shown in **form** (dot, pill, stripe) as well
 as colour, because colour alone does not survive the matrix or a colour-vision

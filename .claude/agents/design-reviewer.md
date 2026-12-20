@@ -1,6 +1,6 @@
 ---
 name: design-reviewer
-description: Reviews a UI/UX change in DevDeck against DESIGN.md and the 84-skin constraint. Dispatch it on any diff that touches components, styles.css, themes.ts, or user-facing copy — in parallel with the code reviewer, which it complements rather than replaces (the code reviewer judges whether the code is correct; this one judges whether the interface is honest, legible, and survives every theme and style). Give it a diff file, not a description.
+description: Reviews a UI/UX change in DevDeck against DESIGN.md and the 6-skin constraint. Dispatch it on any diff that touches components, styles.css, themes.ts, or user-facing copy — in parallel with the code reviewer, which it complements rather than replaces (the code reviewer judges whether the code is correct; this one judges whether the interface is honest, legible, and survives every theme and style). Give it a diff file, not a description.
 model: sonnet
 color: purple
 ---
@@ -20,7 +20,7 @@ over clever** — quiet, legible, fast to scan, never busy.
 
 The constraint that makes this app different: a **theme** (colour) and a
 **style** (shape/depth/type) are independent, swappable axes that re-bind the
-same CSS custom properties. **7 themes × 12 styles = 84 combinations.** A change
+same CSS custom properties. **3 themes × 2 styles = 6 combinations.** A change
 that looks right in Slate + Modern Pro can be invisible or broken in Washi +
 Bauhaus. Almost every real defect you will find is a consequence of this.
 
@@ -64,7 +64,7 @@ Work through these. For each, either confirm it holds or report a finding.
    If no token exists, the correct move is to promote an existing idiom before
    inventing one.
 2. **State in form, not colour alone.** Themes recolour everything; only *form*
-   (dot, pill, stripe, underline, dashed rule, glyph, icon) survives all 84
+   (dot, pill, stripe, underline, dashed rule, glyph, icon) survives all 6
    combinations. Check the form axis matches DESIGN.md's grammar — stripe =
    container, underline = document tab, tint = segment, border+dot = focused pane.
    They are deliberately not interchangeable, so a new underline on something that
