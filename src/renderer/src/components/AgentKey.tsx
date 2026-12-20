@@ -7,6 +7,8 @@ import { useKeyStatus } from "../keyStatus"
 import { getTail } from "../missionTail"
 import { declaredFor, saidTip } from "../declaredSignal"
 import { sessionDir, worktreeLeaf } from "../worktree"
+import { useSettings } from "../settings"
+import { modelTipLine, readsModel, useObservedModel } from "../observedModels"
 
 export function AgentKey({
     session,
@@ -50,6 +52,11 @@ export function AgentKey({
     // predicate behind Mission's "N running" and its NOT RUNNING chip, so the
     // deck cannot disagree with the tile about the same session again.
     const keyStatus = keyStatusOf(session)
+    // The model that ANSWERED, from the transcript - a tooltip line, by the same
+    // argument as provenance below. The badge names the preset, which is a
+    // request; this line is the only model claim the key makes.
+    const agents = useSettings((s) => s.agents)
+    const model = modelTipLine(useObservedModel(session.termId, keyStatus, readsModel(agents, session.agentId)))
 
     const keyClass =
         "deck-key" +
@@ -102,6 +109,7 @@ export function AgentKey({
     const tip = dragPayload
         ? "Drop to insert into this session"
         : `${session.sessionName} · ${session.projectName} - ${deckKeyStatusLabel(keyStatus)}` +
+          (model ? `\n${model}` : "") +
           (leaf ? `\nworktree · ${leaf}` : "") +
           (said ? `\n${saidTip(said)}` : "") +
           (said?.message ? `\n“${said.message}”` : "") +

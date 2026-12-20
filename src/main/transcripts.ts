@@ -74,7 +74,7 @@ export function listSessions(cwd: string, startedAt: number = STARTED_AT): Trans
 }
 
 /** Read the last TAIL_BYTES of a file as utf8. "" on any failure. */
-function readTail(file: string): string {
+export function readTail(file: string): string {
     let fd: number | null = null
     try {
         const size = statSync(file).size

@@ -813,7 +813,13 @@ const api = {
         all: (): Promise<Record<string, AgentSessionEntry>> =>
             ipcRenderer.invoke("agentSessions:all"),
         /** Fire-and-forget: this pane's recorded transcript is no longer on disk. */
-        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId)
+        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId),
+        /**
+         * The model this pane's current process actually ran, from its own
+         * transcript. `null` = not reported yet (no answer since it started, no
+         * recorded conversation, or not a Claude pane) - never a guess.
+         */
+        model: (termId: string): Promise<string | null> => ipcRenderer.invoke("agentSessions:model", termId)
     },
     transcripts: {
         /** `null` = the folder could not be read (not "empty"): callers must not forget anything. */

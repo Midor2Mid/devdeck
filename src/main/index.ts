@@ -31,6 +31,7 @@ import * as agentSessions from "./agentSessions"
 // Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
 // load, and that must be main startup, not the first resume.
 import * as transcripts from "./transcripts"
+import { observedModel } from "./observedModel"
 import * as boardActivity from "./boardActivity"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
@@ -1210,6 +1211,13 @@ function registerIpc(): void {
     ipcMain.handle("agentSessions:all", () => agentSessions.all())
     ipcMain.on("agentSessions:forget", (_e, termId: unknown) => {
         if (typeof termId === "string") agentSessions.forget(termId)
+    })
+    // The renderer names a pane and nothing else: the transcript path comes from
+    // main's own hook-recorded binding, and only the main window may ask.
+    ipcMain.handle("agentSessions:model", (e, termId: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        if (typeof termId !== "string" || !termId || termId.length > 128) return null
+        return observedModel(termId)
     })
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
         typeof cwd === "string" ? transcripts.listSessions(cwd) : null
