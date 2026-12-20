@@ -1,0 +1,209 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { WebSocket } from "ws"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "fs"
+import { join } from "path"
+import type { RemoteSession } from "../src/main/server"
+
+// The phone's surface after round 6, driven against a real server on a loopback
+// port. Same harness shape as tests/server-remote.test.ts (temp userData, no
+// DPAPI, a recording pty stub, loopback bind); its own file and port because
+// that one is already past a thousand lines and vitest runs files in parallel.
+const h = vi.hoisted(() => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { mkdtempSync } = require("fs")
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { tmpdir } = require("os")
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { join } = require("path")
+    return {
+        dir: mkdtempSync(join(tmpdir(), "server-phone-")),
+        // Every byte the server sent to a pty: "this writes nothing" has to be
+        // shown by recording, not by a no-op mock.
+        writes: [] as { id: string; data: string }[],
+        projects: [] as { id: string; name: string; path: string }[]
+    }
+})
+
+vi.mock("electron", () => ({
+    app: { getPath: () => h.dir },
+    safeStorage: { isEncryptionAvailable: () => false }
+}))
+vi.mock("../src/main/pty", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { EventEmitter } = require("events")
+    return {
+        ptyEvents: new EventEmitter(),
+        sizeOf: () => null,
+        hasSession: () => false,
+        getBuffer: () => "",
+        writePty: (id: string, data: string) => {
+            h.writes.push({ id, data })
+        },
+        resizePty: () => {},
+        getTail: () => "",
+        tailDigest: () => ""
+    }
+})
+vi.mock("../src/main/projects", () => ({
+    listProjects: () => ({ projects: h.projects, activeId: null })
+}))
+// Loopback only: every non-tailscale outcome of the real chooseBind is
+// 0.0.0.0, which would risk a firewall prompt in a plain test run.
+vi.mock("../src/main/guards", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../src/main/guards")>()
+    return { ...actual, chooseBind: () => ({ ok: true, host: "127.0.0.1" }) }
+})
+
+const { start, stop } = await import("../src/main/server")
+const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
+
+const PORT = 18736
+const base = `http://127.0.0.1:${PORT}`
+let sessions: RemoteSession[] = []
+const deps = { getSessions: () => sessions, requestNewSession: () => {} }
+
+async function waitForListen(): Promise<void> {
+    const deadline = Date.now() + 3000
+    for (;;) {
+        try {
+            await fetch(`${base}/xterm.js`)
+            return
+        } catch {
+            if (Date.now() > deadline) throw new Error("test server never started listening")
+            await new Promise((r) => setTimeout(r, 20))
+        }
+    }
+}
+
+/** A paired device's socket, plus every frame it receives. */
+async function device(): Promise<{ ws: WebSocket; got: Record<string, unknown>[] }> {
+    const enrol = await fetch(`${base}/?token=${pairingToken()}`)
+    const m = (enrol.headers.get("set-cookie") ?? "").match(/devdeck_device=([^;]+)/)
+    const token = m ? decodeURIComponent(m[1]) : ""
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws`, { headers: { Cookie: `devdeck_device=${token}` } })
+    const got: Record<string, unknown>[] = []
+    ws.on("message", (raw) => got.push(JSON.parse(raw.toString())))
+    await new Promise<void>((ok, fail) => {
+        ws.once("open", () => ok())
+        ws.once("error", fail)
+    })
+    return { ws, got }
+}
+
+async function until(cond: () => boolean): Promise<void> {
+    const deadline = Date.now() + 2000
+    while (!cond()) {
+        if (Date.now() > deadline) throw new Error("condition never held")
+        await new Promise((r) => setTimeout(r, 10))
+    }
+}
+
+/**
+ * Send `msg`, then a `list` the server always answers, and wait for that answer.
+ * Messages on one socket are handled in order, so anything `msg` was going to
+ * send synchronously has been sent by then. The extra wait covers the one case
+ * that was asynchronous (`http` answered after its fetch settled).
+ */
+async function sendThenSettle(d: { ws: WebSocket; got: Record<string, unknown>[] }, msg: unknown): Promise<void> {
+    const before = d.got.filter((f) => f.t === "sessions").length
+    d.ws.send(JSON.stringify(msg))
+    d.ws.send(JSON.stringify({ t: "list" }))
+    await until(() => d.got.filter((f) => f.t === "sessions").length > before)
+    await new Promise((r) => setTimeout(r, 150))
+}
+
+beforeEach(async () => {
+    try {
+        rmSync(join(h.dir, "remote-devices.json"))
+    } catch {
+        /* nothing to remove yet */
+    }
+    __resetCacheForTest()
+    sessions = []
+    h.writes = []
+    await start({ port: PORT, bind: "lan", deviceTtlDays: 30, tls: false }, deps)
+    await waitForListen()
+})
+
+afterEach(() => {
+    stop()
+    h.projects = []
+})
+
+// Round 6, item 17. The HTTP tab, saving files and the AI tab's @-mention list
+// were the phone's copies of surfaces the desktop had already cut, alive only
+// on the server that can be internet-reachable. Each test sends the old message
+// exactly as the old page did and asserts the server neither acts nor answers.
+describe("the phone's cut surfaces stay cut (item 17)", () => {
+    let root = ""
+    beforeEach(() => {
+        root = join(h.dir, "proj")
+        mkdirSync(root, { recursive: true })
+        writeFileSync(join(root, "keep.txt"), "original")
+        h.projects = [{ id: "p1", name: "Proj", path: root }]
+    })
+
+    it("refuses fs:write: the file inside a project is untouched and nothing is said", async () => {
+        const d = await device()
+        await sendThenSettle(d, { t: "fs:write", path: join(root, "keep.txt"), content: "pwned" })
+        await sendThenSettle(d, { t: "fs:write", path: join(root, "new.txt"), content: "pwned" })
+        expect(readFileSync(join(root, "keep.txt"), "utf8")).toBe("original")
+        expect(existsSync(join(root, "new.txt"))).toBe(false)
+        expect(d.got.some((f) => f.t === "fs:write")).toBe(false)
+        expect(h.writes).toEqual([])
+        d.ws.close()
+    })
+
+    it("refuses http: no relayed request, no reply", async () => {
+        // A listener on loopback stands in for "somewhere the phone must not
+        // reach". The old relay was guarded against exactly this; now there is
+        // no relay to guard, and the test proves the request never leaves.
+        let hits = 0
+        const { createServer } = await import("http")
+        const target = createServer((_q, r) => {
+            hits++
+            r.end("ok")
+        })
+        await new Promise<void>((ok) => target.listen(0, "127.0.0.1", () => ok()))
+        const port = (target.address() as { port: number }).port
+        try {
+            const d = await device()
+            await sendThenSettle(d, { t: "http", req: { method: "GET", url: `http://127.0.0.1:${port}/` } })
+            expect(hits).toBe(0)
+            expect(d.got.some((f) => f.t === "http:res")).toBe(false)
+            d.ws.close()
+        } finally {
+            target.close()
+        }
+    })
+
+    it("refuses fs:files: the project's file list is not handed out", async () => {
+        const d = await device()
+        await sendThenSettle(d, { t: "fs:files", root })
+        expect(d.got.some((f) => f.t === "fs:files")).toBe(false)
+        d.ws.close()
+    })
+
+    it("still reads a file inside a project (the Files view stays, read-only)", async () => {
+        const d = await device()
+        d.ws.send(JSON.stringify({ t: "fs:read", path: join(root, "keep.txt") }))
+        await until(() => d.got.some((f) => f.t === "fs:read"))
+        expect(d.got.find((f) => f.t === "fs:read")).toMatchObject({ content: "original" })
+        d.ws.close()
+    })
+
+    it("serves a page with no HTTP tab, no AI tab and no Save", async () => {
+        const html = await (await fetch(`${base}/?token=${pairingToken()}`)).text()
+        expect(html).not.toContain('data-v="http"')
+        expect(html).not.toContain('data-v="ai"')
+        expect(html).not.toContain("fs:write")
+        expect(html).not.toContain("fs:files")
+        expect(html).not.toContain("t:'http'")
+        expect(html).not.toContain('id="f-save"')
+        // The viewer is read-only, so the phone's keyboard cannot suggest otherwise.
+        expect(html).toContain('<textarea id="f-content" readonly')
+        // What remains: the session list and the read-only Files view.
+        expect(html).toContain('data-v="list"')
+        expect(html).toContain('data-v="files"')
+    })
+})

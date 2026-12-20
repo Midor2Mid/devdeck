@@ -8,7 +8,6 @@ import { createHash } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
 import { ptyEvents, getBuffer, writePty, resizePty, sizeOf, hasSession } from "./pty"
-import { httpSend } from "./http"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import { PAIR_HTML, PAIR_CSP } from "./pairPage"
 import {
@@ -19,7 +18,7 @@ import {
     originOk,
     type BindMode
 } from "./guards"
-import { readDir, readFileText, writeFileText, allFiles, isWithinRoots } from "./files"
+import { readDir, readFileText, isWithinRoots } from "./files"
 import { atomicWrite } from "./atomic"
 import { listProjects } from "./projects"
 import {
@@ -214,11 +213,22 @@ function send(ws: WebSocket, msg: unknown): void {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
 }
 
-// Filesystem access from the phone (the Files/AI mobile views) is confined to
+// Filesystem access from the phone (the read-only Files view) is confined to
 // within an added project — the same defense-in-depth guard the desktop editor
 // IPC uses. A remote client already has terminal (RCE) reach behind the token +
 // Tailscale, so this exposes no new capability; the confinement just keeps a
 // stray path from wandering outside the projects you've opened.
+//
+// There is deliberately no `fs:write`, `fs:files` or `http` message any more
+// (round 6, item 17). They served the phone's file editor, the AI tab's
+// @-mention list and the HTTP tab: three surfaces the desktop had already cut,
+// kept alive only on the one server that may be reachable from the internet.
+// Pairing is the trust boundary and a paired device can type into a shell, so
+// this removes no capability from a paired device - what it removes is code an
+// unpaired attacker would have to get through a bug in to reach: an outbound
+// request relay with its own SSRF guard, and a force-write with no version
+// check. An unknown `t` falls out of the switch below and is answered with
+// nothing; do not add a case back without a surface that needs it.
 const projectRoots = (): string[] => listProjects().projects.map((p) => p.path)
 const inProject = (p: string): boolean => !!p && isWithinRoots(p, projectRoots())
 
@@ -768,32 +778,10 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                 case "list":
                     send(ws, { t: "sessions", sessions: withDecisions(deps.getSessions()) })
                     break
-                case "http": {
-                    const req = msg.req as Parameters<typeof httpSend>[0]
-                    if (!req) {
-                        send(ws, {
-                            t: "http:res",
-                            res: {
-                                ok: false,
-                                error: "Blocked: remote requests to local/private hosts aren't allowed.",
-                                timeMs: 0
-                            }
-                        })
-                        break
-                    }
-                    // The guard moved inside httpSend, because checking here
-                    // only ever checked the FIRST url: fetch followed the
-                    // redirects itself, and any allowed public host could 302
-                    // the request to 127.0.0.1 or 169.254.169.254. guardRemote
-                    // re-runs it on every hop, against the resolved address.
-                    httpSend(req, { guardRemote: true }).then((res) =>
-                        send(ws, { t: "http:res", res })
-                    )
-                    break
-                }
                 case "projects":
                     // Full project list (not just those with a live session) so the
-                    // Files/AI views work even before any terminal is open.
+                    // session list can offer "+ Agent" in a project with nothing
+                    // running, and the Files view works before any terminal is open.
                     send(ws, {
                         t: "projects",
                         projects: listProjects().projects.map((p) => ({
@@ -826,42 +814,6 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                         send(ws, { t: "fs:read", path: p, content: readFileText(p).content })
                     } catch (e) {
                         send(ws, { t: "fs:read", path: p, error: String((e as Error)?.message ?? e) })
-                    }
-                    break
-                }
-                case "fs:write": {
-                    const p = String(msg.path ?? "")
-                    if (!inProject(p)) {
-                        send(ws, { t: "fs:write", path: p, error: "Path is outside any open project." })
-                        break
-                    }
-                    const content = String(msg.content ?? "")
-                    if (content.length > 5 * 1024 * 1024) {
-                        send(ws, { t: "fs:write", path: p, error: "File too large to save remotely." })
-                        break
-                    }
-                    try {
-                        // No base version: the remote client does not track one, so
-                        // this stays a force-write, exactly as before. Narrowing it
-                        // needs the mobile client to round-trip the mtime first.
-                        writeFileText(p, content, 0)
-                        send(ws, { t: "fs:write", path: p, ok: true })
-                    } catch (e) {
-                        send(ws, { t: "fs:write", path: p, error: String((e as Error)?.message ?? e) })
-                    }
-                    break
-                }
-                case "fs:files": {
-                    // Flat file list for @-mention autocomplete in the AI composer.
-                    const root = String(msg.root ?? "")
-                    if (!inProject(root)) {
-                        send(ws, { t: "fs:files", root, files: [] })
-                        break
-                    }
-                    try {
-                        send(ws, { t: "fs:files", root, files: allFiles(root, 4000) })
-                    } catch {
-                        send(ws, { t: "fs:files", root, files: [] })
                     }
                     break
                 }
