@@ -39,6 +39,7 @@ function decodeTarget(v: string): BranchTarget | undefined {
 }
 import { type GateMode, type StepGate, DEFAULT_GATE } from "../gate"
 import { deriveRemoteBindView } from "../remoteBindView"
+import { maskToken, maskTokenInUrl } from "../tokenMask"
 import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
 import { useProbe } from "../useProbe"
 import { rowMark, pathUnreadable, isBlankCommand } from "../probeView"
@@ -2069,6 +2070,9 @@ function RemoteSection(): JSX.Element {
     // The pairing token lives in main's encrypted device store, not in
     // settings — fetched over IPC rather than read off `remote`.
     const [pairingTok, setPairingTok] = useState<string>("")
+    // Hidden unless asked (B9); covers the token row and the link below it.
+    const [showTok, setShowTok] = useState(false)
+    const [tokCopy, setTokCopy] = useState<"idle" | "copied" | "refused">("idle")
     const [devices, setDevices] = useState<RemoteDevice[]>([])
     const [editingId, setEditingId] = useState<string | null>(null)
     const [editingName, setEditingName] = useState("")
@@ -2185,6 +2189,11 @@ function RemoteSection(): JSX.Element {
         return () => clearTimeout(t)
     }, [copyState])
     useEffect(() => setCopyState("idle"), [url])
+    useEffect(() => {
+        if (tokCopy === "idle") return
+        const t = setTimeout(() => setTokCopy("idle"), 1500)
+        return () => clearTimeout(t)
+    }, [tokCopy])
 
     const copyLink = async (): Promise<void> => {
         if (!url) return
@@ -2331,7 +2340,23 @@ function RemoteSection(): JSX.Element {
             <div className="setting-row">
                 <label>Pairing token</label>
                 <div className="accent-controls">
-                    <code className="token">{pairingTok || "(loading…)"}</code>
+                    <code className="token">
+                        {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
+                    </code>
+                    <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>
+                        {showTok ? "Hide" : "Show"}
+                    </button>
+                    <button
+                        disabled={!pairingTok}
+                        onClick={() =>
+                            void window.api.clipboard
+                                .writeText(pairingTok)
+                                .catch(() => false)
+                                .then((ok) => setTokCopy(ok ? "copied" : "refused"))
+                        }
+                    >
+                        {tokCopy === "copied" ? "Copied" : tokCopy === "refused" ? "Couldn't copy" : "Copy"}
+                    </button>
                     <button onClick={() => void regenerateToken()}>Regenerate</button>
                 </div>
             </div>
@@ -2398,7 +2423,7 @@ function RemoteSection(): JSX.Element {
                             {qr && <img className="qr" src={qr} alt="connect QR" />}
                             <div>
                                 <div className="muted small">Open on your phone:</div>
-                                <code className="token url">{url}</code>
+                                <code className="token url">{showTok ? url : maskTokenInUrl(url)}</code>
                                 <div className="row-inline" style={{ marginTop: 6 }}>
                                     <button onClick={() => void copyLink()}>
                                         {copyState === "copied"
