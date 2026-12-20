@@ -52,6 +52,18 @@ describe("splitActive with an agent preset", () => {
         forgetSignals(split)
     })
 
+    it("names the split agent pane so it never shares the tab's label", () => {
+        const claude = useSettings.getState().agents.find((a) => a.runMode !== "normal")!
+        const first = useStore.getState().newTab(SHELL) as string
+        useStore.getState().splitActive("row", claude.id)
+        const s = useStore.getState()
+        const tab = (s.tabsByProject.a ?? [])[0]
+        const split = collectLeaves(tab.root).find((id) => id !== first) as string
+        expect(s.termNames[split]).toBe(`${tab.name} (2)`)
+        expect(s.termNames[first]).toBeUndefined()
+        forgetSignals(split)
+    })
+
     it("leaves a shell split as a plain shell with no launch command", () => {
         const first = useStore.getState().newTab(SHELL) as string
         useStore.getState().splitActive("col", SHELL)

@@ -1434,7 +1434,9 @@ export const useStore = create<AppState>((set, get) => {
             const tab = tabs.find((t) => hasLeaf(t.root, termId))
             if (tab) {
                 const project = s.projects.find((p) => p.id === pid)
-                return `${tab.name} · ${project?.name ?? "-"}`
+                // A pane's own name (renamed, or a split agent's) beats the tab's,
+                // so two agents in one tab never read as the same session.
+                return `${s.termNames[termId] ?? tab.name} · ${project?.name ?? "-"}`
             }
         }
         return "agent session"
@@ -4472,8 +4474,12 @@ export const useStore = create<AppState>((set, get) => {
             // The same rule as newTab: a blank preset command is absent, not a
             // blank line typed into the fresh shell.
             const init = agentInitCommand(isAgentId(agentId), undefined, preset?.command, agentId)
+            // A split agent gets a name of its own ("claude 1 (2)"), else the deck,
+            // notifications and the phone would show two keys with the tab's name.
+            const splitName = `${tab.name} (${collectLeaves(root).length})`
             set({
                 termAgents: { ...s.termAgents, [newTermId]: agentId },
+                termNames: isAgentId(agentId) ? { ...s.termNames, [newTermId]: splitName } : s.termNames,
                 termInit: init ? { ...s.termInit, [newTermId]: init } : s.termInit,
                 agentStatus: isAgentId(agentId)
                     ? { ...s.agentStatus, [newTermId]: LAUNCH_STATUS }

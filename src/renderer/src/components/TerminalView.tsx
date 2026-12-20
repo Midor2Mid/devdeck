@@ -115,6 +115,7 @@ export function TerminalView(): JSX.Element {
     // Stable slice; the held-pane list is derived from it in the render body.
     const paneHold = useStore((s) => s.paneHold)
     const [resumingAll, setResumingAll] = useState(false)
+    const resumingAllRef = useRef(false)
     // Every dot on this screen - tab strip and grid card - reads this one
     // resolver, which carries the `paneHold` subscription that repaints a tab
     // whose process went away (see useKeyStatus).
@@ -196,11 +197,15 @@ export function TerminalView(): JSX.Element {
     // offered from two: with one, that pane's own card is already one click.
     const held = heldPanes(tabs, paneHold, termAgents)
     const runResumeAll = async (): Promise<void> => {
-        if (!activeId || resumingAll) return
+        // A ref, not the state: a double click lands before React re-renders
+        // with resumingAll=true, so the state alone let it run twice.
+        if (!activeId || resumingAllRef.current) return
+        resumingAllRef.current = true
         setResumingAll(true)
         try {
             toast(resumeAllMessage(await resumeAll(activeId)))
         } finally {
+            resumingAllRef.current = false
             setResumingAll(false)
         }
     }
