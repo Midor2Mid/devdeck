@@ -61,7 +61,7 @@ import {
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
 import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
 import { ptyCreateOpts } from "./paneSpawn"
-import { nextLayoutName, cleanLayoutName } from "./layoutPresets"
+import { nextLayoutName, cleanLayoutName, uniqueLayoutName } from "./layoutPresets"
 import { restoreTermModels } from "./models"
 import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
@@ -4724,8 +4724,8 @@ export const useStore = create<AppState>((set, get) => {
                     : { kind: "split", dir: n.dir, children: n.children.map(toPreset) }
             const presetTabs: PresetTab[] = tabs.map((t) => ({ name: t.name, root: toPreset(t.root) }))
             const all = useSettings.getState().workspacePresets
-            const fallback = nextLayoutName(all.filter((p) => p.projectId === projectId).map((p) => p.name))
-            const finalName = cleanLayoutName(name, fallback)
+            const taken = all.filter((p) => p.projectId === projectId).map((p) => p.name)
+            const finalName = uniqueLayoutName(cleanLayoutName(name, nextLayoutName(taken)), taken)
             useSettings.getState().setWorkspacePresets([
                 ...all,
                 { id: newId(), projectId, name: finalName, tabs: presetTabs }
@@ -4740,6 +4740,10 @@ export const useStore = create<AppState>((set, get) => {
             const preset = useSettings.getState().workspacePresets.find((p) => p.id === presetId)
             if (!preset) return
             const pid = preset.projectId
+            // Opening another project's layout is a visit: through
+            // setActiveProject so it lands in MRU (the B3 rule). It sets
+            // activeId synchronously; the view is set to Terminal below.
+            if (get().activeId !== pid) void get().setActiveProject(pid)
             if (opts?.replace) {
                 // Through the ordinary closer so each session lands in the
                 // Reopen ring and its pty is killed; the caller has confirmed.
@@ -4783,7 +4787,6 @@ export const useStore = create<AppState>((set, get) => {
                 view: "terminal",
                 viewByProject: rememberView(s, "terminal", pid)
             }))
-            window.api.projects.setActive(pid)
             for (const termId of startedAgents) {
                 beginAgentSession(termId)
                 useSettings

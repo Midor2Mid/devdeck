@@ -3,7 +3,9 @@ import { useSettings } from "./settings"
 import { confirm } from "./confirm"
 import { prompt } from "./prompt"
 import { toast, undoToast } from "./toast"
-import { nextLayoutName } from "./layoutPresets"
+import { nextLayoutName, replaceLayoutMessage } from "./layoutPresets"
+import { CLOSED_RING_CAP } from "./closedSessions"
+import { isPinned } from "./projectMru"
 import { collectLeaves } from "./layout"
 import type { MenuItem } from "./contextmenu"
 
@@ -29,7 +31,15 @@ async function saveLayout(projectId: string): Promise<void> {
     })
     if (name === null) return
     const saved = useStore.getState().saveWorkspacePreset(projectId, name)
-    if (saved) toast(`Saved layout "${saved}". Open it from this project's menu.`)
+    if (!saved) return
+    // A typed name already in use is suffixed (uniqueLayoutName); say so, or the
+    // toast would name a layout the user cannot find under what they typed.
+    const typed = name.trim()
+    toast(
+        typed && saved !== typed
+            ? `"${typed}" was taken, so this layout was saved as "${saved}".`
+            : `Saved layout "${saved}". Open it from this project's menu.`
+    )
 }
 
 /**
@@ -39,20 +49,30 @@ async function saveLayout(projectId: string): Promise<void> {
  * nothing open there is nothing to lose and nothing to ask.
  */
 async function openLayout(projectId: string, projectName: string, presetId: string, presetName: string): Promise<void> {
-    const s = useStore.getState()
-    const panes = new Set((s.tabsByProject[projectId] ?? []).flatMap((t) => collectLeaves(t.root)))
-    if (panes.size > 0) {
-        const n = panes.size
+    const count = (): { panes: number; runningAgents: number } => {
+        const s = useStore.getState()
+        const panes = new Set((s.tabsByProject[projectId] ?? []).flatMap((t) => collectLeaves(t.root)))
+        // Running = the store's own liveness judgement (spawned this run, no
+        // exit, no hold) - the same one the diff-comment target picker uses.
+        const runningAgents = s.diffCommentPanes().filter((p) => p.live && panes.has(p.termId)).length
+        return { panes: panes.size, runningAgents }
+    }
+    const before = count()
+    if (before.panes > 0) {
         const ok = await confirm({
             title: "Open layout",
-            message:
-                `Replace what is open in ${projectName} with "${presetName}"? ` +
-                `${n} session${n === 1 ? "" : "s"} will close. ` +
-                "Reopen the last closed session from Ctrl+K if you need one back.",
+            message: replaceLayoutMessage({ projectName, presetName, ...before, ringCap: CLOSED_RING_CAP }),
             confirmLabel: "Replace tabs",
             danger: true
         })
         if (!ok) return
+        // The dialog's count is a promise. A pane that appeared while it was up
+        // (a phone launch) would be closed without being counted - ask again.
+        const after = count()
+        if (after.panes > before.panes || after.runningAgents > before.runningAgents) {
+            toast("Sessions opened in this project while you were deciding. Nothing was replaced; try again.")
+            return
+        }
     }
     useStore.getState().openWorkspacePreset(presetId, { replace: true })
 }
@@ -106,11 +126,12 @@ export function projectContextMenu(projectId: string): MenuItem[] {
                 if (name !== null) void s.setProjectMeta(project.id, { name })
             }
         },
-        // Pins replaced project groups: one way to organise the list, and one
-        // that does what it says (pinned projects list first, in pin order).
-        project.pinnedAt !== undefined
-            ? { label: "Unpin", onClick: () => void s.setProjectMeta(project.id, { pinned: false }) }
-            : { label: "Pin to top", onClick: () => void s.setProjectMeta(project.id, { pinned: true }) },
+        // Pins replaced project groups. They order the Ctrl+K list only - the
+        // Recent menu and Ctrl+Shift+K stay by recency, which is their point -
+        // so the label names where the pin applies.
+        isPinned(project)
+            ? { label: "Unpin from Ctrl+K", onClick: () => void s.setProjectMeta(project.id, { pinned: false }) }
+            : { label: "Pin to top of Ctrl+K", onClick: () => void s.setProjectMeta(project.id, { pinned: true }) },
         { separator: true },
         ...(hasTabs ? [{ label: "Save layout…", onClick: () => void saveLayout(project.id) }] : []),
         ...projPresets.map((pr) => ({
