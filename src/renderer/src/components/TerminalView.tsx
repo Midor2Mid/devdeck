@@ -224,8 +224,11 @@ export function TerminalView(): JSX.Element {
                 return
             }
             // Matched on the physical key: with Ctrl+Alt held, `e.key` is
-            // whatever the layout's AltGr level puts there.
-            if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash") {
+            // whatever the layout's AltGr level puts there. AltGr itself
+            // arrives as Ctrl+Alt on Windows, so it is excluded: on de-CH/fr-CH
+            // AltGr on this key types `}`, and taking it would swallow the
+            // character and start a paid split (review S2).
+            if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash" && !e.getModifierState("AltGraph")) {
                 e.preventDefault()
                 e.stopImmediatePropagation()
                 splitWithPrimaryAgent(e.repeat)
@@ -564,9 +567,8 @@ export function TerminalView(): JSX.Element {
                                     data-tip={
                                         resumingAll
                                             ? "Resuming…"
-                                            : `Resume the ${held.length} sessions from your last run that DevDeck ` +
-                                              "can match to their own conversation. Any it can't match keeps " +
-                                              "its card so you can pick."
+                                            : `Resume the ${held.length} restored sessions at once. Any DevDeck ` +
+                                              "can't match to one conversation keeps its card so you can pick."
                                     }
                                 >
                                     <Icon name="restart" size={12} /> Resume all
@@ -613,6 +615,7 @@ export function TerminalView(): JSX.Element {
                                         return (
                                         <div
                                             key={a.id}
+                                            role="none"
                                             className={
                                                 "agent-menu-row" +
                                                 (isUnsafeAgent(a.command) ? " agent-menu-unsafe" : "")
@@ -675,7 +678,7 @@ export function TerminalView(): JSX.Element {
                                         <div className="agent-menu-divider">SSH</div>
                                     )}
                                     {sshProfiles.map((p) => (
-                                        <div key={p.id} className="agent-menu-row">
+                                        <div key={p.id} className="agent-menu-row" role="none">
                                             <button
                                                 type="button"
                                                 role="menuitem"
@@ -692,7 +695,7 @@ export function TerminalView(): JSX.Element {
                                     ))}
                                     <div className="agent-menu-divider">SHELLS</div>
                                     {SHELL_OPTIONS.map((opt) => (
-                                        <div key={opt.kind} className="agent-menu-row">
+                                        <div key={opt.kind} className="agent-menu-row" role="none">
                                             <button
                                                 type="button"
                                                 role="menuitem"
@@ -711,7 +714,7 @@ export function TerminalView(): JSX.Element {
                                         <div className="agent-menu-divider">PIPELINES</div>
                                     )}
                                     {pipelines.filter(isRunnable).map((p) => (
-                                        <div key={p.id} className="agent-menu-row">
+                                        <div key={p.id} className="agent-menu-row" role="none">
                                             <button
                                                 type="button"
                                                 role="menuitem"
@@ -775,7 +778,16 @@ export function TerminalView(): JSX.Element {
                             const ai = aiModeAgents(agents)
                             useContextMenu.getState().show(r.left, r.bottom + 4, [
                                 ...ai.map((a, i) => ({
-                                    label: `Split right: ${a.name}` + (i === 0 ? " (Ctrl+Alt+\\)" : ""),
+                                    // The same marker the launch menu carries for a
+                                    // preset that skips permission prompts - in
+                                    // words, since a context-menu row has no stripe
+                                    // and `danger` reads as "destructive" there.
+                                    label:
+                                        `Split right: ${a.name}` +
+                                        (isUnsafeAgent(a.command) && !/permission/i.test(a.name)
+                                            ? " - skips permission prompts"
+                                            : "") +
+                                        (i === 0 ? " (Ctrl+Alt+\\)" : ""),
                                     onClick: () => {
                                         if (shouldLaunch(a.id)) requestSplit("row", a.id)
                                     }

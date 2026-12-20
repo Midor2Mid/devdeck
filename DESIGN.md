@@ -336,10 +336,11 @@ view switch, a tool cluster, and the git/status region on its lower row. Project
 management (add, rename, pin, presets) lives in the project **context menu** —
 on the deck strip's label, and on any project row in the `Ctrl+K` palette. It
 always did: `projectContextMenu` is wired to `ProjectStrip`'s label, which is the
-fact that let the switcher be deleted without losing a capability. **Pin** is the
-one way to order the list: pinned projects come first in the palette, in the
-order they were pinned, and everything else follows by recency. There is no
-free drag-reorder, and project **groups** were retired for pins (2026-12): a
+fact that let the switcher be deleted without losing a capability. **Pin** orders
+the `Ctrl+K` palette's project list: pinned projects come first there, in the
+order they were pinned, and everything else follows by recency. Pins do not
+touch the File menu's Recent list, the `Ctrl+Shift+K` cycle or the deck strips,
+which stay by recency or first use. There is no free drag-reorder, and project **groups** were retired for pins (2026-12): a
 legacy `group` stays in `projects.json` but is no longer shown or searched.
 
 The git/status region reports the **focused session's** directory, not the active

@@ -59,14 +59,14 @@ describe("resumeAllMessage", () => {
     it("names each count only when it is not zero", () => {
         expect(resumeAllMessage({ resumed: 2, asked: 0, nothing: 0, unreadable: 0 })).toBe("Resumed 2 sessions.")
         expect(resumeAllMessage({ resumed: 1, asked: 1, nothing: 0, unreadable: 0 })).toBe(
-            "Resumed 1 session. 1 needs you to pick a conversation; its tab shows the choice."
+            "Resumed 1 session. 1 needs you to choose a conversation; its pane shows the choice."
         )
-        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 2 })).toMatch(/^2 couldn't be checked/)
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 2 })).toBe("2 couldn't be resumed from here; their panes still offer the choice.")
         expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 0 })).toBe(
             "Nothing was waiting to resume."
         )
         expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 2, unreadable: 0 })).toBe(
-            "2 have no conversation to resume; their tabs offer Start."
+            "2 have nothing to resume; their panes offer Start."
         )
     })
 })
@@ -120,5 +120,23 @@ describe("resumeAll with no conversation to resume", () => {
         setup([{ id: "p1", cwd: "D:/a/wt1" }])
         listing = { "D:/a/wt1": [] }
         expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 1, unreadable: 0 })
+    })
+})
+
+describe("resumeAll when no process can be started off screen", () => {
+    it("does not claim the conversation or release the hold", async () => {
+        const { useSettings } = await import("../src/renderer/src/settings")
+        const before = useSettings.getState().terminal
+        useSettings.setState({ terminal: { ...before, shell: "custom", customShellPath: "" } })
+        try {
+            setup([{ id: "p1", cwd: "D:/a/wt1" }])
+            listing = { "D:/a/wt1": [{ sessionId: "s1" }] }
+            expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 0, unreadable: 1 })
+            expect(useStore.getState().paneHold.p1).toBe("resume")
+            expect(useStore.getState().resumedThisRun).toEqual({})
+            expect(created).toEqual([])
+        } finally {
+            useSettings.setState({ terminal: before })
+        }
     })
 })

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { recordMru, orderByMru, previousProjectId, orderProjects } from "../src/renderer/src/projectMru"
+import { recordMru, orderByMru, previousProjectId, orderProjects, isPinned } from "../src/renderer/src/projectMru"
 
 describe("recordMru", () => {
     it("prepends a new id", () => {
@@ -80,5 +80,15 @@ describe("orderProjects (pins first, then MRU)", () => {
         // The point of a pin: the list stops moving under your hand.
         const list = [p("a", 1), p("b", 2)]
         expect(orderProjects(list, ["b", "a"]).map((x) => x.id)).toEqual(["a", "b"])
+    })
+})
+
+describe("isPinned (the one pin predicate)", () => {
+    it("treats a hand-edited null like absent, for the sort and the glyph alike", () => {
+        expect(isPinned({ pinnedAt: 5 })).toBe(true)
+        expect(isPinned({})).toBe(false)
+        expect(isPinned({ pinnedAt: null })).toBe(false)
+        const list = [{ id: "a", pinnedAt: null as unknown as number }, { id: "b", pinnedAt: 1 }]
+        expect(orderProjects(list, ["a", "b"]).map((x) => x.id)).toEqual(["b", "a"])
     })
 })

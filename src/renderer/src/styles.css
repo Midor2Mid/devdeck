@@ -2508,6 +2508,8 @@ button .ic,
 }
 .icon-action[aria-disabled="true"]:hover {
     color: var(--muted);
+    /* The base button:hover lights an accent border; an off control must not. */
+    border-color: var(--border);
 }
 /* The "split with an agent" caret rides on Split right, like the launch
    button's caret rides on its body: narrow, and tucked against it. */
@@ -2795,16 +2797,12 @@ button .ic,
 .ov-grp-expand { margin-left: auto; font-size: var(--fs-micro); letter-spacing: 0.4px; text-transform: none; color: var(--faint); opacity: 0; transition: opacity var(--dur-fast, 0.12s) var(--ease, ease); }
 .ov-group-head:hover .ov-grp-expand { opacity: 1; }
 .ov-group.collapsed .ov-grp-expand { opacity: 0.7; }
-.ov-grp-tag { font-size: var(--fs-micro); letter-spacing: 0.4px; color: var(--accent-soft); border: 1px solid var(--border);
-    border-radius: 4px; padding: 0 5px; text-transform: none; }
 .ov-grp-count { color: var(--faint); text-transform: none; letter-spacing: 0; }
 .ov-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); }
 .ov-card { display: flex; flex-direction: column; height: 280px; background: var(--bg-3);
     border: 1px solid var(--border-soft); border-radius: var(--radius-lg, 12px); overflow: hidden; }
 .ov-card-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--border-soft); }
 .ov-card-name { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
-.ov-card-proj { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--faint);
-    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-card-actions { margin-left: auto; display: flex; gap: 2px; }
 .ov-card-body { position: relative; flex: 1; min-height: 0; }
 

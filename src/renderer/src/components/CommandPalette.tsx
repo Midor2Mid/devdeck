@@ -6,7 +6,7 @@ import { DECK_VIEWS } from "./ViewKeys"
 import { useKeyStatus } from "../keyStatus"
 import { type DeckKeyStatus } from "../deck"
 import { followRank } from "../missionTail"
-import { orderProjects, previousProjectId } from "../projectMru"
+import { orderProjects, previousProjectId, isPinned } from "../projectMru"
 import { projectSessionCounts, wantsYouLabel, type ProjectSessionCounts } from "../deck"
 import { folderMarker, useFolderStates, type FolderMarker } from "../folderStates"
 import { declaredFor } from "../declaredSignal"
@@ -613,8 +613,8 @@ function ProjectRow({
             {/* Pinned is shown in form (a pin glyph) and not by colour, and
                 named for a screen reader; it is also why the row sits where
                 it does while the rest of the list moves by recency. */}
-            {project.pinnedAt !== undefined && (
-                <span className="palette-dim palette-pin" aria-label="Pinned" data-tip="Pinned">
+            {isPinned(project) && (
+                <span className="palette-dim palette-pin" role="img" aria-label="Pinned" data-tip="Pinned to the top of this list">
                     <Icon name="pin" size={11} />
                 </span>
             )}

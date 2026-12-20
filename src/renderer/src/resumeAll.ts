@@ -18,7 +18,7 @@ export interface ResumeAllResult {
     asked: number
     /** Nothing to resume (no conversation in the folder, or the agent cannot resume by id); their cards offer Start. */
     nothing: number
-    /** The facts could not be read; their cards stay. */
+    /** The facts could not be read, or no process could be started; their cards stay. */
     unreadable: number
 }
 
@@ -38,19 +38,23 @@ export function resumeAllMessage(r: ResumeAllResult): string {
     const parts: string[] = []
     const s = (n: number): string => (n === 1 ? "" : "s")
     if (r.resumed) parts.push(`Resumed ${r.resumed} session${s(r.resumed)}.`)
+    // "pane", not "tab": a held session can sit in a split, and its card is
+    // on the pane. Each bucket says only what the plan knew.
+    const its = (n: number, one: string, many: string): string => (n === 1 ? one : many)
     if (r.asked)
         parts.push(
-            `${r.asked} need${r.asked === 1 ? "s" : ""} you to pick a conversation; ` +
-                `${r.asked === 1 ? "its tab shows" : "their tabs show"} the choice.`
+            `${r.asked} need${r.asked === 1 ? "s" : ""} you to choose a conversation; ` +
+                `${its(r.asked, "its pane shows", "their panes show")} the choice.`
         )
     if (r.nothing)
         parts.push(
-            `${r.nothing} ha${r.nothing === 1 ? "s" : "ve"} no conversation to resume; ` +
-                `${r.nothing === 1 ? "its tab offers" : "their tabs offer"} Start.`
+            `${r.nothing} ha${r.nothing === 1 ? "s" : "ve"} nothing to resume; ` +
+                `${its(r.nothing, "its pane offers", "their panes offer")} Start.`
         )
     if (r.unreadable)
         parts.push(
-            `${r.unreadable} couldn't be checked; ${r.unreadable === 1 ? "its tab" : "their tabs"} still offer${r.unreadable === 1 ? "s" : ""} Resume.`
+            `${r.unreadable} couldn't be resumed from here; ` +
+                `${its(r.unreadable, "its pane still offers", "their panes still offer")} the choice.`
         )
     return parts.join(" ") || "Nothing was waiting to resume."
 }
@@ -93,21 +97,37 @@ export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
         }
         const sessionId = g.plan.sessionId
         const cmd = g.preset ? resumeByIdCommand(g.preset, sessionId) : undefined
-        if (!cmd || heldByOther(useStore.getState().resumedThisRun, termId, sessionId)) {
+        // The preset cannot build a resume-by-id command: nothing to resume
+        // (its card says the same, as `no-support`).
+        if (!cmd) {
+            result.nothing++
+            continue
+        }
+        // Another pane took this conversation since the plan was made: a
+        // genuine choice for the user, which the card offers.
+        if (heldByOther(useStore.getState().resumedThisRun, termId, sessionId)) {
             result.asked++
             continue
         }
-        useStore.getState().noteResumed(termId, sessionId)
         const handle = paneRegistry.get(termId)
+        // Off screen, spawn first: with no shell to run (Custom, blank path)
+        // nothing started, and claiming the conversation or releasing the hold
+        // would make the pane start FRESH when shown while the record says
+        // resumed (review N4).
+        if (!handle?.resume && !spawnOffscreen(projectId, termId, cmd)) {
+            result.unreadable++
+            continue
+        }
+        useStore.getState().noteResumed(termId, sessionId)
         if (handle?.resume) handle.resume(cmd, g.plan.kind === "sole-claimant")
-        else spawnOffscreen(projectId, termId, cmd)
         useStore.getState().releaseHold(termId)
         result.resumed++
     }
     return result
 }
 
-function spawnOffscreen(projectId: string, termId: string, cmd: string): void {
+/** Spawn a pane that is not on screen. False when there is no shell to run. */
+function spawnOffscreen(projectId: string, termId: string, cmd: string): boolean {
     const s = useStore.getState()
     const settings = useSettings.getState()
     const agentId = s.agentOf(termId)
@@ -123,7 +143,8 @@ function spawnOffscreen(projectId: string, termId: string, cmd: string): void {
         mcp: settings.mcpServer,
         shell: settings.resolveShell(s.termShells[termId] ?? settings.terminal.shell)
     })
-    if (!opts) return
+    if (!opts) return false
     s.noteSpawnAttempt(termId)
     window.api.pty.create(opts)
+    return true
 }
