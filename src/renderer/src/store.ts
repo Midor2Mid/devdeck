@@ -686,7 +686,22 @@ interface AppState extends Persisted {
      * derivation itself.
      */
     jumpToPending: () => boolean
-    newTabIn: (projectId: string, agentId: string, initialCommand?: string) => void
+    /**
+     * Start `agentId` in `projectId`'s tabs.
+     *
+     * From the desktop (a strip's "+") this is a visit: the project becomes
+     * active through `setActiveProject`, so it is recorded in MRU and
+     * Ctrl+Shift+K returns to where you were. With `remote` (a phone launch)
+     * the desktop does not move at all: the tab is added in the background and
+     * its pty spawned here, because a pane that is not on screen never mounts
+     * and would otherwise never start. Returns the new pane id.
+     */
+    newTabIn: (
+        projectId: string,
+        agentId: string,
+        initialCommand?: string,
+        opts?: { remote?: boolean }
+    ) => string | undefined
 
     tabsFor: (projectId: string) => Tab[]
     activeTab: (projectId: string) => Tab | undefined
@@ -695,14 +710,14 @@ interface AppState extends Persisted {
     /** The project a terminal belongs to (by its tab), or undefined. */
     projectIdOfTerm: (termId: string) => string | undefined
 
-    /** With `background`, spawns without changing the view, active tab or active pane. */
+    /** With `background`, spawns without changing the view, active tab or active pane; `projectId` then targets another project. */
     newTab: (
         agentId: string,
         initialCommand?: string,
         label?: string,
         cwd?: string,
         shellKind?: ShellKind,
-        opts?: { background?: boolean }
+        opts?: { background?: boolean; projectId?: string }
     ) => string | undefined
     /** Make `url` the project's current page and its newest recent (search pages excepted). */
     setBrowserUrl: (projectId: string, url: string) => void
@@ -4170,10 +4185,42 @@ export const useStore = create<AppState>((set, get) => {
             return true
         },
 
-        newTabIn: (projectId, agentId, initialCommand) => {
-            set({ activeId: projectId })
-            window.api.projects.setActive(projectId)
-            get().newTab(agentId, initialCommand)
+        newTabIn: (projectId, agentId, initialCommand, opts) => {
+            if (!get().projects.some((p) => p.id === projectId)) return undefined
+            if (!opts?.remote) {
+                // setActiveProject sets activeId synchronously before its await,
+                // so newTab below already lands in the right project.
+                void get().setActiveProject(projectId)
+                return get().newTab(agentId, initialCommand)
+            }
+            const termId = get().newTab(agentId, initialCommand, undefined, undefined, undefined, {
+                background: true,
+                projectId
+            })
+            if (!termId) return undefined
+            // Spawned now, like the Browser's dev server: a background pane does
+            // not mount. When the desktop later shows it, TerminalPane's own
+            // create re-attaches to this process and replays its output.
+            const s = get()
+            const settings = useSettings.getState()
+            const preset = isAgentId(agentId) ? settings.agentById(agentId) : undefined
+            const spawn = ptyCreateOpts({
+                termId,
+                cmd: s.termInit[termId],
+                cwd: s.termCwd[termId] ?? s.projects.find((p) => p.id === projectId)?.path,
+                cols: 80,
+                rows: 24,
+                projectId,
+                agentId,
+                preset,
+                mcp: settings.mcpServer,
+                shell: settings.resolveShell(settings.terminal.shell)
+            })
+            if (spawn) {
+                get().noteSpawnAttempt(termId)
+                window.api.pty.create(spawn)
+            }
+            return termId
         },
 
         tabsFor: (projectId) => get().tabsByProject[projectId] ?? [],
@@ -4191,7 +4238,10 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         newTab: (agentId, initialCommand, label, cwd, shellKind, opts) => {
-            const projectId = get().activeId
+            // `projectId` (background only) targets a project that is not the
+            // active one - a phone launch. In front, a tab outside the active
+            // project would be switched to without the project being shown.
+            const projectId = (opts?.background && opts.projectId) || get().activeId
             if (!projectId) return undefined
             const termId = newId()
             const tabId = newId()
