@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore, SHELL } from "../store"
-import { shouldLaunch } from "../launchGuard"
+import { shouldLaunch, launchFromChord } from "../launchGuard"
 import {
     useSettings,
     sshCommand,
@@ -48,9 +48,10 @@ const SHELL_OPTIONS: { kind: ShellKind; label: string }[] = (
  * single-expression arrows, and `tests/shortcutsWiring.test.ts` scans that
  * object's source to check every chord is documented.
  */
-function launchPrimaryAgent(newTab: (agentId: string) => void): void {
-    const primary = primaryAgentPreset(useSettings.getState().agents)
-    if (primary) newTab(primary.id)
+function launchPrimaryAgent(newTab: (agentId: string) => void, repeat: boolean): void {
+    // Through the button's double-launch guard, and never on auto-repeat: a held
+    // chord used to start a session per repeat window. See launchFromChord.
+    launchFromChord(primaryAgentPreset(useSettings.getState().agents)?.id, repeat, newTab)
 }
 
 export function TerminalView(): JSX.Element {
@@ -164,7 +165,7 @@ export function TerminalView(): JSX.Element {
             if (!(e.ctrlKey && e.shiftKey)) return
             const map: Record<string, () => void> = {
                 KeyT: () => s.newTab(SHELL),
-                Enter: () => launchPrimaryAgent(s.newTab),
+                Enter: () => launchPrimaryAgent(s.newTab, e.repeat),
                 KeyW: () => s.closeActivePane(),
                 Backslash: () => s.splitActive("row", SHELL),
                 Minus: () => s.splitActive("col", SHELL),
