@@ -4,7 +4,8 @@ import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
 import { paneRegistry } from "../paneRegistry"
 import { useSettings, startingLabel, resumeByIdCommand, settingsLoaded } from "../settings"
-import { planResume, heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
+import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
+import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
 import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit"
@@ -305,13 +306,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
      * is blank and doing nothing.
      */
     const autoResume = async (spawn: (cmd?: string) => void): Promise<void> => {
-        const st = useStore.getState()
-        const agentId0 = st.agentOf(termId)
-        // Same rule as everywhere else a session's directory is resolved, so an
-        // empty termCwd cannot read as "no conversations here".
-        const paneCwd = st.sessionCwd(termId)
-        const preset = useSettings.getState().agentById(agentId0)
-        const canResumeById = !!preset?.resumeIdArgs?.includes("{id}")
+        const agentId0 = useStore.getState().agentOf(termId)
         // After every await: the user may have clicked Start fresh, the pane may
         // have unmounted, or its agent may have changed. Any of those means this
         // decision is about a pane that is no longer waiting for it.
@@ -320,66 +315,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             useStore.getState().paneHold[termId] !== "resume" ||
             useStore.getState().agentOf(termId) !== agentId0
 
-        let bindings: Awaited<ReturnType<typeof window.api.agentSessions.all>>
-        let listed: Awaited<ReturnType<typeof window.api.transcripts.list>>
-        try {
-            ;[bindings, listed] = await Promise.all([
-                window.api.agentSessions.all(),
-                canResumeById ? window.api.transcripts.list(paneCwd) : Promise.resolve([])
-            ])
-        } catch (err) {
-            // Safe degrade: `plan` stays null and the old card stays up.
-            console.warn("auto-resume: could not read sessions", err)
-            return
-        }
-        if (stale()) return
-        // `null` = the folder could not be read (e.g. EPERM from an AV scan at
-        // startup), which is not "no conversations". Forgetting a binding on that
-        // evidence would lose it for good, so change nothing: the old card stays.
-        if (listed === null) {
-            console.warn("auto-resume: could not list transcripts for", paneCwd)
-            return
-        }
-        const transcriptList = listed
-
-        // A recorded conversation only counts if its transcript is still on disk.
-        // Without that a deleted conversation would keep claiming its id (and
-        // resume would be handed an id the CLI refuses).
-        const onDisk = new Set(transcriptList.map((t) => t.sessionId))
-        const live = (id: string | undefined): string | undefined =>
-            !canResumeById || (id && onDisk.has(id)) ? id : undefined
-
-        // Every AGENT pane whose directory is this one. A shell pane sharing the
-        // repo is not a claimant for "which agent owns this conversation" -
-        // counting it would make an otherwise unambiguous case ambiguous, which
-        // is the same refusal `attribute()` gets wrong-way-round if it counts
-        // shells.
-        // Read AFTER the awaits: other panes have been deciding in the meantime, and
-        // the snapshot taken before them does not know what they just resumed.
-        const now = useStore.getState()
-        const panesInCwd = now.agentPanesInCwd(paneCwd).map((p) => {
-            const entry = bindings[p.termId]
-            // An entry recorded against a different directory or a different
-            // agent is not about this pane any more.
-            const usable = entry && entry.cwd === p.cwd && entry.agentId === p.agentId
-            const persisted = usable ? live(entry.cliSessionId) : undefined
-            if (usable && !persisted && p.termId === termId) {
-                // THIS pane's recorded conversation is gone. Forget the binding
-                // and plan the pane as unbound, so it falls to rule 2 or 3.
-                window.api.agentSessions.forget(termId)
-                setLastGone(true)
-            }
-            // Failing a persisted entry, a conversation this pane resumed earlier
-            // in THIS run still claims it - otherwise a pane that resumed by pick
-            // or inference (no hooks, so no entry) would look "unclaimed", and
-            // with A2 its own fresh writes would read as another terminal's.
-            return {
-                termId: p.termId,
-                boundSessionId: persisted ?? live(now.resumedThisRun[p.termId])
-            }
-        })
-
-        const decided = planResume({ termId, canResumeById, panesInCwd, transcripts: transcriptList })
+        // The facts and the plan, shared with Resume all (resumeFacts.ts).
+        // Null is a safe degrade: `plan` stays null and the old card stays up.
+        const gathered = await gatherResumePlan(termId, stale)
+        if (!gathered || stale()) return
+        const { plan: decided, preset, paneCwd, transcripts: transcriptList } = gathered
+        if (gathered.forgotOwn) setLastGone(true)
         setPlan(decided)
         setBusy(new Set(transcriptList.filter((t) => t.writtenSinceLaunch).map((t) => t.sessionId)))
 
@@ -637,6 +578,17 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 beginStarting(startingLabel(agentId === SHELL ? "" : agentId, preset, shellKind))
             }
             spawnRef.current = spawn
+            // Resume all (resumeAll.ts) starts a mounted pane through here, so
+            // the same spawn - and the same inference marker - as autoResume.
+            const handle = paneRegistry.get(termId)
+            if (handle)
+                handle.resume = (cmd, inferred) => {
+                    spawn(cmd)
+                    if (inferred) {
+                        inferredRef.current = true
+                        setInferred(true)
+                    }
+                }
             // A held pane holds for BOTH reasons. Spawning over a corpse is what
             // destroyed the record of why the process died.
             const heldFor = useStore.getState().paneHold[termId]

@@ -21,6 +21,7 @@ import { contextMenu, useContextMenu } from "../contextmenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
 import { useMenuKeys } from "./useMenuKeys"
+import { heldPanes, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
 import { SplitView } from "./SplitView"
@@ -111,6 +112,9 @@ export function TerminalView(): JSX.Element {
     // zustand a fresh array every render and spin.
     const termAgents = useStore((s) => s.termAgents)
     const closedSessions = useStore((s) => s.closedSessions)
+    // Stable slice; the held-pane list is derived from it in the render body.
+    const paneHold = useStore((s) => s.paneHold)
+    const [resumingAll, setResumingAll] = useState(false)
     // Every dot on this screen - tab strip and grid card - reads this one
     // resolver, which carries the `paneHold` subscription that repaints a tab
     // whose process went away (see useKeyStatus).
@@ -188,6 +192,18 @@ export function TerminalView(): JSX.Element {
                 .map((c) => c.agentId)
         )
     const canResume = canResumePreset(primaryAgent, agents, pastAgentIds)
+    // Restored agent panes still waiting for a resume decision. Resume all is
+    // offered from two: with one, that pane's own card is already one click.
+    const held = heldPanes(tabs, paneHold, termAgents)
+    const runResumeAll = async (): Promise<void> => {
+        if (!activeId || resumingAll) return
+        setResumingAll(true)
+        try {
+            toast(resumeAllMessage(await resumeAll(activeId)))
+        } finally {
+            setResumingAll(false)
+        }
+    }
 
     const runFind = (forward: boolean): void => {
         const s = useStore.getState()
@@ -541,7 +557,25 @@ export function TerminalView(): JSX.Element {
                                 side, so neither said "act here" - and it was
                                 offered on a project that had never run an agent,
                                 where it could only fail in the CLI's words. */}
-                            {canResume && (
+                            {held.length >= 2 && (
+                                <button
+                                    onClick={() => void runResumeAll()}
+                                    aria-disabled={resumingAll ? true : undefined}
+                                    data-tip={
+                                        resumingAll
+                                            ? "Resuming…"
+                                            : `Resume the ${held.length} sessions from your last run that DevDeck ` +
+                                              "can match to their own conversation. Any it can't match keeps " +
+                                              "its card so you can pick."
+                                    }
+                                >
+                                    <Icon name="restart" size={12} /> Resume all
+                                </button>
+                            )}
+                            {/* Hidden while Resume all is offered: two Resume
+                                buttons side by side, and `--continue` would pick the
+                                newest conversation here, likely a held pane's own. */}
+                            {canResume && held.length < 2 && (
                                 <button
                                     onClick={() =>
                                         newTab(

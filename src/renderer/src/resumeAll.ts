@@ -1,0 +1,119 @@
+// "Resume all" (round 6, item 16c): one click for every restored agent pane in
+// a project whose conversation the planner can NAME (an exact binding or the
+// sole claimant). An ambiguous hold keeps its own card - batching a guess is
+// still a guess - and so does a pane whose facts could not be read.
+import { useStore, SHELL } from "./store"
+import { useSettings, resumeByIdCommand } from "./settings"
+import { collectLeaves } from "./layout"
+import { heldByOther } from "./resumePlan"
+import { gatherResumePlan } from "./resumeFacts"
+import { paneRegistry } from "./paneRegistry"
+import { ptyCreateOpts } from "./paneSpawn"
+import type { Tab } from "./store"
+
+export interface ResumeAllResult {
+    /** Resumed into a named conversation. */
+    resumed: number
+    /** Held for a choice only the user can make; their cards stay. */
+    asked: number
+    /** The facts could not be read; their cards stay. */
+    unreadable: number
+}
+
+/** The project's agent panes still held for a resume decision, in tab order. Pure. */
+export function heldPanes(
+    tabs: Tab[],
+    paneHold: Record<string, "resume" | "restart">,
+    termAgents: Record<string, string>
+): string[] {
+    return [...new Set(tabs.flatMap((t) => collectLeaves(t.root)))].filter(
+        (id) => paneHold[id] === "resume" && (termAgents[id] ?? SHELL) !== SHELL
+    )
+}
+
+/** What a Resume all did, in words. Each count is named only when it is not zero. Pure. */
+export function resumeAllMessage(r: ResumeAllResult): string {
+    const parts: string[] = []
+    const s = (n: number): string => (n === 1 ? "" : "s")
+    if (r.resumed) parts.push(`Resumed ${r.resumed} session${s(r.resumed)}.`)
+    if (r.asked)
+        parts.push(
+            `${r.asked} need${r.asked === 1 ? "s" : ""} you to pick a conversation; ` +
+                `${r.asked === 1 ? "its tab shows" : "their tabs show"} the choice.`
+        )
+    if (r.unreadable)
+        parts.push(
+            `${r.unreadable} couldn't be checked; ${r.unreadable === 1 ? "its tab" : "their tabs"} still offer${r.unreadable === 1 ? "s" : ""} Resume.`
+        )
+    return parts.join(" ") || "Nothing was waiting to resume."
+}
+
+/**
+ * Resume every nameable held pane in `projectId`.
+ *
+ * SEQUENTIAL on purpose: each resume records its conversation (`noteResumed`),
+ * which is a claim the next pane's plan must see - planning them in parallel
+ * would let two panes infer the same conversation.
+ *
+ * A mounted pane starts through its own spawn (registered on `paneRegistry`),
+ * so the pane on screen is the one that starts. One that is not on screen is
+ * spawned from here, like the Browser's dev server: it would otherwise sit
+ * "resumed" with no process until someone opened its tab.
+ */
+export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
+    const result: ResumeAllResult = { resumed: 0, asked: 0, unreadable: 0 }
+    const st0 = useStore.getState()
+    const ids = heldPanes(st0.tabsByProject[projectId] ?? [], st0.paneHold, st0.termAgents)
+    for (const termId of ids) {
+        const agent0 = useStore.getState().agentOf(termId)
+        // Still waiting, and still the same agent: anything else means the pane
+        // was answered (by its own card or auto-resume) while we were busy.
+        const stale = (): boolean =>
+            useStore.getState().paneHold[termId] !== "resume" || useStore.getState().agentOf(termId) !== agent0
+        if (stale()) continue
+        const g = await gatherResumePlan(termId, stale)
+        if (stale()) continue
+        if (!g) {
+            result.unreadable++
+            continue
+        }
+        if (g.plan.kind === "hold") {
+            result.asked++
+            continue
+        }
+        const sessionId = g.plan.sessionId
+        const cmd = g.preset ? resumeByIdCommand(g.preset, sessionId) : undefined
+        if (!cmd || heldByOther(useStore.getState().resumedThisRun, termId, sessionId)) {
+            result.asked++
+            continue
+        }
+        useStore.getState().noteResumed(termId, sessionId)
+        const handle = paneRegistry.get(termId)
+        if (handle?.resume) handle.resume(cmd, g.plan.kind === "sole-claimant")
+        else spawnOffscreen(projectId, termId, cmd)
+        useStore.getState().releaseHold(termId)
+        result.resumed++
+    }
+    return result
+}
+
+function spawnOffscreen(projectId: string, termId: string, cmd: string): void {
+    const s = useStore.getState()
+    const settings = useSettings.getState()
+    const agentId = s.agentOf(termId)
+    const opts = ptyCreateOpts({
+        termId,
+        cmd,
+        cwd: s.termCwd[termId] ?? s.projects.find((p) => p.id === projectId)?.path,
+        cols: 80,
+        rows: 24,
+        projectId,
+        agentId,
+        preset: settings.agentById(agentId),
+        mcp: settings.mcpServer,
+        shell: settings.resolveShell(s.termShells[termId] ?? settings.terminal.shell)
+    })
+    if (!opts) return
+    s.noteSpawnAttempt(termId)
+    window.api.pty.create(opts)
+}
