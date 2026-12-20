@@ -4490,11 +4490,12 @@ export const useStore = create<AppState>((set, get) => {
             const tabs = (s.tabsByProject[projectId] ?? []).map((t) =>
                 t.id === tab.id ? { ...t, root } : t
             )
+            // The same rule as newTab: a blank preset command is absent, not a
+            // blank line typed into the fresh shell.
+            const init = agentInitCommand(isAgentId(agentId), undefined, preset?.command, agentId)
             set({
                 termAgents: { ...s.termAgents, [newTermId]: agentId },
-                termInit: preset
-                    ? { ...s.termInit, [newTermId]: preset.command }
-                    : s.termInit,
+                termInit: init ? { ...s.termInit, [newTermId]: init } : s.termInit,
                 agentStatus: isAgentId(agentId)
                     ? { ...s.agentStatus, [newTermId]: LAUNCH_STATUS }
                     : s.agentStatus,
@@ -4504,6 +4505,9 @@ export const useStore = create<AppState>((set, get) => {
             })
             if (isAgentId(agentId)) {
                 beginAgentSession(newTermId)
+                // A split agent is a session like any other: it starts in the
+                // activity log as newTab's do, so it is not a second-class one.
+                pushActivity("start", newTermId, `${tab.name} · split · started`)
                 useSettings
                     .getState()
                     .logUsageStart(

@@ -2444,6 +2444,12 @@ button .ic,
 .icon-action[aria-disabled="true"]:hover {
     color: var(--muted);
 }
+/* The "split with an agent" caret rides on Split right, like the launch
+   button's caret rides on its body: narrow, and tucked against it. */
+.icon-action.split-caret {
+    width: 14px;
+    margin-left: -4px;
+}
 .term-stage {
     flex: 1;
     position: relative;

@@ -6,6 +6,7 @@ import {
     sshCommand,
     isUnsafeAgent,
     primaryAgentPreset,
+    aiModeAgents,
     canResumePreset,
     SHELL_LABELS,
     type ShellKind
@@ -77,6 +78,25 @@ function requestSplit(dir: "row" | "col", agentId: string): void {
         return
     }
     s.splitActive(dir, agentId)
+}
+
+/**
+ * Ctrl+Alt+\ - split right with the first AI-mode preset. A split used to be a
+ * shell only, so a second agent beside the first was "split, then type
+ * claude": no model env, no MCP token, no status tracking, never a deck key.
+ *
+ * The first AI-MODE preset, not `primaryAgentPreset`, which falls back to a
+ * normal-mode command when no agent is configured - a split must never start a
+ * dev server and call it an agent. It starts a paid session, so it goes through
+ * the launch guard like Ctrl+Shift+Enter (no auto-repeat, no double press).
+ */
+function splitWithPrimaryAgent(repeat: boolean): void {
+    const agent = aiModeAgents(useSettings.getState().agents)[0]
+    if (!agent) {
+        if (!repeat) toast("No AI agent is set up to split with. Add one in Settings → Agents.")
+        return
+    }
+    launchFromChord(agent.id, repeat, (id) => requestSplit("row", id))
 }
 
 export function TerminalView(): JSX.Element {
@@ -185,6 +205,14 @@ export function TerminalView(): JSX.Element {
             if (s.view !== "terminal" || !s.activeId) return
             if (findOpen && e.key === "Escape") {
                 setFindOpen(false)
+                return
+            }
+            // Matched on the physical key: with Ctrl+Alt held, `e.key` is
+            // whatever the layout's AltGr level puts there.
+            if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash") {
+                e.preventDefault()
+                e.stopImmediatePropagation()
+                splitWithPrimaryAgent(e.repeat)
                 return
             }
             if (!(e.ctrlKey && e.shiftKey)) return
@@ -696,6 +724,35 @@ export function TerminalView(): JSX.Element {
                         data-tip={splitReason ?? "Split right (Ctrl+Shift+\\)"}
                     >
                         <Icon name="splitH" />
+                    </button>
+                    {/* Split with something other than a shell. The shared
+                        context menu (role=menu, arrow keys) anchored under the
+                        caret; the agents are the AI-mode presets, each started
+                        as a tracked session like any other launch. */}
+                    <button
+                        className="icon-action split-caret"
+                        aria-label="Split right with an agent"
+                        aria-haspopup="menu"
+                        aria-disabled={splitReason ? true : undefined}
+                        data-tip={splitReason ?? "Split right with an agent…"}
+                        onClick={(e) => {
+                            if (splitReason) return requestSplit("row", SHELL)
+                            const r = e.currentTarget.getBoundingClientRect()
+                            const ai = aiModeAgents(agents)
+                            useContextMenu.getState().show(r.left, r.bottom + 4, [
+                                ...ai.map((a, i) => ({
+                                    label: `Split right: ${a.name}` + (i === 0 ? " (Ctrl+Alt+\\)" : ""),
+                                    onClick: () => {
+                                        if (shouldLaunch(a.id)) requestSplit("row", a.id)
+                                    }
+                                })),
+                                ...(ai.length ? [] : [{ label: "No AI agents set up (Settings → Agents)", disabled: true }]),
+                                { separator: true },
+                                { label: "Split right: shell (Ctrl+Shift+\\)", onClick: () => requestSplit("row", SHELL) }
+                            ])
+                        }}
+                    >
+                        <Icon name="chevronDown" size={11} />
                     </button>
                     <button
                         className="icon-action"

@@ -67,6 +67,8 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Ctrl + Shift + Enter", "New session with your primary agent"],
                 ["Ctrl + Shift + W", "Close active pane"],
                 ["Ctrl + Shift + \\", "Split right"],
+                // The first AI-mode preset, never a normal-mode command.
+                ["Ctrl + Alt + \\", "Split right with your primary agent"],
                 ["Ctrl + Shift + -", "Split down"],
                 ["Ctrl + Shift + ]", "Next tab"],
                 ["Ctrl + Shift + [", "Previous tab"],
