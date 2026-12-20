@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { AgentPreset } from "../settings"
-import { isUnsafeAgent } from "../settings"
+import { isUnsafeAgent, useSettings } from "../settings"
+import { launchModelOptions } from "../models"
 import { useStore } from "../store"
 import { holdersSummary, type CwdHolder } from "../ownership"
 
@@ -40,11 +41,16 @@ export function LaunchOptions({
     cwd?: string
     /** The button this hangs off — used to position it. */
     anchor: HTMLElement | null
-    onLaunch: (agentId: string, opts: { worktree: boolean; branch: string }) => void
+    /** `model` is set only when the launch picked something other than the preset's default. */
+    onLaunch: (agentId: string, opts: { worktree: boolean; branch: string; model?: string }) => void
     onClose: () => void
 }): JSX.Element {
     const [agentId, setAgentId] = useState(agents[0]?.id ?? "")
     const [worktree, setWorktree] = useState(false)
+    // null = untouched, so the launch carries no override and the pane keeps
+    // following its preset's default (an edit to that default reaches it on restart).
+    const [modelChoice, setModelChoice] = useState<string | null>(null)
+    const models = useSettings((s) => s.models)
     const [branch, setBranch] = useState(defaultBranch ?? "")
     const branchRef = useRef<HTMLInputElement>(null)
     const rootRef = useRef<HTMLDivElement>(null)
@@ -117,12 +123,17 @@ export function LaunchOptions({
     }, [])
 
     const chosen = agents.find((a) => a.id === agentId)
+    // Only where a model can actually be passed: a preset with no model env var
+    // would ignore the choice, and a select that changes nothing is a lie.
+    const canPickModel = !!chosen?.modelEnv
+    const modelValue = modelChoice ?? chosen?.model ?? ""
     // A worktree with no branch name has nothing to create.
     const blocked = worktree && !branch.trim()
 
     const launch = (): void => {
         if (!agentId || blocked) return
-        onLaunch(agentId, { worktree, branch: branch.trim() })
+        const model = canPickModel && modelChoice !== null && modelChoice !== chosen?.model ? modelChoice : undefined
+        onLaunch(agentId, { worktree, branch: branch.trim(), model })
         onClose()
     }
 
@@ -151,10 +162,29 @@ export function LaunchOptions({
                 {agents.length > 1 && (
                     <label className="launch-opts-row">
                         <span className="launch-opts-label">Agent</span>
-                        <select value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+                        <select
+                            value={agentId}
+                            onChange={(e) => {
+                                setAgentId(e.target.value)
+                                setModelChoice(null)
+                            }}
+                        >
                             {agents.map((a) => (
                                 <option key={a.id} value={a.id}>
                                     {a.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                )}
+
+                {chosen && canPickModel && (
+                    <label className="launch-opts-row">
+                        <span className="launch-opts-label">Model</span>
+                        <select value={modelValue} onChange={(e) => setModelChoice(e.target.value)}>
+                            {launchModelOptions(chosen.model, models).map((o) => (
+                                <option key={o.value} value={o.value}>
+                                    {o.label}
                                 </option>
                             ))}
                         </select>

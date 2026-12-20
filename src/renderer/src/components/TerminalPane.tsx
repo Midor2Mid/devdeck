@@ -614,6 +614,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     projectId: useStore.getState().projectIdOfTerm(termId),
                     agentId,
                     preset,
+                    model: useStore.getState().termModels[termId],
                     mcp: useSettings.getState().mcpServer,
                     shell: useSettings.getState().resolveShell(shellKind)
                 })

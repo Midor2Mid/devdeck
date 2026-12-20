@@ -113,9 +113,11 @@ describe("migrateResumeIdArgs (filling the field on a settings.json written befo
 describe("shipped presets carry the template only where it is true", () => {
     const byId = (id: string) => RECOMMENDED_COMMANDS.find((a) => a.id === id)
 
-    it("ships --resume {id} on claude and claude-opus", () => {
+    it("ships --resume {id} on claude", () => {
         expect(byId("claude")?.resumeIdArgs).toBe("--resume {id}")
-        expect(byId("claude-opus")?.resumeIdArgs).toBe("--resume {id}")
+        // Retired from the starter set (a model is a launch choice now); an
+        // existing install's copy is untouched, so it is not shipped here.
+        expect(byId("claude-opus")).toBeUndefined()
     })
 
     it("leaves codex, gemini and claude-yolo without one", () => {

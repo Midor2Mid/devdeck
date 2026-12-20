@@ -66,8 +66,8 @@ export const FEATURE_AREAS: FeatureArea[] = [
         covers: { palette: ["Sessions", "Projects", "Commands", "Go to", "Actions", "Help"], settings: ["snippets", "shortcuts"] }
     },
     {
-        text: "Agents: Claude Code, Codex and Gemini CLIs and custom presets, a default agent, skills and agent-definition discovery with a curated catalog, token and cost tracking per agent session, and an AI usage panel and activity log.",
-        covers: { settings: ["agents", "ai"] }
+        text: "Agents: Claude Code, Codex and Gemini CLIs and custom presets, a default agent, a per-launch model choice from the models you use, the model each Claude session actually ran, skills and agent-definition discovery with a curated catalog, token and cost tracking per agent session, and an AI usage panel and activity log.",
+        covers: { settings: ["agents"] }
     },
     {
         text: "MCP: per-project MCP server config, and DevDeck itself can act as an MCP server so an agent can read DevDeck's state.",

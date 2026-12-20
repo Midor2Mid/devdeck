@@ -2386,10 +2386,58 @@ button .ic,
     color: var(--faint);
     text-align: right;
 }
-.cmd-edit-grid input {
+.cmd-edit-grid input,
+.cmd-edit-grid select {
     width: 100%;
     font-size: var(--fs-sm);
     padding: 4px 6px;
+}
+/* The stored key sits under the grid, full width: a password field plus its
+   Save/Clear does not fit a quarter-width cell. Label set like the grid's. */
+.cmd-key-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+.cmd-key-label {
+    font-size: var(--fs-micro);
+    letter-spacing: 0.5px;
+    color: var(--faint);
+    flex: none;
+}
+.cmd-key-row + .agent-warn {
+    margin-top: 6px;
+}
+/* "Models you use": ids are values, so mono via <code>; a removable item is a
+   bordered chip - form, not colour - and the list wraps rather than scrolls. */
+.models-you-use {
+    margin: 22px 0 26px;
+}
+.models-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+.model-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 2px 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 6px);
+    background: var(--bg-2);
+    font-size: var(--fs-sm);
+}
+.models-add {
+    display: flex;
+    gap: 6px;
+    max-width: 440px;
+    margin-bottom: 6px;
+}
+.models-add input {
+    flex: 1;
 }
 .cmd-edit-grid .warn-field {
     border-color: var(--danger);
