@@ -2339,8 +2339,8 @@ function RemoteSection(): JSX.Element {
             </div>
             <div className="setting-row">
                 <label>Pairing token</label>
-                <div className="accent-controls">
-                    <code className="token">
+                <div className="accent-controls token-controls">
+                    <code className={"token" + (showTok ? "" : " masked")}>
                         {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
                     </code>
                     <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>

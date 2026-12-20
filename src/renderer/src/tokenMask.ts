@@ -13,7 +13,7 @@
  * pairing flow a two-step one for no gain over hiding the text beside it.
  */
 
-const DOTS = "••••••••••••"
+const DOTS = "••••••••"
 
 /** The token as shown when hidden: dots, then its last four characters. */
 export function maskToken(token: string): string {
