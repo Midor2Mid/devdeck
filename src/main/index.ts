@@ -31,6 +31,7 @@ import * as agentSessions from "./agentSessions"
 // Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
 // load, and that must be main startup, not the first resume.
 import * as transcripts from "./transcripts"
+import { observedModel } from "./observedModel"
 import * as boardActivity from "./boardActivity"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
@@ -68,6 +69,8 @@ import * as ideas from "./ideas"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
 import { closePrompt } from "./closePrompt"
+import * as scrollback from "./scrollback"
+import { isScrollbackId } from "../shared/scrollback"
 import * as notify from "./notify"
 import * as badge from "./badge"
 import { configureBrowserSession, guardWebviewAttach, isAllowedCommit, netHandlers, ownWebview as ownedGuest } from "./browserSession"
@@ -724,7 +727,50 @@ function registerIpc(): void {
 
     ipcMain.on("pty:input", (_e, { id, data }) => ptyMgr.writePty(id, data))
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
-    ipcMain.on("pty:kill", (_e, { id }) => ptyMgr.killPty(id))
+    ipcMain.on("pty:kill", (_e, { id }) => {
+        ptyMgr.killPty(id)
+        // The renderer kills a pty only when its pane is closed for good (a
+        // restart reuses the id over a corpse without a kill), so this is the
+        // one place that knows a pane's saved output has no future.
+        scrollback.remove(id)
+    })
+    // --- Saved shell output (shared/scrollback.ts, main/scrollback.ts) ---
+    // Main window only. A snapshot is accepted only for a pane that is running
+    // a plain shell right now: never an agent (its CLI replays), and never a
+    // pane already closed, so a capture still in flight cannot resurrect it.
+    ipcMain.handle("scrollback:save", (e, id: unknown, text: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return false
+        if (!isScrollbackId(id) || !ptyMgr.isShellSession(id)) return false
+        return scrollback.put(id, text)
+    })
+    // What a snapshot is made from: main's own kept buffer for the session and
+    // the size it was drawn at. Main's buffer, not the pane's xterm, because
+    // only main has every byte for a pane that is not mounted, and because
+    // the pane's xterm also holds the restored block from LAST run - which
+    // would otherwise be saved again and nest one run inside the next.
+    ipcMain.handle("scrollback:source", (e, id: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        if (!isScrollbackId(id) || !ptyMgr.isShellSession(id)) return null
+        const size = ptyMgr.sizeOf(id)
+        if (!size) return null
+        return { buffer: ptyMgr.getBuffer(id), cols: size.cols, rows: size.rows }
+    })
+    // A pane that already has a session this run is a remount or a renderer
+    // reload: its own buffer replays, and last run's output would sit above
+    // this run's under a heading that says otherwise.
+    ipcMain.handle("scrollback:read", (e, id: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return { kind: "none" }
+        if (!isScrollbackId(id) || ptyMgr.hasSession(id)) return { kind: "none" }
+        return scrollback.read(id)
+    })
+    ipcMain.handle("scrollback:prune", (e, keep: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return 0
+        return scrollback.prune(keep)
+    })
+    ipcMain.handle("scrollback:clear", (e) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return 0
+        return scrollback.clearAll()
+    })
     // Read-only: a held pane fetches its own corpse rather than being pushed it
     // through pty:data, which the renderer treats as proof of life.
     ipcMain.handle("pty:buffer", (_e, id: string) => ptyMgr.bufferOf(id))
@@ -897,9 +943,11 @@ function registerIpc(): void {
     let latestSessions: RemoteSession[] = []
     const serverDeps: ServerDeps = {
         getSessions: () => latestSessions,
-        requestNewSession: (projectId, shell) => {
+        requestNewSession: (projectId, shell, reqId) => {
             if (mainWindow && !mainWindow.isDestroyed())
-                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell })
+                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell, reqId })
+            // No window to start it in: say so now rather than never.
+            else if (reqId) server.answerNew(reqId, "no-window")
         },
         requestOpenSession: (termId) => {
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("mobile:open", termId)
@@ -943,6 +991,13 @@ function registerIpc(): void {
         // deduplicating its first push would leave it that way.
         publishDecisions(sessions, sendDecisions, true)
         if (server.isRunning()) server.broadcastSessions(serverDeps)
+    })
+    // The renderer's answer to a phone "+ Agent" / "+ Shell". Only a code
+    // travels; server.ts owns the words the phone shows.
+    ipcMain.on("mobile:newResult", (_e, r: unknown) => {
+        const o = (r ?? {}) as { reqId?: unknown; reason?: unknown }
+        if (typeof o.reqId !== "string") return
+        server.answerNew(o.reqId, typeof o.reason === "string" ? o.reason : undefined)
     })
     ipcMain.handle("decisions:for", (_e, id: string) => decisionFor(String(id)))
     ipcMain.handle("server:start", async (_e, cfg: ServerConfig): Promise<ServerStartResult> => {
@@ -1210,6 +1265,17 @@ function registerIpc(): void {
     ipcMain.handle("agentSessions:all", () => agentSessions.all())
     ipcMain.on("agentSessions:forget", (_e, termId: unknown) => {
         if (typeof termId === "string") agentSessions.forget(termId)
+    })
+    // The renderer names a pane and nothing else: the transcript path comes from
+    // main's own hook-recorded binding, and only the main window may ask.
+    ipcMain.handle("agentSessions:model", (e, payload: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        if (!payload || typeof payload !== "object") return null
+        const { termId, resumedId } = payload as Record<string, unknown>
+        if (typeof termId !== "string" || !termId || termId.length > 128) return null
+        // Shape-checked again inside (SESSION_ID_RE); anything else is no hint.
+        const hint = typeof resumedId === "string" && resumedId.length <= 128 ? resumedId : undefined
+        return observedModel(termId, hint, mcpserver.status().running)
     })
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
         typeof cwd === "string" ? transcripts.listSessions(cwd) : null
@@ -1751,6 +1817,14 @@ function teardown(): void {
     ideas.cancelRun({ sync: true })
     boardActivity.stopAll()
     browserProbe.stopAllWaits()
+    // Before the ptys go, and synchronously: the newest held snapshots are the
+    // ones worth having next session. Logged so the cost stays visible.
+    try {
+        const sb = scrollback.flushSync()
+        if (sb.files) console.log(`[scrollback] quit flush: ${sb.files} files, ${sb.bytes} bytes, ${sb.ms.toFixed(1)} ms`)
+    } catch (err) {
+        console.error("[scrollback] quit flush failed:", err)
+    }
     ptyMgr.killAll()
     tunnel.stop()
     server.stop()

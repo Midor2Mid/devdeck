@@ -58,7 +58,7 @@ each other.
 |---|---|---|
 | `qa` | The running app. Writes missing tests, attacks the change, reports evidence | Opus |
 | `security-engineer` | The boundaries — server, pty, DB, `fs:*`, MCP. Writes the exploit, not a checklist | Opus |
-| `design-reviewer` | A UI diff, against `DESIGN.md` and the 84-skin matrix | Sonnet |
+| `design-reviewer` | A UI diff, against `DESIGN.md` and the 6-skin matrix | Sonnet |
 | `performance-analyst` | Numbers — cold start, memory per pane, floods, long sessions | Sonnet |
 | `po` | The acceptance criteria it wrote earlier | Sonnet |
 
@@ -111,7 +111,7 @@ Four steps are not skippable:
 - 4-space indent, double quotes, conventional commits, no secrets committed.
 - `npm run typecheck` at zero and `npm test` green before anything is "done" —
   the build does not typecheck, so nothing else catches a type error.
-- Design changes the **token**, not the component. 7 themes × 12 styles = 84
+- Design changes the **token**, not the component. 3 themes × 2 styles = 6
   skins, and one accent.
 - There is no headless renderer: visual claims are verified with the `run-app`
   skill, launched with a **scratch `userDataDir`** so it never touches the real

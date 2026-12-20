@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 // letting the two sides drift (the exact gap that hid Task 3's regression).
 import type { BindMode } from "../main/guards"
 import type { TunnelStatus } from "../shared/tunnel"
+import type { ObservedModel } from "../shared/observedModel"
 import type { FolderState, RelocateResult } from "../main/projects"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -15,6 +16,7 @@ import type { PublicRemoteDevice } from "../main/devices"
 import type { ServerConfig, ServerStartResult } from "../main/server"
 import type { NotifyState } from "../main/notify"
 import type { BadgeState } from "../main/badge"
+import type { ScrollbackRead } from "../shared/scrollback"
 import type { WorktreeInfo } from "../shared/worktreeRules"
 import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
@@ -98,9 +100,12 @@ export interface Project {
     name: string
     path: string
     addedAt: number
+    /** Legacy (replaced by pins): read for existing data, no longer shown. */
     group?: string
     emoji?: string
     color?: string
+    /** Pin time (ms) when pinned; pinned projects list first, in pin order. */
+    pinnedAt?: number
 }
 export interface ProjectStore {
     projects: Project[]
@@ -225,6 +230,8 @@ export interface PtyCreateOpts {
     keyEnv?: string
     /** Project this terminal belongs to; main injects that project's env vars. */
     projectId?: string
+    /** Paint from the cursor instead of clearing (a shell pane that restored last run's output). */
+    inheritCursor?: boolean
 }
 export interface ProjectEnvPair {
     key: string
@@ -240,6 +247,8 @@ export interface RemoteSession {
     badge: string
     isAgent: boolean
     status: "working" | "idle" | "attention" | "waiting"
+    /** The desktop's derived status (`deckKeyStatus`) - what the phone shows. See renderer/remoteSessions.ts. */
+    keyStatus: "working" | "idle" | "attention" | "waiting" | "not-running"
 }
 export interface ServerStatus {
     running: boolean
@@ -409,6 +418,21 @@ export interface ChangeFile {
 }
 
 const api = {
+    /**
+     * Saved shell-pane output (main/scrollback.ts). Main refuses a save for any
+     * pane that is not a live plain shell, and a read for any pane that already
+     * has a session this run.
+     */
+    scrollback: {
+        source: (id: string): Promise<{ buffer: string; cols: number; rows: number } | null> =>
+            ipcRenderer.invoke("scrollback:source", id),
+        save: (id: string, text: string): Promise<boolean> => ipcRenderer.invoke("scrollback:save", id, text),
+        read: (id: string): Promise<ScrollbackRead> => ipcRenderer.invoke("scrollback:read", id),
+        /** Delete saved output for every pane not listed. Returns how many files went. */
+        prune: (keep: string[]): Promise<number> => ipcRenderer.invoke("scrollback:prune", keep),
+        /** Delete all saved output (the setting was turned off). */
+        clear: (): Promise<number> => ipcRenderer.invoke("scrollback:clear")
+    },
     pty: {
         create: (opts: PtyCreateOpts): void => ipcRenderer.send("pty:create", opts),
         input: (id: string, data: string): void => ipcRenderer.send("pty:input", { id, data }),
@@ -487,7 +511,10 @@ const api = {
             ipcRenderer.invoke("projects:setActive", id),
         setGroup: (id: string, group: string): Promise<ProjectStore> =>
             ipcRenderer.invoke("projects:setGroup", { id, group }),
-        setMeta: (id: string, meta: { emoji?: string; color?: string }): Promise<ProjectStore> =>
+        setMeta: (
+            id: string,
+            meta: { emoji?: string; color?: string; name?: string; pinned?: boolean }
+        ): Promise<ProjectStore> =>
             ipcRenderer.invoke("projects:setMeta", { id, meta }),
         addPath: (path: string): Promise<ProjectStore> =>
             ipcRenderer.invoke("projects:addPath", path),
@@ -669,11 +696,15 @@ const api = {
     mobile: {
         syncSessions: (sessions: RemoteSession[]): void =>
             ipcRenderer.send("mobile:sessions", sessions),
-        onNew: (cb: (p: { projectId: string; shell?: boolean }) => void): (() => void) => {
-            const handler = (_e: unknown, p: { projectId: string; shell?: boolean }): void => cb(p)
+        onNew: (cb: (p: { projectId: string; shell?: boolean; reqId?: string }) => void): (() => void) => {
+            const handler = (_e: unknown, p: { projectId: string; shell?: boolean; reqId?: string }): void =>
+                cb(p)
             ipcRenderer.on("mobile:new", handler)
             return () => ipcRenderer.removeListener("mobile:new", handler)
         },
+        /** Answer a phone launch: no reason = started; else a refusal code (see server.ts NEW_REASONS). */
+        newResult: (reqId: string, reason?: string): void =>
+            ipcRenderer.send("mobile:newResult", { reqId, reason }),
         /** The phone opened a session whose pty has not started: show its pane so it spawns. */
         onOpen: (cb: (termId: string) => void): (() => void) => {
             const handler = (_e: unknown, termId: string): void => cb(String(termId))
@@ -813,7 +844,14 @@ const api = {
         all: (): Promise<Record<string, AgentSessionEntry>> =>
             ipcRenderer.invoke("agentSessions:all"),
         /** Fire-and-forget: this pane's recorded transcript is no longer on disk. */
-        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId)
+        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId),
+        /**
+         * The model this pane's current process actually ran, from its own
+         * transcript - never a guess. See `ObservedModel` for the states.
+         * `resumedId` is the conversation this run launched the pane into, if any.
+         */
+        model: (termId: string, resumedId?: string): Promise<ObservedModel> =>
+            ipcRenderer.invoke("agentSessions:model", { termId, resumedId })
     },
     transcripts: {
         /** `null` = the folder could not be read (not "empty"): callers must not forget anything. */

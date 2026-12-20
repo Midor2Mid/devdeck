@@ -69,6 +69,16 @@ const sessions = new Map<string, Entry>()
 const TAIL_CAP = 4000
 const tails = new Map<string, string>()
 
+// When each id's current process was spawned. Kept past exit (a dead pane's
+// last run still happened) and replaced on restart; read by observedModel.ts
+// as the floor below which a transcript row belongs to some earlier process.
+const spawnTimes = new Map<string, number>()
+
+/** When `id`'s current (or last) process was spawned this run; undefined if never. */
+export function spawnedAt(id: string): number | undefined {
+    return spawnTimes.get(id)
+}
+
 // Anchored (no "g" flag, so no lastIndex state) copies of the escape-sequence
 // regexes, used only to ask "does the sequence starting here resolve within
 // the bytes I already have" - never to strip anything themselves.
@@ -135,7 +145,18 @@ export interface CreateOpts {
     env?: Record<string, string>
     /** Agent this terminal runs, if any. Plain shells leave it undefined. */
     agentId?: string
+    /**
+     * Start painting at the terminal's cursor instead of clearing the screen
+     * (ConPTY's PSEUDOCONSOLE_INHERIT_CURSOR). Set by a shell pane that has
+     * just written last run's output: ConPTY otherwise opens with `ESC[2J
+     * ESC[H` and paints over it from the top row. Windows only; ignored for
+     * agent panes, which never restore.
+     */
+    inheritCursor?: boolean
 }
+
+/** What ConPTY opens an inherit-cursor session with: a cursor-position query (DSR 6). */
+export const INHERIT_CURSOR_QUERY = "\x1b[6n"
 
 /** The shell a pane gets when none is named. Exported so `pty:create` can quote for it. */
 export function defaultShell(): { file: string; args: string[] } {
@@ -231,7 +252,12 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
         cwd,
         cols: opts.cols ?? 80,
         rows: opts.rows ?? 24,
-        env: terminalEnv(opts.env)
+        env: terminalEnv(opts.env),
+        // ConPTY asks the terminal where its cursor is (DSR 6) and waits for
+        // the answer; the mounted xterm that requested this replies on its own.
+        ...(opts.inheritCursor === true && !opts.agentId && process.platform === "win32"
+            ? { conptyInheritCursor: true }
+            : {})
     })
 }
 
@@ -366,6 +392,7 @@ export function createPty(opts: CreateOpts): void {
     }
     const live: Live = { kind: "live", proc, buffer: "", agentId: opts.agentId, cwd }
     sessions.set(id, live)
+    spawnTimes.set(id, Date.now())
     // A restart (spawning over a corpse) reaches here with a fresh, empty
     // buffer above — the tail must reset the same way, or it stays seeded
     // with the dead process's leftover text until 4000 chars of new output
@@ -379,8 +406,31 @@ export function createPty(opts: CreateOpts): void {
     // for free: a shell slower than half a second had its command written into a
     // pty that was not reading yet, and the command was simply gone.
     let sentInitial = !opts.initialCommand
+    // An inherit-cursor spawn opens with ConPTY asking where the cursor is
+    // (`ESC[6n`). The mounted xterm must see it live and answer it once - but
+    // it must never be KEPT: every replay of the kept buffer (a remount, a
+    // reload, the phone attaching) hands it to a fresh xterm, which answers
+    // again, and that `ESC[r;cR` reaches the live shell as an F3 key press
+    // (cmd.exe retypes the last command). `head` holds a prefix of the first
+    // chunk(s) while it can still be the query, so a split `ESC[6` + `n` is
+    // caught too; it is non-null only until the first chunk is decided.
+    let head: string | null = opts.inheritCursor === true && !opts.agentId ? "" : null
     proc.onData((data) => {
-        live.buffer += data
+        let kept = data
+        if (head !== null) {
+            const h = head + data
+            if (h.startsWith(INHERIT_CURSOR_QUERY)) {
+                kept = h.slice(INHERIT_CURSOR_QUERY.length)
+                head = null
+            } else if (INHERIT_CURSOR_QUERY.startsWith(h)) {
+                head = h
+                kept = ""
+            } else {
+                kept = h
+                head = null
+            }
+        }
+        live.buffer += kept
         const { clean, carry } = safeSplit((rawCarry.get(id) ?? "") + data)
         rawCarry.set(id, carry)
         tails.set(id, cleanTail(tails.get(id) ?? "", clean, TAIL_CAP))
@@ -457,6 +507,17 @@ export function sizeOf(id: string): { cols: number; rows: number } | null {
  */
 export function hasSession(id: string): boolean {
     return sessions.has(id)
+}
+
+/**
+ * A running pty that was started as a plain shell, not an agent preset. The
+ * scrollback store accepts snapshots only for these: an agent's CLI replays
+ * its own conversation, and a pane that was closed (killPty) has no session,
+ * so a snapshot still in flight from the renderer cannot recreate its file.
+ */
+export function isShellSession(id: string): boolean {
+    const e = sessions.get(id)
+    return e?.kind === "live" && !e.agentId
 }
 
 /**
@@ -539,6 +600,7 @@ export function killPty(id: string): void {
     if (e.kind === "live") killEntry(e)
     // A corpse is dropped the same way: this is the pane closing for good.
     sessions.delete(id)
+    spawnTimes.delete(id)
     tails.delete(id)
     rawCarry.delete(id)
 }

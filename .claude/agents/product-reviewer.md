@@ -76,7 +76,7 @@ day. Say so gently and move on.
 
 You are running inside the DevDeck repo. Before recommending anything:
 
-- `CLAUDE.md`, `DESIGN.md` — the design contract and the 84-skin constraint.
+- `CLAUDE.md`, `DESIGN.md` — the design contract and the 6-skin constraint.
 - `IDEAS.md` and `ROADMAP.md` — **the backlog already exists.** Never generate
   into a third list. Your output amends one of these or it goes nowhere. If they
   contradict each other, say so; that is a finding.

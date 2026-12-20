@@ -11,9 +11,34 @@ export interface Project {
     name: string
     path: string
     addedAt: number
+    /**
+     * Legacy: project groups were replaced by pins (2026-12). Still read so an
+     * existing projects.json round-trips untouched; nothing shows or sets it now.
+     */
     group?: string
     emoji?: string
     color?: string
+    /**
+     * When the project was pinned (ms), absent when it is not. Pinned projects
+     * list first, in pin order - a fixed order that does not move under your
+     * hand the way MRU does.
+     */
+    pinnedAt?: number
+}
+
+/** Longest project name accepted by a rename; a label, not a document. */
+export const MAX_PROJECT_NAME = 80
+
+/**
+ * A rename as stored: trimmed, control characters removed, capped. Blank (or
+ * not a string) is "no override", which restores the folder's own name - so a
+ * rename can always be undone without remembering what it was.
+ */
+export function cleanProjectName(raw: unknown, path: string): string {
+    const text = typeof raw === "string" ? raw : ""
+    // eslint-disable-next-line no-control-regex
+    const clean = text.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_PROJECT_NAME).trim()
+    return clean || basename(path) || path
 }
 
 export interface ProjectStore {
@@ -291,13 +316,29 @@ export function setGroup(id: string, group: string): ProjectStore {
     return store
 }
 
-export function setMeta(id: string, meta: { emoji?: string; color?: string }): ProjectStore {
+export interface ProjectMeta {
+    emoji?: string
+    color?: string
+    /** A display name; blank restores the folder's name. See cleanProjectName. */
+    name?: string
+    pinned?: boolean
+}
+
+export function setMeta(id: string, meta: ProjectMeta): ProjectStore {
     const store = load()
     if (store.unreadable) return store // damaged on disk - do not mutate what we could not read
     const project = store.projects.find((p) => p.id === id)
-    if (project) {
-        if ("emoji" in meta) project.emoji = meta.emoji?.trim() || undefined
-        if ("color" in meta) project.color = meta.color || undefined
+    // `meta` arrives over IPC: anything that is not a plain object is ignored
+    // rather than trusted to have the shape the type claims.
+    if (project && meta && typeof meta === "object") {
+        if ("emoji" in meta) project.emoji = typeof meta.emoji === "string" ? meta.emoji.trim() || undefined : undefined
+        if ("color" in meta) project.color = typeof meta.color === "string" ? meta.color || undefined : undefined
+        if ("name" in meta) project.name = cleanProjectName(meta.name, project.path)
+        if ("pinned" in meta) {
+            // Re-pinning an already pinned project keeps its place.
+            if (meta.pinned === true) project.pinnedAt = project.pinnedAt ?? Date.now()
+            else delete project.pinnedAt
+        }
         save(store)
     }
     return store

@@ -7,6 +7,7 @@ import type { BindMode } from "../../preload/index"
 import type { RoutingRule } from "./routing"
 import { SESSION_ID_RE } from "../../shared/paths"
 import { IDEAS_DEFAULTS, normalizeIdeasSettings, type IdeasSettings } from "../../shared/ideas"
+import { DEFAULT_MODELS, modelsOnLoad, normalizeModels } from "./models"
 
 /**
  * How long a paired device may idle before it's dropped - 0 means never.
@@ -200,7 +201,10 @@ export function missingRecommended(agents: AgentPreset[]): AgentPreset[] {
 
 export const RECOMMENDED_COMMANDS: AgentPreset[] = [
     { id: "claude", name: "Claude", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "CLAUDE", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✳", category: "AI Agents", promptArg: true },
-    { id: "claude-opus", name: "Claude Opus", command: "claude", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "OPUS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "claude-opus-4-8", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "✦", category: "AI Agents", promptArg: true },
+    // No `claude-opus` here any more: a model is a launch choice (see models.ts),
+    // so one Claude preset covers every model. Retired for NEW installs only -
+    // an existing install's persisted `claude-opus` preset is never rewritten
+    // or removed, and its model is seeded into "Models you use" on load.
     // Named for what it does, not for the mood of doing it: this preset runs
     // `--dangerously-skip-permissions`, so the agent edits and runs anything in
     // the project without asking. The name is the safety control here, and it
@@ -411,6 +415,11 @@ export interface AppSettings {
         fontSize: number
         /** Restored agent panes relaunch into their own conversation without a click. */
         autoResumeAgents: boolean
+        /**
+         * Shell panes save their output (userData/scrollback) and show it,
+         * dimmed, when DevDeck reopens. Off deletes what is saved.
+         */
+        persistShellOutput: boolean
     }
     editor: {
         fontSize: number
@@ -491,6 +500,8 @@ export interface AppSettings {
     defaultAgentId: string
     /** Ideas report toggles and model. Old settings.json files lack the key and load as IDEAS_DEFAULTS. */
     ideas: IdeasSettings
+    /** "Models you use": the launch popover's model choices. See models.ts. */
+    models: string[]
 }
 
 /**
@@ -575,7 +586,8 @@ const DEFAULTS: AppSettings = {
         customShellPath: "",
         fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
         fontSize: 13,
-        autoResumeAgents: true
+        autoResumeAgents: true,
+        persistShellOutput: true
     },
     editor: {
         fontSize: 13,
@@ -673,7 +685,8 @@ const DEFAULTS: AppSettings = {
     projectCommands: {},
     routingRules: [],
     defaultAgentId: "",
-    ideas: { ...IDEAS_DEFAULTS }
+    ideas: { ...IDEAS_DEFAULTS },
+    models: [...DEFAULT_MODELS]
 }
 
 interface SettingsState extends AppSettings {
@@ -739,6 +752,7 @@ interface SettingsState extends AppSettings {
     setProjectCommands: (projectId: string, commands: SavedCommand[]) => void
     setRoutingRules: (rules: RoutingRule[]) => void
     setDefaultAgentId: (id: string) => void
+    setModels: (models: string[]) => void
     setIdeas: (patch: Partial<IdeasSettings>) => void
     resetAll: () => void
     openSettings: (section?: string) => void
@@ -803,7 +817,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             console.warn("[settings] save requested before load() completed - dropped")
             return
         }
-        const { terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId, ideas } = get()
+        const { terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId, ideas, models } = get()
         // Re-attach an unconfirmed legacy token so it survives THIS write too
         // - not just the one migration flush() was supposed to make happen.
         // Any other setting changing (a theme tweak, a new snippet) calls
@@ -811,7 +825,7 @@ export const useSettings = create<SettingsState>((set, get) => {
         // no-token `remote` shape to disk and the legacy value would be gone
         // for good on the next launch, with nothing left to retry.
         const remoteOut = unmigratedLegacyToken ? { ...remote, token: unmigratedLegacyToken } : remote
-        window.api.settings.save({ ...retained, terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote: remoteOut, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId, ideas })
+        window.api.settings.save({ ...retained, terminal, editor, agents, agentIdleMs, snippets, pipelines, triggers, gitAccounts, sshProfiles, appearance, remote: remoteOut, mcpServer, proxy, notifications, workspacePresets, usageLog, projectCommands, routingRules, defaultAgentId, ideas, models })
     }
     const persist = (): void => {
         if (persistTimer) clearTimeout(persistTimer)
@@ -1042,7 +1056,10 @@ export const useSettings = create<SettingsState>((set, get) => {
                     defaultAgentId: raw.defaultAgentId ?? DEFAULTS.defaultAgentId,
                     // Absent in files written before the Ideas report; normalize also
                     // repairs a hand-edited bad model or a non-boolean toggle.
-                    ideas: normalizeIdeasSettings(raw.ideas)
+                    ideas: normalizeIdeasSettings(raw.ideas),
+                    // Seeded from the presets on disk, not the migrated ones: the
+                    // list is additive and reads what the user actually has.
+                    models: modelsOnLoad(raw.models, Array.isArray(raw.agents) && raw.agents.length ? raw.agents : DEFAULTS.agents)
                 })
                 // Only from here on does the in-memory state actually reflect
                 // settings.json, so only from here on may a save run at all -
@@ -1229,6 +1246,10 @@ export const useSettings = create<SettingsState>((set, get) => {
         },
         setDefaultAgentId: (defaultAgentId) => {
             set({ defaultAgentId })
+            persist()
+        },
+        setModels: (models) => {
+            set({ models: normalizeModels(models) })
             persist()
         },
         setIdeas: (patch) => {

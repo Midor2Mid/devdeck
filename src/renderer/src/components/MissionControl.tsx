@@ -18,6 +18,7 @@ import { resolveTileState, wantsYou, hasProcess } from "../tileState"
 import { useKeyStatus } from "../keyStatus"
 import { declaredFor, saidLine, saidFullTip } from "../declaredSignal"
 import { Icon } from "./Icon"
+import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
 import type { SystemInfo } from "../../../preload/index"
 
@@ -529,7 +530,10 @@ export function MissionControl(): JSX.Element {
                                             {isExpanded ? "−" : "⋯"}
                                         </button>
                                     </div>
-                                    <div className="mission-tile-proj muted small">{s.projectName}</div>
+                                    <div className="mission-tile-proj muted small">
+                                        {s.projectName}
+                                        <SessionModel termId={s.termId} agentId={s.agentId} status={keyStatus} />
+                                    </div>
                                     {isExpanded ? (
                                         <pre className="mission-tile-full">
                                             {getFullTail(s.termId) || "(no output yet)"}

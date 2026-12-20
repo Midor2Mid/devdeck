@@ -104,6 +104,10 @@ component definitions hold under every theme/style:
 - **Themes (color):** Slate (dark, default), Sumi (warm dark), Washi (light).
 - **Styles (shape/depth/type):** Modern Pro (default), Wabi-sabi.
 
+  **The matrix is 3 themes × 2 styles = 6 skins**, and `themes.ts` (`ThemeId`,
+  `StyleId`) is the count's source of truth. A brief or note that still says
+  "7 × 12" or "84 skins" predates the cut below and is stale; verify against six.
+
   Cut from seven themes and twelve styles on 2026-09-04. Four themes (Zen,
   Graphite, Aurora, Neo) and ten styles (Modern Minimal, Neon, Flat Vector,
   Bauhaus, Phosphor CRT, Modern+, Lacquer, Aurora Glass, Neo Holographic,
@@ -329,10 +333,15 @@ the breadcrumb) → a bottom **Console Deck**. The deck is the live
 control surface: agent sessions appear as **keys** grouped into per-project
 strips (state shown as a dot, active key carries the accent stripe), with the
 view switch, a tool cluster, and the git/status region on its lower row. Project
-management (add, group, reorder, presets) lives in the project **context menu** —
+management (add, rename, pin, presets) lives in the project **context menu** —
 on the deck strip's label, and on any project row in the `Ctrl+K` palette. It
 always did: `projectContextMenu` is wired to `ProjectStrip`'s label, which is the
-fact that let the switcher be deleted without losing a capability.
+fact that let the switcher be deleted without losing a capability. **Pin** orders
+the `Ctrl+K` palette's project list: pinned projects come first there, in the
+order they were pinned, and everything else follows by recency. Pins do not
+touch the File menu's Recent list, the `Ctrl+Shift+K` cycle or the deck strips,
+which stay by recency or first use. There is no free drag-reorder, and project **groups** were retired for pins (2026-12): a
+legacy `group` stays in `projects.json` but is no longer shown or searched.
 
 The git/status region reports the **focused session's** directory, not the active
 project's — branch, change count and pull target all follow the pane you are in,
@@ -1039,6 +1048,18 @@ The same `--border-strong` stripe has one inline consumer: the Board card's
 folder" - file first, so the ellipsis cuts the title, not the value). It is a line inside a card, not a bar, so its stripe is 2px like
 a list row's. Its text is `--muted`, one line and ellipsised, with the branch
 glyph for form; the file is in `<code>`. It never disables anything on the card.
+
+A second inline consumer is the **consequence note** (`.env-note`, the project env
+modal's `CLAUDE_CONFIG_DIR` line): same 2px `--border-strong` stripe, `--muted`
+text, values in `<code>`. It states what a value you entered will cause - not a
+risk to think twice about (that is the `--danger` risk marker) and not a
+condition that outlives the modal (that is a notice bar). Wrapping, not
+ellipsised: it is the sentence being read, not a line in a list.
+
+A **removable value chip** (`.model-item`, Settings → Agents → Models you use) is a
+1px `--border` box on `--bg-2` with the value in `<code>` and a `.row-remove` ×.
+Form (the box) carries "this is one item you can remove"; no fill, no accent -
+the list is a set of equals, none selected.
 
 ### Overflow and the scroll affordance
 

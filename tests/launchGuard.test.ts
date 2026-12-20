@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { shouldLaunch, resetLaunchGuard, DOUBLE_CLICK_MS } from "../src/renderer/src/launchGuard"
+import { shouldLaunch, resetLaunchGuard, launchFromChord, DOUBLE_CLICK_MS } from "../src/renderer/src/launchGuard"
 
 /**
  * A launch card is a single-click control and Windows delivers a double-click
@@ -48,5 +48,47 @@ describe("shouldLaunch", () => {
         // `last` now holds codex, so claude is allowed again even inside 500ms.
         // That is correct: two different controls were pressed, not one twice.
         expect(shouldLaunch("claude", 1200)).toBe(true)
+    })
+})
+
+describe("launchFromChord (Ctrl+Shift+Enter)", () => {
+    beforeEach(() => {
+        resetLaunchGuard()
+    })
+
+    it("launches a fresh press", () => {
+        const launched: string[] = []
+        expect(launchFromChord("claude", false, (id) => launched.push(id), 1000)).toBe(true)
+        expect(launched).toEqual(["claude"])
+    })
+
+    it("swallows a double press inside the window, like the button", () => {
+        const launched: string[] = []
+        launchFromChord("claude", false, (id) => launched.push(id), 1000)
+        expect(launchFromChord("claude", false, (id) => launched.push(id), 1200)).toBe(false)
+        expect(launched).toHaveLength(1)
+    })
+
+    it("never launches on auto-repeat, however long the key is held", () => {
+        // shouldLaunch alone would let one through every DOUBLE_CLICK_MS.
+        const launched: string[] = []
+        launchFromChord("claude", false, (id) => launched.push(id), 1000)
+        for (let t = 1030; t < 1000 + DOUBLE_CLICK_MS * 4; t += 30) {
+            launchFromChord("claude", true, (id) => launched.push(id), t)
+        }
+        expect(launched).toHaveLength(1)
+    })
+
+    it("shares the guard with the button: a click then the chord is one launch", () => {
+        const launched: string[] = []
+        expect(shouldLaunch("claude", 1000)).toBe(true)
+        expect(launchFromChord("claude", false, (id) => launched.push(id), 1100)).toBe(false)
+        expect(launched).toEqual([])
+    })
+
+    it("does nothing when no agent is configured", () => {
+        const launched: string[] = []
+        expect(launchFromChord(undefined, false, (id) => launched.push(id), 1000)).toBe(false)
+        expect(launched).toEqual([])
     })
 })

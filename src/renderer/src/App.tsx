@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useStore, SHELL } from "./store"
+import { useStore } from "./store"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
 import { setDecisions } from "./missionTail"
@@ -7,6 +7,8 @@ import { useSettings } from "./settings"
 import { useToasts, toast } from "./toast"
 import { classifyDrop, type DroppedItem } from "./folderDrop"
 import { refreshFolderStates } from "./folderStates"
+import { remoteSnapshot } from "./remoteSessions"
+import { launchFromPhone } from "./phoneLaunch"
 import { PersistBlockedBar } from "./components/PersistBlockedBar"
 import { FolderNotice } from "./components/FolderNotice"
 import { RegionBoundary } from "./components/RegionBoundary"
@@ -41,6 +43,7 @@ import { ConfirmDialog } from "./components/ConfirmDialog"
 import { PromptDialog } from "./components/PromptDialog"
 import { TooltipLayer } from "./components/Tooltip"
 import { ContextMenuLayer } from "./components/ContextMenu"
+import { startScrollbackKeeper } from "./scrollbackRuntime"
 
 const PANE_DIRS: Record<string, PaneDir> = {
     ArrowLeft: "left",
@@ -97,11 +100,13 @@ export function App(): JSX.Element {
     const tabsByProject = useStore((s) => s.tabsByProject)
     const agentStatus = useStore((s) => s.agentStatus)
     const termAgents = useStore((s) => s.termAgents)
+    // A pty exit and a workspace restore both stamp this, so it is what
+    // re-sends the snapshot when a session stops having a process (B4).
+    const paneHold = useStore((s) => s.paneHold)
     const projects = useStore((s) => s.projects)
     const projectMru = useStore((s) => s.projectMru)
     const activeId = useStore((s) => s.activeId)
     const sessions = useStore((s) => s.sessions)
-    const newTabIn = useStore((s) => s.newTabIn)
     const addProjectByPath = useStore((s) => s.addProjectByPath)
 
     /**
@@ -174,10 +179,15 @@ export function App(): JSX.Element {
         // Bare `init()` swallowed every rejection: there is no unhandledrejection
         // handler, so a failed load left the store on module-load defaults and
         // the beforeunload flush below wrote them over the real workspace.
-        void init().catch((err) => {
-            console.error("[app] workspace init failed:", err)
-            toast("Could not load your workspace - nothing will be saved this session.")
-        })
+        // Two-argument then: a keeper failure must not be reported as a
+        // workspace that failed to load.
+        void init().then(
+            () => startScrollbackKeeper(),
+            (err) => {
+                console.error("[app] workspace init failed:", err)
+                toast("Could not load your workspace - nothing will be saved this session.")
+            }
+        )
         loadSettings()
         // Flush any pending debounced writes before the window tears down.
         const flush = (): void => {
@@ -196,8 +206,8 @@ export function App(): JSX.Element {
     // Deny buttons would silently never appear. Main still broadcasts to the
     // phone only when the server is running.
     useEffect(() => {
-        window.api.mobile.syncSessions(sessions())
-    }, [tabsByProject, agentStatus, termAgents, projects, sessions])
+        window.api.mobile.syncSessions(remoteSnapshot(sessions(), paneHold))
+    }, [tabsByProject, agentStatus, termAgents, paneHold, projects, sessions])
 
     /**
      * The folder probe: does each project's path still resolve?
@@ -268,11 +278,16 @@ export function App(): JSX.Element {
         []
     )
 
-    useEffect(() => {
-        return window.api.mobile.onNew(({ projectId, shell }) =>
-            newTabIn(projectId, shell ? SHELL : (useSettings.getState().agents[0]?.id ?? "claude"))
-        )
-    }, [newTabIn])
+    // The phone's "+ Agent" / "+ Shell": the desktop's primary agent, started in
+    // the background so the PC's view does not move (see phoneLaunch.ts).
+    useEffect(
+        () =>
+            window.api.mobile.onNew(({ projectId, shell, reqId }) => {
+                const r = launchFromPhone(projectId, shell === true)
+                if (reqId) window.api.mobile.newResult(reqId, r.ok ? undefined : r.reason)
+            }),
+        []
+    )
 
     // The phone opened a tab that has no process yet (ptys spawn when a pane
     // mounts): put it on screen here so it starts.

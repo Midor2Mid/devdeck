@@ -4,7 +4,7 @@ import { acceptsPromptArg, RECOMMENDED_COMMANDS } from "../src/renderer/src/sett
 describe("acceptsPromptArg", () => {
     it("is on for the shipped Claude and Codex presets, off for the rest", () => {
         const on = RECOMMENDED_COMMANDS.filter((a) => acceptsPromptArg(a)).map((a) => a.id)
-        expect(on).toEqual(["claude", "claude-opus", "claude-yolo", "codex"])
+        expect(on).toEqual(["claude", "claude-yolo", "codex"])
     })
 
     it("derives from the executable for a preset saved before the flag existed", () => {

@@ -378,6 +378,16 @@ select:focus {
     flex-direction: column;
     gap: 12px;
 }
+/* A consequence of a value, not a risk: the notice bar's --border-strong stripe
+   at list-row width, muted text - form carries it, no warning colour exists. */
+.env-note {
+    margin: 0;
+    padding-left: 8px;
+    border-left: 2px solid var(--border-strong);
+    color: var(--muted);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+}
 .env-actions {
     display: flex;
     gap: 8px;
@@ -789,6 +799,13 @@ button .ic,
    agent's sentence to two lines moves every tile below it in all 84 skins - so
    it is paid for the same way `.mtile-q` pays for it, by making the whole text
    recoverable on hover rather than by making the tile taller. */
+/* One line whatever it holds: the model suffix arriving must not wrap the
+   line and change the tile's height under the pointer. */
+.mission-tile-proj {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .mtile-said {
     font-size: var(--fs-label);
     color: var(--text);
@@ -1161,6 +1178,11 @@ button .ic,
     color: var(--muted);
     white-space: nowrap;
     flex: none;
+}
+/* The pin glyph sits on the text baseline like the words around it. */
+.palette-pin {
+    display: inline-flex;
+    align-items: center;
 }
 /* A machine-readable VALUE, so mono - sans for names, mono for values. Present
    only when the session's directory is not the project root. */
@@ -2376,10 +2398,58 @@ button .ic,
     color: var(--faint);
     text-align: right;
 }
-.cmd-edit-grid input {
+.cmd-edit-grid input,
+.cmd-edit-grid select {
     width: 100%;
     font-size: var(--fs-sm);
     padding: 4px 6px;
+}
+/* The stored key sits under the grid, full width: a password field plus its
+   Save/Clear does not fit a quarter-width cell. Label set like the grid's. */
+.cmd-key-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+.cmd-key-label {
+    font-size: var(--fs-micro);
+    letter-spacing: 0.5px;
+    color: var(--faint);
+    flex: none;
+}
+.cmd-key-row + .agent-warn {
+    margin-top: 6px;
+}
+/* "Models you use": ids are values, so mono via <code>; a removable item is a
+   bordered chip - form, not colour - and the list wraps rather than scrolls. */
+.models-you-use {
+    margin: 22px 0 26px;
+}
+.models-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+.model-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 2px 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 7px);
+    background: var(--bg-2);
+    font-size: var(--fs-sm);
+}
+.models-add {
+    display: flex;
+    gap: 6px;
+    max-width: 440px;
+    margin-bottom: 6px;
+}
+.models-add input {
+    flex: 1;
 }
 .cmd-edit-grid .warn-field {
     border-color: var(--danger);
@@ -2429,6 +2499,23 @@ button .ic,
 }
 .icon-action:hover {
     color: var(--accent-soft);
+}
+/* An off control still says why (aria-disabled keeps its tip and focus), so
+   the dim and the withdrawn hover live here rather than on :disabled. */
+.icon-action[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.icon-action[aria-disabled="true"]:hover {
+    color: var(--muted);
+    /* The base button:hover lights an accent border; an off control must not. */
+    border-color: var(--border);
+}
+/* The "split with an agent" caret rides on Split right, like the launch
+   button's caret rides on its body: narrow, and tucked against it. */
+.icon-action.split-caret {
+    width: 14px;
+    margin-left: -4px;
 }
 .term-stage {
     flex: 1;
@@ -2710,16 +2797,12 @@ button .ic,
 .ov-grp-expand { margin-left: auto; font-size: var(--fs-micro); letter-spacing: 0.4px; text-transform: none; color: var(--faint); opacity: 0; transition: opacity var(--dur-fast, 0.12s) var(--ease, ease); }
 .ov-group-head:hover .ov-grp-expand { opacity: 1; }
 .ov-group.collapsed .ov-grp-expand { opacity: 0.7; }
-.ov-grp-tag { font-size: var(--fs-micro); letter-spacing: 0.4px; color: var(--accent-soft); border: 1px solid var(--border);
-    border-radius: 4px; padding: 0 5px; text-transform: none; }
 .ov-grp-count { color: var(--faint); text-transform: none; letter-spacing: 0; }
 .ov-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); }
 .ov-card { display: flex; flex-direction: column; height: 280px; background: var(--bg-3);
     border: 1px solid var(--border-soft); border-radius: var(--radius-lg, 12px); overflow: hidden; }
 .ov-card-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--border-soft); }
 .ov-card-name { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
-.ov-card-proj { font-family: var(--font-mono); font-size: var(--fs-micro); color: var(--faint);
-    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-card-actions { margin-left: auto; display: flex; gap: 2px; }
 .ov-card-body { position: relative; flex: 1; min-height: 0; }
 
@@ -3891,6 +3974,18 @@ button.swatch:not(:disabled):active {
     padding: 4px 8px;
     color: var(--text);
     word-break: break-all;
+}
+/* A hidden pairing token is dots plus four characters: never worth wrapping,
+   and a wrapped one reads as a broken value rather than a hidden one. */
+.token.masked {
+    white-space: nowrap;
+}
+/* Token + Show + Copy + Regenerate is wider than the settings column at the
+   modal's narrower sizes; wrap the buttons rather than spill past the edge. */
+.token-controls {
+    flex-wrap: wrap;
+    min-width: 0;
+    row-gap: var(--sp-xs);
 }
 .token.url {
     display: inline-block;
@@ -5597,20 +5692,6 @@ kbd {
 }
 
 /* ---------- Settings → AI ---------- */
-.ai-agent {
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius, 10px);
-    padding: 10px 12px;
-    margin-bottom: 10px;
-    background: var(--bg);
-}
-.ai-agent-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    margin-bottom: 8px;
-}
 .ai-key-set {
     display: inline-flex;
     align-items: center;

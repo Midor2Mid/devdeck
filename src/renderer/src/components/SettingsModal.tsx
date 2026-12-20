@@ -39,12 +39,15 @@ function decodeTarget(v: string): BranchTarget | undefined {
 }
 import { type GateMode, type StepGate, DEFAULT_GATE } from "../gate"
 import { deriveRemoteBindView } from "../remoteBindView"
+import { maskToken, maskTokenInUrl } from "../tokenMask"
 import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
 import { useProbe } from "../useProbe"
 import { rowMark, pathUnreadable, isBlankCommand } from "../probeView"
 import { Modal } from "./Modal"
 import { IdeasSettingsSection } from "./IdeasSettingsSection"
 import { Icon } from "./Icon"
+import { scrollbackKeeper } from "../scrollbackRuntime"
+import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./AgentModelSettings"
 
 const THEME_LIST = Object.values(THEMES)
 const STYLE_LIST = Object.values(STYLES)
@@ -55,7 +58,6 @@ type Section =
     | "terminal"
     | "editor"
     | "agents"
-    | "ai"
     | "ideas"
     | "snippets"
     | "pipelines"
@@ -73,7 +75,6 @@ const SECTIONS: { key: Section; label: string }[] = [
     { key: "terminal", label: "Terminal" },
     { key: "editor", label: "Editor" },
     { key: "agents", label: "Agents" },
-    { key: "ai", label: "AI" },
     { key: "ideas", label: "Ideas" },
     { key: "snippets", label: "Snippets" },
     { key: "pipelines", label: "Pipelines" },
@@ -1080,6 +1081,7 @@ function AgentsSection(): JSX.Element {
     // typed a digit at a time (see idleFieldValue / commitIdleMs).
     const [idleDraft, setIdleDraft] = useState<string | null>(null)
     const [envSet, setEnvSet] = useState<Record<string, boolean>>({})
+    const storedKeys = useStoredKeys()
 
     // Which API-key env vars are present in the environment terminals inherit.
     const keyNames = useMemo(
@@ -1237,9 +1239,27 @@ function AgentsSection(): JSX.Element {
                                             update(i, { apiKeyEnv: e.target.value.trim() })
                                         }
                                     />
+                                    <PresetModelFields preset={a} onPatch={(p) => update(i, p)} />
                                 </>
                             )}
                         </div>
+                        {/* A normal-mode preset still gets its model env and stored
+                            key at spawn (main injects by preset, not by mode), so
+                            when it carries either, both stay visible and clearable
+                            here rather than being silently stripped from a command
+                            that may rely on them. */}
+                        {normal && a.model && (
+                            <div className="cmd-edit-grid">
+                                <PresetModelFields preset={a} onPatch={(p) => update(i, p)} />
+                            </div>
+                        )}
+                        {(!normal || storedKeys.stored[a.id]) && (
+                            <PresetKeyRow
+                                preset={a}
+                                stored={!!storedKeys.stored[a.id]}
+                                onChanged={storedKeys.refresh}
+                            />
+                        )}
                         {blankAgent && (
                             // No border on the input, ruled 2026-09-03: DESIGN.md
                             // forbids a warning colour, and a blank command makes a
@@ -1628,110 +1648,6 @@ function RoutingSection(): JSX.Element {
     )
 }
 
-function AISection(): JSX.Element {
-    const agents = useSettings((s) => s.agents)
-    const setAgents = useSettings((s) => s.setAgents)
-    const [keySet, setKeySet] = useState<Record<string, boolean>>({})
-    const [draft, setDraft] = useState<Record<string, string>>({})
-
-    const refresh = (): void => {
-        window.api.ai.status().then(setKeySet)
-    }
-    useEffect(refresh, [])
-
-    const update = (i: number, patch: Partial<(typeof agents)[number]>): void =>
-        setAgents(agents.map((a, idx) => (idx === i ? { ...a, ...patch } : a)))
-
-    const saveKey = async (id: string): Promise<void> => {
-        const key = (draft[id] ?? "").trim()
-        if (!key) return
-        await window.api.ai.setKey(id, key)
-        setDraft((d) => ({ ...d, [id]: "" }))
-        refresh()
-    }
-    const clearKey = async (id: string): Promise<void> => {
-        await window.api.ai.clearKey(id)
-        refresh()
-    }
-
-    return (
-        <div className="settings-section">
-            <h3>AI</h3>
-            <p className="settings-hint">
-                Per-agent default <b>model</b> and <b>API key</b>. The key is encrypted on disk
-                (DPAPI) and injected into that agent's terminal at launch - it never touches{" "}
-                <code>settings.json</code> and is never sent back to the UI.
-            </p>
-            {agents.map((a, i) => (
-                <div key={a.id} className="ai-agent">
-                    <div className="ai-agent-head">
-                        <span className="agent-badge">{a.badge}</span>
-                        {a.name}
-                    </div>
-                    <div className="setting-row">
-                        <label>Default model</label>
-                        <input
-                            value={a.model}
-                            placeholder={a.id === "claude" ? "claude-opus-4-8" : "(provider model id)"}
-                            onChange={(e) => update(i, { model: e.target.value.trim() })}
-                        />
-                    </div>
-                    <div className="setting-row">
-                        <label data-tip="Env var the model is passed through to the CLI">
-                            Model env var
-                        </label>
-                        <input
-                            value={a.modelEnv}
-                            placeholder={a.id === "claude" ? "ANTHROPIC_MODEL" : "(model env var)"}
-                            onChange={(e) => update(i, { modelEnv: e.target.value.trim() })}
-                        />
-                    </div>
-                    <div className="setting-row">
-                        <label>API key{a.apiKeyEnv ? ` (${a.apiKeyEnv})` : ""}</label>
-                        {keySet[a.id] ? (
-                            <span className="ai-key-set">
-                                <span className="ai-key-dot" /> stored
-                                <button className="ai-key-clear" onClick={() => clearKey(a.id)}>
-                                    Clear
-                                </button>
-                            </span>
-                        ) : (
-                            <span className="ai-key-input">
-                                <input
-                                    type="password"
-                                    value={draft[a.id] ?? ""}
-                                    placeholder={a.apiKeyEnv ? "paste key…" : "set a key env var first"}
-                                    disabled={!a.apiKeyEnv}
-                                    onChange={(e) =>
-                                        setDraft((d) => ({ ...d, [a.id]: e.target.value }))
-                                    }
-                                />
-                                <button
-                                    className="accent"
-                                    disabled={!a.apiKeyEnv || !(draft[a.id] ?? "").trim()}
-                                    onClick={() => saveKey(a.id)}
-                                >
-                                    Save
-                                </button>
-                            </span>
-                        )}
-                    </div>
-                    {keySet[a.id] && (
-                        <div className="agent-warn">
-                            ⚠ A stored key makes <b>{a.name}</b> bill <b>pay-as-you-go API usage</b>{" "}
-                            instead of a subscription login. Clear it to fall back to the CLI's own
-                            auth.
-                        </div>
-                    )}
-                </div>
-            ))}
-            <p className="settings-hint">
-                Usage / quota display is planned but not built yet - it needs per-provider APIs.
-            </p>
-        </div>
-    )
-}
-
 function AboutSection(): JSX.Element {
     const [version, setVersion] = useState("")
     const [status, setStatus] = useState<UpdateStatus | null>(null)
@@ -2069,6 +1985,9 @@ function RemoteSection(): JSX.Element {
     // The pairing token lives in main's encrypted device store, not in
     // settings — fetched over IPC rather than read off `remote`.
     const [pairingTok, setPairingTok] = useState<string>("")
+    // Hidden unless asked (B9); covers the token row and the link below it.
+    const [showTok, setShowTok] = useState(false)
+    const [tokCopy, setTokCopy] = useState<"idle" | "copied" | "refused">("idle")
     const [devices, setDevices] = useState<RemoteDevice[]>([])
     const [editingId, setEditingId] = useState<string | null>(null)
     const [editingName, setEditingName] = useState("")
@@ -2185,6 +2104,11 @@ function RemoteSection(): JSX.Element {
         return () => clearTimeout(t)
     }, [copyState])
     useEffect(() => setCopyState("idle"), [url])
+    useEffect(() => {
+        if (tokCopy === "idle") return
+        const t = setTimeout(() => setTokCopy("idle"), 1500)
+        return () => clearTimeout(t)
+    }, [tokCopy])
 
     const copyLink = async (): Promise<void> => {
         if (!url) return
@@ -2330,8 +2254,24 @@ function RemoteSection(): JSX.Element {
             </div>
             <div className="setting-row">
                 <label>Pairing token</label>
-                <div className="accent-controls">
-                    <code className="token">{pairingTok || "(loading…)"}</code>
+                <div className="accent-controls token-controls">
+                    <code className={"token" + (showTok ? "" : " masked")}>
+                        {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
+                    </code>
+                    <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>
+                        {showTok ? "Hide" : "Show"}
+                    </button>
+                    <button
+                        disabled={!pairingTok}
+                        onClick={() =>
+                            void window.api.clipboard
+                                .writeText(pairingTok)
+                                .catch(() => false)
+                                .then((ok) => setTokCopy(ok ? "copied" : "refused"))
+                        }
+                    >
+                        {tokCopy === "copied" ? "Copied" : tokCopy === "refused" ? "Couldn't copy" : "Copy"}
+                    </button>
                     <button onClick={() => void regenerateToken()}>Regenerate</button>
                 </div>
             </div>
@@ -2398,7 +2338,7 @@ function RemoteSection(): JSX.Element {
                             {qr && <img className="qr" src={qr} alt="connect QR" />}
                             <div>
                                 <div className="muted small">Open on your phone:</div>
-                                <code className="token url">{url}</code>
+                                <code className="token url">{showTok ? url : maskTokenInUrl(url)}</code>
                                 <div className="row-inline" style={{ marginTop: 6 }}>
                                     <button onClick={() => void copyLink()}>
                                         {copyState === "copied"
@@ -2813,6 +2753,26 @@ export function SettingsModal(): JSX.Element {
                                 ask when it can&rsquo;t. Off: every restored agent pane shows the
                                 Resume / Start fresh card.
                             </p>
+                            <div className="setting-row">
+                                <label>Keep shell output between runs</label>
+                                <input
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={s.terminal.persistShellOutput}
+                                    onChange={(e) => {
+                                        s.setTerminal({ persistShellOutput: e.target.checked })
+                                        if (!e.target.checked) void scrollbackKeeper.disable()
+                                    }}
+                                />
+                            </div>
+                            <p className="settings-hint">
+                                A reopened shell pane shows its last output, dimmed, above the new
+                                shell. Everything the shell printed is saved in DevDeck&rsquo;s
+                                folder on this computer - including tokens, and the output of an
+                                agent you started by typing its command in the shell. It is deleted
+                                when you close the pane. Panes opened as agents are never saved.
+                                Turning this off deletes everything saved.
+                            </p>
                         </div>
                     )}
 
@@ -2867,11 +2827,10 @@ export function SettingsModal(): JSX.Element {
                     {section === "agents" && (
                         <>
                             <AgentsSection />
+                            <ModelsYouUse />
                             <RoutingSection />
                         </>
                     )}
-
-                    {section === "ai" && <AISection />}
 
                     {section === "ideas" && <IdeasSettingsSection />}
 

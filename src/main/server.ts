@@ -4,11 +4,10 @@ import { WebSocketServer, WebSocket } from "ws"
 import { getCert } from "./tlscert"
 import { app } from "electron"
 import { readFileSync, mkdirSync } from "fs"
-import { createHash } from "crypto"
+import { createHash, randomUUID } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
 import { ptyEvents, getBuffer, writePty, resizePty, sizeOf, hasSession } from "./pty"
-import { httpSend } from "./http"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import { PAIR_HTML, PAIR_CSP } from "./pairPage"
 import {
@@ -19,7 +18,7 @@ import {
     originOk,
     type BindMode
 } from "./guards"
-import { readDir, readFileText, writeFileText, allFiles, isWithinRoots } from "./files"
+import { readDir, readFileText, isWithinRoots } from "./files"
 import { atomicWrite } from "./atomic"
 import { listProjects } from "./projects"
 import {
@@ -30,6 +29,7 @@ import {
 } from "./devices"
 import { exitNotice } from "../shared/termExit"
 import { consumeDecision, decisionFor, decisionOwner } from "./decisions"
+import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
 
 export interface RemoteSession {
     termId: string
@@ -40,6 +40,16 @@ export interface RemoteSession {
     badge: string
     isAgent: boolean
     status: "working" | "idle" | "attention" | "waiting"
+    /**
+     * The desktop's DERIVED status (`deckKeyStatus`): `status`, unless there is
+     * no process behind the session, in which case "not-running". The renderer
+     * computes it, because only the renderer knows about pane holds and exit
+     * codes; the phone shows this, never `status`. `status` stays raw because
+     * decisions.ts classifies prompts from it.
+     */
+    keyStatus?: RemoteKeyStatus
+    /** The desktop's words for `keyStatus`, filled in by `withDecisions` below. Never read from the renderer. */
+    statusWord?: string
     /**
      * A permission prompt this device may answer. `options` rather than a pair of
      * fields so the wire format can grow to N choices without another protocol
@@ -78,8 +88,12 @@ export interface ServerStartResult {
 
 export interface ServerDeps {
     getSessions: () => RemoteSession[]
-    /** Start a session in a project: an agent (the default preset) or, with `shell`, a plain shell. */
-    requestNewSession: (projectId: string, shell?: boolean) => void
+    /**
+     * Start a session in a project: an agent (the desktop's primary preset) or,
+     * with `shell`, a plain shell. `reqId` comes back through `answerNew` so the
+     * phone that asked hears a refusal instead of waiting on "starting…".
+     */
+    requestNewSession: (projectId: string, shell?: boolean, reqId?: string) => void
     /**
      * Bring a listed session's pane on screen on the desktop. A tab's pty is
      * spawned only when its pane mounts, so a tab restored after a restart (or
@@ -214,17 +228,34 @@ function send(ws: WebSocket, msg: unknown): void {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg))
 }
 
-// Filesystem access from the phone (the Files/AI mobile views) is confined to
+// Filesystem access from the phone (the read-only Files view) is confined to
 // within an added project — the same defense-in-depth guard the desktop editor
 // IPC uses. A remote client already has terminal (RCE) reach behind the token +
 // Tailscale, so this exposes no new capability; the confinement just keeps a
 // stray path from wandering outside the projects you've opened.
+//
+// There is deliberately no `fs:write`, `fs:files` or `http` message any more
+// (round 6, item 17). They served the phone's file editor, the AI tab's
+// @-mention list and the HTTP tab: three surfaces the desktop had already cut,
+// kept alive only on the one server that may be reachable from the internet.
+// Pairing is the trust boundary and a paired device can type into a shell, so
+// this removes no capability from a paired device - what it removes is code an
+// unpaired attacker would have to get through a bug in to reach: an outbound
+// request relay with its own SSRF guard, and a force-write with no version
+// check. An unknown `t` falls out of the switch below and is answered with
+// nothing; do not add a case back without a surface that needs it.
 const projectRoots = (): string[] => listProjects().projects.map((p) => p.path)
 const inProject = (p: string): boolean => !!p && isWithinRoots(p, projectRoots())
 
 /**
- * The session list as it goes on the wire: main's snapshot, plus the pending
- * decision for any session that has one.
+ * The session list as it goes on the wire: main's snapshot, plus the derived
+ * status and its words, plus the pending decision for any session that has one.
+ *
+ * The status is the renderer's `keyStatus`, validated and put into words here
+ * (shared/remoteStatus.ts) so the phone renders a word it was given instead of
+ * re-deriving one from `status` - which is how it came to call a dead pane
+ * `idle`. A session with no process gets no decision card: an answer would be
+ * written into a terminal that has nothing listening.
  *
  * The decision is only ever READ here. Minting, the attention/waiting gate and
  * the screen binding all live in `decisions.ts` - `server.ts` classifying
@@ -234,12 +265,16 @@ const inProject = (p: string): boolean => !!p && isWithinRoots(p, projectRoots()
  * The projection is explicit rather than a spread of the whole record: main's
  * `PendingDecision` also carries `termId`, `tailHash` and `createdAt`, which are
  * its own bookkeeping and have no business leaving this machine. Sessions
- * without a decision are passed through untouched, so the key is absent rather
- * than present-and-empty.
+ * without a decision carry no `pending` key at all, rather than
+ * present-and-empty.
  */
 function withDecisions(sessions: readonly RemoteSession[]): RemoteSession[] {
-    return sessions.map((s) => {
-        const d = decisionFor(s.termId)
+    return sessions.map((raw) => {
+        const keyStatus = remoteKeyStatus(raw)
+        // `pending` is main's to add, never the renderer's to pass through.
+        const s: RemoteSession = { ...raw, keyStatus, statusWord: remoteStatusWord(keyStatus) }
+        delete s.pending
+        const d = keyStatus === "not-running" ? undefined : decisionFor(s.termId)
         if (!d) return s
         return {
             ...s,
@@ -268,6 +303,42 @@ const CHOICE_REASONS: Record<string, string> = {
     consumed: "Already answered.",
     "not-an-option": "That is not one of the offered answers.",
     "moved-on": "The terminal moved on - check it before answering again."
+}
+
+/**
+ * Why the desktop did not start a session the phone asked for, in the words the
+ * phone shows. The renderer sends a code, never text: what a refusal says is
+ * this file's to decide, as with CHOICE_REASONS.
+ */
+const NEW_REASONS: Record<string, string> = {
+    "no-agent": "No agent set up on the PC - add one in Settings.",
+    "unknown-project": "That project is no longer open on the desktop."
+}
+
+/**
+ * Open "+ Agent" / "+ Shell" requests, by id, to the socket that asked. Only
+ * the asker hears the answer. Bounded by time rather than size: an entry
+ * that is never answered (the window was closed) is dropped after a minute.
+ */
+const pendingNew = new Map<string, { ws: WebSocket; timer: ReturnType<typeof setTimeout> }>()
+
+/**
+ * The renderer's answer to a `requestNewSession`. `reason` is a code from
+ * NEW_REASONS; anything else reads as a plain refusal. An unknown or spent
+ * `reqId` is ignored - a request is answered once.
+ */
+export function answerNew(reqId: string, reason?: string): void {
+    const p = pendingNew.get(reqId)
+    if (!p) return
+    pendingNew.delete(reqId)
+    clearTimeout(p.timer)
+    if (!reason) send(p.ws, { t: "new:res", ok: true })
+    else
+        send(p.ws, {
+            t: "new:res",
+            ok: false,
+            error: NEW_REASONS[reason] ?? "The desktop did not start it."
+        })
 }
 
 export function broadcastSessions(deps: ServerDeps): void {
@@ -762,38 +833,22 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     if (
                         typeof msg.projectId === "string" &&
                         listProjects().projects.some((p) => p.id === msg.projectId)
-                    )
-                        deps.requestNewSession(msg.projectId, msg.shell === true)
+                    ) {
+                        const reqId = randomUUID()
+                        const timer = setTimeout(() => pendingNew.delete(reqId), 60_000)
+                        pendingNew.set(reqId, { ws, timer })
+                        deps.requestNewSession(msg.projectId, msg.shell === true, reqId)
+                    } else {
+                        send(ws, { t: "new:res", ok: false, error: NEW_REASONS["unknown-project"] })
+                    }
                     break
                 case "list":
                     send(ws, { t: "sessions", sessions: withDecisions(deps.getSessions()) })
                     break
-                case "http": {
-                    const req = msg.req as Parameters<typeof httpSend>[0]
-                    if (!req) {
-                        send(ws, {
-                            t: "http:res",
-                            res: {
-                                ok: false,
-                                error: "Blocked: remote requests to local/private hosts aren't allowed.",
-                                timeMs: 0
-                            }
-                        })
-                        break
-                    }
-                    // The guard moved inside httpSend, because checking here
-                    // only ever checked the FIRST url: fetch followed the
-                    // redirects itself, and any allowed public host could 302
-                    // the request to 127.0.0.1 or 169.254.169.254. guardRemote
-                    // re-runs it on every hop, against the resolved address.
-                    httpSend(req, { guardRemote: true }).then((res) =>
-                        send(ws, { t: "http:res", res })
-                    )
-                    break
-                }
                 case "projects":
                     // Full project list (not just those with a live session) so the
-                    // Files/AI views work even before any terminal is open.
+                    // session list can offer "+ Agent" in a project with nothing
+                    // running, and the Files view works before any terminal is open.
                     send(ws, {
                         t: "projects",
                         projects: listProjects().projects.map((p) => ({
@@ -826,42 +881,6 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                         send(ws, { t: "fs:read", path: p, content: readFileText(p).content })
                     } catch (e) {
                         send(ws, { t: "fs:read", path: p, error: String((e as Error)?.message ?? e) })
-                    }
-                    break
-                }
-                case "fs:write": {
-                    const p = String(msg.path ?? "")
-                    if (!inProject(p)) {
-                        send(ws, { t: "fs:write", path: p, error: "Path is outside any open project." })
-                        break
-                    }
-                    const content = String(msg.content ?? "")
-                    if (content.length > 5 * 1024 * 1024) {
-                        send(ws, { t: "fs:write", path: p, error: "File too large to save remotely." })
-                        break
-                    }
-                    try {
-                        // No base version: the remote client does not track one, so
-                        // this stays a force-write, exactly as before. Narrowing it
-                        // needs the mobile client to round-trip the mtime first.
-                        writeFileText(p, content, 0)
-                        send(ws, { t: "fs:write", path: p, ok: true })
-                    } catch (e) {
-                        send(ws, { t: "fs:write", path: p, error: String((e as Error)?.message ?? e) })
-                    }
-                    break
-                }
-                case "fs:files": {
-                    // Flat file list for @-mention autocomplete in the AI composer.
-                    const root = String(msg.root ?? "")
-                    if (!inProject(root)) {
-                        send(ws, { t: "fs:files", root, files: [] })
-                        break
-                    }
-                    try {
-                        send(ws, { t: "fs:files", root, files: allFiles(root, 4000) })
-                    } catch {
-                        send(ws, { t: "fs:files", root, files: [] })
                     }
                     break
                 }
@@ -1002,6 +1021,8 @@ export function stop(): void {
         }
     }
     clients = new Set()
+    for (const p of pendingNew.values()) clearTimeout(p.timer)
+    pendingNew.clear()
     boundHost = null
     wss?.close()
     wss = null

@@ -1,0 +1,142 @@
+import { describe, it, expect, beforeEach, vi } from "vitest"
+import { useStore } from "../src/renderer/src/store"
+import { leaf } from "../src/renderer/src/layout"
+import { heldPanes, resumeAll, resumeAllMessage } from "../src/renderer/src/resumeAll"
+import { stubApi } from "./helpers/stubApi"
+import type { Project } from "../src/preload/index"
+
+/**
+ * Resume all (item 16c): one click for the restored panes whose conversation
+ * the planner can NAME; an ambiguous hold keeps its card, because batching a
+ * guess is still a guess.
+ */
+
+const P = (id: string): Project => ({ id, name: id, path: "D:/" + id, addedAt: 0 })
+let created: { id: string; initialCommand?: string }[] = []
+let listing: Record<string, { sessionId: string }[] | null> = {}
+
+function setup(panes: { id: string; cwd?: string }[]): void {
+    useStore.setState({
+        projects: [P("a")],
+        activeId: "a",
+        tabsByProject: { a: panes.map((p, i) => ({ id: "t" + i, name: "claude " + i, root: leaf(p.id) })) },
+        termAgents: Object.fromEntries(panes.map((p) => [p.id, "claude"])),
+        termCwd: Object.fromEntries(panes.filter((p) => p.cwd).map((p) => [p.id, p.cwd as string])),
+        paneHold: Object.fromEntries(panes.map((p) => [p.id, "resume" as const])),
+        resumedThisRun: {}
+    })
+}
+
+beforeEach(() => {
+    created = []
+    listing = {}
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
+    stubApi({
+        projects: { setActive: async () => undefined },
+        workspace: { save: () => undefined },
+        settings: { save: () => undefined },
+        pty: { create: (o) => void created.push(o) },
+        agentSessions: { all: async () => ({}), forget: () => undefined },
+        transcripts: { list: async (cwd: string) => (cwd in listing ? listing[cwd] : []) }
+    })
+})
+
+describe("heldPanes", () => {
+    it("lists only agent panes held for resume", () => {
+        const tabs = [
+            { id: "t1", name: "x", root: leaf("a1") },
+            { id: "t2", name: "y", root: leaf("s1") },
+            { id: "t3", name: "z", root: leaf("a2") }
+        ]
+        expect(
+            heldPanes(tabs, { a1: "resume", a2: "restart", s1: "resume" }, { a1: "claude", a2: "claude", s1: "shell" })
+        ).toEqual(["a1"])
+    })
+})
+
+describe("resumeAllMessage", () => {
+    it("names each count only when it is not zero", () => {
+        expect(resumeAllMessage({ resumed: 2, asked: 0, nothing: 0, unreadable: 0 })).toBe("Resumed 2 sessions.")
+        expect(resumeAllMessage({ resumed: 1, asked: 1, nothing: 0, unreadable: 0 })).toBe(
+            "Resumed 1 session. 1 needs you to choose a conversation; its pane shows the choice."
+        )
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 2 })).toBe("2 couldn't be resumed from here; their panes still offer the choice.")
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 0 })).toBe(
+            "Nothing was waiting to resume."
+        )
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 2, unreadable: 0 })).toBe(
+            "2 have nothing to resume; their panes offer Start."
+        )
+    })
+})
+
+describe("resumeAll", () => {
+    it("resumes each pane that is the sole claimant of its directory, by id", async () => {
+        setup([
+            { id: "p1", cwd: "D:/a/wt1" },
+            { id: "p2", cwd: "D:/a/wt2" }
+        ])
+        listing = { "D:/a/wt1": [{ sessionId: "s1" }], "D:/a/wt2": [{ sessionId: "s2" }] }
+        const r = await resumeAll("a")
+        expect(r).toEqual({ resumed: 2, asked: 0, nothing: 0, unreadable: 0 })
+        expect(created.map((c) => [c.id, c.initialCommand])).toEqual([
+            ["p1", "claude --resume s1"],
+            ["p2", "claude --resume s2"]
+        ])
+        expect(useStore.getState().paneHold).toEqual({})
+        expect(useStore.getState().resumedThisRun).toEqual({ p1: "s1", p2: "s2" })
+    })
+
+    it("leaves two panes sharing a directory to their cards", async () => {
+        // Neither can be proven to own the newest conversation.
+        setup([{ id: "p1" }, { id: "p2" }])
+        listing = { "D:/a": [{ sessionId: "s1" }, { sessionId: "s0" }] }
+        const r = await resumeAll("a")
+        expect(r).toEqual({ resumed: 0, asked: 2, nothing: 0, unreadable: 0 })
+        expect(created).toEqual([])
+        expect(Object.keys(useStore.getState().paneHold).sort()).toEqual(["p1", "p2"])
+    })
+
+    it("counts an unreadable transcript folder as unreadable, and changes nothing", async () => {
+        setup([{ id: "p1", cwd: "D:/a/wt1" }])
+        listing = { "D:/a/wt1": null }
+        const r = await resumeAll("a")
+        expect(r).toEqual({ resumed: 0, asked: 0, nothing: 0, unreadable: 1 })
+        expect(useStore.getState().paneHold.p1).toBe("resume")
+    })
+
+    it("skips a pane that was answered meanwhile", async () => {
+        setup([{ id: "p1", cwd: "D:/a/wt1" }])
+        listing = { "D:/a/wt1": [{ sessionId: "s1" }] }
+        useStore.setState({ paneHold: {} })
+        expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 0, unreadable: 0 })
+        expect(created).toEqual([])
+    })
+})
+
+describe("resumeAll with no conversation to resume", () => {
+    it("counts it as nothing to resume, not as a choice", async () => {
+        setup([{ id: "p1", cwd: "D:/a/wt1" }])
+        listing = { "D:/a/wt1": [] }
+        expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 1, unreadable: 0 })
+    })
+})
+
+describe("resumeAll when no process can be started off screen", () => {
+    it("does not claim the conversation or release the hold", async () => {
+        const { useSettings } = await import("../src/renderer/src/settings")
+        const before = useSettings.getState().terminal
+        useSettings.setState({ terminal: { ...before, shell: "custom", customShellPath: "" } })
+        try {
+            setup([{ id: "p1", cwd: "D:/a/wt1" }])
+            listing = { "D:/a/wt1": [{ sessionId: "s1" }] }
+            expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 0, unreadable: 1 })
+            expect(useStore.getState().paneHold.p1).toBe("resume")
+            expect(useStore.getState().resumedThisRun).toEqual({})
+            expect(created).toEqual([])
+        } finally {
+            useSettings.setState({ terminal: before })
+        }
+    })
+})

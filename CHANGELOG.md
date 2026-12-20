@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+### Projects and terminals
+
+- **Rename and pin projects.** A project can have a name other than its folder;
+  pinned projects sit at the top of Ctrl+K. Pins replace project groups.
+- **Split with an agent.** The caret beside Split right lists your agents, and
+  Ctrl+Alt+\ splits with the primary one. The new pane is a tracked session with
+  its own deck key and name.
+- **Resume all** resumes the restored agent panes DevDeck can match to a
+  conversation; the rest keep their own card.
+- **Shell output survives a restart.** A restored shell pane shows its last
+  output, dimmed, above a "New session" rule. Agent panes are never saved.
+  The output is stored as plain text in DevDeck's folder until the pane is
+  closed; Settings can turn this off.
+- **Layouts** get a name, Open replaces the current tabs after saying how many
+  running sessions it will close, and Delete can be undone.
+- Split and zoom say why they are disabled; the tab menus work from the keyboard.
+
+### Models
+
+- **Pick the model when you launch** a Claude session, from a short "Models you
+  use" list. The AI settings page is merged into Agents.
+- **The model that actually ran** is shown on the deck key and Mission tile,
+  read from the session's transcript, or "model not reported yet".
+
+### Phone
+
+- "+ Agent" starts your primary agent, and a phone launch no longer moves the
+  desktop's project or its send-to-agent target.
+- The phone uses the desktop's status words, including "not running".
+- Removed from the phone: the HTTP tab, saving files, and the AI prompt box.
+  The pairing token is masked in Settings.
+
+### Fixes
+
+- Ctrl+Shift+Enter can no longer start two sessions on one press.
+- Ctrl+Shift+K returns to the right project after launching from another
+  project's "+".
+
 ## 0.15.0 - 2026-12-20
 
 ### Review, cost and housekeeping

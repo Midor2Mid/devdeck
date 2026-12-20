@@ -91,7 +91,7 @@ vi.mock("../src/main/projects", () => ({
 // The bind decision isn't what this file is about, and every non-"tailscale"
 // outcome of the real chooseBind is "0.0.0.0" - binding every interface would
 // risk a Windows Firewall prompt in a plain test run. Force loopback; every
-// other guard (tokenOk, isExpired, the SSRF/SQL guards) keeps its real
+// other guard (tokenOk, isExpired, the cookie and origin checks) keeps its real
 // behaviour, so the auth path under test is genuine.
 vi.mock("../src/main/guards", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../src/main/guards")>()

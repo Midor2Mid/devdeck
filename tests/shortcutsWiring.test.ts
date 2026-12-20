@@ -128,6 +128,10 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
             return { file: APP, needle: `e.altKey && !mod && PANE_DIRS[e.code]` }
         case "Alt + 1 … 9":
             return { file: APP, needle: `e.altKey && !mod && /^Digit[1-9]$/.test(e.code)` }
+        // Matched on the physical key: with Ctrl+Alt held, `e.key` is the
+        // layout's AltGr level, not a backslash.
+        case "Ctrl + Alt + \\":
+            return { file: TERMINAL, needle: `e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash"` }
         case "Ctrl + L":
             return { file: BROWSER, needle: `!e.shiftKey && e.code === "KeyL"` }
         case "Ctrl + S":

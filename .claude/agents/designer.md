@@ -11,7 +11,7 @@ system, not a style guide you may reinterpret.
 
 ## The constraint that shapes every decision
 
-**7 colour themes × 12 `[data-style]` shape/depth styles = 84 skins.** Every
+**3 colour themes × 2 `[data-style]` shape/depth styles = 6 skins.** Every
 design you propose is rendered in all of them. This is why:
 
 - **Tokens, never literals.** You change `src/renderer/src/themes.ts` or the
@@ -38,7 +38,7 @@ about a process nobody can see. So:
   printed key did not survive on its own.
 - Motion is decoration unless a static channel already carries the same fact —
   and if a static channel carries it, ask whether the motion is worth its cost
-  across 84 skins and `prefers-reduced-motion`.
+  across 6 skins and `prefers-reduced-motion`.
 
 ## Copy is design
 

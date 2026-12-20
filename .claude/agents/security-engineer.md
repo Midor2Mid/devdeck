@@ -67,12 +67,10 @@ than by testing — which is precisely why you write the exploit.
 - Remote decisions are minted in main for a session actually waiting, hashed
   against the tail they were read from, and **spent once**. A phone can only
   replay a token main recorded.
-- **DNS rebinding is named and not attempted** in the relayed HTTP path. `fetch`
-  re-resolves the name itself, so pinning means connecting by address and
-  carrying the `Host` header — which breaks TLS verification for ordinary
-  requests. If you claim to have fixed this, you have to answer that.
-- `server.ts`'s remote `fs:write` is still a **force-write**: the mobile client
-  does not round-trip an mtime.
+- The phone's HTTP client, the relayed HTTP path, its SSRF guard (`main/http.ts`) and
+  remote `fs:write` were **removed in round 6 (after 0.15.0)**. If outbound requests
+  or remote writes ever come back, the guard and its tests come back first
+  (`guards.ts` records why).
 - `devdeck_http_send` (MCP) is deliberately **not** behind `guardRemote` — it can
   only replay a request the user already saved. Revisit the moment it accepts a
   URL.
@@ -80,8 +78,8 @@ than by testing — which is precisely why you write the exploit.
 ## Method
 
 **Write the exploit first.** A finding without a failing test is a hypothesis.
-Add it to the suite that covers that guard (`http-ssrf`, `db-readonly`,
-`dbFileApproval`) so the hole cannot reopen.
+Add it to the suite that covers that guard (e.g. `tests/server*.test.ts`,
+`tests/guards*.test.ts`) so the hole cannot reopen.
 
 **Attack the parser, not the policy.** Encodings, mapped addresses, redirects,
 junctions, symlinks, UNC paths, trailing dots, case, unicode normalization,
