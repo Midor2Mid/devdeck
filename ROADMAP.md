@@ -83,13 +83,27 @@ never fired on the owner's machine until round 4.
 | 11 | Browser preview polish from real friction | **Waits for owner-reported friction** after 0.15.0 is the daily build. |
 | 12 | One sentence at the top of Mission | Done (round 5). |
 
+### Round 6 (ruled 2026-12-20 from an Orca re-study: `.superpowers/market/F1`-`F3`)
+
+Verdict: don't copy Orca's architecture (worktree-as-workspace, daemon-owned PTYs, chat UI,
+relay, bots); add the missing verbs. Owner rulings: one Claude account (pinning parked), pins
+replace project groups, the `claude-opus` starter preset is retired for new installs only, no relay.
+
+| # | Item | State |
+|---|------|-------|
+| 13 | Fix batch B1-B9 (launch-chord guard, phone primary agent, MRU on `newTabIn`, phone status words, stale copy, split disabled reasons, layout-preset UX, pairing-token mask) | Open |
+| 14 | Show the model that actually ran (from the transcript); rename + pin projects (replaces groups) | Open |
+| 15 | Model as a per-launch choice; AI settings tab merged into Agents | Open |
+| 16 | Split with an agent; shell-pane scrollback restore; Resume all | Open |
+| 17 | Phone: desktop status words; drop the HTTP tab, `fs:write` and the AI prompt box | Open |
+
 ### Later — each waits for its named trigger
 
 Local scheduled agents (items 3-4 live and Board cards started 3+ days a week for a
 month); Codex reports its own state (Codex in the run log in a normal week);
 export/import as plain files (any second user, or before a storage migration);
 private beta (the owner reopens decision 1, or four straight daily-driver weeks);
-Remote/Anywhere beyond security fixes (`remote.enabled` stays on for a week).
+phone feature work beyond Round 6's correctness and cuts, e.g. a phone Board tab (`remote.enabled` stays on for a week; no relay); per-project Claude account via a resolver for the 5 hardcoded `~/.claude` readers (owner runs two accounts); one launch popover and a deck-key menu (after item 16).
 
 ### Not doing
 
