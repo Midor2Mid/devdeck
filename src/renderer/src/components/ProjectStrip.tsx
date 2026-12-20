@@ -64,7 +64,7 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
                             anchor={addRef.current}
                             agents={aiAgents.length ? aiAgents : agents}
                             allowWorktree={false}
-                            onLaunch={(agentId) => newTabIn(strip.projectId, agentId)}
+                            onLaunch={(agentId, opts) => newTabIn(strip.projectId, agentId, undefined, opts.model)}
                             onClose={() => setPickOpen(false)}
                         />
                     )}

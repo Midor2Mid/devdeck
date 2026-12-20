@@ -533,7 +533,7 @@ export function TerminalView(): JSX.Element {
                                 ref={launchCaretRef}
                                 className="term-launch-caret"
                                 aria-label={`${primaryAgent.name} launch options`}
-                                data-tip="Launch options — start in a new git worktree"
+                                data-tip="Launch options — pick a model, or start in a new git worktree"
                                 onClick={() => setLaunchOptsOpen((v) => !v)}
                             >
                                 <Icon name="chevronDown" size={11} />
@@ -545,8 +545,8 @@ export function TerminalView(): JSX.Element {
                                     allowWorktree
                                     cwd={activeProject.path}
                                     onLaunch={(agentId, opts) => {
-                                        if (opts.worktree) void newAgentInWorktree(agentId, opts.branch)
-                                        else newTab(agentId)
+                                        if (opts.worktree) void newAgentInWorktree(agentId, opts.branch, opts.model)
+                                        else newTab(agentId, undefined, undefined, undefined, undefined, { model: opts.model })
                                     }}
                                     onClose={() => setLaunchOptsOpen(false)}
                                 />

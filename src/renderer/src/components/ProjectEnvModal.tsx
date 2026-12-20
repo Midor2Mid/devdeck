@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useStore } from "../store"
 import { KeyValueEditor, type KvRow, emptyRow, rowsFromPairs } from "./KeyValueEditor"
 import { Modal, ModalBoundary } from "./Modal"
+import { CLAUDE_CONFIG_DIR, setsClaudeConfigDir } from "../envNotes"
 
 /**
  * Per-project environment variables, injected into every terminal / agent
@@ -67,6 +68,15 @@ function ProjectEnvBody(): JSX.Element {
                     keyPlaceholder="NAME"
                     valuePlaceholder="value"
                 />
+                {setsClaudeConfigDir(rows) && (
+                    <p className="env-note">
+                        <code>{CLAUDE_CONFIG_DIR}</code> moves this project&apos;s Claude sessions
+                        out of <code>~/.claude</code>. Claude itself will work, but DevDeck only
+                        reads <code>~/.claude/projects</code>, so for this project its usage and
+                        cost, resume suggestions, card activity and the model shown on a session
+                        will be missing.
+                    </p>
+                )}
                 <div className="env-actions">
                     <button className="accent" onClick={save}>
                         {saved ? "Saved ✓" : "Save"}

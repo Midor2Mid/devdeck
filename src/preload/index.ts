@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 // letting the two sides drift (the exact gap that hid Task 3's regression).
 import type { BindMode } from "../main/guards"
 import type { TunnelStatus } from "../shared/tunnel"
+import type { ObservedModel } from "../shared/observedModel"
 import type { FolderState, RelocateResult } from "../main/projects"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -243,6 +244,8 @@ export interface RemoteSession {
     badge: string
     isAgent: boolean
     status: "working" | "idle" | "attention" | "waiting"
+    /** The desktop's derived status (`deckKeyStatus`) - what the phone shows. See renderer/remoteSessions.ts. */
+    keyStatus: "working" | "idle" | "attention" | "waiting" | "not-running"
 }
 export interface ServerStatus {
     running: boolean
@@ -675,11 +678,15 @@ const api = {
     mobile: {
         syncSessions: (sessions: RemoteSession[]): void =>
             ipcRenderer.send("mobile:sessions", sessions),
-        onNew: (cb: (p: { projectId: string; shell?: boolean }) => void): (() => void) => {
-            const handler = (_e: unknown, p: { projectId: string; shell?: boolean }): void => cb(p)
+        onNew: (cb: (p: { projectId: string; shell?: boolean; reqId?: string }) => void): (() => void) => {
+            const handler = (_e: unknown, p: { projectId: string; shell?: boolean; reqId?: string }): void =>
+                cb(p)
             ipcRenderer.on("mobile:new", handler)
             return () => ipcRenderer.removeListener("mobile:new", handler)
         },
+        /** Answer a phone launch: no reason = started; else a refusal code (see server.ts NEW_REASONS). */
+        newResult: (reqId: string, reason?: string): void =>
+            ipcRenderer.send("mobile:newResult", { reqId, reason }),
         /** The phone opened a session whose pty has not started: show its pane so it spawns. */
         onOpen: (cb: (termId: string) => void): (() => void) => {
             const handler = (_e: unknown, termId: string): void => cb(String(termId))
@@ -819,7 +826,14 @@ const api = {
         all: (): Promise<Record<string, AgentSessionEntry>> =>
             ipcRenderer.invoke("agentSessions:all"),
         /** Fire-and-forget: this pane's recorded transcript is no longer on disk. */
-        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId)
+        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId),
+        /**
+         * The model this pane's current process actually ran, from its own
+         * transcript - never a guess. See `ObservedModel` for the states.
+         * `resumedId` is the conversation this run launched the pane into, if any.
+         */
+        model: (termId: string, resumedId?: string): Promise<ObservedModel> =>
+            ipcRenderer.invoke("agentSessions:model", { termId, resumedId })
     },
     transcripts: {
         /** `null` = the folder could not be read (not "empty"): callers must not forget anything. */

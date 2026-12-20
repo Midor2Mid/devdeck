@@ -14,182 +14,22 @@ export function tokenOk(provided: string | null | undefined, expected: string): 
     return timingSafeEqual(a, b)
 }
 
-/**
- * Is this *numeric address* one the phone must never be able to reach?
- *
- * Separate from `isBlockedRemoteUrl` because the two answer different
- * questions. This one takes an address that a resolver actually produced, so
- * it is the check that survives `http://127.1/`, `http://2130706433/`, and a
- * public hostname whose A record points at 10.0.0.5 - none of which look
- * local as text. Anything that is not a recognisable literal address fails
- * closed: this function is only ever handed resolver output, so a value it
- * cannot parse means something upstream is not what we think it is.
- *
- * Deliberately NOT blocked: 100.64.0.0/10 (CGNAT). That is where Tailscale
- * addresses live, and DevDeck itself offers a tailnet bind - blocking it here
- * would refuse the user's own machines while adding nothing, since a tailnet
- * peer is not a loopback the phone was never meant to see.
- */
-export function isBlockedAddress(ip: string): boolean {
-    const h = ip.trim().toLowerCase().replace(/^\[|\]$/g, "")
-    if (!h) return true
-
-    const quad = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
-    if (quad) return blockedV4(quad.slice(1).map(Number))
-
-    if (h.includes(":")) {
-        const groups = parseIpv6(h)
-        if (!groups) return true // an address we cannot read is not an address we allow
-        // Any IPv4 address this literal CARRIES is judged as that address.
-        // `::ffff:/96` used to be the only embedding enumerated here, and the
-        // bare `return false` below answered "not local" for 127.0.0.1 wearing
-        // any of the other five hats - see embeddedV4. `::` and `::1` need no
-        // branch of their own any more: they come out of ::/96 as 0.0.0.0 and
-        // 0.0.0.1, both of which blockedV4 already refuses.
-        const v4 = embeddedV4(groups)
-        if (v4.length > 0) return v4.some(blockedV4)
-        if ((groups[0] & 0xffc0) === 0xfe80) return true // fe80::/10, link-local
-        if ((groups[0] & 0xfe00) === 0xfc00) return true // fc00::/7, unique-local
-        if ((groups[0] & 0xffc0) === 0xfec0) return true // fec0::/10, deprecated site-local
-        if ((groups[0] & 0xff00) === 0xff00) return true // ff00::/8, multicast
-        return false
-    }
-    return true
-}
-
-/**
- * Every IPv4 address an IPv6 address carries, as four-octet quads. Empty when
- * it carries none.
- *
- * "Is this loopback?" is a question about where the packet lands, and several
- * prefixes exist whose entire purpose is to carry an IPv4 destination inside an
- * IPv6 literal. Enumerating one of them (`::ffff:/96`) and answering "allowed"
- * for the rest was the `[::ffff:7f00:1]` bug again in five more spellings:
- * `[64:ff9b::a9fe:a9fe]`, `[2002:7f00:1::]`, `[::7f00:1]`, `[::ffff:0:7f00:1]`
- * and `[2001:0:0:0:0:0:3f57:fffe]` all reached `fetch` through
- * `httpSend({ guardRemote: true })`.
- *
- * There is no second layer behind this for a literal: `dns.lookup(h, {
- * verbatim: true })` returns a numeric host unchanged (confirmed on Windows for
- * all five), so `http.ts`'s "check the RESOLVED address" pass asks this same
- * function the same question and gets the same answer. This IS the boundary.
- *
- * A quad is returned even when the carried address is public - `2002:5db8:d822::`
- * is 6to4 for 93.184.216.34 and stays allowed - because the caller judges the
- * address, not the prefix. Returning a LIST rather than one quad is what lets
- * Teredo be judged on both the addresses it embeds instead of a chosen one.
- *
- * What this cannot do: a site-specific NAT64 prefix (RFC 6052 allows any
- * network-specific prefix, not only 64:ff9b::/96) is not enumerable from the
- * address alone. That exposure is unclosed and is an argument for pinning the
- * resolved address on plain-http targets, not something this function can fix.
- */
-function embeddedV4(g: number[]): number[][] {
-    const split = (hi: number, lo: number): number[] => [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff]
-    const zeros = (from: number, to: number): boolean => g.slice(from, to).every((x) => x === 0)
-    // ::ffff:0:0/96 IPv4-mapped - and ::/96 IPv4-compatible (RFC 4291 2.5.5.1),
-    // deprecated but still parsed by every stack and still returned verbatim by
-    // a resolver, which is all it needs to be a route to loopback.
-    if (zeros(0, 5) && (g[5] === 0xffff || g[5] === 0)) return [split(g[6], g[7])]
-    // ::ffff:0:0:0/96 IPv4-translated (RFC 2765 SIIT).
-    if (zeros(0, 4) && g[4] === 0xffff && g[5] === 0) return [split(g[6], g[7])]
-    // 64:ff9b::/96 NAT64 well-known prefix (RFC 6052) - every IPv6-only mobile
-    // network runs one of these, and it is a plain /96 translation.
-    if (g[0] === 0x0064 && g[1] === 0xff9b && zeros(2, 6)) return [split(g[6], g[7])]
-    // 2002::/16 6to4 (RFC 3056): the v4 address is the next 32 bits.
-    if (g[0] === 0x2002) return [split(g[1], g[2])]
-    // 2001:0::/32 Teredo (RFC 4380). Two v4 addresses: the client's, in the
-    // last 32 bits stored bitwise-inverted, and the relay server's in groups
-    // 2-3. Both are judged, because either one being local is enough - and
-    // "check only the one I thought of" is the exact mistake above.
-    if (g[0] === 0x2001 && g[1] === 0) {
-        return [split(~g[6] & 0xffff, ~g[7] & 0xffff), split(g[2], g[3])]
-    }
-    return []
-}
-
-function blockedV4(o: number[]): boolean {
-    if (o.length !== 4 || o.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true
-    const [a, b] = o
-    if (a === 127 || a === 0 || a === 10) return true
-    if (a === 169 && b === 254) return true // link-local + cloud metadata
-    if (a === 192 && b === 168) return true
-    if (a === 172 && b >= 16 && b <= 31) return true
-    return false
-}
-
-/**
- * An IPv6 literal as its eight 16-bit groups, or null if it isn't one.
- *
- * Written out rather than pattern-matched on the text because the prefix
- * checks this replaces were wrong in both directions: `startsWith("fe80:")`
- * missed the rest of fe80::/10 (`feb0::1` is link-local too), and neither
- * spelling of an IPv4-mapped address was recognised at all.
- */
-function parseIpv6(raw: string): number[] | null {
-    const zone = raw.indexOf("%")
-    const h = zone === -1 ? raw : raw.slice(0, zone)
-    const halves = h.split("::")
-    if (halves.length > 2) return null
-
-    const expand = (part: string): number[] | null => {
-        if (!part) return []
-        const out: number[] = []
-        for (const piece of part.split(":")) {
-            // A trailing dotted quad (`::ffff:127.0.0.1`) is two groups.
-            const dotted = piece.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
-            if (dotted) {
-                const o = dotted.slice(1).map(Number)
-                if (o.some((n) => n > 255)) return null
-                out.push((o[0] << 8) | o[1], (o[2] << 8) | o[3])
-                continue
-            }
-            if (!/^[0-9a-f]{1,4}$/.test(piece)) return null
-            out.push(parseInt(piece, 16))
-        }
-        return out
-    }
-
-    const head = expand(halves[0])
-    const tail = halves.length === 2 ? expand(halves[1]) : []
-    if (!head || !tail) return null
-    if (halves.length === 1) return head.length === 8 ? head : null
-    const gap = 8 - head.length - tail.length
-    if (gap < 1) return null
-    return [...head, ...Array(gap).fill(0), ...tail]
-}
-
-/**
- * Block remote-initiated requests to local/private/link-local hosts (SSRF guard),
- * judging only the URL's *text*. The desktop API panel is unaffected - this
- * only gates the phone's relayed requests.
- *
- * This is the cheap first pass, not the boundary: a hostname is a promise
- * about an address, and the promise is kept by a DNS server we do not own.
- * `httpSend`'s `guardRemote` mode is what resolves the name and re-checks
- * every redirect hop; see the note there.
- */
-export function isBlockedRemoteUrl(raw: string): boolean {
-    try {
-        const u = new URL(raw)
-        if (u.protocol !== "http:" && u.protocol !== "https:") return true
-        // A single trailing dot is the DNS root, not part of the name:
-        // `localhost.` resolves to 127.0.0.1 on every stack and, read as text,
-        // was neither "localhost" nor a dotted quad. Same for `nas.local.`.
-        const h = u.hostname
-            .toLowerCase()
-            .replace(/^\[|\]$/g, "")
-            .replace(/\.$/, "")
-        if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true
-        // Any literal address - v4 or v6 - is judged by the one function that
-        // knows what an address means. The v6 checks used to be duplicated here
-        // as string prefixes, and the copy was the one that was wrong.
-        if (h.includes(":") || /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.test(h)) return isBlockedAddress(h)
-        return false
-    } catch {
-        return true
-    }
-}
+// isBlockedAddress / isBlockedRemoteUrl lived here: the SSRF guard for the
+// phone's HTTP tab, which relayed a request typed on a paired phone out of this
+// machine (main/http.ts, `guardRemote`). The tab, the `http` socket message and
+// http.ts itself were removed in round 6 (item 17) - the desktop had cut its own
+// HTTP panel in 0.14.0, and the phone copy was the last caller, on the one
+// server that can be reachable from the internet.
+//
+// Kept as a tombstone because the lesson outlives the feature: if DevDeck ever
+// makes an outbound request on a remote client's behalf again, the boundary is
+// the RESOLVED address of EVERY redirect hop, never the text of the first URL.
+// Each of these got through an earlier version of the guard before it was
+// fixed: a public host that 302s to 169.254.169.254 (only the first URL was
+// checked), `localhost.` (read as text), and `[::ffff:7f00:1]` /
+// `[64:ff9b::a9fe:a9fe]` (an address list that knew one IPv6 embedding). The vetted
+// classifier (every IPv4 embedding in IPv6, fail-closed on anything unparsable)
+// is in git history before this commit; restore it rather than re-deriving it.
 
 // isReadOnlySql lived here: a regex on a statement's first word, called "the
 // whole security model" by the tool that depended on it. It let through

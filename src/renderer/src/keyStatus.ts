@@ -44,8 +44,20 @@ export type KeyStatusOf = (s: { termId: string; status: AgentStatus }) => DeckKe
  */
 export function useKeyStatus(): KeyStatusOf {
     const paneHold = useStore((s) => s.paneHold)
-    return useCallback(
-        (s) => deckKeyStatus(s.status, exitCodeOf(s.termId), paneHold[s.termId]),
-        [paneHold]
-    )
+    return useCallback((s) => keyStatusFor(s, paneHold), [paneHold])
+}
+
+/**
+ * The same answer outside a component: for the snapshot main forwards to a
+ * paired phone (remoteSessions.ts), which is built in an effect, not a render.
+ * The hook above calls this, so there is still one call of `deckKeyStatus` in
+ * the renderer (tests/signalSites.test.ts pins it). `exitOf` is injectable for
+ * tests; everything real passes nothing and gets `exitCodeOf`.
+ */
+export function keyStatusFor(
+    s: { termId: string; status: AgentStatus },
+    paneHold: Readonly<Record<string, "resume" | "restart">>,
+    exitOf: (termId: string) => number | undefined = exitCodeOf
+): DeckKeyStatus {
+    return deckKeyStatus(s.status, exitOf(s.termId), paneHold[s.termId])
 }

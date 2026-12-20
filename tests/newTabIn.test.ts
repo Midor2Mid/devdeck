@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { useStore, SHELL } from "../src/renderer/src/store"
 import { stubApi } from "./helpers/stubApi"
+import { useSettings } from "../src/renderer/src/settings"
+import { forgetSignals } from "../src/renderer/src/agentSignals"
 import type { Project } from "../src/preload/index"
 
 /**
@@ -13,7 +15,7 @@ import type { Project } from "../src/preload/index"
 
 const P = (id: string): Project => ({ id, name: id, path: "D:/" + id, addedAt: 0 })
 
-let created: { id: string; cwd?: string; projectId?: string }[] = []
+let created: { id: string }[] = []
 
 beforeEach(() => {
     created = []
@@ -50,9 +52,15 @@ describe("newTabIn from the desktop", () => {
     })
 })
 
-describe("newTabIn from the phone", () => {
+describe("a background launch into another project (the phone's path, phoneLaunch.ts)", () => {
+    const bg = (agentId: string): string | undefined =>
+        useStore.getState().newTab(agentId, undefined, undefined, undefined, undefined, {
+            background: true,
+            projectId: "b"
+        })
+
     it("does not move the desktop", () => {
-        useStore.getState().newTabIn("b", SHELL, undefined, { remote: true })
+        bg(SHELL)
         const s = useStore.getState()
         expect(s.activeId).toBe("a")
         expect(s.view).toBe("mission")
@@ -61,22 +69,22 @@ describe("newTabIn from the phone", () => {
     })
 
     it("adds the tab to the target project, not the active one", () => {
-        const id = useStore.getState().newTabIn("b", SHELL, undefined, { remote: true })
+        const id = bg(SHELL)
         const s = useStore.getState()
         expect(s.tabsByProject.a ?? []).toHaveLength(0)
         expect(s.tabsByProject.b?.[0]?.root).toEqual({ kind: "leaf", termId: id })
     })
 
-    it("spawns the pty itself, because an off-screen pane never mounts", () => {
-        const id = useStore.getState().newTabIn("b", SHELL, undefined, { remote: true })
-        expect(created).toHaveLength(1)
-        expect(created[0].id).toBe(id)
-        expect(created[0].projectId).toBe("b")
-        expect(created[0].cwd).toBe("D:/b")
-    })
-
-    it("does nothing for an unknown project", () => {
-        expect(useStore.getState().newTabIn("zz", SHELL, undefined, { remote: true })).toBeUndefined()
-        expect(created).toEqual([])
+    it("does not retarget 'the last agent' for an AGENT launched in the background", () => {
+        // Review M1: Send to AI, the editor's send-to-agent and the composer's
+        // default target follow lastAgentTermId. A phone-started agent in a
+        // project you are not looking at must not capture them.
+        const claude = useSettings.getState().agents.find((x) => x.runMode !== "normal")!
+        useStore.setState({ lastAgentTermId: "desk-agent" })
+        const id = bg(claude.id) as string
+        expect(id).toBeTruthy()
+        expect(useStore.getState().termAgents[id]).toBe(claude.id)
+        expect(useStore.getState().lastAgentTermId).toBe("desk-agent")
+        forgetSignals(id)
     })
 })

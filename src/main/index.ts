@@ -31,6 +31,7 @@ import * as agentSessions from "./agentSessions"
 // Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
 // load, and that must be main startup, not the first resume.
 import * as transcripts from "./transcripts"
+import { observedModel } from "./observedModel"
 import * as boardActivity from "./boardActivity"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
@@ -897,9 +898,11 @@ function registerIpc(): void {
     let latestSessions: RemoteSession[] = []
     const serverDeps: ServerDeps = {
         getSessions: () => latestSessions,
-        requestNewSession: (projectId, shell) => {
+        requestNewSession: (projectId, shell, reqId) => {
             if (mainWindow && !mainWindow.isDestroyed())
-                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell })
+                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell, reqId })
+            // No window to start it in: say so now rather than never.
+            else if (reqId) server.answerNew(reqId, "no-window")
         },
         requestOpenSession: (termId) => {
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("mobile:open", termId)
@@ -943,6 +946,13 @@ function registerIpc(): void {
         // deduplicating its first push would leave it that way.
         publishDecisions(sessions, sendDecisions, true)
         if (server.isRunning()) server.broadcastSessions(serverDeps)
+    })
+    // The renderer's answer to a phone "+ Agent" / "+ Shell". Only a code
+    // travels; server.ts owns the words the phone shows.
+    ipcMain.on("mobile:newResult", (_e, r: unknown) => {
+        const o = (r ?? {}) as { reqId?: unknown; reason?: unknown }
+        if (typeof o.reqId !== "string") return
+        server.answerNew(o.reqId, typeof o.reason === "string" ? o.reason : undefined)
     })
     ipcMain.handle("decisions:for", (_e, id: string) => decisionFor(String(id)))
     ipcMain.handle("server:start", async (_e, cfg: ServerConfig): Promise<ServerStartResult> => {
@@ -1210,6 +1220,17 @@ function registerIpc(): void {
     ipcMain.handle("agentSessions:all", () => agentSessions.all())
     ipcMain.on("agentSessions:forget", (_e, termId: unknown) => {
         if (typeof termId === "string") agentSessions.forget(termId)
+    })
+    // The renderer names a pane and nothing else: the transcript path comes from
+    // main's own hook-recorded binding, and only the main window may ask.
+    ipcMain.handle("agentSessions:model", (e, payload: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        if (!payload || typeof payload !== "object") return null
+        const { termId, resumedId } = payload as Record<string, unknown>
+        if (typeof termId !== "string" || !termId || termId.length > 128) return null
+        // Shape-checked again inside (SESSION_ID_RE); anything else is no hint.
+        const hint = typeof resumedId === "string" && resumedId.length <= 128 ? resumedId : undefined
+        return observedModel(termId, hint, mcpserver.status().running)
     })
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
         typeof cwd === "string" ? transcripts.listSessions(cwd) : null

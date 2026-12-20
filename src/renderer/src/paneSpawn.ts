@@ -4,6 +4,7 @@
 // (final review C1). Both must ask main for the same process.
 import { DEVDECK_TOKEN_ENV } from "../../shared/mcpEnv"
 import type { PtyCreateOpts } from "../../preload/index"
+import { spawnModel } from "./models"
 
 /** The parts of an agent preset a spawn reads. */
 export interface SpawnPreset {
@@ -26,12 +27,15 @@ export function ptyCreateOpts(a: {
     projectId: string | undefined
     agentId: string
     preset: SpawnPreset | undefined
+    /** The model picked for this launch, if one was; `""` means DevDeck passes none, on purpose. */
+    model?: string
     mcp: { enabled: boolean; token: string }
     shell: { file: string; args: string[] } | null
 }): PtyCreateOpts | null {
     if (!a.shell) return null
     const env: Record<string, string> = {}
-    if (a.preset?.model && a.preset?.modelEnv) env[a.preset.modelEnv] = a.preset.model
+    const model = a.preset ? spawnModel(a.preset.model, a.model) : ""
+    if (model && a.preset?.modelEnv) env[a.preset.modelEnv] = model
     // Bearer token for DevDeck's own MCP server. It lives here rather than in
     // .mcp.json because that file is meant to be committed - the file
     // references ${DEVDECK_MCP_TOKEN} and this supplies it. Agent sessions

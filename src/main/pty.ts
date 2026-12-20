@@ -69,6 +69,16 @@ const sessions = new Map<string, Entry>()
 const TAIL_CAP = 4000
 const tails = new Map<string, string>()
 
+// When each id's current process was spawned. Kept past exit (a dead pane's
+// last run still happened) and replaced on restart; read by observedModel.ts
+// as the floor below which a transcript row belongs to some earlier process.
+const spawnTimes = new Map<string, number>()
+
+/** When `id`'s current (or last) process was spawned this run; undefined if never. */
+export function spawnedAt(id: string): number | undefined {
+    return spawnTimes.get(id)
+}
+
 // Anchored (no "g" flag, so no lastIndex state) copies of the escape-sequence
 // regexes, used only to ask "does the sequence starting here resolve within
 // the bytes I already have" - never to strip anything themselves.
@@ -366,6 +376,7 @@ export function createPty(opts: CreateOpts): void {
     }
     const live: Live = { kind: "live", proc, buffer: "", agentId: opts.agentId, cwd }
     sessions.set(id, live)
+    spawnTimes.set(id, Date.now())
     // A restart (spawning over a corpse) reaches here with a fresh, empty
     // buffer above — the tail must reset the same way, or it stays seeded
     // with the dead process's leftover text until 4000 chars of new output
@@ -539,6 +550,7 @@ export function killPty(id: string): void {
     if (e.kind === "live") killEntry(e)
     // A corpse is dropped the same way: this is the pane closing for good.
     sessions.delete(id)
+    spawnTimes.delete(id)
     tails.delete(id)
     rawCarry.delete(id)
 }

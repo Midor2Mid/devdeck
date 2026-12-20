@@ -43,6 +43,10 @@ export const CLIENT_HTML = `<!doctype html>
   .dot.waiting{background:var(--ac);animation:b 2s ease-in-out infinite}
   @keyframes b{0%,100%{box-shadow:0 0 0 0 rgba(184,137,92,.30)}50%{box-shadow:0 0 0 4px rgba(184,137,92,.06)}}
   .dot.idle{opacity:.4} .dot.working{animation:p 1.2s infinite}
+  /* Nothing running behind it: a hollow ring, in form as well as colour, after
+     the kind colour so it wins. A dead pane must not wear idle's filled dot -
+     that is the resting form of a LIVE agent. */
+  .dot.not-running{background:transparent;box-shadow:inset 0 0 0 1.5px var(--mu);animation:none}
   @keyframes p{0%,100%{opacity:.4}50%{opacity:1}}
   .sess .meta{flex:1} .sess .st{font-size:11px;color:var(--mu)}
   .badge{font-size:9px;letter-spacing:1px;color:var(--clay);border:1px solid var(--bd);border-radius:5px;padding:2px 6px}
@@ -90,23 +94,17 @@ export const CLIENT_HTML = `<!doctype html>
   nav#nav::-webkit-scrollbar{display:none}
   nav#nav button{flex:none;padding:5px 10px;font-size:13px;color:var(--mu);border-color:transparent}
   nav#nav button.active{color:var(--tx);border-color:var(--bd)}
-  #http-view,#files-view,#ai-view{flex:1;display:none;flex-direction:column;min-height:0;overflow:auto;padding:12px;gap:8px}
-  #http-view .row{display:flex;gap:6px;margin-bottom:8px}
+  #files-view{flex:1;display:none;flex-direction:column;min-height:0;overflow:auto;padding:12px;gap:8px}
+  #files-view .row{display:flex;gap:6px;margin-bottom:8px}
   .crumb{font-size:12px;color:var(--mu);font-family:monospace;padding:2px 4px;word-break:break-all}
   #f-content{min-height:52vh;font-family:monospace;font-size:13px}
   #f-editor{gap:8px}
-  #a-prompt{min-height:120px}
-  .mention{border:1px solid var(--bd);border-radius:8px;padding:8px;max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:6px}
   .ghost{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px;flex:none}
   select,textarea,input.f{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:15px;font-family:inherit}
   input.f,textarea{width:100%}
   textarea{min-height:70px;font-family:monospace;font-size:13px}
-  .send-btn{background:var(--ac);color:#14110d;border:none;border-radius:8px;padding:10px 16px;font-weight:600}
   .lbl{font-size:11px;color:var(--mu);margin:8px 0 4px}
   .res{margin-top:10px;background:var(--bg3);border:1px solid var(--bd);border-radius:8px;padding:10px;font-family:monospace;font-size:12px;white-space:pre-wrap;word-break:break-word;overflow:auto}
-  .gridtbl{border-collapse:collapse;font-size:12px;font-family:monospace;width:max-content;min-width:100%}
-  .gridtbl th,.gridtbl td{border:1px solid var(--bd);padding:4px 8px;text-align:left;white-space:nowrap}
-  .gridtbl th{color:var(--ac)}
   .tbl-item{padding:8px 6px;border-bottom:1px solid var(--bd);color:var(--mu);font-size:13px}
   /* The pending-decision card. Sits above the quick keys so the answer is the
      nearest thing to your thumb, and shows the raw screen under the parsed
@@ -136,8 +134,6 @@ export const CLIENT_HTML = `<!doctype html>
     <nav id="nav">
       <button data-v="list" class="active">Sessions</button>
       <button data-v="files">Files</button>
-      <button data-v="ai">AI</button>
-      <button data-v="http">HTTP</button>
     </nav>
     <span id="status">connecting…</span>
     <span id="tools">
@@ -147,18 +143,6 @@ export const CLIENT_HTML = `<!doctype html>
     </span>
   </header>
   <div id="list"></div>
-  <div id="http-view">
-    <div class="row">
-      <select id="h-method"><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
-      <input class="f" id="h-url" placeholder="https://api.example.com" />
-    </div>
-    <div class="lbl">Headers (one per line, Key: Value)</div>
-    <textarea id="h-headers"></textarea>
-    <div class="lbl">Body</div>
-    <textarea id="h-body"></textarea>
-    <button class="send-btn" id="h-send">Send</button>
-    <div class="res" id="h-res" style="display:none"></div>
-  </div>
   <div id="files-view">
     <div class="row" id="f-projrow">
       <select id="f-proj"><option value="">Select project…</option></select>
@@ -167,28 +151,12 @@ export const CLIENT_HTML = `<!doctype html>
     <div id="f-tree"></div>
     <div id="f-editor" style="display:none">
       <div class="lbl" id="f-name"></div>
-      <textarea id="f-content" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+      <textarea id="f-content" readonly spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
       <div class="row">
-        <button class="send-btn" id="f-save">Save</button>
         <button class="ghost" id="f-close">Close</button>
       </div>
       <div class="res" id="f-status" style="display:none"></div>
     </div>
-  </div>
-  <div id="ai-view">
-    <div class="lbl">Send to agent session</div>
-    <select id="a-sess"><option value="">Select an agent session…</option></select>
-    <div class="lbl">Prompt</div>
-    <textarea id="a-prompt" placeholder="Ask the agent…" autocapitalize="off"></textarea>
-    <div class="row">
-      <button class="ghost" id="a-mention">@ file</button>
-      <button class="send-btn" id="a-send">Send</button>
-    </div>
-    <div class="mention" id="a-files" style="display:none">
-      <input class="f" id="a-filter" placeholder="filter files…" autocapitalize="off" autocomplete="off" autocorrect="off" />
-      <div id="a-filelist"></div>
-    </div>
-    <div class="res" id="a-status" style="display:none"></div>
   </div>
   <div id="term-view">
     <div id="term"></div>
@@ -235,10 +203,9 @@ export const CLIENT_HTML = `<!doctype html>
   var termView = document.getElementById('term-view');
   var titleEl = document.getElementById('title');
   var backBtn = document.getElementById('back');
-  var httpView=document.getElementById('http-view');
-  var filesView=document.getElementById('files-view'), aiView=document.getElementById('ai-view');
+  var filesView=document.getElementById('files-view');
   var ws, term, attachedId = null, sessions = [], prevStatus = {}, notifyAsked = false;
-  var projs=[], froot='', fcur='', fpath='', aFiles=[];
+  var projs=[], froot='', fcur='';
   // The decision currently on screen, whether a tap is in flight, and the last
   // thing the server said about one. 'submitting' is the double-tap guard: a
   // second tap is how the wrong digit reaches a live agent.
@@ -264,7 +231,12 @@ export const CLIENT_HTML = `<!doctype html>
 
   function beep(){ try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; var a=new AC(); var o=a.createOscillator(), g=a.createGain(); o.connect(g); g.connect(a.destination); o.type='sine'; o.frequency.value=660; g.gain.value=0.06; o.start(); setTimeout(function(){ try{o.stop();a.close();}catch(e){} },180); }catch(e){} }
 
-  function updateBadge(){ var n=sessions.filter(function(s){return s.status==='attention';}).length; document.title=(n?('('+n+') '):'')+'DevDeck Remote'; }
+  // keyStatus and statusWord come from the host: the desktop's derivation and
+  // the desktop's words. Never re-derive them from 'status' here - the phone
+  // cannot see whether a process is behind a session, and guessing is how a
+  // dead pane came to read 'idle'.
+  function ks(s){ return s.keyStatus||s.status; }
+  function updateBadge(){ var n=sessions.filter(function(s){return ks(s)==='attention';}).length; document.title=(n?('('+n+') '):'')+'DevDeck Remote'; }
 
   // Alert when an agent needs you and you're not already looking at it.
   function notifyAttention(s){
@@ -276,18 +248,14 @@ export const CLIENT_HTML = `<!doctype html>
   function showView(v){
     listEl.style.display = v==='list'?'block':'none';
     termView.style.display = v==='term'?'flex':'none';
-    httpView.style.display = v==='http'?'flex':'none';
     filesView.style.display = v==='files'?'flex':'none';
-    aiView.style.display = v==='ai'?'flex':'none';
     document.getElementById('nav').style.display = v==='term'?'none':'flex';
     backBtn.style.display = v==='term'?'block':'none';
     document.getElementById('tools').style.display = v==='term'?'flex':'none';
     [].forEach.call(document.querySelectorAll('#nav button'),function(b){ b.classList.toggle('active', b.getAttribute('data-v')===v); });
     if(v!=='term'){ attachedId=null; dnote=''; renderDecision(); }
     if(v==='list') titleEl.textContent='DevDeck';
-    if(v==='http') titleEl.textContent='HTTP';
     if(v==='files'){ titleEl.textContent='Files'; sendMsg({t:'projects'}); }
-    if(v==='ai'){ titleEl.textContent='AI'; fillSessSelect(); }
   }
   [].forEach.call(document.querySelectorAll('#nav button'),function(b){ b.onclick=function(){ showView(b.getAttribute('data-v')); }; });
 
@@ -319,9 +287,15 @@ export const CLIENT_HTML = `<!doctype html>
       if(m.t === 'sessions'){
         if(probeTimer){ clearTimeout(probeTimer); probeTimer=null; }
         openAwaited(m.sessions);
-        m.sessions.forEach(function(s){ if(s.status==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
-        prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=s.status; });
+        m.sessions.forEach(function(s){ if(ks(s)==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
+        prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=ks(s); });
         sessions = m.sessions; updateBadge(); if(!attachedId) renderList(); renderDecision();
+      }
+      else if(m.t === 'new:res'){
+        // The desktop refused (no agent set up, project gone): stop waiting and
+        // say why, in the host's words. A success needs nothing here - the new
+        // session arrives on the list and openAwaited opens it.
+        if(!m.ok){ awaitNew=null; statusEl.textContent=m.error||'not started'; }
       }
       else if(m.t === 'choice:res'){
         // Three-valued on purpose. A binary success/failure invites a retry, and
@@ -345,12 +319,9 @@ export const CLIENT_HTML = `<!doctype html>
       else if(m.t === 'data' && m.id === attachedId && term){ term.write(m.data); }
       else if(m.t === 'exit' && m.id === attachedId && term){ term.write('\\r\\n\\x1b[90m'+(m.notice||'[process exited]')+'\\x1b[0m\\r\\n'); }
       else if(m.t === 'upload:done'){ statusEl.textContent = m.error ? ('upload failed: '+m.error) : ('attached → path inserted'); setTimeout(function(){statusEl.textContent='connected';},2500); }
-      else if(m.t === 'http:res'){ renderResult(document.getElementById('h-res'), m.res); }
       else if(m.t === 'projects'){ projs=m.projects||[]; var ps=document.getElementById('f-proj'); var cur=ps.value; ps.innerHTML='<option value="">Select project…</option>'+projs.map(function(p){return '<option value="'+esc(p.path)+'">'+esc(p.name)+'</option>';}).join(''); ps.value=cur; if(!attachedId && listEl.style.display!=='none') renderList(); }
       else if(m.t === 'fs:tree'){ if(m.error){ document.getElementById('f-tree').innerHTML='<div class="empty">'+esc(m.error)+'</div>'; } else { renderTree(m.path, m.entries||[]); } }
       else if(m.t === 'fs:read'){ if(m.error){ fstatus(m.error,true); } else { openEditor(m.path, m.content); } }
-      else if(m.t === 'fs:write'){ if(m.error){ fstatus('Save failed: '+m.error,true); } else { fstatus('Saved ✓',false); } }
-      else if(m.t === 'fs:files'){ aFiles=m.files||[]; renderMentions(); }
     };
   }
   function sendMsg(o){ if(ws && ws.readyState===1) ws.send(JSON.stringify(o)); }
@@ -376,24 +347,6 @@ export const CLIENT_HTML = `<!doctype html>
     if(hit){ awaitNew=null; statusEl.textContent='connected'; setTimeout(function(){ openTerm(hit.termId); },0); }
   }
 
-  function renderResult(el, res){
-    el.style.display='block';
-    if(!res){ el.textContent='(no response)'; return; }
-    if(res.ok===false){ el.textContent='Error: '+(res.error||'failed'); return; }
-    if(res.columns){
-      var cols=res.columns, rows=res.rows||[];
-      el.innerHTML='<div style="margin-bottom:6px;color:#8c9a68">'+(res.rowCount!=null?res.rowCount:rows.length)+' rows · '+res.timeMs+' ms</div><div style="overflow:auto"><table class="gridtbl"><thead><tr>'+cols.map(function(c){return '<th>'+esc(c)+'</th>';}).join('')+'</tr></thead><tbody>'+rows.map(function(row){return '<tr>'+cols.map(function(c){var v=row[c];return '<td>'+esc(v==null?'NULL':(typeof v==='object'?JSON.stringify(v):String(v)))+'</td>';}).join('')+'</tr>';}).join('')+'</tbody></table></div>';
-    } else {
-      el.textContent=(res.status?res.status+' '+(res.statusText||''):'')+' · '+res.timeMs+' ms\\n\\n'+(res.body||'');
-    }
-  }
-
-  document.getElementById('h-send').onclick=function(){
-    var headers={}; document.getElementById('h-headers').value.split('\\n').forEach(function(l){ var i=l.indexOf(':'); if(i>0) headers[l.slice(0,i).trim()]=l.slice(i+1).trim(); });
-    var req={ method:document.getElementById('h-method').value, url:document.getElementById('h-url').value.trim(), headers:headers, body:document.getElementById('h-body').value||undefined };
-    if(!req.url) return; var r=document.getElementById('h-res'); r.style.display='block'; r.textContent='Sending…'; sendMsg({t:'http',req:req});
-  };
-
   function renderList(){
     var byProj={}; sessions.forEach(function(s){ (byProj[s.projectId]=byProj[s.projectId]||{name:s.projectName,items:[]}).items.push(s); });
     // Every project, not only those with something running - a session can be
@@ -408,8 +361,9 @@ export const CLIENT_HTML = `<!doctype html>
       p.items.forEach(function(s){
         var kindClass = s.isAgent ? 'agent' : 'shell';
         var label = s.isAgent ? (s.badge||'AGENT') : 'shell';
-        html+='<div class="sess" data-id="'+esc(s.termId)+'"><span class="dot '+kindClass+' '+esc(s.status)+'"></span>'+
-          '<div class="meta"><div>'+esc(s.tabName)+'</div><div class="st">'+esc(label)+' · '+esc(s.status)+'</div></div>'+
+        html+='<div class="sess" data-id="'+esc(s.termId)+'"><span class="dot '+kindClass+' '+esc(ks(s))+'"></span>'+
+          '<div class="meta"><div>'+esc(s.tabName)+'</div><div class="st">'+esc(label)+' · '+esc(s.statusWord||ks(s))+'</div></div>'+
+          // The same chip a Mission tile shows when a prompt can be answered from it.
           (s.pending?'<span class="badge needs">NEEDS YOU</span>':'')+
           (s.isAgent?'<span class="badge">'+esc(s.badge||'')+'</span>':'')+'</div>';
       });
@@ -640,7 +594,8 @@ export const CLIENT_HTML = `<!doctype html>
   };
   window.addEventListener('resize',function(){ if(attachedId){ if(fitMode) fitToPhone(); else applyZoom(); pinTail(); } });
 
-  // ----- Files (browse + edit + save) -----
+  // ----- Files (browse + read). Read-only on purpose: saving from the phone
+  // was a force-write with no version check, and was cut in round 6. -----
   function loadTree(path){ fcur=path; sendMsg({t:'fs:tree',path:path}); }
   function renderTree(path, entries){
     fcur=path;
@@ -655,7 +610,6 @@ export const CLIENT_HTML = `<!doctype html>
     }; });
   }
   function openEditor(path, content){
-    fpath=path;
     document.getElementById('f-projrow').style.display='none';
     document.getElementById('f-crumb').style.display='none';
     document.getElementById('f-tree').style.display='none';
@@ -665,7 +619,6 @@ export const CLIENT_HTML = `<!doctype html>
     document.getElementById('f-status').style.display='none';
   }
   function closeEditor(){
-    fpath='';
     document.getElementById('f-editor').style.display='none';
     document.getElementById('f-projrow').style.display='flex';
     document.getElementById('f-crumb').style.display='block';
@@ -673,27 +626,7 @@ export const CLIENT_HTML = `<!doctype html>
   }
   function fstatus(msg, err){ var el=document.getElementById('f-status'); el.style.display='block'; el.textContent=msg; el.style.color=err?'var(--clay)':'var(--moss)'; }
   document.getElementById('f-proj').onchange=function(){ froot=this.value; closeEditor(); if(froot) loadTree(froot); else document.getElementById('f-tree').innerHTML=''; };
-  document.getElementById('f-save').onclick=function(){ if(!fpath) return; fstatus('Saving…',false); sendMsg({t:'fs:write',path:fpath,content:document.getElementById('f-content').value}); };
   document.getElementById('f-close').onclick=closeEditor;
-
-  // ----- AI (compose a prompt → fire at an agent session) -----
-  function fillSessSelect(){
-    var sel=document.getElementById('a-sess'), cur=sel.value;
-    var ags=sessions.filter(function(s){return s.isAgent;});
-    sel.innerHTML='<option value="">Select an agent session…</option>'+ags.map(function(s){return '<option value="'+esc(s.termId)+'">'+esc(s.tabName)+' — '+esc(s.projectName)+'</option>';}).join('');
-    if(ags.some(function(s){return s.termId===cur;})) sel.value=cur;
-  }
-  function renderMentions(){
-    var q=(document.getElementById('a-filter').value||'').toLowerCase();
-    var list=aFiles.filter(function(f){return !q||f.toLowerCase().indexOf(q)>=0;}).slice(0,100);
-    var box=document.getElementById('a-filelist');
-    box.innerHTML=list.map(function(f){return '<div class="tbl-item" data-f="'+esc(f)+'">'+esc(f)+'</div>';}).join('')||'<div class="empty">No files.</div>';
-    [].forEach.call(box.querySelectorAll('.tbl-item'),function(el){ el.onclick=function(){ var ta=document.getElementById('a-prompt'); ta.value=(ta.value?ta.value.replace(/\\s*$/,'')+' ':'')+'@'+el.getAttribute('data-f')+' '; document.getElementById('a-files').style.display='none'; ta.focus(); }; });
-  }
-  function aistatus(msg, err){ var el=document.getElementById('a-status'); el.style.display='block'; el.textContent=msg; el.style.color=err?'var(--clay)':'var(--moss)'; }
-  document.getElementById('a-send').onclick=function(){ var id=document.getElementById('a-sess').value, p=document.getElementById('a-prompt').value; if(!id){ aistatus('Pick a session first.',true); return; } if(!p.trim()) return; sendMsg({t:'input',id:id,data:p+'\\r'}); aistatus('Sent to session ✓',false); document.getElementById('a-prompt').value=''; };
-  document.getElementById('a-mention').onclick=function(){ var id=document.getElementById('a-sess').value; var s=sessions.filter(function(x){return x.termId===id;})[0]; var box=document.getElementById('a-files'); if(!s){ aistatus('Pick a session first.',true); return; } if(box.style.display==='block'){ box.style.display='none'; return; } sendMsg({t:'fs:files',root:s.projectPath}); box.style.display='block'; };
-  document.getElementById('a-filter').addEventListener('input', renderMentions);
 
   function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   connect();

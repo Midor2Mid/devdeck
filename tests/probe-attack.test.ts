@@ -104,7 +104,7 @@ describe("the UNC and device namespace is never statted", () => {
     it("never hands a `\\\\`-prefixed path to fs, on any code path", async () => {
         // The state assertions above are the contract; this one is the mechanism.
         // A stat of a UNC path is a network egress from the main process that no
-        // `guardRemote` sees, so the requirement is that fs never receives one —
+        // address guard sees, so the requirement is that fs never receives one —
         // not that the answer happens to be `unknown`.
         const fs = await import("fs")
         const statted: string[] = []
