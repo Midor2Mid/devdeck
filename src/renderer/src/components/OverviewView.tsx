@@ -18,8 +18,9 @@ import { StatusFlag } from "./StatusFlag"
  * Cross-project live-terminal Overview. Two modes:
  *  - Focus + rail: one full-size terminal you work in, plus a status rail of the
  *    other sessions (attention-first) — click a rail row to swap it into focus.
- *  - Grid: every session as a card, grouped by the switcher's project-groups
- *    (falling back to a per-project section), ordered attention-first, foldable.
+ *  - Grid: every session as a card, one section per project, ordered
+ *    attention-first, foldable. (Project groups were replaced by pins; a
+ *    legacy `group` on a project is no longer shown.)
  *
  * Rendered inside TerminalView's stage (a layout mode) so each terminal id mounts
  * exactly once — a separate always-mounted view would double-attach every pty.
@@ -181,7 +182,9 @@ function saveCollapsed(s: Set<string>): void {
 
 export function OverviewView(): JSX.Element {
     const sessionsFn = useStore((s) => s.sessions)
+    // Subscribed so a project rename re-labels the sections; read via sessions().
     const projects = useStore((s) => s.projects)
+    void projects
     // Subscribe to the slices the session list derives from so cards refresh.
     const tabsByProject = useStore((s) => s.tabsByProject)
     const agentStatus = useStore((s) => s.agentStatus)
@@ -220,17 +223,13 @@ export function OverviewView(): JSX.Element {
     // the deck had both stopped.
     const ordered = useMemo(() => sortForFollow(sessions, keyStatusOf), [sessions, keyStatusOf])
 
-    // Groups for the Grid mode: named project-group, else the project on its own.
+    // Sections for the Grid mode: one per project. The `p:` key is the one
+    // folds were already saved under, so a fold survives the groups removal.
     const groups = useMemo(() => {
-        const byKey = new Map<
-            string,
-            { key: string; label: string; isGroup: boolean; sessions: AnySession[] }
-        >()
+        const byKey = new Map<string, { key: string; label: string; sessions: AnySession[] }>()
         for (const s of sessions) {
-            const g = projects.find((p) => p.id === s.projectId)?.group
-            const key = g ? "g:" + g : "p:" + s.projectId
-            if (!byKey.has(key))
-                byKey.set(key, { key, label: g ?? s.projectName, isGroup: !!g, sessions: [] })
+            const key = "p:" + s.projectId
+            if (!byKey.has(key)) byKey.set(key, { key, label: s.projectName, sessions: [] })
             byKey.get(key)!.sessions.push(s)
         }
         // Both orderings read the shared follow order (missionTail), the same one
@@ -246,7 +245,7 @@ export function OverviewView(): JSX.Element {
             Math.min(...gr.sessions.map((s) => followRank(keyStatusOf(s))))
         arr.sort((a, b) => best(a) - best(b) || a.label.localeCompare(b.label))
         return arr
-    }, [sessions, projects, keyStatusOf])
+    }, [sessions, keyStatusOf])
 
     const toggleFold = (key: string): void =>
         setCollapsed((prev) => {
@@ -469,7 +468,7 @@ export function OverviewView(): JSX.Element {
                                 }}
                             >
                                 <Icon name="chevronDown" size={12} className="ov-chev" />
-                                {g.isGroup ? <span className="ov-grp-tag">{g.label}</span> : g.label}
+                                {g.label}
                                 <span className="ov-grp-count">
                                     · {g.sessions.length} terminal{g.sessions.length === 1 ? "" : "s"}
                                 </span>
@@ -503,9 +502,6 @@ export function OverviewView(): JSX.Element {
                                                 status={status}
                                                 said={declaredFor(declared, s.termId, status)}
                                             />
-                                            {g.isGroup && (
-                                                <span className="ov-card-proj">{s.projectName}</span>
-                                            )}
                                             <span className="ov-card-actions">
                                                 <button
                                                     className="btn-min"

@@ -6,13 +6,17 @@ import type { MenuItem } from "./contextmenu"
 
 export type { MenuItem } from "./contextmenu"
 
+/** The last segment of a folder path, for either separator. */
+function folderName(path: string): string {
+    return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
+}
+
 /** The project context-menu shared by the deck strip label and the Ctrl+K palette. */
 export function projectContextMenu(projectId: string): MenuItem[] {
     const s = useStore.getState()
     const project = s.projects.find((p) => p.id === projectId)
     if (!project) return []
     const presets = useSettings.getState().workspacePresets
-    const groups = [...new Set(s.projects.map((p) => p.group).filter(Boolean))] as string[]
     const projPresets = presets.filter((pr) => pr.projectId === project.id)
     const hasTabs = (s.tabsByProject[project.id] ?? []).length > 0
     return [
@@ -24,21 +28,26 @@ export function projectContextMenu(projectId: string): MenuItem[] {
         // per-project setting is reachable from the one project menu.
         { label: "MCP servers…", onClick: () => useSettings.getState().openSettings("mcp") },
         { separator: true },
-        ...groups
-            .filter((g) => g !== project.group)
-            .map((g) => ({ label: "Move to " + g, onClick: () => s.setProjectGroup(project.id, g) })),
         {
-            label: "Move to new group…",
+            label: "Rename…",
             onClick: async () => {
+                // Blank restores the folder's own name (main/projects.ts), so the
+                // prompt starts from the current name and says so.
                 const name = await prompt({
-                    title: "New group",
-                    placeholder: "Group name",
-                    confirmLabel: "Create"
+                    title: "Rename project",
+                    message: `Shown instead of the folder name. Leave blank to use "${folderName(project.path)}".`,
+                    placeholder: folderName(project.path),
+                    initialValue: project.name,
+                    confirmLabel: "Rename"
                 })
-                if (name && name.trim()) s.setProjectGroup(project.id, name.trim())
+                if (name !== null) void s.setProjectMeta(project.id, { name })
             }
         },
-        ...(project.group ? [{ label: "Ungroup", onClick: () => s.setProjectGroup(project.id, "") }] : []),
+        // Pins replaced project groups: one way to organise the list, and one
+        // that does what it says (pinned projects list first, in pin order).
+        project.pinnedAt !== undefined
+            ? { label: "Unpin", onClick: () => void s.setProjectMeta(project.id, { pinned: false }) }
+            : { label: "Pin to top", onClick: () => void s.setProjectMeta(project.id, { pinned: true }) },
         { separator: true },
         ...(hasTabs ? [{ label: "Save layout as preset", onClick: () => s.saveWorkspacePreset(project.id) }] : []),
         ...projPresets.map((pr) => ({ label: `Open ${pr.name}`, onClick: () => s.openWorkspacePreset(pr.id) })),

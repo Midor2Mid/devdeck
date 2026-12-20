@@ -82,7 +82,7 @@ export function Topbar(): JSX.Element {
                 </button>
                 {/* The caret used to sit inside the palette button, promising a
                     project menu that did not exist. It is now its own control
-                    and opens the one project menu (settings, groups, presets,
+                    and opens the one project menu (settings, rename, pin, presets,
                     remove) - the same menu as the deck strip label. */}
                 {project && (
                     <button

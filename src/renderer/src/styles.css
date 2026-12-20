@@ -1162,6 +1162,11 @@ button .ic,
     white-space: nowrap;
     flex: none;
 }
+/* The pin glyph sits on the text baseline like the words around it. */
+.palette-pin {
+    display: inline-flex;
+    align-items: center;
+}
 /* A machine-readable VALUE, so mono - sans for names, mono for values. Present
    only when the session's directory is not the project root. */
 .palette-branch {

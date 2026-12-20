@@ -305,7 +305,10 @@ interface AppState extends Persisted {
     removeProject: (id: string) => Promise<void>
     setActiveProject: (id: string) => Promise<void>
     setProjectGroup: (id: string, group: string) => Promise<void>
-    setProjectMeta: (id: string, meta: { emoji?: string; color?: string }) => Promise<void>
+    setProjectMeta: (
+        id: string,
+        meta: { emoji?: string; color?: string; name?: string; pinned?: boolean }
+    ) => Promise<void>
     addProjectByPath: (path: string) => Promise<void>
     activeProject: () => Project | undefined
 
