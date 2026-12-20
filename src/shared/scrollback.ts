@@ -138,12 +138,36 @@ export function sanitizeScrollback(s: string): string {
  * was moved back up to.
  */
 export function trimRestoreTail(s: string): string {
-    let t = s
+    // A single backwards scan, not `(...)+$` regexes: those retry from every
+    // start position and go quadratic on a long run of moves that is NOT at
+    // the end (security review, round 6). Each step strips one trailing
+    // whitespace char or one trailing kept escape; nothing is visited twice.
+    let end = s.length
     for (;;) {
-        const next = t.replace(/(?:\x1b\[\d{0,4}[ABCDX])+$/, "").replace(/(?:\x1b\[[0-9;:]*m)+$/, "").replace(/[\r\n\t ]+$/, "")
-        if (next === t) return t
-        t = next
+        if (end === 0) return ""
+        const c = s.charCodeAt(end - 1)
+        if (c === 0x20 || c === 0x09 || c === 0x0a || c === 0x0d) {
+            end--
+            continue
+        }
+        const f = s[end - 1]
+        if (f !== "m" && !KEPT_MOVES.has(f)) break
+        // Walk back over the parameter bytes this final allows, then require `ESC [`.
+        let i = end - 2
+        const sgr = f === "m"
+        while (i >= 0) {
+            const p = s.charCodeAt(i)
+            const digit = p >= 0x30 && p <= 0x39
+            if (digit || (sgr && (p === 0x3b || p === 0x3a))) i--
+            else break
+        }
+        if (i >= 1 && s[i] === "[" && s.charCodeAt(i - 1) === 0x1b && (sgr || end - 2 - i <= 4)) {
+            end = i - 1
+            continue
+        }
+        break
     }
+    return s.slice(0, end)
 }
 
 /** Index in `s` past any escape sequence that straddles `at`, so a cut never starts mid-sequence. */
@@ -199,7 +223,8 @@ export function capScrollback(s: string, maxLines = SCROLLBACK_MAX_LINES, maxByt
 
 /** What the renderer sends to main: sanitised, tail-trimmed, capped. "" = nothing worth keeping. */
 export function prepareForDisk(serialized: string): string {
-    return capScrollback(trimRestoreTail(sanitizeScrollback(serialized)))
+    // Cap before the tail trim, so no later step ever sees more than the cap.
+    return trimRestoreTail(capScrollback(sanitizeScrollback(serialized)))
 }
 
 /**
@@ -243,7 +268,7 @@ export const RESTORED_FOOTER = "New session"
  * exactly as it did before this feature.
  */
 export function restoredBlock(saved: string): string {
-    const body = capScrollback(trimRestoreTail(sanitizeScrollback(saved)))
+    const body = trimRestoreTail(capScrollback(sanitizeScrollback(saved)))
     if (!body) return ""
     return (
         `\x1b[0m── ${RESTORED_HEADING} ──\r\n` +

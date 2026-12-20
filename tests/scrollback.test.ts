@@ -128,6 +128,38 @@ describe("trimRestoreTail", () => {
     it("leaves content alone", () => {
         expect(trimRestoreTail("a\r\nb")).toBe("a\r\nb")
     })
+    it("keeps a trailing escape it does not own, and text that only looks like one", () => {
+        expect(trimRestoreTail(`a${ESC}[?25h`)).toBe(`a${ESC}[?25h`)
+        expect(trimRestoreTail("price [5C")).toBe("price [5C")
+        expect(trimRestoreTail(`a${ESC}[12345C`)).toBe(`a${ESC}[12345C`)
+    })
+    // Security review, round 6: `(...)+$` regexes went quadratic on a long run
+    // of moves that is not at the end. The scan is linear in both shapes.
+    it("is linear on 200k moves followed by text", () => {
+        const s = `${ESC}[1A`.repeat(200_000) + "x"
+        const t0 = performance.now()
+        expect(trimRestoreTail(s)).toBe(s)
+        expect(performance.now() - t0).toBeLessThan(200)
+    })
+    it("is linear on 200k trailing moves", () => {
+        const s = "x" + `${ESC}[1A`.repeat(200_000)
+        const t0 = performance.now()
+        expect(trimRestoreTail(s)).toBe("x")
+        expect(performance.now() - t0).toBeLessThan(200)
+    })
+})
+
+describe("adversarial input end to end", () => {
+    it("prepareForDisk and restoredBlock stay fast and capped on 200k moves + text", () => {
+        const s = `${ESC}[1A`.repeat(200_000) + "x"
+        const t0 = performance.now()
+        const disk = prepareForDisk(s)
+        const block = restoredBlock(s)
+        expect(performance.now() - t0).toBeLessThan(500)
+        expect(utf8Length(disk)).toBeLessThanOrEqual(SCROLLBACK_MAX_BYTES)
+        expect(disk.endsWith("x")).toBe(true)
+        expect(block).toContain(RESTORED_HEADING)
+    })
 })
 
 describe("capScrollback", () => {
