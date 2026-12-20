@@ -199,6 +199,18 @@ describe("scrollback keeper: restore", () => {
         expect(t.api.save).not.toHaveBeenCalled()
     })
 
+    it("hands out inherit-cursor once per pane per run, and only after a block", async () => {
+        const t = setup()
+        t.files.set(SHELL_ID, { kind: "text", text: "x" })
+        expect(t.keeper.takeInheritCursor(SHELL_ID)).toBe(false) // nothing restored yet
+        await t.keeper.restoreFor(SHELL_ID)
+        await t.keeper.restoreFor(SHELL_ID) // remount: cached, does not re-arm
+        expect(t.keeper.takeInheritCursor(SHELL_ID)).toBe(true)
+        expect(t.keeper.takeInheritCursor(SHELL_ID)).toBe(false)
+        await t.keeper.restoreFor("empty")
+        expect(t.keeper.takeInheritCursor("empty")).toBe(false)
+    })
+
     it("a failed read shows nothing rather than throwing into the pane", async () => {
         const t = setup()
         t.api.read.mockRejectedValueOnce(new Error("ipc gone"))

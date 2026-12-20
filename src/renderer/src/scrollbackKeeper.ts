@@ -43,6 +43,13 @@ export interface Keeper {
      * StrictMode double-mount gets one read, not two.
      */
     restoreFor: (id: string) => Promise<string>
+    /**
+     * True once per pane per run, after its restore produced a block: the one
+     * spawn that should start ConPTY at the cursor instead of clearing. A
+     * remount writes the cached block again but must not re-arm this - a
+     * later spawn (a restart over a corpse) is over this run's own screen.
+     */
+    takeInheritCursor: (id: string) => boolean
     /** Delete saved output for every pane not in the workspace. */
     prune: (keep: string[]) => Promise<number>
     /** The setting went off: stop, forget, and delete everything saved. */
@@ -57,6 +64,7 @@ export function createKeeper(deps: KeeperDeps): Keeper {
     const restores = new Map<string, Promise<string>>()
     // What each pane restored this run, carried into its next snapshot.
     const carried = new Map<string, string>()
+    const inheritOnce = new Set<string>()
 
     const capture = async (id: string): Promise<void> => {
         inFlight.add(id)
@@ -122,7 +130,9 @@ export function createKeeper(deps: KeeperDeps): Keeper {
                 .then((r) => {
                     if (r.kind === "text") {
                         carried.set(id, prepareForDisk(r.text))
-                        return restoredBlock(r.text)
+                        const block = restoredBlock(r.text)
+                        if (block) inheritOnce.add(id)
+                        return block
                     }
                     if (r.kind === "unreadable") return RESTORE_UNREADABLE_LINE
                     return ""
@@ -131,11 +141,13 @@ export function createKeeper(deps: KeeperDeps): Keeper {
             restores.set(id, p)
             return p
         },
+        takeInheritCursor: (id) => inheritOnce.delete(id),
         prune: (keep) => deps.api.prune(keep).catch(() => 0),
         disable: async () => {
             dirty.clear()
             restores.clear()
             carried.clear()
+            inheritOnce.clear()
             await deps.api.clear().catch(() => 0)
         },
         dirtyIds: () => [...dirty.keys()]

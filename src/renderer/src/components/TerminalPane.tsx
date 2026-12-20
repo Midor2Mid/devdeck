@@ -546,9 +546,6 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // Display only: term.write never reaches the pty, and the block is
             // sanitised so it holds nothing xterm would answer through onData.
             if (restored) term.write(restored)
-            // Only the first process after the block: a later restart is over
-            // this run's own screen, which clearing is right for.
-            let inheritCursor = !!restored
             // Spawn (first time) or re-attach + replay (already running).
             // A per-terminal cwd override (e.g. a git worktree) wins over the project dir.
             // For agent terminals, inject the configured model (env) + API key (main
@@ -584,10 +581,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     )
                     return
                 }
-                if (inheritCursor) {
-                    opts.inheritCursor = true
-                    inheritCursor = false
-                }
+                // The first process after last run's block starts ConPTY at the
+                // cursor instead of clearing over it. Once per pane per run (the
+                // keeper hands it out): a remount re-writes the cached block,
+                // but a later spawn there is over this run's own screen.
+                if (scrollbackKeeper.takeInheritCursor(termId)) opts.inheritCursor = true
                 // A real spawn is being attempted for this id, so drop any
                 // never-started mark from a previous failure - otherwise a pane
                 // that failed once would stay unpersistable even after a

@@ -155,6 +155,9 @@ export interface CreateOpts {
     inheritCursor?: boolean
 }
 
+/** What ConPTY opens an inherit-cursor session with: a cursor-position query (DSR 6). */
+export const INHERIT_CURSOR_QUERY = "\x1b[6n"
+
 /** The shell a pane gets when none is named. Exported so `pty:create` can quote for it. */
 export function defaultShell(): { file: string; args: string[] } {
     if (process.platform === "win32") {
@@ -403,8 +406,31 @@ export function createPty(opts: CreateOpts): void {
     // for free: a shell slower than half a second had its command written into a
     // pty that was not reading yet, and the command was simply gone.
     let sentInitial = !opts.initialCommand
+    // An inherit-cursor spawn opens with ConPTY asking where the cursor is
+    // (`ESC[6n`). The mounted xterm must see it live and answer it once - but
+    // it must never be KEPT: every replay of the kept buffer (a remount, a
+    // reload, the phone attaching) hands it to a fresh xterm, which answers
+    // again, and that `ESC[r;cR` reaches the live shell as an F3 key press
+    // (cmd.exe retypes the last command). `head` holds a prefix of the first
+    // chunk(s) while it can still be the query, so a split `ESC[6` + `n` is
+    // caught too; it is non-null only until the first chunk is decided.
+    let head: string | null = opts.inheritCursor === true && !opts.agentId ? "" : null
     proc.onData((data) => {
-        live.buffer += data
+        let kept = data
+        if (head !== null) {
+            const h = head + data
+            if (h.startsWith(INHERIT_CURSOR_QUERY)) {
+                kept = h.slice(INHERIT_CURSOR_QUERY.length)
+                head = null
+            } else if (INHERIT_CURSOR_QUERY.startsWith(h)) {
+                head = h
+                kept = ""
+            } else {
+                kept = h
+                head = null
+            }
+        }
+        live.buffer += kept
         const { clean, carry } = safeSplit((rawCarry.get(id) ?? "") + data)
         rawCarry.set(id, carry)
         tails.set(id, cleanTail(tails.get(id) ?? "", clean, TAIL_CAP))
