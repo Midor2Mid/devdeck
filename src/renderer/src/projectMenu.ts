@@ -2,6 +2,9 @@ import { useStore } from "./store"
 import { useSettings } from "./settings"
 import { confirm } from "./confirm"
 import { prompt } from "./prompt"
+import { toast, undoToast } from "./toast"
+import { nextLayoutName } from "./layoutPresets"
+import { collectLeaves } from "./layout"
 import type { MenuItem } from "./contextmenu"
 
 export type { MenuItem } from "./contextmenu"
@@ -9,6 +12,66 @@ export type { MenuItem } from "./contextmenu"
 /** The last segment of a folder path, for either separator. */
 function folderName(path: string): string {
     return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
+}
+
+/** Ask for a name, save, and say so: a save used to happen with no sign at all. */
+async function saveLayout(projectId: string): Promise<void> {
+    const taken = useSettings
+        .getState()
+        .workspacePresets.filter((p) => p.projectId === projectId)
+        .map((p) => p.name)
+    const fallback = nextLayoutName(taken)
+    const name = await prompt({
+        title: "Save layout",
+        message: "Saves this project's tabs and splits, and what each pane runs.",
+        placeholder: fallback,
+        confirmLabel: "Save"
+    })
+    if (name === null) return
+    const saved = useStore.getState().saveWorkspacePreset(projectId, name)
+    if (saved) toast(`Saved layout "${saved}". Open it from this project's menu.`)
+}
+
+/**
+ * Open REPLACES the project's tabs - appending was the old behaviour and left a
+ * layout you could not tell apart from what was already open. Replacing closes
+ * sessions, so it asks first whenever anything is open, and says how many; with
+ * nothing open there is nothing to lose and nothing to ask.
+ */
+async function openLayout(projectId: string, projectName: string, presetId: string, presetName: string): Promise<void> {
+    const s = useStore.getState()
+    const panes = new Set((s.tabsByProject[projectId] ?? []).flatMap((t) => collectLeaves(t.root)))
+    if (panes.size > 0) {
+        const n = panes.size
+        const ok = await confirm({
+            title: "Open layout",
+            message:
+                `Replace what is open in ${projectName} with "${presetName}"? ` +
+                `${n} session${n === 1 ? "" : "s"} will close. ` +
+                "Reopen the last closed session from Ctrl+K if you need one back.",
+            confirmLabel: "Replace tabs",
+            danger: true
+        })
+        if (!ok) return
+    }
+    useStore.getState().openWorkspacePreset(presetId, { replace: true })
+}
+
+/** Delete with Undo rather than a dialog: the house pattern for a reversible delete. */
+function deleteLayout(presetId: string): void {
+    const settings = useSettings.getState()
+    const all = settings.workspacePresets
+    const index = all.findIndex((p) => p.id === presetId)
+    if (index < 0) return
+    const removed = all[index]
+    useStore.getState().deleteWorkspacePreset(presetId)
+    undoToast(`Deleted layout "${removed.name}"`, () => {
+        const now = useSettings.getState().workspacePresets
+        if (now.some((p) => p.id === removed.id)) return
+        const next = [...now]
+        next.splice(Math.min(index, next.length), 0, removed)
+        useSettings.getState().setWorkspacePresets(next)
+    })
 }
 
 /** The project context-menu shared by the deck strip label and the Ctrl+K palette. */
@@ -49,12 +112,15 @@ export function projectContextMenu(projectId: string): MenuItem[] {
             ? { label: "Unpin", onClick: () => void s.setProjectMeta(project.id, { pinned: false }) }
             : { label: "Pin to top", onClick: () => void s.setProjectMeta(project.id, { pinned: true }) },
         { separator: true },
-        ...(hasTabs ? [{ label: "Save layout as preset", onClick: () => s.saveWorkspacePreset(project.id) }] : []),
-        ...projPresets.map((pr) => ({ label: `Open ${pr.name}`, onClick: () => s.openWorkspacePreset(pr.id) })),
+        ...(hasTabs ? [{ label: "Save layout…", onClick: () => void saveLayout(project.id) }] : []),
         ...projPresets.map((pr) => ({
-            label: `Delete ${pr.name}`,
+            label: `Open layout "${pr.name}"`,
+            onClick: () => void openLayout(project.id, project.name, pr.id, pr.name)
+        })),
+        ...projPresets.map((pr) => ({
+            label: `Delete layout "${pr.name}"`,
             danger: true,
-            onClick: () => s.deleteWorkspacePreset(pr.id)
+            onClick: () => deleteLayout(pr.id)
         })),
         { separator: true },
         {

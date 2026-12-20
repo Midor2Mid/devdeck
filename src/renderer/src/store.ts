@@ -61,6 +61,7 @@ import {
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
 import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
 import { ptyCreateOpts } from "./paneSpawn"
+import { nextLayoutName, cleanLayoutName } from "./layoutPresets"
 import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
@@ -783,7 +784,8 @@ interface AppState extends Persisted {
     // Workspace presets (saved layouts) — stored in settings
     /** Rename a single session independently of its tab (empty clears the override). */
     renameSession: (termId: string, name: string) => void
-    saveWorkspacePreset: (projectId: string) => void
+    /** Save the project's layout under `name` (blank: the next free "Layout N"); returns the name used. */
+    saveWorkspacePreset: (projectId: string, name?: string) => string | undefined
     /**
      * Called by TerminalPane immediately before it asks main to spawn `id`.
      *
@@ -798,7 +800,12 @@ interface AppState extends Persisted {
     noteSpawnAttempt: (id: string) => void
     /** Bumped on each pane's first spawn attempt this run, so liveness readers re-render. */
     spawnSeq: number
-    openWorkspacePreset: (presetId: string) => void
+    /**
+     * Open a saved layout as fresh sessions. With `replace`, the project's open
+     * panes close first (each recorded for Reopen, like any close) so the layout
+     * is what you get rather than something appended to what was there.
+     */
+    openWorkspacePreset: (presetId: string, opts?: { replace?: boolean }) => void
     deleteWorkspacePreset: (presetId: string) => void
 
     // Cross-panel drag (runtime-only): text a dragged file/table carries to an agent.
@@ -4724,9 +4731,9 @@ export const useStore = create<AppState>((set, get) => {
 
         // Snapshot the active project's layout (tabs/splits + each pane's agent +
         // launch command) as a named preset.
-        saveWorkspacePreset: (projectId) => {
+        saveWorkspacePreset: (projectId, name) => {
             const tabs = get().tabsByProject[projectId] ?? []
-            if (tabs.length === 0) return
+            if (tabs.length === 0) return undefined
             const s = get()
             const toPreset = (n: LayoutNode): PresetNode =>
                 n.kind === "leaf"
@@ -4734,19 +4741,28 @@ export const useStore = create<AppState>((set, get) => {
                     : { kind: "split", dir: n.dir, children: n.children.map(toPreset) }
             const presetTabs: PresetTab[] = tabs.map((t) => ({ name: t.name, root: toPreset(t.root) }))
             const all = useSettings.getState().workspacePresets
-            const count = all.filter((p) => p.projectId === projectId).length + 1
+            const fallback = nextLayoutName(all.filter((p) => p.projectId === projectId).map((p) => p.name))
+            const finalName = cleanLayoutName(name, fallback)
             useSettings.getState().setWorkspacePresets([
                 ...all,
-                { id: newId(), projectId, name: `Layout ${count}`, tabs: presetTabs }
+                { id: newId(), projectId, name: finalName, tabs: presetTabs }
             ])
+            return finalName
         },
 
-        // Re-open a saved layout as fresh tabs/sessions (new pty ids) appended to
-        // the project; panes spawn on mount with their stored launch command.
-        openWorkspacePreset: (presetId) => {
+        // Re-open a saved layout as fresh tabs/sessions (new pty ids), replacing
+        // or added to the project's tabs; panes spawn on mount with their
+        // stored launch command.
+        openWorkspacePreset: (presetId, opts) => {
             const preset = useSettings.getState().workspacePresets.find((p) => p.id === presetId)
             if (!preset) return
             const pid = preset.projectId
+            if (opts?.replace) {
+                // Through the ordinary closer so each session lands in the
+                // Reopen ring and its pty is killed; the caller has confirmed.
+                const open = (get().tabsByProject[pid] ?? []).flatMap((t) => collectLeaves(t.root))
+                for (const termId of [...new Set(open)]) get().closePaneSilent(termId)
+            }
             const termAgents = { ...get().termAgents }
             const termInit = { ...get().termInit }
             const agentStatus = { ...get().agentStatus }
