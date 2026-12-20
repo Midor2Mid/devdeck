@@ -4,7 +4,7 @@ import { WebSocketServer, WebSocket } from "ws"
 import { getCert } from "./tlscert"
 import { app } from "electron"
 import { readFileSync, mkdirSync } from "fs"
-import { createHash } from "crypto"
+import { createHash, randomUUID } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
 import { ptyEvents, getBuffer, writePty, resizePty, sizeOf, hasSession } from "./pty"
@@ -48,7 +48,7 @@ export interface RemoteSession {
      * decisions.ts classifies prompts from it.
      */
     keyStatus?: RemoteKeyStatus
-    /** The desktop's words for `keyStatus`, filled in by `toWire` below. Never read from the renderer. */
+    /** The desktop's words for `keyStatus`, filled in by `withDecisions` below. Never read from the renderer. */
     statusWord?: string
     /**
      * A permission prompt this device may answer. `options` rather than a pair of
@@ -88,8 +88,12 @@ export interface ServerStartResult {
 
 export interface ServerDeps {
     getSessions: () => RemoteSession[]
-    /** Start a session in a project: an agent (the default preset) or, with `shell`, a plain shell. */
-    requestNewSession: (projectId: string, shell?: boolean) => void
+    /**
+     * Start a session in a project: an agent (the desktop's primary preset) or,
+     * with `shell`, a plain shell. `reqId` comes back through `answerNew` so the
+     * phone that asked hears a refusal instead of waiting on "starting…".
+     */
+    requestNewSession: (projectId: string, shell?: boolean, reqId?: string) => void
     /**
      * Bring a listed session's pane on screen on the desktop. A tab's pty is
      * spawned only when its pane mounts, so a tab restored after a restart (or
@@ -299,6 +303,42 @@ const CHOICE_REASONS: Record<string, string> = {
     consumed: "Already answered.",
     "not-an-option": "That is not one of the offered answers.",
     "moved-on": "The terminal moved on - check it before answering again."
+}
+
+/**
+ * Why the desktop did not start a session the phone asked for, in the words the
+ * phone shows. The renderer sends a code, never text: what a refusal says is
+ * this file's to decide, as with CHOICE_REASONS.
+ */
+const NEW_REASONS: Record<string, string> = {
+    "no-agent": "No agent set up on the PC - add one in Settings.",
+    "unknown-project": "That project is no longer open on the desktop."
+}
+
+/**
+ * Open "+ Agent" / "+ Shell" requests, by id, to the socket that asked. Only
+ * the asker hears the answer. Bounded by time rather than size: an entry
+ * that is never answered (the window was closed) is dropped after a minute.
+ */
+const pendingNew = new Map<string, { ws: WebSocket; timer: ReturnType<typeof setTimeout> }>()
+
+/**
+ * The renderer's answer to a `requestNewSession`. `reason` is a code from
+ * NEW_REASONS; anything else reads as a plain refusal. An unknown or spent
+ * `reqId` is ignored - a request is answered once.
+ */
+export function answerNew(reqId: string, reason?: string): void {
+    const p = pendingNew.get(reqId)
+    if (!p) return
+    pendingNew.delete(reqId)
+    clearTimeout(p.timer)
+    if (!reason) send(p.ws, { t: "new:res", ok: true })
+    else
+        send(p.ws, {
+            t: "new:res",
+            ok: false,
+            error: NEW_REASONS[reason] ?? "The desktop did not start it."
+        })
 }
 
 export function broadcastSessions(deps: ServerDeps): void {
@@ -793,8 +833,14 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     if (
                         typeof msg.projectId === "string" &&
                         listProjects().projects.some((p) => p.id === msg.projectId)
-                    )
-                        deps.requestNewSession(msg.projectId, msg.shell === true)
+                    ) {
+                        const reqId = randomUUID()
+                        const timer = setTimeout(() => pendingNew.delete(reqId), 60_000)
+                        pendingNew.set(reqId, { ws, timer })
+                        deps.requestNewSession(msg.projectId, msg.shell === true, reqId)
+                    } else {
+                        send(ws, { t: "new:res", ok: false, error: NEW_REASONS["unknown-project"] })
+                    }
                     break
                 case "list":
                     send(ws, { t: "sessions", sessions: withDecisions(deps.getSessions()) })
@@ -975,6 +1021,8 @@ export function stop(): void {
         }
     }
     clients = new Set()
+    for (const p of pendingNew.values()) clearTimeout(p.timer)
+    pendingNew.clear()
     boundHost = null
     wss?.close()
     wss = null

@@ -32,23 +32,26 @@ import { ptyCreateOpts } from "./paneSpawn"
  * skipping the question turns nothing on - main adds the hooks flag only while
  * the listener is already up. The desktop asks at its own next launch.
  *
- * Returns the new session's id, or undefined when nothing was started (an
- * unknown project, or no agent configured).
+ * Returns the new session's id, or why nothing was started - a code main turns
+ * into the phone's words, so a refusal ends on the phone instead of leaving it
+ * on "starting…" (round 6 review S1).
  */
-export function launchFromPhone(projectId: string, shell: boolean): string | undefined {
+export type PhoneLaunch = { ok: true; termId: string } | { ok: false; reason: "unknown-project" | "no-agent" }
+
+export function launchFromPhone(projectId: string, shell: boolean): PhoneLaunch {
     const s = useStore.getState()
     // Main already checks the id against projects.json; this is the renderer's
     // own list, which is what `newTab` is about to write into.
     const project = s.projects.find((p) => p.id === projectId)
-    if (!project) return undefined
+    if (!project) return { ok: false, reason: "unknown-project" }
     const settings = useSettings.getState()
     const agentId = shell ? SHELL : primaryAgentPreset(settings.agents)?.id
-    if (!agentId) return undefined
+    if (!agentId) return { ok: false, reason: "no-agent" }
     const termId = s.newTab(agentId, undefined, undefined, undefined, undefined, {
         background: true,
         projectId
     })
-    if (!termId) return undefined
+    if (!termId) return { ok: false, reason: "unknown-project" }
     const after = useStore.getState()
     const opts = ptyCreateOpts({
         termId,
@@ -70,8 +73,8 @@ export function launchFromPhone(projectId: string, shell: boolean): string | und
     // The phone's attach then asks the desktop to open it, and the pane says
     // why it cannot start - the one case where moving the desktop is the
     // honest outcome, because the fix is on the desktop.
-    if (!opts) return termId
+    if (!opts) return { ok: true, termId }
     after.noteSpawnAttempt(termId)
     window.api.pty.create(opts)
-    return termId
+    return { ok: true, termId }
 }

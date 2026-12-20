@@ -48,6 +48,13 @@ beforeAll(async () => {
     await useStore.getState().init()
 })
 
+/** The new session's id; fails the test if the launch was refused. */
+function launched(projectId: string, shell: boolean): string {
+    const r = launchFromPhone(projectId, shell)
+    if (!r.ok) throw new Error("launch refused: " + r.reason)
+    return r.termId
+}
+
 /** A preset built from a real default, so a field added to AgentPreset does not break this file. */
 function preset(over: Partial<AgentPreset>): AgentPreset {
     return { ...useSettings.getState().agents[0], ...over }
@@ -85,36 +92,36 @@ beforeEach(() => {
 
 describe("the phone's + Agent starts the desktop's primary agent (B2)", () => {
     it("skips a normal-mode preset that sits first, like the desktop button does", () => {
-        const id = launchFromPhone("phone", false)
-        expect(id).toBeDefined()
-        expect(useStore.getState().termAgents[id!]).toBe("claude")
+        const id = launched("phone", false)
+        expect(useStore.getState().termAgents[id]).toBe("claude")
         expect(created).toHaveLength(1)
         expect(created[0]).toMatchObject({ id, initialCommand: "claude", cwd: "C:/phone", projectId: "phone", agentId: "claude" })
     })
 
     it("starts nothing when no agent is configured, rather than guessing one", () => {
         useSettings.setState({ agents: [] })
-        expect(launchFromPhone("phone", false)).toBeUndefined()
+        // A refusal the phone is told about (S1), not a silent nothing.
+        expect(launchFromPhone("phone", false)).toEqual({ ok: false, reason: "no-agent" })
         expect(useStore.getState().tabsByProject.phone).toBeUndefined()
         expect(created).toEqual([])
     })
 
     it("+ Shell starts a plain shell with no agent preset", () => {
-        const id = launchFromPhone("phone", true)
-        expect(useStore.getState().termAgents[id!]).toBe(SHELL)
+        const id = launched("phone", true)
+        expect(useStore.getState().termAgents[id]).toBe(SHELL)
         expect(created[0].agentId).toBeUndefined()
         expect(created[0].initialCommand).toBeUndefined()
     })
 
     it("ignores a project the desktop does not have", () => {
-        expect(launchFromPhone("nope", false)).toBeUndefined()
+        expect(launchFromPhone("nope", false)).toEqual({ ok: false, reason: "unknown-project" })
         expect(created).toEqual([])
     })
 })
 
 describe("a phone launch does not move the desktop", () => {
     it("adds the tab to its project and switches nothing", () => {
-        const id = launchFromPhone("phone", false)
+        const id = launched("phone", false)
         const s = useStore.getState()
         expect(s.activeId).toBe("desk")
         expect(activated).toEqual([])
@@ -124,7 +131,7 @@ describe("a phone launch does not move the desktop", () => {
         // The new tab is in the phone's project, not the active one.
         expect(s.tabsByProject.desk).toHaveLength(1)
         expect(s.tabsByProject.phone?.some((t) => t.root.kind === "leaf" && t.root.termId === id)).toBe(true)
-        expect(s.projectIdOfTerm(id!)).toBe("phone")
+        expect(s.projectIdOfTerm(id)).toBe("phone")
     })
 
     it("does not even switch the tab when the desktop is already on that project", () => {
@@ -139,7 +146,7 @@ describe("a phone launch does not move the desktop", () => {
     it("spawns the process itself, because a background pane never mounts to do it", () => {
         // Without this, the phone's attach finds no process and asks the
         // desktop to open the pane - the jump this path exists to remove.
-        const id = launchFromPhone("phone", false)
+        const id = launched("phone", false)
         expect(created.map((c) => c.id)).toEqual([id])
     })
 })

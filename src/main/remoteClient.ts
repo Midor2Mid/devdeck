@@ -291,6 +291,12 @@ export const CLIENT_HTML = `<!doctype html>
         prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=ks(s); });
         sessions = m.sessions; updateBadge(); if(!attachedId) renderList(); renderDecision();
       }
+      else if(m.t === 'new:res'){
+        // The desktop refused (no agent set up, project gone): stop waiting and
+        // say why, in the host's words. A success needs nothing here - the new
+        // session arrives on the list and openAwaited opens it.
+        if(!m.ok){ awaitNew=null; statusEl.textContent=m.error||'not started'; }
+      }
       else if(m.t === 'choice:res'){
         // Three-valued on purpose. A binary success/failure invites a retry, and
         // a retry is how the wrong digit reaches a live agent - so anything that

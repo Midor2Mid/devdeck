@@ -274,7 +274,14 @@ export function App(): JSX.Element {
 
     // The phone's "+ Agent" / "+ Shell": the desktop's primary agent, started in
     // the background so the PC's view does not move (see phoneLaunch.ts).
-    useEffect(() => window.api.mobile.onNew(({ projectId, shell }) => void launchFromPhone(projectId, shell === true)), [])
+    useEffect(
+        () =>
+            window.api.mobile.onNew(({ projectId, shell, reqId }) => {
+                const r = launchFromPhone(projectId, shell === true)
+                if (reqId) window.api.mobile.newResult(reqId, r.ok ? undefined : r.reason)
+            }),
+        []
+    )
 
     // The phone opened a tab that has no process yet (ptys spawn when a pane
     // mounts): put it on screen here so it starts.

@@ -897,9 +897,11 @@ function registerIpc(): void {
     let latestSessions: RemoteSession[] = []
     const serverDeps: ServerDeps = {
         getSessions: () => latestSessions,
-        requestNewSession: (projectId, shell) => {
+        requestNewSession: (projectId, shell, reqId) => {
             if (mainWindow && !mainWindow.isDestroyed())
-                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell })
+                mainWindow.webContents.send("mobile:new", { projectId, shell: !!shell, reqId })
+            // No window to start it in: say so now rather than never.
+            else if (reqId) server.answerNew(reqId, "no-window")
         },
         requestOpenSession: (termId) => {
             if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("mobile:open", termId)
@@ -943,6 +945,13 @@ function registerIpc(): void {
         // deduplicating its first push would leave it that way.
         publishDecisions(sessions, sendDecisions, true)
         if (server.isRunning()) server.broadcastSessions(serverDeps)
+    })
+    // The renderer's answer to a phone "+ Agent" / "+ Shell". Only a code
+    // travels; server.ts owns the words the phone shows.
+    ipcMain.on("mobile:newResult", (_e, r: unknown) => {
+        const o = (r ?? {}) as { reqId?: unknown; reason?: unknown }
+        if (typeof o.reqId !== "string") return
+        server.answerNew(o.reqId, typeof o.reason === "string" ? o.reason : undefined)
     })
     ipcMain.handle("decisions:for", (_e, id: string) => decisionFor(String(id)))
     ipcMain.handle("server:start", async (_e, cfg: ServerConfig): Promise<ServerStartResult> => {

@@ -91,8 +91,8 @@ beforeEach(() => {
 describe("a phone launch leaves the desktop's send target alone", () => {
     it("does not move lastAgentTermId to the phone's session", () => {
         useStore.setState({ lastAgentTermId: "tDesk" })
-        const id = launchFromPhone("phone", false)
-        expect(id).toBeDefined()
+        const r = launchFromPhone("phone", false)
+        expect(r.ok).toBe(true)
         expect(useStore.getState().lastAgentTermId).toBe("tDesk")
     })
 })

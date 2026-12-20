@@ -63,7 +63,7 @@ vi.mock("../src/main/guards", async (importOriginal) => {
     return { ...actual, chooseBind: () => ({ ok: true, host: "127.0.0.1" }) }
 })
 
-const { start, stop } = await import("../src/main/server")
+const { start, stop, answerNew } = await import("../src/main/server")
 const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
 const { refreshDecision, clearDecision } = await import("../src/main/decisions")
 
@@ -316,5 +316,78 @@ describe("the phone gets the desktop's derived status and words (B4)", () => {
         ]
         const w = await wire()
         expect(w.p).not.toHaveProperty("pending")
+    })
+})
+
+// Review S1: "+ Agent" with no agent set up left the phone on "starting…"
+// until something unrelated pushed. The renderer now answers each request with
+// a code; the server turns it into words for the socket that asked, once.
+describe("a refused phone launch ends with a message (S1)", () => {
+    const asked: { projectId: string; shell?: boolean; reqId?: string }[] = []
+
+    beforeEach(async () => {
+        asked.length = 0
+        h.projects = [{ id: "p1", name: "Proj", path: h.dir }]
+        stop()
+        await start(
+            { port: PORT, bind: "lan", deviceTtlDays: 30, tls: false },
+            {
+                getSessions: () => sessions,
+                requestNewSession: (projectId, shell, reqId) => asked.push({ projectId, shell, reqId })
+            }
+        )
+        await waitForListen()
+    })
+
+    it("tells the phone that asked, in the server's words, exactly once", async () => {
+        const phone = await device()
+        const other = await device()
+        phone.ws.send(JSON.stringify({ t: "new", projectId: "p1" }))
+        await until(() => asked.length === 1)
+        const reqId = asked[0].reqId!
+        expect(reqId).toMatch(/^[0-9a-f-]{36}$/)
+        answerNew(reqId, "no-agent")
+        answerNew(reqId, "no-agent")
+        await until(() => phone.got.some((f) => f.t === "new:res"))
+        await new Promise((r) => setTimeout(r, 150))
+        const res = phone.got.filter((f) => f.t === "new:res")
+        expect(res).toEqual([{ t: "new:res", ok: false, error: "No agent set up on the PC - add one in Settings." }])
+        // Only the asker hears it.
+        expect(other.got.some((f) => f.t === "new:res")).toBe(false)
+        phone.ws.close()
+        other.ws.close()
+    })
+
+    it("never echoes a reason the renderer made up", async () => {
+        const phone = await device()
+        phone.ws.send(JSON.stringify({ t: "new", projectId: "p1", shell: true }))
+        await until(() => asked.length === 1)
+        answerNew(asked[0].reqId!, "<b>pwned</b>")
+        await until(() => phone.got.some((f) => f.t === "new:res"))
+        expect(phone.got.find((f) => f.t === "new:res")).toEqual({
+            t: "new:res",
+            ok: false,
+            error: "The desktop did not start it."
+        })
+        phone.ws.close()
+    })
+
+    it("acknowledges a started session, and refuses an unknown project straight away", async () => {
+        const phone = await device()
+        phone.ws.send(JSON.stringify({ t: "new", projectId: "nope" }))
+        await until(() => phone.got.some((f) => f.t === "new:res"))
+        expect(phone.got.find((f) => f.t === "new:res")).toMatchObject({ ok: false })
+        expect(asked).toEqual([])
+        phone.ws.send(JSON.stringify({ t: "new", projectId: "p1" }))
+        await until(() => asked.length === 1)
+        answerNew(asked[0].reqId!)
+        await until(() => phone.got.filter((f) => f.t === "new:res").length === 2)
+        expect(phone.got.filter((f) => f.t === "new:res")[1]).toEqual({ t: "new:res", ok: true })
+        phone.ws.close()
+    })
+
+    it("the page stops waiting and shows the error", async () => {
+        const html = await (await fetch(`${base}/?token=${pairingToken()}`)).text()
+        expect(html).toContain("if(!m.ok){ awaitNew=null; statusEl.textContent=m.error||'not started'; }")
     })
 })
