@@ -26,11 +26,13 @@ import { randomBytes } from "crypto"
  * On failure the temp file is removed, so a failed write never leaves debris
  * next to the user's data.
  */
-export function atomicWrite(file: string, data: string | Buffer): void {
+export function atomicWrite(file: string, data: string | Buffer, mode?: number): void {
     const tmp = file + "." + process.pid + "." + randomBytes(4).toString("hex") + ".tmp"
     let fd: number | null = null
     try {
-        fd = openSync(tmp, "w")
+        // `mode` only narrows permissions on POSIX; Windows ignores it and the
+        // file inherits the folder's ACL (the user profile, for userData).
+        fd = mode === undefined ? openSync(tmp, "w") : openSync(tmp, "w", mode)
         writeFileSync(fd, data)
         fsyncSync(fd)
         closeSync(fd)

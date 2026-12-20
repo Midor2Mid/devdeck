@@ -471,6 +471,17 @@ export function hasSession(id: string): boolean {
 }
 
 /**
+ * A running pty that was started as a plain shell, not an agent preset. The
+ * scrollback store accepts snapshots only for these: an agent's CLI replays
+ * its own conversation, and a pane that was closed (killPty) has no session,
+ * so a snapshot still in flight from the renderer cannot recreate its file.
+ */
+export function isShellSession(id: string): boolean {
+    const e = sessions.get(id)
+    return e?.kind === "live" && !e.agentId
+}
+
+/**
  * The agent ids of every session still running, one entry per live pty.
  *
  * Duplicates are kept: two panes running the same agent are two pieces of work

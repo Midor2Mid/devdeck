@@ -16,6 +16,7 @@ import type { PublicRemoteDevice } from "../main/devices"
 import type { ServerConfig, ServerStartResult } from "../main/server"
 import type { NotifyState } from "../main/notify"
 import type { BadgeState } from "../main/badge"
+import type { ScrollbackRead } from "../shared/scrollback"
 import type { WorktreeInfo } from "../shared/worktreeRules"
 import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
@@ -415,6 +416,21 @@ export interface ChangeFile {
 }
 
 const api = {
+    /**
+     * Saved shell-pane output (main/scrollback.ts). Main refuses a save for any
+     * pane that is not a live plain shell, and a read for any pane that already
+     * has a session this run.
+     */
+    scrollback: {
+        source: (id: string): Promise<{ buffer: string; cols: number; rows: number } | null> =>
+            ipcRenderer.invoke("scrollback:source", id),
+        save: (id: string, text: string): Promise<boolean> => ipcRenderer.invoke("scrollback:save", id, text),
+        read: (id: string): Promise<ScrollbackRead> => ipcRenderer.invoke("scrollback:read", id),
+        /** Delete saved output for every pane not listed. Returns how many files went. */
+        prune: (keep: string[]): Promise<number> => ipcRenderer.invoke("scrollback:prune", keep),
+        /** Delete all saved output (the setting was turned off). */
+        clear: (): Promise<number> => ipcRenderer.invoke("scrollback:clear")
+    },
     pty: {
         create: (opts: PtyCreateOpts): void => ipcRenderer.send("pty:create", opts),
         input: (id: string, data: string): void => ipcRenderer.send("pty:input", { id, data }),
