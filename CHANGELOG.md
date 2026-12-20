@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 - 2026-12-20
 
 ### Review, cost and housekeeping
 
@@ -142,7 +142,7 @@
 
 ## 0.14.1 - 2026-12-10
 
-A point release. 0.15.0 keeps the scope its spec gave it (window chrome, the
+A point release, tagged but never published: it shipped as part of 0.15.0. 0.15.0 keeps the scope its spec gave it (window chrome, the
 Mission headline, agent hooks), and none of that is in here.
 
 ### A restored pane comes back to its own conversation
