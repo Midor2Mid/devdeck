@@ -170,6 +170,22 @@ export function trimRestoreTail(s: string): string {
     return s.slice(0, end)
 }
 
+/**
+ * Drop blank rows above the first content, keeping that line's own indent.
+ * A shell started with an inherited cursor (after a restore) paints from
+ * partway down the screen, so its next snapshot opens with empty rows.
+ * Linear: one forward pass.
+ */
+export function trimRestoreHead(s: string): string {
+    let lineStart = 0
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i)
+        if (c === 0x0a) lineStart = i + 1
+        else if (c !== 0x20 && c !== 0x09 && c !== 0x0d) break
+    }
+    return s.slice(lineStart)
+}
+
 /** Index in `s` past any escape sequence that straddles `at`, so a cut never starts mid-sequence. */
 function safeCut(s: string, at: number): number {
     let cut = at
@@ -224,7 +240,7 @@ export function capScrollback(s: string, maxLines = SCROLLBACK_MAX_LINES, maxByt
 /** What the renderer sends to main: sanitised, tail-trimmed, capped. "" = nothing worth keeping. */
 export function prepareForDisk(serialized: string): string {
     // Cap before the tail trim, so no later step ever sees more than the cap.
-    return trimRestoreTail(capScrollback(sanitizeScrollback(serialized)))
+    return trimRestoreHead(trimRestoreTail(capScrollback(sanitizeScrollback(serialized))))
 }
 
 /**
@@ -252,7 +268,24 @@ export function enforceFaint(s: string): string {
 }
 
 export const RESTORED_HEADING = "Restored output from your last run"
+/** The heading when the saved text spans more than one run (see `combineRuns`). */
+export const RESTORED_HEADING_MANY = "Restored output from earlier runs"
 export const RESTORED_FOOTER = "New session"
+/** The rule between runs, as plain text, both inside saved text and under the block. */
+export const SESSION_RULE = `── ${RESTORED_FOOTER} ──`
+
+/**
+ * The next snapshot for a pane that was restored this run: what it restored,
+ * a rule, then this run's own output - so opening DevDeck and closing it again
+ * does not replace yesterday's error with one bare prompt. The caps keep the
+ * newest, so older runs fall off the top like any scrollback. Both inputs are
+ * already prepared; the result is re-capped.
+ */
+export function combineRuns(previous: string, current: string): string {
+    if (!previous) return current
+    if (!current) return previous
+    return prepareForDisk(`${previous}\x1b[0m\r\n${SESSION_RULE}\r\n${current}`)
+}
 
 /**
  * The block written into a restored shell pane before its new shell starts:
@@ -268,12 +301,13 @@ export const RESTORED_FOOTER = "New session"
  * exactly as it did before this feature.
  */
 export function restoredBlock(saved: string): string {
-    const body = trimRestoreTail(capScrollback(sanitizeScrollback(saved)))
+    const body = trimRestoreHead(trimRestoreTail(capScrollback(sanitizeScrollback(saved))))
     if (!body) return ""
+    const heading = body.includes(`\n${SESSION_RULE}\r`) ? RESTORED_HEADING_MANY : RESTORED_HEADING
     return (
-        `\x1b[0m── ${RESTORED_HEADING} ──\r\n` +
+        `\x1b[0m── ${heading} ──\r\n` +
         `\x1b[0;2m${enforceFaint(body)}\x1b[0m\r\n` +
-        `\x1b[0m── ${RESTORED_FOOTER} ──\r\n`
+        `\x1b[0m${SESSION_RULE}\r\n`
     )
 }
 

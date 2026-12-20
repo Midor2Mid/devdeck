@@ -4,6 +4,7 @@ import {
     utf8Length,
     sanitizeScrollback,
     trimRestoreTail,
+    trimRestoreHead,
     capScrollback,
     prepareForDisk,
     enforceFaint,
@@ -11,6 +12,9 @@ import {
     dueForCapture,
     RESTORED_HEADING,
     RESTORED_FOOTER,
+    RESTORED_HEADING_MANY,
+    SESSION_RULE,
+    combineRuns,
     SCROLLBACK_MAX_BYTES
 } from "../src/shared/scrollback"
 
@@ -162,6 +166,22 @@ describe("adversarial input end to end", () => {
     })
 })
 
+describe("trimRestoreHead", () => {
+    it("drops blank rows above the first content but keeps its indent", () => {
+        expect(trimRestoreHead("\r\n  \r\n\r\n   PS> x\r\n")).toBe("   PS> x\r\n")
+    })
+    it("leaves content that starts on the first row alone", () => {
+        expect(trimRestoreHead("a\r\n")).toBe("a\r\n")
+        expect(trimRestoreHead(`${ESC}[31ma`)).toBe(`${ESC}[31ma`)
+    })
+    it("is linear on a large blank head", () => {
+        const s = "\r\n".repeat(500_000) + "x"
+        const t0 = performance.now()
+        expect(trimRestoreHead(s)).toBe("x")
+        expect(performance.now() - t0).toBeLessThan(200)
+    })
+})
+
 describe("capScrollback", () => {
     const lines = (n: number): string => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\r\n")
 
@@ -244,6 +264,27 @@ describe("restoredBlock", () => {
         expect(out).not.toContain("]52")
         expect(out).not.toContain("?2004")
         expect(out).not.toContain("6n")
+    })
+})
+
+describe("combineRuns", () => {
+    it("keeps the earlier run above a rule, then this run", () => {
+        expect(combineRuns("ERROR boom\r\nPS>", "PS>")).toBe(`ERROR boom\r\nPS>${ESC}[0m\r\n${SESSION_RULE}\r\nPS>`)
+    })
+    it("passes either side through when the other is empty", () => {
+        expect(combineRuns("", "now")).toBe("now")
+        expect(combineRuns("before", "")).toBe("before")
+    })
+    it("stays inside the caps, dropping the oldest first", () => {
+        const old = "old line\r\n".repeat(30000)
+        const out = combineRuns(old, "newest")
+        expect(utf8Length(out)).toBeLessThanOrEqual(SCROLLBACK_MAX_BYTES)
+        expect(out.endsWith("newest")).toBe(true)
+    })
+    it("says earlier runs, not last run, when the block spans more than one", () => {
+        expect(restoredBlock(combineRuns("a", "b"))).toContain(RESTORED_HEADING_MANY)
+        expect(restoredBlock("a")).toContain(RESTORED_HEADING)
+        expect(restoredBlock("a")).not.toContain(RESTORED_HEADING_MANY)
     })
 })
 

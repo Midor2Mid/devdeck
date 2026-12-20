@@ -145,6 +145,14 @@ export interface CreateOpts {
     env?: Record<string, string>
     /** Agent this terminal runs, if any. Plain shells leave it undefined. */
     agentId?: string
+    /**
+     * Start painting at the terminal's cursor instead of clearing the screen
+     * (ConPTY's PSEUDOCONSOLE_INHERIT_CURSOR). Set by a shell pane that has
+     * just written last run's output: ConPTY otherwise opens with `ESC[2J
+     * ESC[H` and paints over it from the top row. Windows only; ignored for
+     * agent panes, which never restore.
+     */
+    inheritCursor?: boolean
 }
 
 /** The shell a pane gets when none is named. Exported so `pty:create` can quote for it. */
@@ -241,7 +249,12 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
         cwd,
         cols: opts.cols ?? 80,
         rows: opts.rows ?? 24,
-        env: terminalEnv(opts.env)
+        env: terminalEnv(opts.env),
+        // ConPTY asks the terminal where its cursor is (DSR 6) and waits for
+        // the answer; the mounted xterm that requested this replies on its own.
+        ...(opts.inheritCursor === true && !opts.agentId && process.platform === "win32"
+            ? { conptyInheritCursor: true }
+            : {})
     })
 }
 

@@ -20,6 +20,7 @@ function code(rel: string): string {
 }
 
 const MAIN = code("../src/main/index.ts")
+const PTY = code("../src/main/pty.ts")
 
 function handler(channel: string): string {
     const at = MAIN.indexOf(`ipcMain.handle("${channel}"`)
@@ -64,5 +65,9 @@ describe("scrollback IPC", () => {
         const kill = td.indexOf("ptyMgr.killAll()")
         expect(flush).toBeGreaterThan(-1)
         expect(flush).toBeLessThan(kill)
+    })
+
+    it("inherits the cursor only when asked explicitly, never for an agent, only on Windows", () => {
+        expect(PTY).toMatch(/opts\.inheritCursor === true && !opts\.agentId && process\.platform === "win32"/)
     })
 })

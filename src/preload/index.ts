@@ -230,6 +230,8 @@ export interface PtyCreateOpts {
     keyEnv?: string
     /** Project this terminal belongs to; main injects that project's env vars. */
     projectId?: string
+    /** Paint from the cursor instead of clearing (a shell pane that restored last run's output). */
+    inheritCursor?: boolean
 }
 export interface ProjectEnvPair {
     key: string

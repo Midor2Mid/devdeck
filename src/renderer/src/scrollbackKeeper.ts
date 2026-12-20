@@ -1,4 +1,5 @@
 import {
+    combineRuns,
     dueForCapture,
     prepareForDisk,
     restoredBlock,
@@ -54,14 +55,20 @@ export function createKeeper(deps: KeeperDeps): Keeper {
     const dirty = new Map<string, DirtyMark>()
     const inFlight = new Set<string>()
     const restores = new Map<string, Promise<string>>()
+    // What each pane restored this run, carried into its next snapshot.
+    const carried = new Map<string, string>()
 
     const capture = async (id: string): Promise<void> => {
         inFlight.add(id)
+        // Measured, not guessed: read back over CDP for the perf numbers in the
+        // round-6-d report (performance.getEntriesByName("scrollback:capture")).
+        const t0 = performance.now()
         try {
             const src = await deps.api.source(id)
             // null: not a live shell any more (closed, exited, or main refused).
             if (!src) return
-            const text = prepareForDisk(await deps.serialize(src.buffer, src.cols, src.rows))
+            const own = prepareForDisk(await deps.serialize(src.buffer, src.cols, src.rows))
+            const text = combineRuns(carried.get(id) ?? "", own)
             // Re-checked after the awaits: turning the setting off mid-capture
             // must not let this one snapshot land after the folder was cleared.
             if (!deps.enabled()) return
@@ -70,6 +77,11 @@ export function createKeeper(deps: KeeperDeps): Keeper {
             console.error("[scrollback] capture failed:", err)
         } finally {
             inFlight.delete(id)
+            try {
+                performance.measure("scrollback:capture", { start: t0, end: performance.now() })
+            } catch {
+                /* a runtime without User Timing L3 - the number is optional */
+            }
         }
     }
 
@@ -104,7 +116,10 @@ export function createKeeper(deps: KeeperDeps): Keeper {
             const p = deps.api
                 .read(id)
                 .then((r) => {
-                    if (r.kind === "text") return restoredBlock(r.text)
+                    if (r.kind === "text") {
+                        carried.set(id, prepareForDisk(r.text))
+                        return restoredBlock(r.text)
+                    }
                     if (r.kind === "unreadable") return RESTORE_UNREADABLE_LINE
                     return ""
                 })
@@ -116,6 +131,7 @@ export function createKeeper(deps: KeeperDeps): Keeper {
         disable: async () => {
             dirty.clear()
             restores.clear()
+            carried.clear()
             await deps.api.clear().catch(() => 0)
         },
         dirtyIds: () => [...dirty.keys()]

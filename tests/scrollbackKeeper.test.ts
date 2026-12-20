@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { createKeeper, type KeeperDeps } from "../src/renderer/src/scrollbackKeeper"
-import { RESTORED_HEADING, RESTORE_UNREADABLE_LINE, CAPTURE_QUIET_MS, CAPTURE_MAX_WAIT_MS } from "../src/shared/scrollback"
+import { RESTORED_HEADING, RESTORE_UNREADABLE_LINE, SESSION_RULE, CAPTURE_QUIET_MS, CAPTURE_MAX_WAIT_MS } from "../src/shared/scrollback"
 import type { ScrollbackRead } from "../src/shared/scrollback"
 
 const SHELL_ID = "shell-1"
@@ -174,6 +174,19 @@ describe("scrollback keeper: restore", () => {
         t.setEnabled(false)
         await t.keeper.disable()
         expect(await t.keeper.restoreFor(SHELL_ID)).toBe("")
+    })
+
+    it("carries what it restored into the pane's next snapshot", async () => {
+        const t = setup()
+        t.files.set(SHELL_ID, { kind: "text", text: "ERROR yesterday\r\nPS>" })
+        await t.keeper.restoreFor(SHELL_ID)
+        t.keeper.noteData(SHELL_ID, false)
+        t.at(CAPTURE_MAX_WAIT_MS)
+        await t.keeper.tick()
+        const saved = t.saved.get(SHELL_ID) ?? ""
+        expect(saved.startsWith("ERROR yesterday")).toBe(true)
+        expect(saved).toContain(SESSION_RULE)
+        expect(saved.endsWith("raw:shell-1\r\nPS>")).toBe(true)
     })
 
     it("a failed read shows nothing rather than throwing into the pane", async () => {
