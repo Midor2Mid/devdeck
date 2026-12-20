@@ -14,8 +14,10 @@ import type { Tab } from "./store"
 export interface ResumeAllResult {
     /** Resumed into a named conversation. */
     resumed: number
-    /** Held for a choice only the user can make; their cards stay. */
+    /** Held for a choice only the user can make (which conversation); their cards stay. */
     asked: number
+    /** Nothing to resume (no conversation in the folder, or the agent cannot resume by id); their cards offer Start. */
+    nothing: number
     /** The facts could not be read; their cards stay. */
     unreadable: number
 }
@@ -41,6 +43,11 @@ export function resumeAllMessage(r: ResumeAllResult): string {
             `${r.asked} need${r.asked === 1 ? "s" : ""} you to pick a conversation; ` +
                 `${r.asked === 1 ? "its tab shows" : "their tabs show"} the choice.`
         )
+    if (r.nothing)
+        parts.push(
+            `${r.nothing} ha${r.nothing === 1 ? "s" : "ve"} no conversation to resume; ` +
+                `${r.nothing === 1 ? "its tab offers" : "their tabs offer"} Start.`
+        )
     if (r.unreadable)
         parts.push(
             `${r.unreadable} couldn't be checked; ${r.unreadable === 1 ? "its tab" : "their tabs"} still offer${r.unreadable === 1 ? "s" : ""} Resume.`
@@ -61,7 +68,7 @@ export function resumeAllMessage(r: ResumeAllResult): string {
  * "resumed" with no process until someone opened its tab.
  */
 export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
-    const result: ResumeAllResult = { resumed: 0, asked: 0, unreadable: 0 }
+    const result: ResumeAllResult = { resumed: 0, asked: 0, nothing: 0, unreadable: 0 }
     const st0 = useStore.getState()
     const ids = heldPanes(st0.tabsByProject[projectId] ?? [], st0.paneHold, st0.termAgents)
     for (const termId of ids) {
@@ -78,7 +85,10 @@ export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
             continue
         }
         if (g.plan.kind === "hold") {
-            result.asked++
+            // The card words these two differently, so the toast does too: one
+            // is a question about WHICH conversation, the other has none.
+            if (g.plan.reason === "no-transcripts" || g.plan.reason === "no-support") result.nothing++
+            else result.asked++
             continue
         }
         const sessionId = g.plan.sessionId

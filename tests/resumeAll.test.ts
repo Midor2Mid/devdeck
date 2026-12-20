@@ -57,12 +57,17 @@ describe("heldPanes", () => {
 
 describe("resumeAllMessage", () => {
     it("names each count only when it is not zero", () => {
-        expect(resumeAllMessage({ resumed: 2, asked: 0, unreadable: 0 })).toBe("Resumed 2 sessions.")
-        expect(resumeAllMessage({ resumed: 1, asked: 1, unreadable: 0 })).toBe(
+        expect(resumeAllMessage({ resumed: 2, asked: 0, nothing: 0, unreadable: 0 })).toBe("Resumed 2 sessions.")
+        expect(resumeAllMessage({ resumed: 1, asked: 1, nothing: 0, unreadable: 0 })).toBe(
             "Resumed 1 session. 1 needs you to pick a conversation; its tab shows the choice."
         )
-        expect(resumeAllMessage({ resumed: 0, asked: 0, unreadable: 2 })).toMatch(/^2 couldn't be checked/)
-        expect(resumeAllMessage({ resumed: 0, asked: 0, unreadable: 0 })).toBe("Nothing was waiting to resume.")
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 2 })).toMatch(/^2 couldn't be checked/)
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 0, unreadable: 0 })).toBe(
+            "Nothing was waiting to resume."
+        )
+        expect(resumeAllMessage({ resumed: 0, asked: 0, nothing: 2, unreadable: 0 })).toBe(
+            "2 have no conversation to resume; their tabs offer Start."
+        )
     })
 })
 
@@ -74,7 +79,7 @@ describe("resumeAll", () => {
         ])
         listing = { "D:/a/wt1": [{ sessionId: "s1" }], "D:/a/wt2": [{ sessionId: "s2" }] }
         const r = await resumeAll("a")
-        expect(r).toEqual({ resumed: 2, asked: 0, unreadable: 0 })
+        expect(r).toEqual({ resumed: 2, asked: 0, nothing: 0, unreadable: 0 })
         expect(created.map((c) => [c.id, c.initialCommand])).toEqual([
             ["p1", "claude --resume s1"],
             ["p2", "claude --resume s2"]
@@ -88,7 +93,7 @@ describe("resumeAll", () => {
         setup([{ id: "p1" }, { id: "p2" }])
         listing = { "D:/a": [{ sessionId: "s1" }, { sessionId: "s0" }] }
         const r = await resumeAll("a")
-        expect(r).toEqual({ resumed: 0, asked: 2, unreadable: 0 })
+        expect(r).toEqual({ resumed: 0, asked: 2, nothing: 0, unreadable: 0 })
         expect(created).toEqual([])
         expect(Object.keys(useStore.getState().paneHold).sort()).toEqual(["p1", "p2"])
     })
@@ -97,7 +102,7 @@ describe("resumeAll", () => {
         setup([{ id: "p1", cwd: "D:/a/wt1" }])
         listing = { "D:/a/wt1": null }
         const r = await resumeAll("a")
-        expect(r).toEqual({ resumed: 0, asked: 0, unreadable: 1 })
+        expect(r).toEqual({ resumed: 0, asked: 0, nothing: 0, unreadable: 1 })
         expect(useStore.getState().paneHold.p1).toBe("resume")
     })
 
@@ -105,7 +110,15 @@ describe("resumeAll", () => {
         setup([{ id: "p1", cwd: "D:/a/wt1" }])
         listing = { "D:/a/wt1": [{ sessionId: "s1" }] }
         useStore.setState({ paneHold: {} })
-        expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, unreadable: 0 })
+        expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 0, unreadable: 0 })
         expect(created).toEqual([])
+    })
+})
+
+describe("resumeAll with no conversation to resume", () => {
+    it("counts it as nothing to resume, not as a choice", async () => {
+        setup([{ id: "p1", cwd: "D:/a/wt1" }])
+        listing = { "D:/a/wt1": [] }
+        expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 1, unreadable: 0 })
     })
 })
