@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useStore, SHELL } from "./store"
+import { useStore } from "./store"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
 import { setDecisions } from "./missionTail"
@@ -8,6 +8,7 @@ import { useToasts, toast } from "./toast"
 import { classifyDrop, type DroppedItem } from "./folderDrop"
 import { refreshFolderStates } from "./folderStates"
 import { remoteSnapshot } from "./remoteSessions"
+import { launchFromPhone } from "./phoneLaunch"
 import { exitCodeOf } from "./termExit"
 import { PersistBlockedBar } from "./components/PersistBlockedBar"
 import { FolderNotice } from "./components/FolderNotice"
@@ -106,7 +107,6 @@ export function App(): JSX.Element {
     const projectMru = useStore((s) => s.projectMru)
     const activeId = useStore((s) => s.activeId)
     const sessions = useStore((s) => s.sessions)
-    const newTabIn = useStore((s) => s.newTabIn)
     const addProjectByPath = useStore((s) => s.addProjectByPath)
 
     /**
@@ -273,11 +273,9 @@ export function App(): JSX.Element {
         []
     )
 
-    useEffect(() => {
-        return window.api.mobile.onNew(({ projectId, shell }) =>
-            newTabIn(projectId, shell ? SHELL : (useSettings.getState().agents[0]?.id ?? "claude"))
-        )
-    }, [newTabIn])
+    // The phone's "+ Agent" / "+ Shell": the desktop's primary agent, started in
+    // the background so the PC's view does not move (see phoneLaunch.ts).
+    useEffect(() => window.api.mobile.onNew(({ projectId, shell }) => void launchFromPhone(projectId, shell === true)), [])
 
     // The phone opened a tab that has no process yet (ptys spawn when a pane
     // mounts): put it on screen here so it starts.

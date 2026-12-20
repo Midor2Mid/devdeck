@@ -695,14 +695,18 @@ interface AppState extends Persisted {
     /** The project a terminal belongs to (by its tab), or undefined. */
     projectIdOfTerm: (termId: string) => string | undefined
 
-    /** With `background`, spawns without changing the view, active tab or active pane. */
+    /**
+     * With `background`, spawns without changing the view, active tab or active pane.
+     * With `projectId`, adds the tab to that project instead of the active one
+     * (a phone launch must not move the desktop - see phoneLaunch.ts).
+     */
     newTab: (
         agentId: string,
         initialCommand?: string,
         label?: string,
         cwd?: string,
         shellKind?: ShellKind,
-        opts?: { background?: boolean }
+        opts?: { background?: boolean; projectId?: string }
     ) => string | undefined
     /** Make `url` the project's current page and its newest recent (search pages excepted). */
     setBrowserUrl: (projectId: string, url: string) => void
@@ -4191,7 +4195,7 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         newTab: (agentId, initialCommand, label, cwd, shellKind, opts) => {
-            const projectId = get().activeId
+            const projectId = opts?.projectId ?? get().activeId
             if (!projectId) return undefined
             const termId = newId()
             const tabId = newId()
