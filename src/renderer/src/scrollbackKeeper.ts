@@ -68,7 +68,11 @@ export function createKeeper(deps: KeeperDeps): Keeper {
             // null: not a live shell any more (closed, exited, or main refused).
             if (!src) return
             const own = prepareForDisk(await deps.serialize(src.buffer, src.cols, src.rows))
-            const text = combineRuns(carried.get(id) ?? "", own)
+            const previous = carried.get(id) ?? ""
+            // A run that only printed its prompt adds nothing but another
+            // rule; three restarts in a row would stack three of them.
+            if (previous && !own.includes("\n")) return
+            const text = combineRuns(previous, own)
             // Re-checked after the awaits: turning the setting off mid-capture
             // must not let this one snapshot land after the folder was cleared.
             if (!deps.enabled()) return

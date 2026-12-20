@@ -189,6 +189,16 @@ describe("scrollback keeper: restore", () => {
         expect(saved.endsWith("raw:shell-1\r\nPS>")).toBe(true)
     })
 
+    it("does not stack a rule for a restored run that only printed its prompt", async () => {
+        const t = setup({ serialize: async () => "PS C:\\>" })
+        t.files.set(SHELL_ID, { kind: "text", text: "ERROR yesterday\r\nPS>" })
+        await t.keeper.restoreFor(SHELL_ID)
+        t.keeper.noteData(SHELL_ID, false)
+        t.at(CAPTURE_MAX_WAIT_MS)
+        await t.keeper.tick()
+        expect(t.api.save).not.toHaveBeenCalled()
+    })
+
     it("a failed read shows nothing rather than throwing into the pane", async () => {
         const t = setup()
         t.api.read.mockRejectedValueOnce(new Error("ipc gone"))
