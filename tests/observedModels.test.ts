@@ -5,68 +5,85 @@ import {
     modelTipLine,
     readsModel,
     refreshObservedModel,
+    forgetObservedModel,
     useObservedModels,
     __resetObservedModelsForTest
 } from "../src/renderer/src/observedModels"
+import type { ObservedModel } from "../src/preload/index"
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
+const OPUS: ObservedModel = { model: "claude-opus-4-8", spawnedAt: 1 }
 
-describe("modelWords", () => {
-    it("renders the three states three ways", () => {
+describe("modelWords / modelTipLine", () => {
+    it("print only a reported model on the tile", () => {
+        expect(modelWords(OPUS)).toBe("opus-4-8")
+        expect(modelWords({ model: null, spawnedAt: 1 })).toBe("")
         expect(modelWords(undefined)).toBe("")
-        expect(modelWords(null)).toBe("model not reported yet")
-        expect(modelWords("claude-opus-4-8")).toBe("opus-4-8")
     })
-    it("labels a reported model in a tooltip line, and only a reported one", () => {
-        expect(modelTipLine("claude-opus-4-8")).toBe("model · opus-4-8")
-        expect(modelTipLine(null)).toBe("model not reported yet")
+    it("give every state its own tooltip line", () => {
         expect(modelTipLine(undefined)).toBe("")
+        expect(modelTipLine(OPUS)).toBe("model · opus-4-8")
+        expect(modelTipLine({ model: null, spawnedAt: 1 })).toBe("model not reported yet")
+        expect(modelTipLine({ model: null, spawnedAt: 1, unbound: "pending" })).toBe("model not reported yet")
+        const off = modelTipLine({ model: null, spawnedAt: 1, unbound: "signals-off" })
+        expect(off).toContain("not visible")
+        expect(off).not.toContain("yet")
     })
 })
 
 describe("refreshObservedModel", () => {
-    let calls = 0
-    let answer: () => Promise<string | null> = async () => "claude-opus-4-8"
+    let calls: Array<[string, string | undefined]> = []
+    let answer: () => Promise<ObservedModel> = async () => OPUS
     beforeEach(() => {
         __resetObservedModelsForTest()
-        calls = 0
-        answer = async () => "claude-opus-4-8"
-        stubApi({ agentSessions: { model: () => (calls++, answer()) } })
+        calls = []
+        answer = async () => OPUS
+        stubApi({ agentSessions: { model: (t: string, r?: string) => (calls.push([t, r]), answer()) } })
     })
     afterEach(clearApi)
 
-    it("stores what main reported", async () => {
-        refreshObservedModel("t1", 0)
+    it("stores what main reported and passes the resume hint", async () => {
+        refreshObservedModel("t1", "sid-1", 0)
         await flush()
-        expect(useObservedModels.getState().byTerm.t1).toBe("claude-opus-4-8")
-    })
-
-    it("stores null as null - asked and nothing reported", async () => {
-        answer = async () => null
-        refreshObservedModel("t1", 0)
-        await flush()
-        expect(useObservedModels.getState().byTerm).toHaveProperty("t1", null)
+        expect(useObservedModels.getState().byTerm.t1).toEqual(OPUS)
+        expect(calls[0]).toEqual(["t1", "sid-1"])
     })
 
     it("asks at most once per gap, so a key and a tile share one read", async () => {
-        refreshObservedModel("t1", 0)
-        refreshObservedModel("t1", 1000)
+        refreshObservedModel("t1", undefined, 0)
+        refreshObservedModel("t1", undefined, 1000)
         await flush()
-        refreshObservedModel("t1", 2000)
-        expect(calls).toBe(1)
-        refreshObservedModel("t1", 6000)
-        expect(calls).toBe(2)
+        refreshObservedModel("t1", undefined, 2000)
+        expect(calls).toHaveLength(1)
+        refreshObservedModel("t1", undefined, 6000)
+        expect(calls).toHaveLength(2)
     })
 
-    it("keeps the last answer when the IPC fails, rather than claiming nothing was reported", async () => {
-        refreshObservedModel("t1", 0)
+    it("keeps the last answer when the IPC fails", async () => {
+        refreshObservedModel("t1", undefined, 0)
         await flush()
         answer = async () => {
             throw new Error("ipc")
         }
-        refreshObservedModel("t1", 10_000)
+        refreshObservedModel("t1", undefined, 10_000)
         await flush()
-        expect(useObservedModels.getState().byTerm.t1).toBe("claude-opus-4-8")
+        expect(useObservedModels.getState().byTerm.t1).toEqual(OPUS)
+    })
+
+    it("a respawn drops the old answer and lets the new run ask at once", async () => {
+        refreshObservedModel("t1", undefined, 0)
+        await flush()
+        forgetObservedModel("t1")
+        expect(useObservedModels.getState().byTerm.t1).toBeUndefined()
+        refreshObservedModel("t1", undefined, 1000)
+        expect(calls).toHaveLength(2)
+    })
+
+    it("an answer in flight across a respawn is dropped", async () => {
+        refreshObservedModel("t1", undefined, 0)
+        forgetObservedModel("t1")
+        await flush()
+        expect(useObservedModels.getState().byTerm.t1).toBeUndefined()
     })
 })
 

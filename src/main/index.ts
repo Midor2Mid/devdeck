@@ -1214,10 +1214,14 @@ function registerIpc(): void {
     })
     // The renderer names a pane and nothing else: the transcript path comes from
     // main's own hook-recorded binding, and only the main window may ask.
-    ipcMain.handle("agentSessions:model", (e, termId: unknown) => {
+    ipcMain.handle("agentSessions:model", (e, payload: unknown) => {
         if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        if (!payload || typeof payload !== "object") return null
+        const { termId, resumedId } = payload as Record<string, unknown>
         if (typeof termId !== "string" || !termId || termId.length > 128) return null
-        return observedModel(termId)
+        // Shape-checked again inside (SESSION_ID_RE); anything else is no hint.
+        const hint = typeof resumedId === "string" && resumedId.length <= 128 ? resumedId : undefined
+        return observedModel(termId, hint, mcpserver.status().running)
     })
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
         typeof cwd === "string" ? transcripts.listSessions(cwd) : null

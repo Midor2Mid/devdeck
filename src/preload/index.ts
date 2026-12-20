@@ -173,6 +173,21 @@ export interface UsageSummary {
  * Which CLI conversation a pane was having, as persisted in agent-sessions.json.
  * Declared here with the other IPC payloads; main's agentSessions.ts imports it.
  */
+/**
+ * What main could read about a pane's model. `model` is the id the API answered
+ * with, or null. When null, `unbound` says why no transcript was read at all:
+ * "signals-off" - DevDeck cannot tell which transcript is this pane's without
+ * agent signals (the local listener), so nothing will ever be reported;
+ * "pending" - signals are on and the pane has not reported its session yet.
+ * Absent `unbound` with a null model = bound, but no answer since it started.
+ * `spawnedAt` is the process the answer is about (null: none this run).
+ */
+export interface ObservedModel {
+    model: string | null
+    spawnedAt: number | null
+    unbound?: "signals-off" | "pending"
+}
+
 export interface AgentSessionEntry {
     /** The CLI's own session id — what `claude --resume` takes. */
     cliSessionId: string
@@ -816,10 +831,11 @@ const api = {
         forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId),
         /**
          * The model this pane's current process actually ran, from its own
-         * transcript. `null` = not reported yet (no answer since it started, no
-         * recorded conversation, or not a Claude pane) - never a guess.
+         * transcript - never a guess. See `ObservedModel` for the states.
+         * `resumedId` is the conversation this run launched the pane into, if any.
          */
-        model: (termId: string): Promise<string | null> => ipcRenderer.invoke("agentSessions:model", termId)
+        model: (termId: string, resumedId?: string): Promise<ObservedModel> =>
+            ipcRenderer.invoke("agentSessions:model", { termId, resumedId })
     },
     transcripts: {
         /** `null` = the folder could not be read (not "empty"): callers must not forget anything. */

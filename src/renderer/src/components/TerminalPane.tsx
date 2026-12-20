@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { forgetObservedModel } from "../observedModels"
 import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
@@ -630,6 +631,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // that failed once would stay unpersistable even after a
                 // successful restart.
                 useStore.getState().noteSpawnAttempt(termId)
+                // A new process: the model read for the last one is not this
+                // one's, and its throttle must not swallow this run's first ask.
+                forgetObservedModel(termId)
                 window.api.pty.create(opts)
                 // Only after a process has really been asked for. The closure
                 // captured here is the first render's, which is safe: it

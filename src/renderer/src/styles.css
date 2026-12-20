@@ -799,6 +799,13 @@ button .ic,
    agent's sentence to two lines moves every tile below it in all 84 skins - so
    it is paid for the same way `.mtile-q` pays for it, by making the whole text
    recoverable on hover rather than by making the tile taller. */
+/* One line whatever it holds: the model suffix arriving must not wrap the
+   line and change the tile's height under the pointer. */
+.mission-tile-proj {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .mtile-said {
     font-size: var(--fs-label);
     color: var(--text);

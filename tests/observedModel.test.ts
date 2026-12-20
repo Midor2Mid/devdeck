@@ -16,10 +16,14 @@ vi.mock("os", async (orig) => ({ ...(await orig<typeof import("os")>()), homedir
 // The binding and the spawn clock are main's own state; stand them in directly.
 const state = vi.hoisted(() => ({
     sessions: {} as Record<string, { cliSessionId: string; cwd: string; agentId: string; updatedAt: number }>,
-    spawned: {} as Record<string, number>
+    spawned: {} as Record<string, number>,
+    live: [] as Array<{ id: string; cwd: string }>
 }))
 vi.mock("../src/main/agentSessions", () => ({ get: (id: string) => state.sessions[id] }))
-vi.mock("../src/main/pty", () => ({ spawnedAt: (id: string) => state.spawned[id] }))
+vi.mock("../src/main/pty", () => ({
+    spawnedAt: (id: string) => state.spawned[id],
+    liveSessions: () => state.live
+}))
 
 import { observedModel } from "../src/main/observedModel"
 
@@ -92,36 +96,49 @@ describe("observedModel", () => {
     beforeEach(() => {
         state.sessions = {}
         state.spawned = {}
+        state.live = []
         const dir = join(fakeHome, ".claude", "projects", encodeProjectDir(cwd))
         mkdirSync(dir, { recursive: true })
         writeFileSync(join(dir, sid + ".jsonl"), [user(500), assistant(1000, "claude-opus-4-8")].join("\n") + "\n")
     })
 
-    it("reads the bound transcript since the pane's process started", () => {
+    it("reads the hook-bound transcript since the pane's process started", () => {
         state.sessions.t1 = { cliSessionId: sid, cwd, agentId: "claude", updatedAt: T0 }
         state.spawned.t1 = T0
-        expect(observedModel("t1")).toBe("claude-opus-4-8")
+        expect(observedModel("t1", undefined, false)).toEqual({ model: "claude-opus-4-8", spawnedAt: T0 })
+    })
+
+    it("falls back to the conversation this run resumed the pane into, at the pty's own cwd", () => {
+        state.spawned.t1 = T0
+        state.live = [{ id: "t1", cwd }]
+        expect(observedModel("t1", sid, false).model).toBe("claude-opus-4-8")
+    })
+
+    it("says signals are off when nothing names the transcript and the listener is down", () => {
+        state.spawned.t1 = T0
+        expect(observedModel("t1", undefined, false)).toEqual({ model: null, spawnedAt: T0, unbound: "signals-off" })
+    })
+
+    it("says pending, not signals-off, when the listener is up but the pane has not reported", () => {
+        state.spawned.t1 = T0
+        expect(observedModel("t1", undefined, true).unbound).toBe("pending")
     })
 
     it("is null for a pane with no process this run", () => {
         state.sessions.t1 = { cliSessionId: sid, cwd, agentId: "claude", updatedAt: T0 }
-        expect(observedModel("t1")).toBeNull()
+        expect(observedModel("t1", undefined, true)).toEqual({ model: null, spawnedAt: null })
     })
 
-    it("is null for a pane with no recorded conversation", () => {
-        state.spawned.t1 = T0
-        expect(observedModel("t1")).toBeNull()
-    })
-
-    it("is null when the process started after the last answer", () => {
+    it("is null, bound, when the process started after the last answer", () => {
         state.sessions.t1 = { cliSessionId: sid, cwd, agentId: "claude", updatedAt: T0 }
         state.spawned.t1 = T0 + 60_000
-        expect(observedModel("t1")).toBeNull()
+        expect(observedModel("t1", undefined, true)).toEqual({ model: null, spawnedAt: T0 + 60_000 })
     })
 
-    it("never follows a session id shaped like a path", () => {
+    it("never follows a session id shaped like a path, from the binding or the hint", () => {
         state.sessions.t1 = { cliSessionId: "../../secret", cwd, agentId: "claude", updatedAt: T0 }
         state.spawned.t1 = T0
-        expect(observedModel("t1")).toBeNull()
+        state.live = [{ id: "t1", cwd }]
+        expect(observedModel("t1", "../../secret", true).model).toBeNull()
     })
 })
