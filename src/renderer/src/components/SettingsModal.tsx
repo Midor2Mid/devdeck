@@ -1672,7 +1672,10 @@ function AISection(): JSX.Element {
                         <label>Default model</label>
                         <input
                             value={a.model}
-                            placeholder={a.id === "claude" ? "claude-opus-4-8" : "(provider model id)"}
+                            // Empty means "let the CLI choose", so the placeholder says
+                            // exactly that. A greyed model id here read as the value in
+                            // use when nothing was set at all.
+                            placeholder="CLI default"
                             onChange={(e) => update(i, { model: e.target.value.trim() })}
                         />
                     </div>
@@ -1726,7 +1729,8 @@ function AISection(): JSX.Element {
                 </div>
             ))}
             <p className="settings-hint">
-                Usage / quota display is planned but not built yet - it needs per-provider APIs.
+                Token use and cost per model are in <b>AI usage</b> (tools menu or command
+                palette), read from Claude Code&apos;s own transcripts.
             </p>
         </div>
     )

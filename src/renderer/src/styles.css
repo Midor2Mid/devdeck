@@ -378,6 +378,16 @@ select:focus {
     flex-direction: column;
     gap: 12px;
 }
+/* A consequence of a value, not a risk: the notice bar's --border-strong stripe
+   at list-row width, muted text - form carries it, no warning colour exists. */
+.env-note {
+    margin: 0;
+    padding-left: 8px;
+    border-left: 2px solid var(--border-strong);
+    color: var(--muted);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+}
 .env-actions {
     display: flex;
     gap: 8px;
