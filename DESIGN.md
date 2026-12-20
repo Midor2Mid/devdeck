@@ -1040,6 +1040,18 @@ folder" - file first, so the ellipsis cuts the title, not the value). It is a li
 a list row's. Its text is `--muted`, one line and ellipsised, with the branch
 glyph for form; the file is in `<code>`. It never disables anything on the card.
 
+A second inline consumer is the **consequence note** (`.env-note`, the project env
+modal's `CLAUDE_CONFIG_DIR` line): same 2px `--border-strong` stripe, `--muted`
+text, values in `<code>`. It states what a value you entered will cause - not a
+risk to think twice about (that is the `--danger` risk marker) and not a
+condition that outlives the modal (that is a notice bar). Wrapping, not
+ellipsised: it is the sentence being read, not a line in a list.
+
+A **removable value chip** (`.model-item`, Settings → Agents → Models you use) is a
+1px `--border` box on `--bg-2` with the value in `<code>` and a `.row-remove` ×.
+Form (the box) carries "this is one item you can remove"; no fill, no accent -
+the list is a set of equals, none selected.
+
 ### Overflow and the scroll affordance
 
 **A surface that can outgrow its box scrolls, and says so.** The pattern is a

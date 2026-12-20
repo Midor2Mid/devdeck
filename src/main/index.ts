@@ -31,6 +31,7 @@ import * as agentSessions from "./agentSessions"
 // Top-level and eager on purpose: transcripts.ts captures STARTED_AT at module
 // load, and that must be main startup, not the first resume.
 import * as transcripts from "./transcripts"
+import { observedModel } from "./observedModel"
 import * as boardActivity from "./boardActivity"
 import * as mcptools from "./mcptools"
 import * as checks from "./checks"
@@ -1219,6 +1220,17 @@ function registerIpc(): void {
     ipcMain.handle("agentSessions:all", () => agentSessions.all())
     ipcMain.on("agentSessions:forget", (_e, termId: unknown) => {
         if (typeof termId === "string") agentSessions.forget(termId)
+    })
+    // The renderer names a pane and nothing else: the transcript path comes from
+    // main's own hook-recorded binding, and only the main window may ask.
+    ipcMain.handle("agentSessions:model", (e, payload: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        if (!payload || typeof payload !== "object") return null
+        const { termId, resumedId } = payload as Record<string, unknown>
+        if (typeof termId !== "string" || !termId || termId.length > 128) return null
+        // Shape-checked again inside (SESSION_ID_RE); anything else is no hint.
+        const hint = typeof resumedId === "string" && resumedId.length <= 128 ? resumedId : undefined
+        return observedModel(termId, hint, mcpserver.status().running)
     })
     ipcMain.handle("transcripts:list", (_e, cwd: unknown) =>
         typeof cwd === "string" ? transcripts.listSessions(cwd) : null

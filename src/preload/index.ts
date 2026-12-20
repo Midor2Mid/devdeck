@@ -8,6 +8,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 // letting the two sides drift (the exact gap that hid Task 3's regression).
 import type { BindMode } from "../main/guards"
 import type { TunnelStatus } from "../shared/tunnel"
+import type { ObservedModel } from "../shared/observedModel"
 import type { FolderState, RelocateResult } from "../main/projects"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -819,7 +820,14 @@ const api = {
         all: (): Promise<Record<string, AgentSessionEntry>> =>
             ipcRenderer.invoke("agentSessions:all"),
         /** Fire-and-forget: this pane's recorded transcript is no longer on disk. */
-        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId)
+        forget: (termId: string): void => ipcRenderer.send("agentSessions:forget", termId),
+        /**
+         * The model this pane's current process actually ran, from its own
+         * transcript - never a guess. See `ObservedModel` for the states.
+         * `resumedId` is the conversation this run launched the pane into, if any.
+         */
+        model: (termId: string, resumedId?: string): Promise<ObservedModel> =>
+            ipcRenderer.invoke("agentSessions:model", { termId, resumedId })
     },
     transcripts: {
         /** `null` = the folder could not be read (not "empty"): callers must not forget anything. */

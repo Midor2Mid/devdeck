@@ -378,6 +378,16 @@ select:focus {
     flex-direction: column;
     gap: 12px;
 }
+/* A consequence of a value, not a risk: the notice bar's --border-strong stripe
+   at list-row width, muted text - form carries it, no warning colour exists. */
+.env-note {
+    margin: 0;
+    padding-left: 8px;
+    border-left: 2px solid var(--border-strong);
+    color: var(--muted);
+    font-size: var(--fs-label);
+    line-height: 1.5;
+}
 .env-actions {
     display: flex;
     gap: 8px;
@@ -789,6 +799,13 @@ button .ic,
    agent's sentence to two lines moves every tile below it in all 84 skins - so
    it is paid for the same way `.mtile-q` pays for it, by making the whole text
    recoverable on hover rather than by making the tile taller. */
+/* One line whatever it holds: the model suffix arriving must not wrap the
+   line and change the tile's height under the pointer. */
+.mission-tile-proj {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
 .mtile-said {
     font-size: var(--fs-label);
     color: var(--text);
@@ -2376,10 +2393,58 @@ button .ic,
     color: var(--faint);
     text-align: right;
 }
-.cmd-edit-grid input {
+.cmd-edit-grid input,
+.cmd-edit-grid select {
     width: 100%;
     font-size: var(--fs-sm);
     padding: 4px 6px;
+}
+/* The stored key sits under the grid, full width: a password field plus its
+   Save/Clear does not fit a quarter-width cell. Label set like the grid's. */
+.cmd-key-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+.cmd-key-label {
+    font-size: var(--fs-micro);
+    letter-spacing: 0.5px;
+    color: var(--faint);
+    flex: none;
+}
+.cmd-key-row + .agent-warn {
+    margin-top: 6px;
+}
+/* "Models you use": ids are values, so mono via <code>; a removable item is a
+   bordered chip - form, not colour - and the list wraps rather than scrolls. */
+.models-you-use {
+    margin: 22px 0 26px;
+}
+.models-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+.model-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 2px 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 7px);
+    background: var(--bg-2);
+    font-size: var(--fs-sm);
+}
+.models-add {
+    display: flex;
+    gap: 6px;
+    max-width: 440px;
+    margin-bottom: 6px;
+}
+.models-add input {
+    flex: 1;
 }
 .cmd-edit-grid .warn-field {
     border-color: var(--danger);
@@ -5609,20 +5674,6 @@ kbd {
 }
 
 /* ---------- Settings → AI ---------- */
-.ai-agent {
-    border: 1px solid var(--border-soft);
-    border-radius: var(--radius, 10px);
-    padding: 10px 12px;
-    margin-bottom: 10px;
-    background: var(--bg);
-}
-.ai-agent-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    margin-bottom: 8px;
-}
 .ai-key-set {
     display: inline-flex;
     align-items: center;

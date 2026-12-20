@@ -46,6 +46,7 @@ import { rowMark, pathUnreadable, isBlankCommand } from "../probeView"
 import { Modal } from "./Modal"
 import { IdeasSettingsSection } from "./IdeasSettingsSection"
 import { Icon } from "./Icon"
+import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./AgentModelSettings"
 
 const THEME_LIST = Object.values(THEMES)
 const STYLE_LIST = Object.values(STYLES)
@@ -56,7 +57,6 @@ type Section =
     | "terminal"
     | "editor"
     | "agents"
-    | "ai"
     | "ideas"
     | "snippets"
     | "pipelines"
@@ -74,7 +74,6 @@ const SECTIONS: { key: Section; label: string }[] = [
     { key: "terminal", label: "Terminal" },
     { key: "editor", label: "Editor" },
     { key: "agents", label: "Agents" },
-    { key: "ai", label: "AI" },
     { key: "ideas", label: "Ideas" },
     { key: "snippets", label: "Snippets" },
     { key: "pipelines", label: "Pipelines" },
@@ -1081,6 +1080,7 @@ function AgentsSection(): JSX.Element {
     // typed a digit at a time (see idleFieldValue / commitIdleMs).
     const [idleDraft, setIdleDraft] = useState<string | null>(null)
     const [envSet, setEnvSet] = useState<Record<string, boolean>>({})
+    const storedKeys = useStoredKeys()
 
     // Which API-key env vars are present in the environment terminals inherit.
     const keyNames = useMemo(
@@ -1238,9 +1238,27 @@ function AgentsSection(): JSX.Element {
                                             update(i, { apiKeyEnv: e.target.value.trim() })
                                         }
                                     />
+                                    <PresetModelFields preset={a} onPatch={(p) => update(i, p)} />
                                 </>
                             )}
                         </div>
+                        {/* A normal-mode preset still gets its model env and stored
+                            key at spawn (main injects by preset, not by mode), so
+                            when it carries either, both stay visible and clearable
+                            here rather than being silently stripped from a command
+                            that may rely on them. */}
+                        {normal && a.model && (
+                            <div className="cmd-edit-grid">
+                                <PresetModelFields preset={a} onPatch={(p) => update(i, p)} />
+                            </div>
+                        )}
+                        {(!normal || storedKeys.stored[a.id]) && (
+                            <PresetKeyRow
+                                preset={a}
+                                stored={!!storedKeys.stored[a.id]}
+                                onChanged={storedKeys.refresh}
+                            />
+                        )}
                         {blankAgent && (
                             // No border on the input, ruled 2026-09-03: DESIGN.md
                             // forbids a warning colour, and a blank command makes a
@@ -1624,110 +1642,6 @@ function RoutingSection(): JSX.Element {
                 today's original behavior - whichever AI-mode preset is first among the AI agents
                 in Startup commands above (a normal-mode preset there, like a dev server or build,
                 is never a candidate - routing only ever targets an AI-mode preset).
-            </p>
-        </div>
-    )
-}
-
-function AISection(): JSX.Element {
-    const agents = useSettings((s) => s.agents)
-    const setAgents = useSettings((s) => s.setAgents)
-    const [keySet, setKeySet] = useState<Record<string, boolean>>({})
-    const [draft, setDraft] = useState<Record<string, string>>({})
-
-    const refresh = (): void => {
-        window.api.ai.status().then(setKeySet)
-    }
-    useEffect(refresh, [])
-
-    const update = (i: number, patch: Partial<(typeof agents)[number]>): void =>
-        setAgents(agents.map((a, idx) => (idx === i ? { ...a, ...patch } : a)))
-
-    const saveKey = async (id: string): Promise<void> => {
-        const key = (draft[id] ?? "").trim()
-        if (!key) return
-        await window.api.ai.setKey(id, key)
-        setDraft((d) => ({ ...d, [id]: "" }))
-        refresh()
-    }
-    const clearKey = async (id: string): Promise<void> => {
-        await window.api.ai.clearKey(id)
-        refresh()
-    }
-
-    return (
-        <div className="settings-section">
-            <h3>AI</h3>
-            <p className="settings-hint">
-                Per-agent default <b>model</b> and <b>API key</b>. The key is encrypted on disk
-                (DPAPI) and injected into that agent's terminal at launch - it never touches{" "}
-                <code>settings.json</code> and is never sent back to the UI.
-            </p>
-            {agents.map((a, i) => (
-                <div key={a.id} className="ai-agent">
-                    <div className="ai-agent-head">
-                        <span className="agent-badge">{a.badge}</span>
-                        {a.name}
-                    </div>
-                    <div className="setting-row">
-                        <label>Default model</label>
-                        <input
-                            value={a.model}
-                            placeholder={a.id === "claude" ? "claude-opus-4-8" : "(provider model id)"}
-                            onChange={(e) => update(i, { model: e.target.value.trim() })}
-                        />
-                    </div>
-                    <div className="setting-row">
-                        <label data-tip="Env var the model is passed through to the CLI">
-                            Model env var
-                        </label>
-                        <input
-                            value={a.modelEnv}
-                            placeholder={a.id === "claude" ? "ANTHROPIC_MODEL" : "(model env var)"}
-                            onChange={(e) => update(i, { modelEnv: e.target.value.trim() })}
-                        />
-                    </div>
-                    <div className="setting-row">
-                        <label>API key{a.apiKeyEnv ? ` (${a.apiKeyEnv})` : ""}</label>
-                        {keySet[a.id] ? (
-                            <span className="ai-key-set">
-                                <span className="ai-key-dot" /> stored
-                                <button className="ai-key-clear" onClick={() => clearKey(a.id)}>
-                                    Clear
-                                </button>
-                            </span>
-                        ) : (
-                            <span className="ai-key-input">
-                                <input
-                                    type="password"
-                                    value={draft[a.id] ?? ""}
-                                    placeholder={a.apiKeyEnv ? "paste key…" : "set a key env var first"}
-                                    disabled={!a.apiKeyEnv}
-                                    onChange={(e) =>
-                                        setDraft((d) => ({ ...d, [a.id]: e.target.value }))
-                                    }
-                                />
-                                <button
-                                    className="accent"
-                                    disabled={!a.apiKeyEnv || !(draft[a.id] ?? "").trim()}
-                                    onClick={() => saveKey(a.id)}
-                                >
-                                    Save
-                                </button>
-                            </span>
-                        )}
-                    </div>
-                    {keySet[a.id] && (
-                        <div className="agent-warn">
-                            ⚠ A stored key makes <b>{a.name}</b> bill <b>pay-as-you-go API usage</b>{" "}
-                            instead of a subscription login. Clear it to fall back to the CLI's own
-                            auth.
-                        </div>
-                    )}
-                </div>
-            ))}
-            <p className="settings-hint">
-                Usage / quota display is planned but not built yet - it needs per-provider APIs.
             </p>
         </div>
     )
@@ -2892,11 +2806,10 @@ export function SettingsModal(): JSX.Element {
                     {section === "agents" && (
                         <>
                             <AgentsSection />
+                            <ModelsYouUse />
                             <RoutingSection />
                         </>
                     )}
-
-                    {section === "ai" && <AISection />}
 
                     {section === "ideas" && <IdeasSettingsSection />}
 

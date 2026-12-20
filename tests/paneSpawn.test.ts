@@ -64,4 +64,22 @@ describe("ptyCreateOpts", () => {
             })
         ).toBeNull()
     })
+
+    it("a launch's model choice wins over the preset's default, CLI default included", () => {
+        const base = {
+            termId: "t3",
+            cmd: undefined,
+            cwd: "/repo",
+            cols: 80,
+            rows: 24,
+            projectId: "p1",
+            agentId: "claude",
+            preset: { model: "claude-opus-4-8", modelEnv: "ANTHROPIC_MODEL", apiKeyEnv: "" },
+            mcp: { enabled: false, token: "" },
+            shell: SHELL_SPEC
+        }
+        expect(ptyCreateOpts({ ...base, model: "sonnet" })?.env).toEqual({ ANTHROPIC_MODEL: "sonnet" })
+        expect(ptyCreateOpts({ ...base, model: "" })?.env).toBeUndefined()
+        expect(ptyCreateOpts(base)?.env).toEqual({ ANTHROPIC_MODEL: "claude-opus-4-8" })
+    })
 })

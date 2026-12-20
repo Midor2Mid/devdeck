@@ -7,6 +7,8 @@ import { useKeyStatus } from "../keyStatus"
 import { getTail } from "../missionTail"
 import { declaredFor, saidTip } from "../declaredSignal"
 import { sessionDir, worktreeLeaf } from "../worktree"
+import { useSettings } from "../settings"
+import { modelTipLine, readsModel, refreshObservedModel, useObservedModel } from "../observedModels"
 
 export function AgentKey({
     session,
@@ -50,6 +52,17 @@ export function AgentKey({
     // predicate behind Mission's "N running" and its NOT RUNNING chip, so the
     // deck cannot disagree with the tile about the same session again.
     const keyStatus = keyStatusOf(session)
+    // The model that ANSWERED, from the transcript - a tooltip line, by the same
+    // argument as provenance below. The badge names the preset, which is a
+    // request; this line is the only model claim the key makes.
+    // Asked on hover, not polled: a tooltip nobody is looking at needs no
+    // transcript read. Mission's tile owns the poll while it is on screen.
+    const agents = useSettings((s) => s.agents)
+    const resumedId = useStore((s) => s.resumedThisRun[session.termId])
+    const readsThisModel = readsModel(agents, session.agentId)
+    const model = modelTipLine(
+        useObservedModel(session.termId, { enabled: readsThisModel, poll: false, status: keyStatus, resumedId })
+    )
 
     const keyClass =
         "deck-key" +
@@ -66,7 +79,10 @@ export function AgentKey({
     // Handlers shared by both renderings of the key (button and, while
     // renaming, div) — the key stays a drop target in either state.
     const handleClick = (): void => jumpToTerm(session.termId)
-    const handleMouseEnter = (): void => setPeek(getTail(session.termId))
+    const handleMouseEnter = (): void => {
+        setPeek(getTail(session.termId))
+        if (readsThisModel) refreshObservedModel(session.termId, resumedId)
+    }
     const handleDragOver = (e: DragEvent): void => {
         if (dragPayload) {
             e.preventDefault()
@@ -102,6 +118,7 @@ export function AgentKey({
     const tip = dragPayload
         ? "Drop to insert into this session"
         : `${session.sessionName} · ${session.projectName} - ${deckKeyStatusLabel(keyStatus)}` +
+          (model ? `\n${model}` : "") +
           (leaf ? `\nworktree · ${leaf}` : "") +
           (said ? `\n${saidTip(said)}` : "") +
           (said?.message ? `\n“${said.message}”` : "") +

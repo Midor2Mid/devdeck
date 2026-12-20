@@ -61,6 +61,7 @@ import {
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
 import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
 import { ptyCreateOpts } from "./paneSpawn"
+import { restoreTermModels } from "./models"
 import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
@@ -224,6 +225,8 @@ interface Persisted {
     termNames: Record<string, string>
     /** Per-terminal shell override (else the global default shell). */
     termShells: Record<string, ShellKind>
+    /** Per-terminal model picked at launch (`""` = DevDeck passes none); absent = the preset's. */
+    termModels: Record<string, string>
     tabsByProject: Record<string, Tab[]>
     activeTabByProject: Record<string, string | undefined>
     activePaneByProject: Record<string, string | undefined>
@@ -455,7 +458,7 @@ interface AppState extends Persisted {
     changesTarget: { cwd: string; label: string } | null
     openChanges: (cwd: string, label: string) => void
     closeChanges: () => void
-    newAgentInWorktree: (agentId: string, branch: string) => Promise<string | undefined>
+    newAgentInWorktree: (agentId: string, branch: string, model?: string) => Promise<string | undefined>
     /** `agentId` hands the diff to a specific agent — omit for your default one. */
     aiOnDiff: (cwd: string, kind: DiffAiKind, agentId?: string) => Promise<void>
 
@@ -686,7 +689,7 @@ interface AppState extends Persisted {
      * derivation itself.
      */
     jumpToPending: () => boolean
-    newTabIn: (projectId: string, agentId: string, initialCommand?: string) => void
+    newTabIn: (projectId: string, agentId: string, initialCommand?: string, model?: string) => void
 
     tabsFor: (projectId: string) => Tab[]
     activeTab: (projectId: string) => Tab | undefined
@@ -706,7 +709,8 @@ interface AppState extends Persisted {
         label?: string,
         cwd?: string,
         shellKind?: ShellKind,
-        opts?: { background?: boolean; projectId?: string }
+        /** `model`: this launch's model choice, overriding the preset's default. */
+        opts?: { background?: boolean; projectId?: string; model?: string }
     ) => string | undefined
     /** Make `url` the project's current page and its newest recent (search pages excepted). */
     setBrowserUrl: (projectId: string, url: string) => void
@@ -1179,6 +1183,7 @@ export const useStore = create<AppState>((set, get) => {
             termCwd: s.termCwd,
             termNames: s.termNames,
             termShells: s.termShells,
+            termModels: s.termModels,
             // A tab that never held a process is not saved: restoring it would
             // retry the same doomed spawn on the next launch. Dead-but-ran tabs
             // ARE saved - restoring the arrangement is the feature.
@@ -2193,6 +2198,8 @@ export const useStore = create<AppState>((set, get) => {
             delete termNames[termId]
             const termShells = { ...s.termShells }
             delete termShells[termId]
+            const termModels = { ...s.termModels }
+            delete termModels[termId]
             const paneHold = { ...s.paneHold }
             delete paneHold[termId]
             return {
@@ -2213,6 +2220,7 @@ export const useStore = create<AppState>((set, get) => {
                 termCwd,
                 termNames,
                 termShells,
+                termModels,
                 lastAgentTermId: s.lastAgentTermId === termId ? null : s.lastAgentTermId
             }
         })
@@ -2456,6 +2464,7 @@ export const useStore = create<AppState>((set, get) => {
         termCwd: {},
         termNames: {},
         termShells: {},
+        termModels: {},
         tabsByProject: {},
         activeTabByProject: {},
         activePaneByProject: {},
@@ -2754,6 +2763,7 @@ export const useStore = create<AppState>((set, get) => {
                 termCwd: w.termCwd ?? {},
                 termNames: w.termNames ?? {},
                 termShells: w.termShells ?? {},
+                termModels: restoreTermModels(w.termModels),
                 tabsByProject,
                 activeTabByProject: w.activeTabByProject ?? {},
                 activePaneByProject: w.activePaneByProject ?? {},
@@ -3404,7 +3414,7 @@ export const useStore = create<AppState>((set, get) => {
         openChanges: (cwd, label) => set({ changesTarget: { cwd, label } }),
         closeChanges: () => set({ changesTarget: null }),
 
-        newAgentInWorktree: async (agentId, branch) => {
+        newAgentInWorktree: async (agentId, branch, model) => {
             const proj = get().activeProject()
             if (!proj) return undefined
             const res = await window.api.git.worktreeAdd(proj.path, branch)
@@ -3414,7 +3424,7 @@ export const useStore = create<AppState>((set, get) => {
                 return undefined
             }
             // Spawn the agent with its cwd pinned to the new worktree.
-            const termId = get().newTab(agentId, undefined, res.branch, res.path)
+            const termId = get().newTab(agentId, undefined, res.branch, res.path, undefined, { model })
             if (termId) pushActivity("start", termId, `${res.branch} · worktree`)
             set({ worktreesOpen: false })
             return termId
@@ -4174,10 +4184,10 @@ export const useStore = create<AppState>((set, get) => {
             return true
         },
 
-        newTabIn: (projectId, agentId, initialCommand) => {
+        newTabIn: (projectId, agentId, initialCommand, model) => {
             set({ activeId: projectId })
             window.api.projects.setActive(projectId)
-            get().newTab(agentId, initialCommand)
+            get().newTab(agentId, initialCommand, undefined, undefined, undefined, { model })
         },
 
         tabsFor: (projectId) => get().tabsByProject[projectId] ?? [],
@@ -4221,6 +4231,10 @@ export const useStore = create<AppState>((set, get) => {
                     !isAgentId(agentId) && shellKind
                         ? { ...s.termShells, [termId]: shellKind }
                         : s.termShells,
+                termModels:
+                    isAgentId(agentId) && opts?.model !== undefined
+                        ? { ...s.termModels, [termId]: opts.model }
+                        : s.termModels,
                 agentStatus: isAgentId(agentId)
                     ? { ...s.agentStatus, [termId]: LAUNCH_STATUS }
                     : s.agentStatus,
