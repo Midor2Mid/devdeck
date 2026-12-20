@@ -2767,10 +2767,11 @@ export function SettingsModal(): JSX.Element {
                             </div>
                             <p className="settings-hint">
                                 A reopened shell pane shows its last output, dimmed, above the new
-                                shell. It is saved in DevDeck&rsquo;s folder on this computer and
-                                deleted when you close the pane - including anything a command
-                                printed, such as a token. Agent panes are never saved. Turning this
-                                off deletes everything saved.
+                                shell. Everything the shell printed is saved in DevDeck&rsquo;s
+                                folder on this computer - including tokens, and the output of an
+                                agent you started by typing its command in the shell. It is deleted
+                                when you close the pane. Panes opened as agents are never saved.
+                                Turning this off deletes everything saved.
                             </p>
                         </div>
                     )}
