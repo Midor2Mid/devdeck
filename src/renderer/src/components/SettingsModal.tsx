@@ -1241,7 +1241,17 @@ function AgentsSection(): JSX.Element {
                                 </>
                             )}
                         </div>
-                        {!normal && (
+                        {/* A normal-mode preset still gets its model env and stored
+                            key at spawn (main injects by preset, not by mode), so
+                            when it carries either, both stay visible and clearable
+                            here rather than being silently stripped from a command
+                            that may rely on them. */}
+                        {normal && a.model && (
+                            <div className="cmd-edit-grid">
+                                <PresetModelFields preset={a} onPatch={(p) => update(i, p)} />
+                            </div>
+                        )}
+                        {(!normal || storedKeys.stored[a.id]) && (
                             <PresetKeyRow
                                 preset={a}
                                 stored={!!storedKeys.stored[a.id]}
