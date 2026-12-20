@@ -38,3 +38,28 @@ export function shouldLaunch(id: string, now: number = Date.now()): boolean {
 export function resetLaunchGuard(): void {
     last = { id: "", at: 0 }
 }
+
+/**
+ * Start a launch that came from a keyboard chord, behind the same guard.
+ *
+ * Ctrl+Shift+Enter used to call `newTab` directly, so the button was guarded
+ * and the chord was not - a double press started two paid sessions. A HELD
+ * chord is worse than a double press: auto-repeat fires every ~30 ms for as long
+ * as the key is down, and `shouldLaunch` alone would let one through every
+ * `DOUBLE_CLICK_MS`. So an auto-repeated keydown never launches at all; only a
+ * fresh press reaches the guard.
+ *
+ * `id` undefined = nothing configured, which launches nothing (the button is
+ * not rendered either). Returns whether `launch` was called.
+ */
+export function launchFromChord(
+    id: string | undefined,
+    repeat: boolean,
+    launch: (id: string) => void,
+    now: number = Date.now()
+): boolean {
+    if (!id || repeat) return false
+    if (!shouldLaunch(id, now)) return false
+    launch(id)
+    return true
+}

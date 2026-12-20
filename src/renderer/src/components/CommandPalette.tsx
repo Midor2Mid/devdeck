@@ -6,7 +6,7 @@ import { DECK_VIEWS } from "./ViewKeys"
 import { useKeyStatus } from "../keyStatus"
 import { type DeckKeyStatus } from "../deck"
 import { followRank } from "../missionTail"
-import { orderByMru, previousProjectId } from "../projectMru"
+import { orderProjects, previousProjectId, isPinned } from "../projectMru"
 import { projectSessionCounts, wantsYouLabel, type ProjectSessionCounts } from "../deck"
 import { folderMarker, useFolderStates, type FolderMarker } from "../folderStates"
 import { declaredFor } from "../declaredSignal"
@@ -42,7 +42,7 @@ import type { Project } from "../../../preload/index"
  * FILTERS; it does not re-rank, and it cannot move a row from one section to
  * another. Within SESSIONS the order is `followRank` — `missionTail`'s RANK, the
  * same ladder Mission and Overview sort by — before and after a query; within
- * PROJECTS it is `orderByMru`; within COMMANDS it is authored order.
+ * PROJECTS it is `orderProjects` (pins first, then MRU); within COMMANDS it is authored order.
  *
  * That rule is the whole reason this surface is allowed to exist. ROADMAP.md
  * forbids, in terms, "answering 'which agent needs me' a second time, in any
@@ -59,7 +59,7 @@ import type { Project } from "../../../preload/index"
  *     excludes dead and acknowledged sessions correctly.
  *   - `wantsYouLabel` (deck.ts) for `n want you` / `1 wants you`, the deck bar's
  *     own copy table, and nothing at zero.
- *   - `orderByMru` / `previousProjectId` for project ranking.
+ *   - `orderProjects` / `previousProjectId` for project ranking.
  *   - `matches()` below as the single matcher. Two match functions in one ranked
  *     list is how one query returns two orderings.
  *
@@ -291,20 +291,15 @@ export function CommandPalette(): JSX.Element {
     }, [sessionsSlice, keyStatusOf, termCwd, store])
 
     const projectRows = useMemo<Row[]>(() => {
-        const byId = new Map(projects.map((p) => [p.id, p] as const))
-        return orderByMru(
-            projects.map((p) => p.id),
-            mru
-        )
-            .map((id) => byId.get(id))
-            .filter((p): p is Project => !!p)
-            .map((p) => ({
-                kind: "project" as const,
-                id: "proj:" + p.id,
-                hay: `${p.name} ${p.path} ${p.group ?? ""}`,
-                project: p,
-                run: () => store.setActiveProject(p.id)
-            }))
+        // A legacy `group` is no longer searched: a match on text the row does
+        // not show reads as a false hit. Pins replaced groups.
+        return orderProjects(projects, mru).map((p) => ({
+            kind: "project" as const,
+            id: "proj:" + p.id,
+            hay: `${p.name} ${p.path}`,
+            project: p,
+            run: () => store.setActiveProject(p.id)
+        }))
     }, [projects, mru, store])
 
     const commandRows = useMemo<Row[]>(
@@ -615,7 +610,14 @@ function ProjectRow({
         <>
             <ProjectChip project={project} size="sm" />
             <span className="palette-title">{project.name}</span>
-            {project.group && <span className="palette-dim">· {project.group}</span>}
+            {/* Pinned is shown in form (a pin glyph) and not by colour, and
+                named for a screen reader; it is also why the row sits where
+                it does while the rest of the list moves by recency. */}
+            {isPinned(project) && (
+                <span className="palette-dim palette-pin" role="img" aria-label="Pinned" data-tip="Pinned to the top of this list">
+                    <Icon name="pin" size={11} />
+                </span>
+            )}
             <span
                 className={"palette-path" + (marker?.state === "missing" ? " folder-missing" : "")}
             >

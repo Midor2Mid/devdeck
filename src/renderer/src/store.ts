@@ -61,6 +61,7 @@ import {
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
 import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
 import { ptyCreateOpts } from "./paneSpawn"
+import { nextLayoutName, cleanLayoutName, uniqueLayoutName } from "./layoutPresets"
 import { restoreTermModels } from "./models"
 import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
@@ -308,7 +309,10 @@ interface AppState extends Persisted {
     removeProject: (id: string) => Promise<void>
     setActiveProject: (id: string) => Promise<void>
     setProjectGroup: (id: string, group: string) => Promise<void>
-    setProjectMeta: (id: string, meta: { emoji?: string; color?: string }) => Promise<void>
+    setProjectMeta: (
+        id: string,
+        meta: { emoji?: string; color?: string; name?: string; pinned?: boolean }
+    ) => Promise<void>
     addProjectByPath: (path: string) => Promise<void>
     activeProject: () => Project | undefined
 
@@ -689,7 +693,13 @@ interface AppState extends Persisted {
      * derivation itself.
      */
     jumpToPending: () => boolean
-    newTabIn: (projectId: string, agentId: string, initialCommand?: string, model?: string) => void
+    /**
+     * Start `agentId` in `projectId`'s tabs, from the desktop (a strip's "+").
+     * A visit: the project becomes active through `setActiveProject`, so it is
+     * recorded in MRU and Ctrl+Shift+K returns to where you were. A phone
+     * launch does not come here - it must not move the desktop (phoneLaunch.ts).
+     */
+    newTabIn: (projectId: string, agentId: string, initialCommand?: string, model?: string) => string | undefined
 
     tabsFor: (projectId: string) => Tab[]
     activeTab: (projectId: string) => Tab | undefined
@@ -773,7 +783,8 @@ interface AppState extends Persisted {
     // Workspace presets (saved layouts) — stored in settings
     /** Rename a single session independently of its tab (empty clears the override). */
     renameSession: (termId: string, name: string) => void
-    saveWorkspacePreset: (projectId: string) => void
+    /** Save the project's layout under `name` (blank: the next free "Layout N"); returns the name used. */
+    saveWorkspacePreset: (projectId: string, name?: string) => string | undefined
     /**
      * Called by TerminalPane immediately before it asks main to spawn `id`.
      *
@@ -788,7 +799,12 @@ interface AppState extends Persisted {
     noteSpawnAttempt: (id: string) => void
     /** Bumped on each pane's first spawn attempt this run, so liveness readers re-render. */
     spawnSeq: number
-    openWorkspacePreset: (presetId: string) => void
+    /**
+     * Open a saved layout as fresh sessions. With `replace`, the project's open
+     * panes close first (each recorded for Reopen, like any close) so the layout
+     * is what you get rather than something appended to what was there.
+     */
+    openWorkspacePreset: (presetId: string, opts?: { replace?: boolean }) => void
     deleteWorkspacePreset: (presetId: string) => void
 
     // Cross-panel drag (runtime-only): text a dragged file/table carries to an agent.
@@ -4185,9 +4201,11 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         newTabIn: (projectId, agentId, initialCommand, model) => {
-            set({ activeId: projectId })
-            window.api.projects.setActive(projectId)
-            get().newTab(agentId, initialCommand, undefined, undefined, undefined, { model })
+            if (!get().projects.some((p) => p.id === projectId)) return undefined
+            // setActiveProject sets activeId synchronously before its await, so
+            // newTab below already lands in the right project.
+            void get().setActiveProject(projectId)
+            return get().newTab(agentId, initialCommand, undefined, undefined, undefined, { model })
         },
 
         tabsFor: (projectId) => get().tabsByProject[projectId] ?? [],
@@ -4451,11 +4469,12 @@ export const useStore = create<AppState>((set, get) => {
             const tabs = (s.tabsByProject[projectId] ?? []).map((t) =>
                 t.id === tab.id ? { ...t, root } : t
             )
+            // The same rule as newTab: a blank preset command is absent, not a
+            // blank line typed into the fresh shell.
+            const init = agentInitCommand(isAgentId(agentId), undefined, preset?.command, agentId)
             set({
                 termAgents: { ...s.termAgents, [newTermId]: agentId },
-                termInit: preset
-                    ? { ...s.termInit, [newTermId]: preset.command }
-                    : s.termInit,
+                termInit: init ? { ...s.termInit, [newTermId]: init } : s.termInit,
                 agentStatus: isAgentId(agentId)
                     ? { ...s.agentStatus, [newTermId]: LAUNCH_STATUS }
                     : s.agentStatus,
@@ -4465,6 +4484,9 @@ export const useStore = create<AppState>((set, get) => {
             })
             if (isAgentId(agentId)) {
                 beginAgentSession(newTermId)
+                // A split agent is a session like any other: it starts in the
+                // activity log as newTab's do, so it is not a second-class one.
+                pushActivity("start", newTermId, `${tab.name} · split · started`)
                 useSettings
                     .getState()
                     .logUsageStart(
@@ -4692,9 +4714,9 @@ export const useStore = create<AppState>((set, get) => {
 
         // Snapshot the active project's layout (tabs/splits + each pane's agent +
         // launch command) as a named preset.
-        saveWorkspacePreset: (projectId) => {
+        saveWorkspacePreset: (projectId, name) => {
             const tabs = get().tabsByProject[projectId] ?? []
-            if (tabs.length === 0) return
+            if (tabs.length === 0) return undefined
             const s = get()
             const toPreset = (n: LayoutNode): PresetNode =>
                 n.kind === "leaf"
@@ -4702,19 +4724,32 @@ export const useStore = create<AppState>((set, get) => {
                     : { kind: "split", dir: n.dir, children: n.children.map(toPreset) }
             const presetTabs: PresetTab[] = tabs.map((t) => ({ name: t.name, root: toPreset(t.root) }))
             const all = useSettings.getState().workspacePresets
-            const count = all.filter((p) => p.projectId === projectId).length + 1
+            const taken = all.filter((p) => p.projectId === projectId).map((p) => p.name)
+            const finalName = uniqueLayoutName(cleanLayoutName(name, nextLayoutName(taken)), taken)
             useSettings.getState().setWorkspacePresets([
                 ...all,
-                { id: newId(), projectId, name: `Layout ${count}`, tabs: presetTabs }
+                { id: newId(), projectId, name: finalName, tabs: presetTabs }
             ])
+            return finalName
         },
 
-        // Re-open a saved layout as fresh tabs/sessions (new pty ids) appended to
-        // the project; panes spawn on mount with their stored launch command.
-        openWorkspacePreset: (presetId) => {
+        // Re-open a saved layout as fresh tabs/sessions (new pty ids), replacing
+        // or added to the project's tabs; panes spawn on mount with their
+        // stored launch command.
+        openWorkspacePreset: (presetId, opts) => {
             const preset = useSettings.getState().workspacePresets.find((p) => p.id === presetId)
             if (!preset) return
             const pid = preset.projectId
+            // Opening another project's layout is a visit: through
+            // setActiveProject so it lands in MRU (the B3 rule). It sets
+            // activeId synchronously; the view is set to Terminal below.
+            if (get().activeId !== pid) void get().setActiveProject(pid)
+            if (opts?.replace) {
+                // Through the ordinary closer so each session lands in the
+                // Reopen ring and its pty is killed; the caller has confirmed.
+                const open = (get().tabsByProject[pid] ?? []).flatMap((t) => collectLeaves(t.root))
+                for (const termId of [...new Set(open)]) get().closePaneSilent(termId)
+            }
             const termAgents = { ...get().termAgents }
             const termInit = { ...get().termInit }
             const agentStatus = { ...get().agentStatus }
@@ -4752,7 +4787,6 @@ export const useStore = create<AppState>((set, get) => {
                 view: "terminal",
                 viewByProject: rememberView(s, "terminal", pid)
             }))
-            window.api.projects.setActive(pid)
             for (const termId of startedAgents) {
                 beginAgentSession(termId)
                 useSettings

@@ -99,9 +99,12 @@ export interface Project {
     name: string
     path: string
     addedAt: number
+    /** Legacy (replaced by pins): read for existing data, no longer shown. */
     group?: string
     emoji?: string
     color?: string
+    /** Pin time (ms) when pinned; pinned projects list first, in pin order. */
+    pinnedAt?: number
 }
 export interface ProjectStore {
     projects: Project[]
@@ -490,7 +493,10 @@ const api = {
             ipcRenderer.invoke("projects:setActive", id),
         setGroup: (id: string, group: string): Promise<ProjectStore> =>
             ipcRenderer.invoke("projects:setGroup", { id, group }),
-        setMeta: (id: string, meta: { emoji?: string; color?: string }): Promise<ProjectStore> =>
+        setMeta: (
+            id: string,
+            meta: { emoji?: string; color?: string; name?: string; pinned?: boolean }
+        ): Promise<ProjectStore> =>
             ipcRenderer.invoke("projects:setMeta", { id, meta }),
         addPath: (path: string): Promise<ProjectStore> =>
             ipcRenderer.invoke("projects:addPath", path),

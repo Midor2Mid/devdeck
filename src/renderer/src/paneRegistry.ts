@@ -6,6 +6,12 @@ import type { SearchAddon } from "@xterm/addon-search"
 export interface PaneHandle {
     term: Terminal
     search: SearchAddon
+    /**
+     * Start this pane with `cmd` through its own spawn (set once the pane can
+     * spawn). Resume all uses it so a pane on screen is started by itself;
+     * `inferred` shows the pane's "resumed by inference" marker.
+     */
+    resume?: (cmd: string, inferred: boolean) => void
 }
 
 export const paneRegistry = new Map<string, PaneHandle>()

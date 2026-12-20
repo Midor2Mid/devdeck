@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore, SHELL } from "../store"
-import { shouldLaunch } from "../launchGuard"
+import { shouldLaunch, launchFromChord } from "../launchGuard"
 import {
     useSettings,
     sshCommand,
     isUnsafeAgent,
     primaryAgentPreset,
+    aiModeAgents,
     canResumePreset,
     SHELL_LABELS,
     type ShellKind
@@ -16,7 +17,11 @@ import { useKeyStatus } from "../keyStatus"
 import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
 import { confirm } from "../confirm"
-import { contextMenu } from "../contextmenu"
+import { contextMenu, useContextMenu } from "../contextmenu"
+import { toast, useToasts } from "../toast"
+import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
+import { useMenuKeys } from "./useMenuKeys"
+import { heldPanes, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
 import { SplitView } from "./SplitView"
@@ -48,9 +53,51 @@ const SHELL_OPTIONS: { kind: ShellKind; label: string }[] = (
  * single-expression arrows, and `tests/shortcutsWiring.test.ts` scans that
  * object's source to check every chord is documented.
  */
-function launchPrimaryAgent(newTab: (agentId: string) => void): void {
-    const primary = primaryAgentPreset(useSettings.getState().agents)
-    if (primary) newTab(primary.id)
+function launchPrimaryAgent(newTab: (agentId: string) => void, repeat: boolean): void {
+    // Through the button's double-launch guard, and never on auto-repeat: a held
+    // chord used to start a session per repeat window. See launchFromChord.
+    launchFromChord(primaryAgentPreset(useSettings.getState().agents)?.id, repeat, newTab)
+}
+
+/**
+ * Split the active pane, or answer why not. The buttons and the chords both
+ * come here, so a chord cannot reach a split the button refuses, and a refused
+ * gesture answers with the fix rather than a second copy of the tip.
+ */
+function requestSplit(dir: "row" | "col", agentId: string): void {
+    const s = useStore.getState()
+    const tab = s.activeId ? s.activeTab(s.activeId) : undefined
+    const reason = splitBlockedReason(s.termLayout, !!tab)
+    if (reason) {
+        if (s.termLayout === "grid")
+            useToasts.getState().push({
+                text: "Splits work in Tabs.",
+                actionLabel: "Switch to Tabs",
+                onAction: () => useStore.getState().setTermLayout("tabs")
+            })
+        else toast(reason)
+        return
+    }
+    s.splitActive(dir, agentId)
+}
+
+/**
+ * Ctrl+Alt+\ - split right with the first AI-mode preset. A split used to be a
+ * shell only, so a second agent beside the first was "split, then type
+ * claude": no model env, no MCP token, no status tracking, never a deck key.
+ *
+ * The first AI-MODE preset, not `primaryAgentPreset`, which falls back to a
+ * normal-mode command when no agent is configured - a split must never start a
+ * dev server and call it an agent. It starts a paid session, so it goes through
+ * the launch guard like Ctrl+Shift+Enter (no auto-repeat, no double press).
+ */
+function splitWithPrimaryAgent(repeat: boolean): void {
+    const agent = aiModeAgents(useSettings.getState().agents)[0]
+    if (!agent) {
+        if (!repeat) toast("No AI agent is set up to split with. Add one in Settings → Agents.")
+        return
+    }
+    launchFromChord(agent.id, repeat, (id) => requestSplit("row", id))
 }
 
 export function TerminalView(): JSX.Element {
@@ -65,12 +112,14 @@ export function TerminalView(): JSX.Element {
     // zustand a fresh array every render and spin.
     const termAgents = useStore((s) => s.termAgents)
     const closedSessions = useStore((s) => s.closedSessions)
+    // Stable slice; the held-pane list is derived from it in the render body.
+    const paneHold = useStore((s) => s.paneHold)
+    const [resumingAll, setResumingAll] = useState(false)
     // Every dot on this screen - tab strip and grid card - reads this one
     // resolver, which carries the `paneHold` subscription that repaints a tab
     // whose process went away (see useKeyStatus).
     const keyStatusOf = useKeyStatus()
     const newTab = useStore((s) => s.newTab)
-    const splitActive = useStore((s) => s.splitActive)
     const closePaneSilent = useStore((s) => s.closePaneSilent)
     const renameTab = useStore((s) => s.renameTab)
     const setActiveTab = useStore((s) => s.setActiveTab)
@@ -94,7 +143,8 @@ export function TerminalView(): JSX.Element {
     const [findOpen, setFindOpen] = useState(false)
     const [query, setQuery] = useState("")
     const [menuOpen, setMenuOpen] = useState(false)
-    const [toolsOpen, setToolsOpen] = useState(false)
+    const agentMenuRef = useRef<HTMLDivElement>(null)
+    const agentMenuKeys = useMenuKeys(menuOpen, agentMenuRef, () => setMenuOpen(false))
     const [overTabId, setOverTabId] = useState<string | null>(null)
     const reorderTabs = useStore((s) => s.reorderTabs)
     const setDraggingTabId = useStore((s) => s.setDraggingTabId)
@@ -142,6 +192,18 @@ export function TerminalView(): JSX.Element {
                 .map((c) => c.agentId)
         )
     const canResume = canResumePreset(primaryAgent, agents, pastAgentIds)
+    // Restored agent panes still waiting for a resume decision. Resume all is
+    // offered from two: with one, that pane's own card is already one click.
+    const held = heldPanes(tabs, paneHold, termAgents)
+    const runResumeAll = async (): Promise<void> => {
+        if (!activeId || resumingAll) return
+        setResumingAll(true)
+        try {
+            toast(resumeAllMessage(await resumeAll(activeId)))
+        } finally {
+            setResumingAll(false)
+        }
+    }
 
     const runFind = (forward: boolean): void => {
         const s = useStore.getState()
@@ -161,13 +223,24 @@ export function TerminalView(): JSX.Element {
                 setFindOpen(false)
                 return
             }
+            // Matched on the physical key: with Ctrl+Alt held, `e.key` is
+            // whatever the layout's AltGr level puts there. AltGr itself
+            // arrives as Ctrl+Alt on Windows, so it is excluded: on de-CH/fr-CH
+            // AltGr on this key types `}`, and taking it would swallow the
+            // character and start a paid split (review S2).
+            if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash" && !e.getModifierState("AltGraph")) {
+                e.preventDefault()
+                e.stopImmediatePropagation()
+                splitWithPrimaryAgent(e.repeat)
+                return
+            }
             if (!(e.ctrlKey && e.shiftKey)) return
             const map: Record<string, () => void> = {
                 KeyT: () => s.newTab(SHELL),
-                Enter: () => launchPrimaryAgent(s.newTab),
+                Enter: () => launchPrimaryAgent(s.newTab, e.repeat),
                 KeyW: () => s.closeActivePane(),
-                Backslash: () => s.splitActive("row", SHELL),
-                Minus: () => s.splitActive("col", SHELL),
+                Backslash: () => requestSplit("row", SHELL),
+                Minus: () => requestSplit("col", SHELL),
                 BracketRight: () => s.cycleTab(1),
                 BracketLeft: () => s.cycleTab(-1),
                 KeyF: () => setFindOpen((v) => !v)
@@ -260,6 +333,11 @@ export function TerminalView(): JSX.Element {
         activeTab ? collectLeaves(activeTab.root) : []
     )
 
+    // Why splitting / zooming is off right now, or null. Read by the buttons'
+    // tips and, through requestSplit, by the chords.
+    const splitReason = splitBlockedReason(termLayout, !!activeTab)
+    const zoomReason = zoomBlockedReason(termLayout, activeTab ? collectLeaves(activeTab.root).length : 0)
+
     // All terminals across the project's tabs - used by the Grid layout.
     const allPanes = tabs.flatMap((tab) =>
         collectLeaves(tab.root).map((termId) => ({ termId, tabName: tab.name, tabId: tab.id }))
@@ -329,14 +407,14 @@ export function TerminalView(): JSX.Element {
                                             label: "Split right",
                                             onClick: () => {
                                                 setActiveTab(activeProject.id, tab.id)
-                                                splitActive("row", SHELL)
+                                                requestSplit("row", SHELL)
                                             }
                                         },
                                         {
                                             label: "Split down",
                                             onClick: () => {
                                                 setActiveTab(activeProject.id, tab.id)
-                                                splitActive("col", SHELL)
+                                                requestSplit("col", SHELL)
                                             }
                                         },
                                         { separator: true },
@@ -482,7 +560,24 @@ export function TerminalView(): JSX.Element {
                                 side, so neither said "act here" - and it was
                                 offered on a project that had never run an agent,
                                 where it could only fail in the CLI's words. */}
-                            {canResume && (
+                            {held.length >= 2 && (
+                                <button
+                                    onClick={() => void runResumeAll()}
+                                    aria-disabled={resumingAll ? true : undefined}
+                                    data-tip={
+                                        resumingAll
+                                            ? "Resuming…"
+                                            : `Resume the ${held.length} restored sessions at once. Any DevDeck ` +
+                                              "can't match to one conversation keeps its card so you can pick."
+                                    }
+                                >
+                                    <Icon name="restart" size={12} /> Resume all
+                                </button>
+                            )}
+                            {/* Hidden while Resume all is offered: two Resume
+                                buttons side by side, and `--continue` would pick the
+                                newest conversation here, likely a held pane's own. */}
+                            {canResume && held.length < 2 && (
                                 <button
                                     onClick={() =>
                                         newTab(
@@ -508,12 +603,19 @@ export function TerminalView(): JSX.Element {
                         {menuOpen && (
                             <>
                                 <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
-                                <div className="agent-menu">
+                                <div
+                                    className="agent-menu"
+                                    role="menu"
+                                    aria-label="More agents, SSH hosts and shells"
+                                    ref={agentMenuRef}
+                                    onKeyDown={agentMenuKeys}
+                                >
                                     {agents.map((a) => {
                                         const normal = a.runMode === "normal"
                                         return (
                                         <div
                                             key={a.id}
+                                            role="none"
                                             className={
                                                 "agent-menu-row" +
                                                 (isUnsafeAgent(a.command) ? " agent-menu-unsafe" : "")
@@ -576,8 +678,10 @@ export function TerminalView(): JSX.Element {
                                         <div className="agent-menu-divider">SSH</div>
                                     )}
                                     {sshProfiles.map((p) => (
-                                        <div key={p.id} className="agent-menu-row">
-                                            <span
+                                        <div key={p.id} className="agent-menu-row" role="none">
+                                            <button
+                                                type="button"
+                                                role="menuitem"
                                                 className="agent-menu-name"
                                                 onClick={() => {
                                                     newTab(SHELL, sshCommand(p), p.label)
@@ -586,13 +690,15 @@ export function TerminalView(): JSX.Element {
                                             >
                                                 <span className="agent-badge">SSH</span>
                                                 {p.label}
-                                            </span>
+                                            </button>
                                         </div>
                                     ))}
                                     <div className="agent-menu-divider">SHELLS</div>
                                     {SHELL_OPTIONS.map((opt) => (
-                                        <div key={opt.kind} className="agent-menu-row">
-                                            <span
+                                        <div key={opt.kind} className="agent-menu-row" role="none">
+                                            <button
+                                                type="button"
+                                                role="menuitem"
                                                 className="agent-menu-name"
                                                 onClick={() => {
                                                     newTab(SHELL, undefined, opt.label, undefined, opt.kind)
@@ -601,15 +707,17 @@ export function TerminalView(): JSX.Element {
                                             >
                                                 <span className="agent-badge">SH</span>
                                                 {opt.label}
-                                            </span>
+                                            </button>
                                         </div>
                                     ))}
                                     {pipelines.some(isRunnable) && (
                                         <div className="agent-menu-divider">PIPELINES</div>
                                     )}
                                     {pipelines.filter(isRunnable).map((p) => (
-                                        <div key={p.id} className="agent-menu-row">
-                                            <span
+                                        <div key={p.id} className="agent-menu-row" role="none">
+                                            <button
+                                                type="button"
+                                                role="menuitem"
                                                 className="agent-menu-name"
                                                 onClick={() => {
                                                     runPipeline(p.id)
@@ -619,7 +727,7 @@ export function TerminalView(): JSX.Element {
                                             >
                                                 <span className="agent-badge">⇥</span>
                                                 {p.name}
-                                            </span>
+                                            </button>
                                         </div>
                                     ))}
                                 </div>
@@ -641,30 +749,80 @@ export function TerminalView(): JSX.Element {
                         ))}
                     </div>
                     <span className="action-sep" />
+                    {/* aria-disabled, not disabled: an off split still has to
+                        say why on hover and on focus (DESIGN.md, Disabled
+                        controls). Both directions read the one predicate the
+                        chords read, through requestSplit. */}
                     <button
                         className="icon-action"
-                        onClick={() => splitActive("row", SHELL)}
-                        data-tip="Split right (Ctrl+Shift+\\)"
-                        disabled={termLayout === "grid"}
+                        onClick={() => requestSplit("row", SHELL)}
+                        aria-label="Split right"
+                        aria-disabled={splitReason ? true : undefined}
+                        data-tip={splitReason ?? "Split right (Ctrl+Shift+\\)"}
                     >
                         <Icon name="splitH" />
                     </button>
+                    {/* Split with something other than a shell. The shared
+                        context menu (role=menu, arrow keys) anchored under the
+                        caret; the agents are the AI-mode presets, each started
+                        as a tracked session like any other launch. */}
+                    <button
+                        className="icon-action split-caret"
+                        aria-label="Split right with an agent"
+                        aria-haspopup="menu"
+                        aria-disabled={splitReason ? true : undefined}
+                        data-tip={splitReason ?? "Split right with an agent…"}
+                        onClick={(e) => {
+                            if (splitReason) return requestSplit("row", SHELL)
+                            const r = e.currentTarget.getBoundingClientRect()
+                            const ai = aiModeAgents(agents)
+                            useContextMenu.getState().show(r.left, r.bottom + 4, [
+                                ...ai.map((a, i) => ({
+                                    // The same marker the launch menu carries for a
+                                    // preset that skips permission prompts - in
+                                    // words, since a context-menu row has no stripe
+                                    // and `danger` reads as "destructive" there.
+                                    label:
+                                        `Split right: ${a.name}` +
+                                        (isUnsafeAgent(a.command) && !/permission/i.test(a.name)
+                                            ? " - skips permission prompts"
+                                            : "") +
+                                        (i === 0 ? " (Ctrl+Alt+\\)" : ""),
+                                    onClick: () => {
+                                        if (shouldLaunch(a.id)) requestSplit("row", a.id)
+                                    }
+                                })),
+                                ...(ai.length ? [] : [{ label: "No AI agents set up (Settings → Agents)", disabled: true }]),
+                                { separator: true },
+                                { label: "Split right: shell (Ctrl+Shift+\\)", onClick: () => requestSplit("row", SHELL) }
+                            ])
+                        }}
+                    >
+                        <Icon name="chevronDown" size={11} />
+                    </button>
                     <button
                         className="icon-action"
-                        onClick={() => splitActive("col", SHELL)}
-                        data-tip="Split down (Ctrl+Shift+-)"
+                        onClick={() => requestSplit("col", SHELL)}
+                        aria-label="Split down"
+                        aria-disabled={splitReason ? true : undefined}
+                        data-tip={splitReason ?? "Split down (Ctrl+Shift+-)"}
                     >
                         <Icon name="splitV" />
                     </button>
                     <button
                         className={"icon-action" + (effectiveZoom ? " on" : "")}
-                        onClick={() => toggleZoomPane()}
+                        onClick={() => {
+                            if (zoomReason) toast(zoomReason)
+                            else toggleZoomPane()
+                        }}
+                        aria-label={effectiveZoom ? "Back to the split" : "Zoom this pane"}
+                        aria-disabled={zoomReason ? true : undefined}
                         data-tip={
-                            effectiveZoom
+                            zoomReason ??
+                            (effectiveZoom
                                 ? "Back to the split (Ctrl+Shift+Z)"
-                                : "Zoom this pane (Ctrl+Shift+Z)"
+                                : "Zoom this pane (Ctrl+Shift+Z)")
                         }
-                        disabled={termLayout !== "tabs" || !activeTab || collectLeaves(activeTab.root).length < 2}
                     >
                         <Icon name={effectiveZoom ? "collapse" : "expand"} />
                     </button>
@@ -676,46 +834,27 @@ export function TerminalView(): JSX.Element {
                         <Icon name="search" />
                     </button>
                     <span className="action-sep" />
-                    <div className="agent-menu-wrap">
-                        <button
-                            className="icon-action"
-                            onClick={() => setToolsOpen((v) => !v)}
-                            data-tip="More - worktrees, review changes"
-                        >
-                            <Icon name="more" />
-                        </button>
-                        {toolsOpen && (
-                            <>
-                                <div className="menu-backdrop" onClick={() => setToolsOpen(false)} />
-                                <div className="agent-menu">
-                                    <div className="agent-menu-row">
-                                        <span
-                                            className="agent-menu-name"
-                                            onClick={() => {
-                                                setWorktreesOpen(true)
-                                                setToolsOpen(false)
-                                            }}
-                                        >
-                                            <Icon name="gitBranch" size={14} />
-                                            Worktrees
-                                        </span>
-                                    </div>
-                                    <div className="agent-menu-row">
-                                        <span
-                                            className="agent-menu-name"
-                                            onClick={() => {
-                                                openChanges(activeProject.path, activeProject.name)
-                                                setToolsOpen(false)
-                                            }}
-                                        >
-                                            <Icon name="check" size={14} />
-                                            Diff
-                                        </span>
-                                    </div>
-                                </div>
-                            </>
-                        )}
-                    </div>
+                    {/* The shared context menu, anchored under the button: it is
+                        already a role=menu with arrow keys, Enter and Escape,
+                        which the hand-built span list this replaced was not. */}
+                    <button
+                        className="icon-action"
+                        aria-label="More - worktrees, review changes"
+                        aria-haspopup="menu"
+                        onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect()
+                            useContextMenu.getState().show(r.left, r.bottom + 4, [
+                                { label: "Worktrees", onClick: () => setWorktreesOpen(true) },
+                                {
+                                    label: "Diff",
+                                    onClick: () => openChanges(activeProject.path, activeProject.name)
+                                }
+                            ])
+                        }}
+                        data-tip="More - worktrees, review changes"
+                    >
+                        <Icon name="more" />
+                    </button>
                 </div>
             </div>
 

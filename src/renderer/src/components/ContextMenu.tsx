@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
 import { useContextMenu } from "../contextmenu"
 
 /**
@@ -9,6 +9,22 @@ import { useContextMenu } from "../contextmenu"
 export function ContextMenuLayer(): JSX.Element | null {
     const { open, x, y, items, close } = useContextMenu()
     const menuRef = useRef<HTMLDivElement | null>(null)
+    // The measured overflow past the window's right/bottom edge, applied before
+    // paint. The estimate below assumed a 220px menu, and a menu anchored under
+    // a button near the right edge with longer labels was cut off.
+    const [shift, setShift] = useState({ x: 0, y: 0 })
+    useLayoutEffect(() => {
+        if (!open) return setShift({ x: 0, y: 0 })
+        const r = menuRef.current?.getBoundingClientRect()
+        if (!r) return
+        // Relative to the unshifted box, so a re-measure while already shifted
+        // (new items in an open menu) lands in the same place.
+        setShift((prev) => ({
+            x: Math.max(0, r.right + prev.x - (window.innerWidth - 4)),
+            y: Math.max(0, r.bottom + prev.y - (window.innerHeight - 4))
+        }))
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, x, y, items])
 
     // On open, focus the first enabled menuitem so arrow keys work immediately
     // (fall back to the menu itself so Escape still dismisses). On close,
@@ -85,7 +101,7 @@ export function ContextMenuLayer(): JSX.Element | null {
             <div
                 ref={menuRef}
                 className="ctx-menu"
-                style={{ left: Math.max(4, left), top: Math.max(4, top) }}
+                style={{ left: Math.max(4, left - shift.x), top: Math.max(4, top - shift.y) }}
                 role="menu"
                 tabIndex={-1}
                 onKeyDown={onKeyDown}

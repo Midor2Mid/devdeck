@@ -2,9 +2,97 @@ import { useStore } from "./store"
 import { useSettings } from "./settings"
 import { confirm } from "./confirm"
 import { prompt } from "./prompt"
+import { toast, undoToast } from "./toast"
+import { nextLayoutName, replaceLayoutMessage } from "./layoutPresets"
+import { CLOSED_RING_CAP } from "./closedSessions"
+import { isPinned } from "./projectMru"
+import { collectLeaves } from "./layout"
 import type { MenuItem } from "./contextmenu"
 
 export type { MenuItem } from "./contextmenu"
+
+/** The last segment of a folder path, for either separator. */
+function folderName(path: string): string {
+    return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
+}
+
+/** Ask for a name, save, and say so: a save used to happen with no sign at all. */
+async function saveLayout(projectId: string): Promise<void> {
+    const taken = useSettings
+        .getState()
+        .workspacePresets.filter((p) => p.projectId === projectId)
+        .map((p) => p.name)
+    const fallback = nextLayoutName(taken)
+    const name = await prompt({
+        title: "Save layout",
+        message: "Saves this project's tabs and splits, and what each pane runs.",
+        placeholder: fallback,
+        confirmLabel: "Save"
+    })
+    if (name === null) return
+    const saved = useStore.getState().saveWorkspacePreset(projectId, name)
+    if (!saved) return
+    // A typed name already in use is suffixed (uniqueLayoutName); say so, or the
+    // toast would name a layout the user cannot find under what they typed.
+    const typed = name.trim()
+    toast(
+        typed && saved !== typed
+            ? `"${typed}" was taken, so this layout was saved as "${saved}".`
+            : `Saved layout "${saved}". Open it from this project's menu.`
+    )
+}
+
+/**
+ * Open REPLACES the project's tabs - appending was the old behaviour and left a
+ * layout you could not tell apart from what was already open. Replacing closes
+ * sessions, so it asks first whenever anything is open, and says how many; with
+ * nothing open there is nothing to lose and nothing to ask.
+ */
+async function openLayout(projectId: string, projectName: string, presetId: string, presetName: string): Promise<void> {
+    const count = (): { panes: number; runningAgents: number } => {
+        const s = useStore.getState()
+        const panes = new Set((s.tabsByProject[projectId] ?? []).flatMap((t) => collectLeaves(t.root)))
+        // Running = the store's own liveness judgement (spawned this run, no
+        // exit, no hold) - the same one the diff-comment target picker uses.
+        const runningAgents = s.diffCommentPanes().filter((p) => p.live && panes.has(p.termId)).length
+        return { panes: panes.size, runningAgents }
+    }
+    const before = count()
+    if (before.panes > 0) {
+        const ok = await confirm({
+            title: "Open layout",
+            message: replaceLayoutMessage({ projectName, presetName, ...before, ringCap: CLOSED_RING_CAP }),
+            confirmLabel: "Replace tabs",
+            danger: true
+        })
+        if (!ok) return
+        // The dialog's count is a promise. A pane that appeared while it was up
+        // (a phone launch) would be closed without being counted - ask again.
+        const after = count()
+        if (after.panes > before.panes || after.runningAgents > before.runningAgents) {
+            toast("Sessions opened in this project while you were deciding. Nothing was replaced; try again.")
+            return
+        }
+    }
+    useStore.getState().openWorkspacePreset(presetId, { replace: true })
+}
+
+/** Delete with Undo rather than a dialog: the house pattern for a reversible delete. */
+function deleteLayout(presetId: string): void {
+    const settings = useSettings.getState()
+    const all = settings.workspacePresets
+    const index = all.findIndex((p) => p.id === presetId)
+    if (index < 0) return
+    const removed = all[index]
+    useStore.getState().deleteWorkspacePreset(presetId)
+    undoToast(`Deleted layout "${removed.name}"`, () => {
+        const now = useSettings.getState().workspacePresets
+        if (now.some((p) => p.id === removed.id)) return
+        const next = [...now]
+        next.splice(Math.min(index, next.length), 0, removed)
+        useSettings.getState().setWorkspacePresets(next)
+    })
+}
 
 /** The project context-menu shared by the deck strip label and the Ctrl+K palette. */
 export function projectContextMenu(projectId: string): MenuItem[] {
@@ -12,7 +100,6 @@ export function projectContextMenu(projectId: string): MenuItem[] {
     const project = s.projects.find((p) => p.id === projectId)
     if (!project) return []
     const presets = useSettings.getState().workspacePresets
-    const groups = [...new Set(s.projects.map((p) => p.group).filter(Boolean))] as string[]
     const projPresets = presets.filter((pr) => pr.projectId === project.id)
     const hasTabs = (s.tabsByProject[project.id] ?? []).length > 0
     return [
@@ -24,28 +111,37 @@ export function projectContextMenu(projectId: string): MenuItem[] {
         // per-project setting is reachable from the one project menu.
         { label: "MCP servers…", onClick: () => useSettings.getState().openSettings("mcp") },
         { separator: true },
-        ...groups
-            .filter((g) => g !== project.group)
-            .map((g) => ({ label: "Move to " + g, onClick: () => s.setProjectGroup(project.id, g) })),
         {
-            label: "Move to new group…",
+            label: "Rename…",
             onClick: async () => {
+                // Blank restores the folder's own name (main/projects.ts), so the
+                // prompt starts from the current name and says so.
                 const name = await prompt({
-                    title: "New group",
-                    placeholder: "Group name",
-                    confirmLabel: "Create"
+                    title: "Rename project",
+                    message: `Shown instead of the folder name. Leave blank to use "${folderName(project.path)}".`,
+                    placeholder: folderName(project.path),
+                    initialValue: project.name,
+                    confirmLabel: "Rename"
                 })
-                if (name && name.trim()) s.setProjectGroup(project.id, name.trim())
+                if (name !== null) void s.setProjectMeta(project.id, { name })
             }
         },
-        ...(project.group ? [{ label: "Ungroup", onClick: () => s.setProjectGroup(project.id, "") }] : []),
+        // Pins replaced project groups. They order the Ctrl+K list only - the
+        // Recent menu and Ctrl+Shift+K stay by recency, which is their point -
+        // so the label names where the pin applies.
+        isPinned(project)
+            ? { label: "Unpin from Ctrl+K", onClick: () => void s.setProjectMeta(project.id, { pinned: false }) }
+            : { label: "Pin to top of Ctrl+K", onClick: () => void s.setProjectMeta(project.id, { pinned: true }) },
         { separator: true },
-        ...(hasTabs ? [{ label: "Save layout as preset", onClick: () => s.saveWorkspacePreset(project.id) }] : []),
-        ...projPresets.map((pr) => ({ label: `Open ${pr.name}`, onClick: () => s.openWorkspacePreset(pr.id) })),
+        ...(hasTabs ? [{ label: "Save layout…", onClick: () => void saveLayout(project.id) }] : []),
         ...projPresets.map((pr) => ({
-            label: `Delete ${pr.name}`,
+            label: `Open layout "${pr.name}"`,
+            onClick: () => void openLayout(project.id, project.name, pr.id, pr.name)
+        })),
+        ...projPresets.map((pr) => ({
+            label: `Delete layout "${pr.name}"`,
             danger: true,
-            onClick: () => s.deleteWorkspacePreset(pr.id)
+            onClick: () => deleteLayout(pr.id)
         })),
         { separator: true },
         {
