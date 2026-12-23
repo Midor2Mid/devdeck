@@ -122,3 +122,12 @@ export function waitingPrompt(busy: string[]): WaitingPrompt {
         actions: ["keep", "stop", "install"]
     }
 }
+
+/**
+ * The action behind a dialog answer. An index the prompt does not know (a
+ * dialog that returned something unexpected) maps to `actions[0]`, the
+ * harmless answer, never to whatever happens to sit at that position.
+ */
+export function actionAt<A extends string>(p: Prompt<A>, index: number): A {
+    return p.actions[index] ?? p.actions[0]
+}

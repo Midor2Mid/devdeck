@@ -76,7 +76,7 @@ export function downloadedVersion(): string | undefined {
  * installer and then quits through `before-quit`, which latches `quitDecided`
  * before any window's close handler runs, so the "agents still running" prompt
  * never sees this path. Every interactive caller goes through
- * `requestInstall` in index.ts, which asks first; this is only the act.
+ * `installFlow` (via index.ts), which asks first; this is only the act.
  */
 export function install(): void {
     autoUpdater.quitAndInstall()

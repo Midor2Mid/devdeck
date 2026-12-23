@@ -14,6 +14,8 @@
 - **Keep running (minimize)** in the close dialog minimizes the window instead
   of closing it. Agents keep running only while DevDeck is open: an update, a
   crash or a reboot still stops them. Esc and Enter still cancel.
+- **File > Exit asks too.** It used to quit past the "agents still running"
+  question; it now closes the window the same way the X button does.
 
 ## 0.16.0 - 2026-12-21
 

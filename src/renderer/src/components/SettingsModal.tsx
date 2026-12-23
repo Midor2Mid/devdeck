@@ -1667,7 +1667,8 @@ function AboutSection(): JSX.Element {
         if (!r.ok) setStatus({ state: "error", error: r.error })
     }
 
-    const busy = status?.state === "checking" || status?.state === "downloading"
+    // "waiting" too: main refuses a check while an install is armed (index.ts).
+    const busy = status?.state === "checking" || status?.state === "downloading" || status?.state === "waiting"
     const statusLine = (): string => {
         switch (status?.state) {
             case "checking":
@@ -1708,7 +1709,9 @@ function AboutSection(): JSX.Element {
                         Download
                     </button>
                 )}
-                {status?.state === "ready" && (
+                {/* Also while waiting: pressing it then asks whether to keep
+                    waiting, stop waiting, or restart now. */}
+                {(status?.state === "ready" || status?.state === "waiting") && (
                     <button className="accent" onClick={() => window.api.update.install()}>
                         Restart &amp; install
                     </button>

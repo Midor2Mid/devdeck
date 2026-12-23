@@ -148,3 +148,88 @@ describe("installGate", () => {
         expect(vi.getTimerCount()).toBe(1)
     })
 })
+
+describe("installGate, after review", () => {
+    let sessions: AgentSession[]
+    let installs: number
+    let reports: GateStatus[]
+    let installImpl: () => void
+
+    const make = () =>
+        createInstallGate({
+            liveAgentSessions: () => sessions,
+            install: () => {
+                installs++
+                installImpl()
+            },
+            report: (s) => reports.push(s),
+            pollMs: 1000,
+            graceMs: 3000
+        })
+
+    beforeEach(() => {
+        vi.useFakeTimers()
+        vi.setSystemTime(1_000_000)
+        sessions = [{ id: "t1", agentId: "claude", spawnedAt: 100 }]
+        installs = 0
+        reports = []
+        installImpl = () => {}
+    })
+    afterEach(() => {
+        vi.useRealTimers()
+    })
+
+    it("a fresh Stop does not install until the grace period has passed", () => {
+        // Sibling Stop hooks may still be running, or the CLI may continue the
+        // turn without a UserPromptSubmit; a few seconds of grace is cheap.
+        const g = make()
+        g.wait()
+        g.noteSignal(sig("t1", "Stop", "waiting", Date.now()))
+        expect(installs).toBe(0)
+        vi.advanceTimersByTime(2000)
+        expect(installs).toBe(0)
+        vi.advanceTimersByTime(2000)
+        expect(installs).toBe(1)
+    })
+
+    it("a prompt inside the grace period cancels that Stop", () => {
+        const g = make()
+        g.wait()
+        g.noteSignal(sig("t1", "Stop", "waiting", Date.now()))
+        vi.advanceTimersByTime(1000)
+        g.noteSignal(sig("t1", "UserPromptSubmit", "working", Date.now()))
+        vi.advanceTimersByTime(10_000)
+        expect(installs).toBe(0)
+    })
+
+    it("halt stops the wait silently and nothing can restart it (teardown)", () => {
+        const g = make()
+        g.wait()
+        reports = []
+        g.halt()
+        expect(g.isWaiting()).toBe(false)
+        expect(reports).toEqual([])
+        sessions = []
+        g.wait()
+        g.check()
+        vi.advanceTimersByTime(10_000)
+        expect(installs).toBe(0)
+        expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it("an install that throws ends the wait and reports the failure", () => {
+        installImpl = () => {
+            throw new Error("installer blocked")
+        }
+        sessions = []
+        const g = make()
+        expect(() => g.wait()).not.toThrow()
+        expect(installs).toBe(1)
+        expect(g.isWaiting()).toBe(false)
+        expect(reports.at(-1)).toEqual({ state: "failed", error: "installer blocked" })
+        // The gate is still usable: a new wait can try again.
+        installImpl = () => {}
+        g.wait()
+        expect(installs).toBe(2)
+    })
+})
