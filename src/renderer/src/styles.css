@@ -568,6 +568,25 @@ button .ic,
     min-width: 0;
     border-bottom: none;
 }
+/* The palette's field is borderless and shares its row with "Open folder…", so
+   a ring on the input alone stopped short of the button and read as truncated.
+   The input gives up its own ring and the ROW carries it, inset because the
+   palette clips overflow ("a style may override the ring's shape, never its
+   existence"). :has on the input, not :focus-within, so a focused button keeps
+   its own ring instead of lighting the whole row as well. */
+.switcher-head {
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+}
+.switcher-head .switcher-search:focus,
+.switcher-head .switcher-search:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+.switcher-head:has(> .switcher-search:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
 .switcher-add {
     background: transparent;
     border: 1px solid var(--border);
@@ -3386,6 +3405,19 @@ button .ic,
     display: flex;
     flex-direction: column;
     min-width: 0;
+}
+/* The Editor's chunk loads on first visit (~140 ms on a fast machine). The line
+   stays invisible for 400 ms so the usual case shows two quiet empty boxes and
+   no flash of text; only a wait long enough to wonder about gets words. */
+.editor-loading {
+    margin: auto;
+    font-size: var(--fs-sm);
+    animation: dd-fade-in var(--dur) var(--ease) 400ms both;
+}
+@media (prefers-reduced-motion: reduce) {
+    .editor-loading {
+        animation: none;
+    }
 }
 .editor-tabs {
     display: flex;
