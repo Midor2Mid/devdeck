@@ -43,7 +43,7 @@ vi.mock("../src/main/pty", async () => {
         ptyEvents: new EventEmitter(),
         sizeOf: () => null,
         hasSession: () => false,
-        getBuffer: () => "",
+        getBuffer: () => "", replayOf: () => "",
         writePty: (id: string, data: string) => {
             h.writes.push({ id, data })
         },

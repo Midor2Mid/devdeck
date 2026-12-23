@@ -4,6 +4,8 @@ import { statSync } from "fs"
 import { spawnSync } from "child_process"
 import { createHash } from "crypto"
 import { cleanTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
+import { isUsableGrid } from "../shared/ptyGrid"
+import { createCoalescer } from "./ptyCoalesce"
 
 /**
  * A running pty and the tail of what it has printed.
@@ -132,6 +134,28 @@ function safeSplit(raw: string): { clean: string; carry: string } {
 export const ptyEvents = new EventEmitter()
 ptyEvents.setMaxListeners(50)
 
+/**
+ * Every live chunk reaches `ptyEvents` "data" through this, batched per pane
+ * (ptyCoalesce.ts). Both transports listen there - the window and the remote
+ * server - so both get the same batches in the same order. The kept buffer is
+ * NOT batched: it is appended the moment a chunk arrives, which is why a
+ * replay must use `replayOf`, never `getBuffer`.
+ *
+ * Every event that means a pane changed state flushes the pane first: exit
+ * and a pre-flight death (`endPane`), kill, and resize. Otherwise the last
+ * bytes a process printed would land after the event that says it ended.
+ */
+const coalescer = createCoalescer({
+    emit: (id, data) => {
+        ptyEvents.emit("data", { id, data })
+    }
+})
+
+/** Send what a pane is holding and forget its batching state. */
+function endPane(id: string): void {
+    coalescer.end(id)
+}
+
 const BUFFER_CAP = 256 * 1024
 
 export interface CreateOpts {
@@ -199,6 +223,25 @@ export function getBuffer(id: string): string {
     return sessions.get(id)?.buffer ?? ""
 }
 
+/**
+ * The kept buffer as a replay to ONE newly attached listener: everything
+ * except the tail still waiting in the coalescer. That tail is about to go out
+ * on the shared "data" stream, which the attaching pane or phone is already
+ * subscribed to; replaying it as well would print those bytes twice, and in
+ * the wrong order (old bytes after the replay that already showed them).
+ *
+ * The buffer ends with exactly the pending text in every ordinary case: a
+ * chunk whose kept form differs (the inherit-cursor query) is flushed at once
+ * in onData, so it is never pending. The one remaining exception is a restart's
+ * predecessor still printing under the same id into its own old buffer; then
+ * the whole buffer is returned, which is the pre-batching behaviour.
+ */
+export function replayOf(id: string): string {
+    const buf = getBuffer(id)
+    const p = coalescer.pending(id)
+    return p && buf.endsWith(p) ? buf.slice(0, buf.length - p.length) : buf
+}
+
 /** The last `n` non-empty cleaned lines of a session's output. "" if unknown. */
 export function getTail(id: string, n: number): string {
     const t = tails.get(id)
@@ -250,8 +293,12 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
         // macOS and Linux, so this matters as soon as we ship there.
         name: "xterm-256color",
         cwd,
-        cols: opts.cols ?? 80,
-        rows: opts.rows ?? 24,
+        // A pane mounted before layout asks for FitAddon's 2x1 floor; spawning
+        // ConPTY at that size wraps the banner and first prompt into a column.
+        // The pane's first real fit resizes it from the default instead.
+        ...(isUsableGrid(opts.cols, opts.rows)
+            ? { cols: opts.cols, rows: opts.rows }
+            : { cols: 80, rows: 24 }),
         env: terminalEnv(opts.env),
         // ConPTY asks the terminal where its cursor is (DSR 6) and waits for
         // the answer; the mounted xterm that requested this replies on its own.
@@ -278,6 +325,9 @@ function reportDead(id: string, notice: string): void {
     // process's screen under a corpse that displays this one.
     tails.set(id, cleanTail("", notice, TAIL_CAP))
     rawCarry.delete(id)
+    // A previous process at this id may still have bytes batched; they are
+    // older than this notice and go first.
+    endPane(id)
     ptyEvents.emit("data", { id, data: notice })
     // `started: false` is the whole point of this flag: nothing was ever
     // spawned at this id. A real process that runs and exits 1 is
@@ -441,7 +491,12 @@ export function createPty(opts: CreateOpts): void {
             if (nl > -1 && nl < 8192) trimmed = trimmed.slice(nl + 1)
             live.buffer = trimmed
         }
-        ptyEvents.emit("data", { id, data })
+        coalescer.push(id, data)
+        // A chunk whose kept form differs (the inherit-cursor query stripped
+        // from it) must not sit in a batch: `replayOf` subtracts the batch from
+        // the kept buffer, which no longer ends with it. Only the first chunk
+        // or two of an inherit-cursor spawn get here.
+        if (kept !== data) coalescer.flush(id)
         if (!sentInitial) {
             sentInitial = true
             try {
@@ -461,6 +516,9 @@ export function createPty(opts: CreateOpts): void {
         if (!stale) {
             sessions.set(id, { kind: "dead", buffer: live.buffer, exitCode, diedAt: Date.now() })
         }
+        // Last words before the exit. On a stale exit this flushes the NEW
+        // session's batch instead, which only sends it a few ms early.
+        endPane(id)
         ptyEvents.emit("exit", { id, exitCode, stale, started: true })
     })
 
@@ -474,7 +532,12 @@ export function writePty(id: string, data: string): void {
 }
 
 export function resizePty(id: string, cols: number, rows: number): void {
-    if (cols < 1 || rows < 1) return
+    // Dropped, not clamped: a degenerate size is a pane that has not been laid
+    // out yet, and its real size follows. Passing it on is destructive - ConPTY
+    // reflows its screen into it and discards what no longer fits (see
+    // shared/ptyGrid.ts). Here as well as in the pane because every transport
+    // resizes through this one function.
+    if (!isUsableGrid(cols, rows)) return
     const e = sessions.get(id)
     if (e?.kind !== "live") return
     try {
@@ -485,7 +548,9 @@ export function resizePty(id: string, cols: number, rows: number): void {
     }
     // Announced so every transport can follow the real grid: a phone that
     // mirrors this pty draws at the host's size, and has to learn when the
-    // desktop pane (or another phone) changes it.
+    // desktop pane (or another phone) changes it. Bytes printed at the old
+    // size go out before the size message that would re-wrap them.
+    coalescer.flush(id)
     ptyEvents.emit("resize", { id, cols, rows })
 }
 
@@ -597,6 +662,7 @@ function killEntry(e: Live): void {
 export function killPty(id: string): void {
     const e = sessions.get(id)
     if (!e) return
+    endPane(id)
     if (e.kind === "live") killEntry(e)
     // A corpse is dropped the same way: this is the pane closing for good.
     sessions.delete(id)
@@ -606,6 +672,7 @@ export function killPty(id: string): void {
 }
 
 export function killAll(): void {
+    coalescer.endAll()
     for (const e of sessions.values()) {
         if (e.kind !== "live") continue
         killEntry(e)

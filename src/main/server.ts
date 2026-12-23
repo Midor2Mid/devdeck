@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync } from "fs"
 import { createHash, randomUUID } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
-import { ptyEvents, getBuffer, writePty, resizePty, sizeOf, hasSession } from "./pty"
+import { ptyEvents, replayOf, writePty, resizePty, sizeOf, hasSession } from "./pty"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import { PAIR_HTML, PAIR_CSP } from "./pairPage"
 import {
@@ -30,6 +30,7 @@ import {
 import { exitNotice } from "../shared/termExit"
 import { consumeDecision, decisionFor, decisionOwner } from "./decisions"
 import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
+import { isUsableGrid } from "../shared/ptyGrid"
 
 export interface RemoteSession {
     termId: string
@@ -700,7 +701,9 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                             ws.sized?.add(id)
                         }
                     }
-                    send(ws, { t: "data", id, data: getBuffer(id), replay: true })
+                    // Minus the batched tail (pty.ts replayOf): this client is
+                    // already attached, so that tail reaches it live, next.
+                    send(ws, { t: "data", id, data: replayOf(id), replay: true })
                     // No live pty: ask the desktop to start it, but only for an
                     // id the renderer actually listed - never an arbitrary one.
                     // Its first output then arrives through onData, size first.
@@ -812,7 +815,12 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     // at first, once, so detaching can put the desktop back.
                     const cols = Math.floor(Number(msg.cols))
                     const rows = Math.floor(Number(msg.rows))
-                    if (!(cols >= 1 && rows >= 1 && cols <= 500 && rows <= 300)) break
+                    // The floor is pty.ts's own (shared/ptyGrid.ts), checked
+                    // here too so a fit main would drop is never recorded in
+                    // `fits` as applied. It refuses degenerate grids only; a
+                    // small real fit against a long prompt can still make
+                    // ConPTY discard rows, as a narrow desktop pane can.
+                    if (!isUsableGrid(cols, rows) || cols > 500 || rows > 300) break
                     const cur = sizeOf(id)
                     if (!cur) break
                     // The size to put back is the desktop's. If another phone

@@ -44,7 +44,7 @@ vi.mock("../src/main/pty", async () => {
         await vi.importActual<typeof import("../src/shared/tail")>("../src/shared/tail")
     return {
         ptyEvents: new EventEmitter(),
-        getBuffer: () => "",
+        getBuffer: () => "", replayOf: () => "",
         // Synchronous, exactly like the real one - the handler under test relies
         // on that (no lock, no await between the check and the write).
         writePty: (id: string, data: string) => {

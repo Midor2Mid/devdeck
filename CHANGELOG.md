@@ -27,6 +27,22 @@
   Editor view instead of on every launch: the startup bundle is 1.7 MB instead
   of 6.3 MB. The first visit to the Editor takes a moment longer (about 0.15 s).
 
+### Terminals
+
+- **Splitting a pane no longer wipes its output.** When a shell's prompt was
+  wider than the half it was split into, the pane kept only a fragment of the
+  prompt, and that fragment was what got saved and restored next launch. The
+  cause was a split briefly telling the shell its pane was 2 columns wide,
+  which made Windows' console throw away everything that no longer fit. DevDeck
+  now never sends a size that small, so the output stays, on screen and in the
+  saved copy.
+- **Heavy output costs less CPU.** Output from one pane is sent to the window
+  in batches of a few milliseconds instead of piece by piece: a 30,000-line
+  burst went from about 30,000 messages to about 800. The first output after a
+  pause (such as the echo of what you type) is still sent at once; during a
+  burst, output waits at most 8 ms. A pane's last output always arrives before
+  the "process exited" line.
+
 ## 0.17.0 - 2026-12-23
 
 ### Closing and updating
