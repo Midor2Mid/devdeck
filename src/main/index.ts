@@ -69,6 +69,7 @@ import * as ideas from "./ideas"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
 import { actionAt, cleanUnsaved, closePrompt } from "./closePrompt"
+import { onRendererLoss, type RendererLoss } from "./rendererLoss"
 import { createInstallGate } from "./installGate"
 import { createInstallFlow } from "./installFlow"
 import * as scrollback from "./scrollback"
@@ -484,6 +485,15 @@ function createWindow(): void {
     mainWindow.webContents.on("did-navigate", () => {
         unsavedFiles = []
     })
+    // A crashed or hung renderer can neither report `[]` nor show the wait's
+    // cancel button (rendererLoss.ts).
+    const lost = (kind: RendererLoss): void => {
+        const act = onRendererLoss(kind, installGate.isWaiting())
+        if (act.clearUnsaved) unsavedFiles = []
+        if (act.cancelWait) installGate.cancel()
+    }
+    mainWindow.webContents.on("render-process-gone", () => lost("gone"))
+    mainWindow.on("unresponsive", () => lost("unresponsive"))
 
     mainWindow.on("close", (e) => {
         // Main is the only process that can refuse a close, and until now it was

@@ -4,6 +4,7 @@ import { createInstallFlow, type InstallFlowDeps } from "../src/main/installFlow
 import { createInstallGate, type GateStatus } from "../src/main/installGate"
 import { unsavedNames } from "../src/renderer/src/editorSlots"
 import { retryableLazy } from "../src/renderer/src/lazyRetry"
+import { onRendererLoss } from "../src/main/rendererLoss"
 
 // Round 8: quitting with unsaved Editor edits discarded them without a word.
 // The edits ride on the SAME close / install questions as running agents -
@@ -191,5 +192,53 @@ describe("retryableLazy", () => {
         fail = false
         await expect(factories[1]()).resolves.toEqual({ default: "C" })
         expect(r.current()).toBe(2)
+    })
+})
+
+describe("cleanUnsaved escapes control and bidi characters", () => {
+    it("shows a bidi override or newline as a visible escape, never raw", () => {
+        const [n] = cleanUnsaved(["evil\u202Etxt.exe"])
+        expect(n).toBe("evil\\u{202e}txt.exe")
+        expect(cleanUnsaved(["a\nb.ts"])[0]).toBe("a\\u{a}b.ts")
+        expect(cleanUnsaved(["zero\u200Bwidth"])[0]).toBe("zero\\u{200b}width")
+        const p = closePrompt([], cleanUnsaved(["x\u202Ey.ts"]))!
+        expect(p.detail).not.toMatch(/[\u202E\u200B]/)
+    })
+
+    it("caps after escaping, so an escaped name is still at most 120 chars", () => {
+        expect(cleanUnsaved(["\u202E".repeat(200)])[0].length).toBe(120)
+    })
+})
+
+describe("onRendererLoss", () => {
+    it("a crashed renderer clears the unsaved list and ends a wait", () => {
+        expect(onRendererLoss("gone", true)).toEqual({ clearUnsaved: true, cancelWait: true })
+        expect(onRendererLoss("gone", false)).toEqual({ clearUnsaved: true, cancelWait: false })
+    })
+
+    it("a hung renderer keeps the list (the edits may come back) but still ends a wait", () => {
+        expect(onRendererLoss("unresponsive", true)).toEqual({ clearUnsaved: false, cancelWait: true })
+        expect(onRendererLoss("unresponsive", false)).toEqual({ clearUnsaved: false, cancelWait: false })
+    })
+
+    it("after a crash the gate is no longer pinned by the ghost list", () => {
+        let unsaved = ["a.ts"]
+        let installs = 0
+        const g = createInstallGate({
+            liveAgentSessions: () => [],
+            unsaved: () => unsaved.length,
+            install: () => installs++,
+            report: () => {},
+            setInterval: () => 1,
+            clearInterval: () => {}
+        })
+        g.wait()
+        expect(g.isWaiting()).toBe(true)
+        const act = onRendererLoss("gone", g.isWaiting())
+        if (act.clearUnsaved) unsaved = []
+        if (act.cancelWait) g.cancel()
+        expect(g.isWaiting()).toBe(false)
+        expect(installs).toBe(0)
+        expect(closePrompt([], unsaved)).toBeNull()
     })
 })

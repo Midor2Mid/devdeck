@@ -4,7 +4,7 @@
  * The renderer knows how many agents are live and cannot veto a window close;
  * main can veto and did not know. This module holds the half of that fix that
  * is worth testing: given the live agent ids, does the user need to be asked,
- * and what does the question say? It imports nothing — no `electron`, no
+ * and what does the question say? It imports nothing from `electron` — no
  * `dialog` — so a unit test can call it directly.
  *
  * Two questions live here, the window close and the update restart, because
@@ -19,6 +19,8 @@
  * dialog, never a second dialog: two modals in a row is the one way to make
  * the agents question get dismissed unread.
  */
+
+import { escapeName } from "../shared/worktreeInclude"
 
 /**
  * A modal question whose buttons are mapped to actions by position.
@@ -85,6 +87,11 @@ export function cleanUnsaved(raw: unknown): string[] {
     return raw
         .slice(0, UNSAVED_CAP)
         .filter((x): x is string => typeof x === "string" && x.trim() !== "")
+        // Escaped before the cap: a bidi override (U+202E is legal in a
+        // Windows file name) would otherwise reorder the dialog line, and a
+        // newline would forge one. Shown as a visible `\u{202e}`, never
+        // stripped, so the name cannot turn into a different real-looking one.
+        .map(escapeName)
         .map((x) => (x.length > NAME_CAP ? x.slice(0, NAME_CAP - 1) + "…" : x))
 }
 
