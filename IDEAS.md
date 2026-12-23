@@ -59,10 +59,14 @@ how this file accumulated most of what was later deleted.
 
 ### Gaps worth closing (their features we lack)
 
-- [x] **Git worktree-per-agent** — shipped v0.1.8. Still here (`main/worktrees.ts`,
-      `WorktreesModal.tsx`). Note it is now the *industry* default while DevDeck's
-      own dispatch default is off — an explicit minority position that only a
-      recorded session may re-open (`ROADMAP.md`, `W5`).
+- [x] **Git worktree for an agent, on request** — shipped v0.1.8. Still here
+      (`main/worktrees.ts`, `WorktreesModal.tsx`, the Board's "Give the agent its
+      own worktree" toggle). The user asks for each tree and removes it from the
+      Worktrees modal; DevDeck never creates or deletes one on its own. What is
+      deliberately *not* built is the automatic, app-managed version (see
+      "Checked against Orca" below). Per-agent trees are now the *industry*
+      default while DevDeck's own dispatch default is off — an explicit minority
+      position that only a recorded session may re-open (`ROADMAP.md`, `W5`).
 - [x] **Unified AI diff review** — shipped v0.1.8; **AI actions on the diff** +
       **Open PR** (Azure API / web) v0.3.2. Still here (`ReviewPanel.tsx`,
       `ChangesModal.tsx`, `PrModal.tsx` → `pr.createAzure`). **But the loop is no
@@ -94,8 +98,10 @@ without engaging it.
 - Agent map / spatial canvas — **Orca built it and deleted it** (PR #15853).
 - Dashboard pop-out window; right-sidebar activity bar; floating terminal; tab-group
   docking — four surfaces answering questions one sorted list answers.
-- Worktree-per-agent as an app-managed lifecycle, and the worktree-as-navigation-object
-  frame — it would silently retire "a project is the unit of context".
+- Worktree-per-agent as an app-managed lifecycle (every agent gets a tree the app
+  creates and cleans up by itself), and the worktree-as-navigation-object frame — it
+  would silently retire "a project is the unit of context". Trees the user asks for
+  one at a time are built and stay (see "Gaps worth closing" above).
 - Agent hibernation; silent stale-to-idle decay (a signal that lies).
 - Native mobile app, hosted relay, desktop-to-desktop pairing, headless daemon.
 - Design Mode (element → HTML+CSS+screenshot → prompt): passes the agent edge, killed

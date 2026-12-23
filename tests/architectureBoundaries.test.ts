@@ -508,3 +508,51 @@ describe("R4 — shared/ stays importable by both processes", () => {
         expect(offenders, offenders.join("\n")).toEqual([])
     })
 })
+
+describe("R5 — only src/main/pty.ts touches node-pty", () => {
+    // Why: every other module reaches the pty through `./pty`, which is what
+    // makes moving sessions into a separate pty-host process a one-module swap
+    // (G1 2026-12-23, finding 6). Nothing protected that fact until this rule.
+    //
+    // Stricter than "no value import": a type-only import is refused too. A
+    // module typed against node-pty's `IPty` is coupled to node-pty's shape, and
+    // a host that speaks a different protocol would have to edit it anyway.
+    const PTY_OWNER = "main/pty.ts"
+    const isNodePty = (spec: string): boolean => /^(@lydell\/)?node-pty(\/|$)/.test(spec)
+
+    const offendersIn = (files: [string, string][]): string[] => {
+        const out: string[] = []
+        for (const [file, text] of files) {
+            if (file === PTY_OWNER) continue
+            for (const ref of refsIn(file, text)) {
+                if (isNodePty(ref.spec)) out.push(`${file}:${ref.line} -> ${ref.spec}`)
+            }
+        }
+        return out
+    }
+
+    it("sees the one import that is allowed", () => {
+        // If pty.ts stopped importing it, the rule below would pass vacuously
+        // over a renamed owner.
+        const refs = refsIn(PTY_OWNER, readFileSync(join(SRC, PTY_OWNER), "utf8"))
+        expect(refs.some((r) => isNodePty(r.spec) && !r.typeOnly)).toBe(true)
+    })
+
+    it("flags every import form elsewhere, type-only and subpath included", () => {
+        const text = [
+            `import * as a from "@lydell/node-pty"`,
+            `import type { IPty } from "@lydell/node-pty"`,
+            `const b = require("node-pty")`,
+            `const c = await import("@lydell/node-pty/lib/index")`,
+            `export { spawn } from "@lydell/node-pty"`,
+            `import x from "node-pty-prebuilt"` // a different package: not flagged
+        ].join("\n")
+        expect(offendersIn([["main/other.ts", text]])).toHaveLength(5)
+    })
+
+    it("has no other module importing it", () => {
+        const files = sourceFiles().map((f): [string, string] => [f, readFileSync(join(SRC, f), "utf8")])
+        const offenders = offendersIn(files)
+        expect(offenders, offenders.join("\n")).toEqual([])
+    })
+})
