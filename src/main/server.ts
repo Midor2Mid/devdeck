@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync } from "fs"
 import { createHash, randomUUID } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
-import { ptyEvents, getBuffer, writePty, resizePty, sizeOf, hasSession } from "./pty"
+import { ptyEvents, replayOf, writePty, resizePty, sizeOf, hasSession } from "./pty"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import { PAIR_HTML, PAIR_CSP } from "./pairPage"
 import {
@@ -700,7 +700,9 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                             ws.sized?.add(id)
                         }
                     }
-                    send(ws, { t: "data", id, data: getBuffer(id), replay: true })
+                    // Minus the batched tail (pty.ts replayOf): this client is
+                    // already attached, so that tail reaches it live, next.
+                    send(ws, { t: "data", id, data: replayOf(id), replay: true })
                     // No live pty: ask the desktop to start it, but only for an
                     // id the renderer actually listed - never an arbitrary one.
                     // Its first output then arrives through onData, size first.

@@ -782,7 +782,9 @@ function registerIpc(): void {
         // Replay the buffer to the requesting window (per-client re-attach).
         // Read AFTER the create, because a restart over a corpse clears it and
         // must not re-print the dead process's screen over the live one.
-        const buf = ptyMgr.getBuffer(opts.id)
+        // `replayOf`, not `getBuffer`: the tail still batched in pty.ts goes out
+        // on the live stream this pane already listens to, after this replay.
+        const buf = ptyMgr.replayOf(opts.id)
         // `replay: true` is the one thing the renderer cannot work out for
         // itself, and every attempt to infer it has produced a false claim about
         // an agent. These bytes are a TRANSCRIPT: they were printed at some

@@ -64,7 +64,7 @@ vi.mock("../src/main/pty", async () => {
         ptyEvents,
         sizeOf: (id: string) => h.sizes[id] ?? null,
         hasSession: (id: string) => h.sizes[id] !== undefined || h.dead.includes(id),
-        getBuffer: () => "",
+        getBuffer: () => "", replayOf: () => "",
         writePty: (id: string, data: string) => {
             h.writes.push({ id, data })
         },

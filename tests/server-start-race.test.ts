@@ -16,7 +16,7 @@ vi.mock("../src/main/pty", async () => {
     const { EventEmitter } = require("events")
     return {
         ptyEvents: new EventEmitter(),
-        sizeOf: () => null, hasSession: () => false, getBuffer: () => "", writePty: () => {}, resizePty: () => {},
+        sizeOf: () => null, hasSession: () => false, getBuffer: () => "", replayOf: () => "", writePty: () => {}, resizePty: () => {},
         getTail: () => "", tailDigest: () => ""
     }
 })
