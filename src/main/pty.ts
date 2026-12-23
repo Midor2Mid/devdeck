@@ -230,10 +230,11 @@ export function getBuffer(id: string): string {
  * subscribed to; replaying it as well would print those bytes twice, and in
  * the wrong order (old bytes after the replay that already showed them).
  *
- * The buffer ends with exactly the pending text in every ordinary case. When it
- * does not - the inherit-cursor query is emitted but never kept, or a restart's
- * predecessor is still printing under the same id - the whole buffer is
- * returned, which is the pre-batching behaviour.
+ * The buffer ends with exactly the pending text in every ordinary case: a
+ * chunk whose kept form differs (the inherit-cursor query) is flushed at once
+ * in onData, so it is never pending. The one remaining exception is a restart's
+ * predecessor still printing under the same id into its own old buffer; then
+ * the whole buffer is returned, which is the pre-batching behaviour.
  */
 export function replayOf(id: string): string {
     const buf = getBuffer(id)
@@ -491,6 +492,11 @@ export function createPty(opts: CreateOpts): void {
             live.buffer = trimmed
         }
         coalescer.push(id, data)
+        // A chunk whose kept form differs (the inherit-cursor query stripped
+        // from it) must not sit in a batch: `replayOf` subtracts the batch from
+        // the kept buffer, which no longer ends with it. Only the first chunk
+        // or two of an inherit-cursor spawn get here.
+        if (kept !== data) coalescer.flush(id)
         if (!sentInitial) {
             sentInitial = true
             try {

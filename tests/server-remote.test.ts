@@ -26,7 +26,10 @@ const h = vi.hoisted(() => {
         projects: [] as { id: string; name: string; path: string }[],
         sizes: {} as Record<string, { cols: number; rows: number }>,
         resizes: [] as { id: string; cols: number; rows: number }[],
-        dead: [] as string[]
+        dead: [] as string[],
+        /** What the stubbed pty has kept, and what it would replay (kept minus the still-batched tail). */
+        buffers: {} as Record<string, string>,
+        replays: {} as Record<string, string>
     }
 })
 
@@ -64,7 +67,10 @@ vi.mock("../src/main/pty", async () => {
         ptyEvents,
         sizeOf: (id: string) => h.sizes[id] ?? null,
         hasSession: (id: string) => h.sizes[id] !== undefined || h.dead.includes(id),
-        getBuffer: () => "", replayOf: () => "",
+        // Deliberately different per id, so a server that replays getBuffer
+        // instead of replayOf is caught (see "replays the buffer minus...").
+        getBuffer: (id: string) => h.buffers[id] ?? "",
+        replayOf: (id: string) => h.replays[id] ?? "",
         writePty: (id: string, data: string) => {
             h.writes.push({ id, data })
         },
@@ -899,6 +905,22 @@ describe("a phone mirrors the host's terminal size instead of imposing its own",
         ws.close()
     })
 
+    // pty.ts batches live output; the tail still waiting reaches this socket
+    // live, right after the replay. Replaying the whole kept buffer would show
+    // those bytes twice and out of order.
+    it("replays the buffer minus the tail still waiting to go out", async () => {
+        h.buffers.t1 = "AB"
+        h.replays.t1 = "A"
+        const ws = await device()
+        const data = frames(ws, "data")
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        await until(() => data.length === 1)
+        expect(data[0]).toMatchObject({ id: "t1", data: "A", replay: true })
+        h.buffers = {}
+        h.replays = {}
+        ws.close()
+    })
+
     it("forwards a resize made elsewhere to an attached phone", async () => {
         const ws = await device()
         const sizes = frames(ws, "size")
@@ -967,6 +989,24 @@ describe("a phone mirrors the host's terminal size instead of imposing its own",
         ws.send(JSON.stringify({ t: "attach", id: "t1" }))
         ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 100000, rows: 5 }))
         ws.send(JSON.stringify({ t: "resize", id: "t1", cols: "x", rows: 5 }))
+        await new Promise((r) => setTimeout(r, 50))
+        expect(h.resizes).toEqual([])
+        ws.close()
+    })
+
+    // The same floor pty.ts enforces (shared/ptyGrid.ts): a fit main would
+    // drop must not be recorded as applied either, or the phone's state says
+    // a resize happened that did not.
+    it("ignores a fit below the pty floor and records nothing", async () => {
+        const ws = await device()
+        ws.send(JSON.stringify({ t: "attach", id: "t1" }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 2, rows: 30 }))
+        ws.send(JSON.stringify({ t: "resize", id: "t1", cols: 80, rows: 1 }))
+        await new Promise((r) => setTimeout(r, 50))
+        expect(h.resizes).toEqual([])
+        // Nothing was fitted, so leaving has nothing to put back.
+        h.sizes.t1 = { cols: 2, rows: 30 }
+        ws.send(JSON.stringify({ t: "unfit", id: "t1" }))
         await new Promise((r) => setTimeout(r, 50))
         expect(h.resizes).toEqual([])
         ws.close()

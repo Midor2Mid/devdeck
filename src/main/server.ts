@@ -30,6 +30,7 @@ import {
 import { exitNotice } from "../shared/termExit"
 import { consumeDecision, decisionFor, decisionOwner } from "./decisions"
 import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
+import { isUsableGrid } from "../shared/ptyGrid"
 
 export interface RemoteSession {
     termId: string
@@ -814,7 +815,12 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     // at first, once, so detaching can put the desktop back.
                     const cols = Math.floor(Number(msg.cols))
                     const rows = Math.floor(Number(msg.rows))
-                    if (!(cols >= 1 && rows >= 1 && cols <= 500 && rows <= 300)) break
+                    // The floor is pty.ts's own (shared/ptyGrid.ts), checked
+                    // here too so a fit main would drop is never recorded in
+                    // `fits` as applied. It refuses degenerate grids only; a
+                    // small real fit against a long prompt can still make
+                    // ConPTY discard rows, as a narrow desktop pane can.
+                    if (!isUsableGrid(cols, rows) || cols > 500 || rows > 300) break
                     const cur = sizeOf(id)
                     if (!cur) break
                     // The size to put back is the desktop's. If another phone

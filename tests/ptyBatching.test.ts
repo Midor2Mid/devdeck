@@ -104,6 +104,22 @@ describe("pty output is batched per pane without reordering anything", () => {
         expect(pty.replayOf(ID)).toBe("sent pending")
     })
 
+    // An inherit-cursor spawn emits ConPTY's ESC[6n live but never keeps it.
+    // Split across chunks, the pending text then differs from the kept tail,
+    // and a re-attach in that window replayed the tail AND got it live.
+    it("a split inherit-cursor query never leaves a batch the buffer does not end with", () => {
+        pty.killPty(ID)
+        pty.createPty({ id: ID, cols: 80, rows: 24, inheritCursor: true })
+        events = []
+        live().onDataCb?.("\x1b[6")
+        live().onDataCb?.("nPS> ")
+        expect(pty.getBuffer(ID)).toBe("PS> ")
+        expect(pty.replayOf(ID)).toBe("PS> ")
+        expect(events).toEqual([`data:${ID}:\x1b[6`, `data:${ID}:nPS> `])
+        live().onDataCb?.("ls")
+        expect(pty.replayOf(ID)).toBe("PS> ")
+    })
+
     it("a restart over a corpse starts with an immediate first chunk", () => {
         live().onDataCb?.("a")
         live().onDataCb?.("b")

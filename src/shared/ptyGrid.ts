@@ -20,6 +20,10 @@
  * The floor sits just above FitAddon's: SplitView's panes have a 120px
  * minimum, which at the largest terminal font (28px) still holds about six
  * columns and three rows, so no pane a user can actually make is refused.
+ *
+ * It is a floor against degenerate sizes, not a guard against reflow loss: a
+ * real small grid (a narrow pane, or a paired phone's "fit" at ~20 columns)
+ * against a long prompt and a full screen can still make ConPTY discard rows.
  */
 export const MIN_PTY_COLS = 4
 export const MIN_PTY_ROWS = 2
