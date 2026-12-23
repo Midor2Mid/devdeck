@@ -15,6 +15,7 @@ import { toast } from "../toast"
 import { ptyCreateOpts } from "../paneSpawn"
 import { askHooksConsentNow, shouldAskHooksConsent } from "../hooksConsent"
 import { scrollbackKeeper } from "../scrollbackRuntime"
+import { isUsableGrid } from "../../../shared/ptyGrid"
 import type { ExchangePreview } from "../../../preload/index"
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -112,6 +113,23 @@ function ClaimedRow({ claim, preview }: { claim: ClaimedConversation; preview?: 
             </span>
         </button>
     )
+}
+
+/**
+ * Fit xterm to its box, but only to a grid a laid-out pane could have.
+ *
+ * `clientWidth` is not enough of a check: it counts `.term-mount`'s padding, so
+ * a box the split has mounted but not yet sized reports ~16px, and FitAddon
+ * answers that with its 2x1 floor. Forwarding that to the pty destroyed the
+ * pane's output (shared/ptyGrid.ts). Skipping it leaves xterm and the pty at
+ * their last real size; the ResizeObserver fires again once layout settles.
+ * Returns whether a fit happened, so callers resize the pty only after one.
+ */
+function fitToUsableGrid(fit: FitAddon): boolean {
+    const dims = fit.proposeDimensions()
+    if (!dims || !isUsableGrid(dims.cols, dims.rows)) return false
+    fit.fit()
+    return true
 }
 
 interface Props {
@@ -478,7 +496,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const safeFit = (): void => {
             if (!container.clientWidth || !container.clientHeight) return
             try {
-                fit.fit()
+                if (!fitToUsableGrid(fit)) return
                 window.api.pty.resize(termId, term.cols, term.rows)
             } catch {
                 /* resize can race with exit */
@@ -538,7 +556,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             if (!alive.current) return
             if (container.clientWidth && container.clientHeight) {
                 try {
-                    fit.fit()
+                    fitToUsableGrid(fit)
                 } catch {
                     /* noop */
                 }
@@ -678,9 +696,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const refit = (): void => {
         const c = containerRef.current
         const term = termRef.current
-        if (!c || !term || !c.clientWidth || !c.clientHeight) return
+        const fit = fitRef.current
+        if (!c || !term || !fit || !c.clientWidth || !c.clientHeight) return
         try {
-            fitRef.current?.fit()
+            if (!fitToUsableGrid(fit)) return
             window.api.pty.resize(termId, term.cols, term.rows)
         } catch {
             /* resize can race with exit */

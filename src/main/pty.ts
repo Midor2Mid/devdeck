@@ -4,6 +4,7 @@ import { statSync } from "fs"
 import { spawnSync } from "child_process"
 import { createHash } from "crypto"
 import { cleanTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
+import { isUsableGrid } from "../shared/ptyGrid"
 
 /**
  * A running pty and the tail of what it has printed.
@@ -250,8 +251,12 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
         // macOS and Linux, so this matters as soon as we ship there.
         name: "xterm-256color",
         cwd,
-        cols: opts.cols ?? 80,
-        rows: opts.rows ?? 24,
+        // A pane mounted before layout asks for FitAddon's 2x1 floor; spawning
+        // ConPTY at that size wraps the banner and first prompt into a column.
+        // The pane's first real fit resizes it from the default instead.
+        ...(isUsableGrid(opts.cols, opts.rows)
+            ? { cols: opts.cols, rows: opts.rows }
+            : { cols: 80, rows: 24 }),
         env: terminalEnv(opts.env),
         // ConPTY asks the terminal where its cursor is (DSR 6) and waits for
         // the answer; the mounted xterm that requested this replies on its own.
@@ -474,7 +479,12 @@ export function writePty(id: string, data: string): void {
 }
 
 export function resizePty(id: string, cols: number, rows: number): void {
-    if (cols < 1 || rows < 1) return
+    // Dropped, not clamped: a degenerate size is a pane that has not been laid
+    // out yet, and its real size follows. Passing it on is destructive - ConPTY
+    // reflows its screen into it and discards what no longer fits (see
+    // shared/ptyGrid.ts). Here as well as in the pane because every transport
+    // resizes through this one function.
+    if (!isUsableGrid(cols, rows)) return
     const e = sessions.get(id)
     if (e?.kind !== "live") return
     try {
