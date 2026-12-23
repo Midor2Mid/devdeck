@@ -12,6 +12,9 @@ import { autoUpdater } from "electron-updater"
 type Send = (channel: string, payload?: unknown) => void
 
 let wired = false
+// The version last downloaded, so a cancelled "install when agents are done"
+// can put the renderer back to "ready" with the right version on it.
+let readyVersion: string | undefined
 
 function wire(send: Send): void {
     if (wired) return
@@ -29,9 +32,10 @@ function wire(send: Send): void {
     autoUpdater.on("download-progress", (p) =>
         send("update:status", { state: "downloading", percent: Math.round(p.percent) })
     )
-    autoUpdater.on("update-downloaded", (info) =>
+    autoUpdater.on("update-downloaded", (info) => {
+        readyVersion = info.version
         send("update:status", { state: "ready", version: info.version })
-    )
+    })
 }
 
 export function initUpdater(getWindow: () => BrowserWindow | null): void {
@@ -62,6 +66,18 @@ export async function download(): Promise<{ ok: boolean; error?: string }> {
     }
 }
 
+/** The downloaded update's version, if one is ready. */
+export function downloadedVersion(): string | undefined {
+    return readyVersion
+}
+
+/**
+ * Quit and run the installer. **Asks nothing**: `quitAndInstall` spawns the
+ * installer and then quits through `before-quit`, which latches `quitDecided`
+ * before any window's close handler runs, so the "agents still running" prompt
+ * never sees this path. Every interactive caller goes through
+ * `installFlow` (via index.ts), which asks first; this is only the act.
+ */
 export function install(): void {
     autoUpdater.quitAndInstall()
 }

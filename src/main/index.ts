@@ -68,7 +68,9 @@ import * as usageLog from "./usageLog"
 import * as ideas from "./ideas"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
-import { closePrompt } from "./closePrompt"
+import { actionAt, closePrompt } from "./closePrompt"
+import { createInstallGate } from "./installGate"
+import { createInstallFlow } from "./installFlow"
 import * as scrollback from "./scrollback"
 import { isScrollbackId } from "../shared/scrollback"
 import * as notify from "./notify"
@@ -82,6 +84,64 @@ let mainWindow: BrowserWindow | null = null
 let quitDecided = false
 /** Latched by `teardown()`, so the two paths into it cannot both run it. */
 let tornDown = false
+
+/** Push an update status to the renderer, if there is a window to hear it. */
+function sendUpdateStatus(payload: unknown): void {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("update:status", payload)
+}
+
+/**
+ * "Install when agents are done" (installGate.ts). Fed every declared hook
+ * signal from `attention.setDeps` below; installs once no live agent is
+ * mid-turn by its own declaration, and is cancellable from the renderer.
+ */
+const installGate = createInstallGate({
+    liveAgentSessions: () =>
+        ptyMgr
+            .liveSessions()
+            .flatMap((s) => (s.agentId ? [{ id: s.id, agentId: s.agentId, spawnedAt: ptyMgr.spawnedAt(s.id) }] : [])),
+    install: () => updater.install(),
+    report: (s) => {
+        if (s.state === "waiting") sendUpdateStatus({ state: "waiting", busy: s.busy })
+        // Back to "ready", so the Restart & install button comes back.
+        else if (s.state === "cancelled") sendUpdateStatus({ state: "ready", version: updater.downloadedVersion() })
+        else if (s.state === "failed") sendUpdateStatus({ state: "error", error: `Install failed: ${s.error}` })
+        // "installing": the app is about to quit; nothing to repaint.
+    }
+})
+
+/**
+ * The one interactive way into an update install (installFlow.ts): asks the
+ * close dialog's question before the installer is spawned. `updater.install()`
+ * alone kills live agents without a word.
+ *
+ * Async `showMessageBox`, unlike the close handler's sync one: the close handler
+ * must answer before the event returns, this does not, and a sync modal blocks
+ * the main process — which is where every pane's output flows through.
+ */
+const installFlow = createInstallFlow({
+    liveAgents: () => ptyMgr.liveAgents(),
+    busy: () => installGate.busy(),
+    isWaiting: () => installGate.isWaiting(),
+    wait: () => installGate.wait(),
+    cancel: () => installGate.cancel(),
+    install: () => updater.install(),
+    ask: async (p) => {
+        const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+        const opts: Electron.MessageBoxOptions = {
+            type: "warning",
+            message: p.message,
+            detail: p.detail,
+            buttons: p.buttons,
+            // Index 0 is the harmless answer in every prompt (closePrompt.ts):
+            // Enter and Esc must never stop an agent.
+            defaultId: 0,
+            cancelId: 0,
+            noLink: true
+        }
+        return (win ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)).response
+    }
+})
 /**
  * Latched by the crash backstop, so a second throw cannot start the sequence a
  * second time. An exception raised *by* the backstop — inside `teardown()`, or
@@ -426,12 +486,24 @@ function createWindow(): void {
                     message: prompt.message,
                     detail: prompt.detail,
                     buttons: prompt.buttons,
+                    // Index 0 is Cancel: Enter and Esc keep everything running.
                     defaultId: 0,
                     cancelId: 0,
                     noLink: true
                 })
-                if (choice === 0) {
+                // Dispatch on the action name, not the index; an index the
+                // prompt does not know is treated as Cancel.
+                const action = actionAt(prompt, choice)
+                if (action === "cancel") {
                     e.preventDefault()
+                    return
+                }
+                if (action === "minimize") {
+                    // The close is refused and nothing is latched: the next
+                    // close asks again. No tray — the taskbar button is the way
+                    // back, and the dialog said what still stops the agents.
+                    e.preventDefault()
+                    mainWindow.minimize()
                     return
                 }
             }
@@ -569,7 +641,17 @@ function buildAppMenu(): void {
                     }))
                 },
                 { type: "separator" },
-                { label: "E&xit", role: "quit" }
+                // Not `role: "quit"`: that calls `app.quit()`, whose
+                // `before-quit` latches `quitDecided` before the window is
+                // asked, so Exit killed running agents without the prompt.
+                // Closing the window goes through the close handler's question.
+                {
+                    label: "E&xit",
+                    click: () => {
+                        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+                        else app.quit()
+                    }
+                }
             ]
         },
         {
@@ -933,9 +1015,19 @@ function registerIpc(): void {
 
     // --- App / auto-update (electron-updater + GitHub release feed) ---
     ipcMain.handle("app:version", () => app.getVersion())
-    ipcMain.handle("update:check", () => updater.check())
-    ipcMain.handle("update:download", () => updater.download())
-    ipcMain.handle("update:install", () => updater.install())
+    // While an install is waiting for agents, check/download are refused: their
+    // events would overwrite the renderer's "waiting" with "checking",
+    // "available" (a Download button for the update already armed) or "error".
+    // The current state is re-sent instead, so the caller still sees the wait.
+    const whileWaiting = (): { ok: boolean } => {
+        sendUpdateStatus({ state: "waiting", busy: installGate.busy().length })
+        return { ok: true }
+    }
+    ipcMain.handle("update:check", () => (installGate.isWaiting() ? whileWaiting() : updater.check()))
+    ipcMain.handle("update:download", () => (installGate.isWaiting() ? whileWaiting() : updater.download()))
+    // Never straight to `updater.install()`: see `installFlow`.
+    ipcMain.handle("update:install", () => installFlow.request())
+    ipcMain.handle("update:cancelWait", () => installGate.cancel())
 
     // --- Remote / mobile server ---
     // Session metadata lives in the renderer; it pushes a snapshot here, and the
@@ -1093,6 +1185,9 @@ function registerIpc(): void {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send("attention:declared", signal)
             }
+            // A declared Stop is the only thing that lets a waiting update
+            // install while an agent is open (installGate.ts).
+            installGate.noteSignal(signal)
         },
         // Only the exact session-env branch calls this (see attention.ts), so the
         // store never holds a guess. The store is a no-op-on-unchanged write.
@@ -1807,6 +1902,11 @@ app.whenReady().then(() => {
 function teardown(): void {
     if (tornDown) return
     tornDown = true
+    // First: a waiting update must not install mid-quit off a late poll tick
+    // or a trailing Stop, once killAll below leaves no agent "busy". Silent,
+    // and permanent. If an update is downloaded, `autoInstallOnAppQuit` still
+    // installs it on this quit, which is the quit the user chose.
+    installGate.halt()
     // Counts that moved in memory but were held back by the repeat-write
     // throttle. A loop still spinning when the user quits is exactly the case
     // where the last state is the one worth having next session.

@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Closing and updating
+
+- **Restart & install asks first.** It used to stop running agents without a
+  word. Now it asks the same question as closing the window, and offers
+  **Install when agents are done**: the update waits until every agent has
+  reported finishing its turn (Claude's Stop hook), then restarts. An agent
+  that hasn't reported since it started (hooks off, or never given a prompt)
+  keeps it waiting until you close that pane. Stop waiting from the toast or
+  Settings > About. After the restart, Resume all brings the agents back.
+- **Keep running (minimize)** in the close dialog minimizes the window instead
+  of closing it. Agents keep running only while DevDeck is open: an update, a
+  crash or a reboot still stops them. Esc and Enter still cancel.
+- **File > Exit asks too.** It used to quit past the "agents still running"
+  question; it now closes the window the same way the X button does.
+
 ## 0.16.0 - 2026-12-21
 
 ### Projects and terminals

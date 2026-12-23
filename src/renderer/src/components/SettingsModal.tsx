@@ -1667,7 +1667,8 @@ function AboutSection(): JSX.Element {
         if (!r.ok) setStatus({ state: "error", error: r.error })
     }
 
-    const busy = status?.state === "checking" || status?.state === "downloading"
+    // "waiting" too: main refuses a check while an install is armed (index.ts).
+    const busy = status?.state === "checking" || status?.state === "downloading" || status?.state === "waiting"
     const statusLine = (): string => {
         switch (status?.state) {
             case "checking":
@@ -1678,6 +1679,8 @@ function AboutSection(): JSX.Element {
                 return `Downloading… ${status.percent ?? 0}%`
             case "ready":
                 return `Ready to install: ${status.version}`
+            case "waiting":
+                return `Installs when agents are done (${status.busy ?? 0} not reported done yet)`
             case "current":
                 return "You're on the latest version."
             case "error":
@@ -1706,10 +1709,15 @@ function AboutSection(): JSX.Element {
                         Download
                     </button>
                 )}
-                {status?.state === "ready" && (
+                {/* Also while waiting: pressing it then asks whether to keep
+                    waiting, stop waiting, or restart now. */}
+                {(status?.state === "ready" || status?.state === "waiting") && (
                     <button className="accent" onClick={() => window.api.update.install()}>
                         Restart &amp; install
                     </button>
+                )}
+                {status?.state === "waiting" && (
+                    <button onClick={() => window.api.update.cancelWait()}>Stop waiting</button>
                 )}
                 {statusLine() && <span className="muted small">{statusLine()}</span>}
             </div>

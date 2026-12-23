@@ -295,8 +295,19 @@ export function App(): JSX.Element {
 
     // Surface an available / ready update as an actionable toast.
     useEffect(() => {
+        // "waiting" repeats whenever the busy count changes; only its start
+        // gets a toast. The wait stays visible and cancellable in Settings > About.
+        let waiting = false
         return window.api.update.onStatus((s) => {
-            if (s.state === "available") {
+            const enteredWait = s.state === "waiting" && !waiting
+            waiting = s.state === "waiting"
+            if (enteredWait) {
+                useToasts.getState().push({
+                    text: "Update installs when agents are done",
+                    actionLabel: "Stop waiting",
+                    onAction: () => void window.api.update.cancelWait()
+                })
+            } else if (s.state === "available") {
                 useToasts.getState().push({
                     text: `Update available: ${s.version}`,
                     actionLabel: "Download",

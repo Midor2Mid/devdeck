@@ -265,10 +265,13 @@ export interface ServerStatus {
     tunnel: TunnelStatus
 }
 export interface UpdateStatus {
-    state: "checking" | "available" | "current" | "downloading" | "ready" | "error"
+    /** `waiting`: downloaded, and held until no agent is mid-turn ("Install when agents are done"). */
+    state: "checking" | "available" | "current" | "downloading" | "ready" | "waiting" | "error"
     version?: string
     percent?: number
     error?: string
+    /** With `waiting`: live agents not yet reported done. */
+    busy?: number
 }
 export interface GitStatus {
     isRepo: boolean
@@ -725,7 +728,10 @@ const api = {
         check: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke("update:check"),
         download: (): Promise<{ ok: boolean; error?: string }> =>
             ipcRenderer.invoke("update:download"),
+        /** Asks first when agents are running (main shows the dialog). */
         install: (): Promise<void> => ipcRenderer.invoke("update:install"),
+        /** Stop waiting for agents; the update stays downloaded and ready. */
+        cancelWait: (): Promise<void> => ipcRenderer.invoke("update:cancelWait"),
         onStatus: (cb: (s: UpdateStatus) => void): (() => void) => {
             const h = (_e: unknown, s: UpdateStatus): void => cb(s)
             ipcRenderer.on("update:status", h)
