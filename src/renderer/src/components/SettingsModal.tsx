@@ -1678,6 +1678,8 @@ function AboutSection(): JSX.Element {
                 return `Downloading… ${status.percent ?? 0}%`
             case "ready":
                 return `Ready to install: ${status.version}`
+            case "waiting":
+                return `Installs when agents are done (${status.busy ?? 0} not reported done yet)`
             case "current":
                 return "You're on the latest version."
             case "error":
@@ -1710,6 +1712,9 @@ function AboutSection(): JSX.Element {
                     <button className="accent" onClick={() => window.api.update.install()}>
                         Restart &amp; install
                     </button>
+                )}
+                {status?.state === "waiting" && (
+                    <button onClick={() => window.api.update.cancelWait()}>Stop waiting</button>
                 )}
                 {statusLine() && <span className="muted small">{statusLine()}</span>}
             </div>
