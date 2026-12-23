@@ -35,3 +35,34 @@ describe("parseGitGrep", () => {
         expect(parseGitGrep(`f.ts:1:${long}`, 50)[0].text).toHaveLength(300)
     })
 })
+
+describe("grepProject (real git)", () => {
+    // Builds throwaway folders: a repo with a never-committed file and an
+    // ignored one, and a plain folder that is not a repo at all.
+    const fs = require("fs") as typeof import("fs")
+    const os = require("os") as typeof import("os")
+    const path = require("path") as typeof import("path")
+    const { execFileSync } = require("child_process") as typeof import("child_process")
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "devdeck-search-"))
+    const repo = path.join(root, "repo")
+    const plain = path.join(root, "plain")
+    fs.mkdirSync(repo)
+    fs.mkdirSync(plain)
+    execFileSync("git", ["init", "-q"], { cwd: repo })
+    fs.writeFileSync(path.join(repo, "new.txt"), "needle here\n")
+    fs.writeFileSync(path.join(repo, "secret.txt"), "needle hidden\n")
+    fs.writeFileSync(path.join(repo, ".gitignore"), "secret.txt\n")
+    fs.writeFileSync(path.join(plain, "notes.txt"), "a needle\n")
+
+    it("finds files that were never committed, but not ignored ones", async () => {
+        const { grepProject } = await import("../src/main/search")
+        const hits = await grepProject({ id: "r", name: "repo", path: repo }, "needle")
+        expect(hits.map((h) => h.file)).toEqual(["new.txt"])
+    })
+
+    it("searches a folder that is not a git repo", async () => {
+        const { grepProject } = await import("../src/main/search")
+        const hits = await grepProject({ id: "p", name: "plain", path: plain }, "needle")
+        expect(hits.map((h) => h.file)).toEqual(["notes.txt"])
+    })
+})

@@ -34,35 +34,57 @@ export function parseGitGrep(stdout: string, maxPerProject: number): RawHit[] {
 const PER_PROJECT = 50
 const TOTAL = 300
 
-function grepProject(
-    project: { id: string; name: string; path: string },
-    query: string
-): Promise<SearchHit[]> {
+/** Flags shared by both modes: fixed string, ignore case, line numbers, skip binary. */
+const GREP_FLAGS = ["-n", "-I", "-F", "-i", "--no-color"]
+
+/** Run one `git grep` and hand back stdout plus the exit code (0 hit, 1 none, 128 not a repo). */
+function runGrep(cwd: string, args: string[]): Promise<{ code: number; stdout: string }> {
     return new Promise((resolve) => {
         // Arg array → the query is never shell-interpreted (injection-safe).
-        // -F fixed string, -i ignore case, -n line numbers, -I skip binary.
         execFile(
             "git",
-            ["grep", "-n", "-I", "-F", "-i", "--no-color", "-e", query],
-            { cwd: project.path, timeout: 5000, windowsHide: true, maxBuffer: 4_000_000 },
-            (_err, stdout) => {
-                // git grep exits 1 with no matches, and errors in a non-git dir;
-                // in both cases stdout is empty and we return nothing.
-                if (!stdout) return resolve([])
-                const raws = parseGitGrep(stdout, PER_PROJECT)
-                resolve(
-                    raws.map((r) => ({
-                        projectId: project.id,
-                        projectName: project.name,
-                        file: r.file,
-                        absPath: join(project.path, r.file),
-                        line: r.line,
-                        text: r.text
-                    }))
-                )
+            args,
+            { cwd, timeout: 5000, windowsHide: true, maxBuffer: 4_000_000 },
+            (err, stdout) => {
+                const code = err ? (typeof err.code === "number" ? err.code : -1) : 0
+                resolve({ code, stdout: stdout ?? "" })
             }
         )
     })
+}
+
+/**
+ * Search one project. `--untracked` makes a repo's never-committed files
+ * searchable too (plain `git grep` only sees tracked ones, so a new file was
+ * invisible); ignored files stay out. A folder that is not a repo (exit 128)
+ * falls back to `--no-index`, which still honours any .gitignore it finds.
+ * Exported for tests.
+ */
+export async function grepProject(
+    project: { id: string; name: string; path: string },
+    query: string
+): Promise<SearchHit[]> {
+    let r = await runGrep(project.path, ["grep", "--untracked", ...GREP_FLAGS, "-e", query])
+    if (r.code === 128) {
+        r = await runGrep(project.path, [
+            "grep",
+            "--no-index",
+            "--exclude-standard",
+            ...GREP_FLAGS,
+            "-e",
+            query
+        ])
+    }
+    // Exit 1 (no matches) or any error leaves stdout empty: return nothing.
+    if (!r.stdout) return []
+    return parseGitGrep(r.stdout, PER_PROJECT).map((h) => ({
+        projectId: project.id,
+        projectName: project.name,
+        file: h.file,
+        absPath: join(project.path, h.file),
+        line: h.line,
+        text: h.text
+    }))
 }
 
 /** Search file contents across every registered project (fixed-string, case-insensitive). */

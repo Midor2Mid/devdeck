@@ -4,6 +4,10 @@
 
 ### Fixes
 
+- **Search finds new files.** Project search only looked at files git already
+  tracked, so a file you had not committed yet, or any project that is not a git
+  repo, returned nothing. It now includes untracked files (ignored ones stay
+  out) and searches non-repo folders directly.
 - **Ctrl+K picks the command you typed.** Typing `Reopen` and pressing Enter
   ran Live board, whose long title happens to contain those letters in order.
   Commands whose title is, starts with, or has words starting with what you
