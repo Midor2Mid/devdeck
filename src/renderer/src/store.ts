@@ -90,6 +90,7 @@ import { routeAgent } from "./routing"
 import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal, HookFact } from "../../shared/attention"
 import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
+import { describeInclude, type IncludeReport } from "../../shared/worktreeInclude"
 import {
     restoreBrowserState,
     validDevCommand,
@@ -463,6 +464,8 @@ interface AppState extends Persisted {
     openChanges: (cwd: string, label: string) => void
     closeChanges: () => void
     newAgentInWorktree: (agentId: string, branch: string, model?: string) => Promise<string | undefined>
+    /** Put what a new tree's `.worktreeinclude` copied and skipped in the activity feed. */
+    noteWorktreeInclude: (termId: string, include: IncludeReport | undefined) => void
     /** `agentId` hands the diff to a specific agent — omit for your default one. */
     aiOnDiff: (cwd: string, kind: DiffAiKind, agentId?: string) => Promise<void>
 
@@ -3253,6 +3256,7 @@ export const useStore = create<AppState>((set, get) => {
                 await get().setActiveProject(proj.id)
 
                 let worktreePath: string | undefined
+                let include: IncludeReport | undefined
                 if (opts.worktree) {
                     const res = await window.api.git.worktreeAdd(proj.path, task.title)
                     if (!res.ok || !res.path) {
@@ -3262,9 +3266,12 @@ export const useStore = create<AppState>((set, get) => {
                         return false
                     }
                     worktreePath = res.path
+                    include = res.include
                 }
                 const label = "task " + task.title.slice(0, 24)
                 const termId = get().newTab(agentId, undefined, label, worktreePath)
+                // The tree exists whether or not the session started; say what it got.
+                get().noteWorktreeInclude(termId ?? "", include)
                 if (!termId) {
                     // No message anywhere else: without this the refusal is silent.
                     set((s) => ({ failedStarts: { ...s.failedStarts, [id]: true } }))
@@ -3444,8 +3451,17 @@ export const useStore = create<AppState>((set, get) => {
             // Spawn the agent with its cwd pinned to the new worktree.
             const termId = get().newTab(agentId, undefined, res.branch, res.path, undefined, { model })
             if (termId) pushActivity("start", termId, `${res.branch} · worktree`)
+            get().noteWorktreeInclude(termId ?? "", res.include)
             set({ worktreesOpen: false })
             return termId
+        },
+
+        noteWorktreeInclude: (termId, include) => {
+            if (!include) return // no .worktreeinclude: nothing happened, nothing to say
+            // Anything not copied is something the user may be counting on, so
+            // it reads as attention, not as a start.
+            const clean = !include.error && include.skipped.length === 0 && include.moreSkipped === 0
+            pushActivity(clean ? "start" : "attention", termId, describeInclude(include))
         },
 
         aiOnDiff: async (cwd, kind, pickedAgentId) => {

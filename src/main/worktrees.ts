@@ -1,5 +1,7 @@
 import { execFile } from "child_process"
-import { basename, dirname, join } from "path"
+import { basename, dirname, join, resolve } from "path"
+import type { IncludeReport } from "../shared/worktreeInclude"
+import { applyWorktreeInclude } from "./worktreeInclude"
 
 /**
  * Git worktree management for agent-per-worktree workflows. Each agent can run
@@ -128,12 +130,26 @@ export async function listWorktrees(repoPath: string): Promise<WorktreeList> {
     return { ok: true, list: parseWorktreeList(r.stdout) }
 }
 
-/** Create a worktree on a new branch (or check out an existing branch). */
+export interface AddWorktreeResult {
+    ok: boolean
+    path?: string
+    branch?: string
+    error?: string
+    /** What the repo's `.worktreeinclude` gave the tree. Absent when it has none. */
+    include?: IncludeReport
+}
+
+/**
+ * Create a worktree on a new branch (or check out an existing branch), then
+ * apply the repo's `.worktreeinclude` (see `worktreeInclude.ts`). A copy
+ * problem never fails the creation: the tree exists, and `include` says what
+ * it got.
+ */
 export async function addWorktree(
     repoPath: string,
     rawBranch: string,
     base?: string
-): Promise<{ ok: boolean; path?: string; branch?: string; error?: string }> {
+): Promise<AddWorktreeResult> {
     const branch = safeBranch(rawBranch)
     const path = join(worktreeBase(repoPath), branch)
     // Does the branch already exist?
@@ -143,7 +159,12 @@ export async function addWorktree(
         : ["worktree", "add", path, "-b", branch, ...(base ? [base] : [])]
     const r = await git(repoPath, args)
     if (!r.ok) return { ok: false, error: r.stderr.trim() || "git worktree add failed" }
-    return { ok: true, path, branch }
+    // The list lives at the repo's top, and the new tree mirrors the top, even
+    // when the project folder is a subfolder of the repo.
+    const top = await git(repoPath, ["rev-parse", "--show-toplevel"])
+    const srcRoot = top.ok && top.stdout.trim() ? resolve(top.stdout.trim()) : repoPath
+    const include = await applyWorktreeInclude(srcRoot, path)
+    return { ok: true, path, branch, ...(include ? { include } : {}) }
 }
 
 // Removal lives in worktreeRemove.ts, and only there: it unlinks every link in
