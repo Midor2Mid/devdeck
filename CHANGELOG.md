@@ -11,6 +11,11 @@
   match. Sessions and projects keep their own order.
 - **Ctrl+K's focus ring covers the whole search row** instead of stopping short
   of the Open folder button.
+- **Closing with unsaved Editor edits asks first.** Closing the window, File >
+  Exit and Restart & install used to discard unsaved files without a word. They
+  now say how many files are unsaved and which, in the same dialog as the
+  running-agents question when both apply. Esc and Enter cancel. Install when
+  agents are done also waits until every file is saved.
 
 ### Performance
 

@@ -1680,7 +1680,13 @@ function AboutSection(): JSX.Element {
             case "ready":
                 return `Ready to install: ${status.version}`
             case "waiting":
-                return `Installs when agents are done (${status.busy ?? 0} not reported done yet)`
+                return (
+                    `Installs when agents are done (${status.busy ?? 0} not reported done yet)` +
+                    // Shown only when main reported some: absent means none.
+                    (status.unsaved
+                        ? ` and every file is saved (${status.unsaved} unsaved in the Editor)`
+                        : "")
+                )
             case "current":
                 return "You're on the latest version."
             case "error":

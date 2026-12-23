@@ -68,7 +68,7 @@ import * as usageLog from "./usageLog"
 import * as ideas from "./ideas"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
-import { actionAt, closePrompt } from "./closePrompt"
+import { actionAt, cleanUnsaved, closePrompt } from "./closePrompt"
 import { createInstallGate } from "./installGate"
 import { createInstallFlow } from "./installFlow"
 import * as scrollback from "./scrollback"
@@ -82,6 +82,13 @@ import { pickHandlers } from "./browserPicker"
 let mainWindow: BrowserWindow | null = null
 /** Latched once the user has confirmed a close, or a quit is already running. */
 let quitDecided = false
+/**
+ * File names of the Editor's unsaved buffers, as last reported by the renderer
+ * (`editor:unsaved`). Main asks the close and install questions and the
+ * renderer holds the buffers, so the renderer pushes every change here. Reset
+ * when the page (re)loads: a reload has already thrown the buffers away.
+ */
+let unsavedFiles: string[] = []
 /** Latched by `teardown()`, so the two paths into it cannot both run it. */
 let tornDown = false
 
@@ -101,8 +108,9 @@ const installGate = createInstallGate({
             .liveSessions()
             .flatMap((s) => (s.agentId ? [{ id: s.id, agentId: s.agentId, spawnedAt: ptyMgr.spawnedAt(s.id) }] : [])),
     install: () => updater.install(),
+    unsaved: () => unsavedFiles.length,
     report: (s) => {
-        if (s.state === "waiting") sendUpdateStatus({ state: "waiting", busy: s.busy })
+        if (s.state === "waiting") sendUpdateStatus({ state: "waiting", busy: s.busy, unsaved: s.unsaved })
         // Back to "ready", so the Restart & install button comes back.
         else if (s.state === "cancelled") sendUpdateStatus({ state: "ready", version: updater.downloadedVersion() })
         else if (s.state === "failed") sendUpdateStatus({ state: "error", error: `Install failed: ${s.error}` })
@@ -121,6 +129,7 @@ const installGate = createInstallGate({
  */
 const installFlow = createInstallFlow({
     liveAgents: () => ptyMgr.liveAgents(),
+    unsaved: () => unsavedFiles,
     busy: () => installGate.busy(),
     isWaiting: () => installGate.isWaiting(),
     wait: () => installGate.wait(),
@@ -470,13 +479,19 @@ function createWindow(): void {
         mainWindow.loadFile(join(__dirname, "../renderer/index.html"))
     }
 
+    // A main-frame (re)load starts with an empty Editor, whatever was last
+    // reported. `did-navigate` is main-frame only and fires on reload.
+    mainWindow.webContents.on("did-navigate", () => {
+        unsavedFiles = []
+    })
+
     mainWindow.on("close", (e) => {
         // Main is the only process that can refuse a close, and until now it was
         // the only one that did not know whether anything was running. `Ctrl+W`
         // on a pane the user thought was a tab took the whole window, and every
         // agent in it, with no way back.
         if (!quitDecided) {
-            const prompt = closePrompt(ptyMgr.liveAgents())
+            const prompt = closePrompt(ptyMgr.liveAgents(), unsavedFiles)
             // `showMessageBoxSync` blocks, so a second close cannot arrive
             // mid-question; and a confirmed close latches `quitDecided`, so the
             // app can never be made unquittable by this handler.
@@ -1020,7 +1035,8 @@ function registerIpc(): void {
     // "available" (a Download button for the update already armed) or "error".
     // The current state is re-sent instead, so the caller still sees the wait.
     const whileWaiting = (): { ok: boolean } => {
-        sendUpdateStatus({ state: "waiting", busy: installGate.busy().length })
+        const unsaved = unsavedFiles.length
+        sendUpdateStatus({ state: "waiting", busy: installGate.busy().length, ...(unsaved ? { unsaved } : {}) })
         return { ok: true }
     }
     ipcMain.handle("update:check", () => (installGate.isWaiting() ? whileWaiting() : updater.check()))
@@ -1028,6 +1044,15 @@ function registerIpc(): void {
     // Never straight to `updater.install()`: see `installFlow`.
     ipcMain.handle("update:install", () => installFlow.request())
     ipcMain.handle("update:cancelWait", () => installGate.cancel())
+    // The Editor's unsaved files, for the close and install questions above.
+    // Sanitised: a malformed report reads as "none" and cannot block a close.
+    ipcMain.on("editor:unsaved", (e, files: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return
+        unsavedFiles = cleanUnsaved(files)
+        // A waiting install may have been held only by these; re-check now
+        // rather than on the next poll tick.
+        if (installGate.isWaiting()) installGate.check()
+    })
 
     // --- Remote / mobile server ---
     // Session metadata lives in the renderer; it pushes a snapshot here, and the

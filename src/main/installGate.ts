@@ -37,7 +37,7 @@ export interface AgentSession {
  * the two endings apart); `failed` when `install` threw.
  */
 export type GateStatus =
-    | { state: "waiting"; busy: number }
+    | { state: "waiting"; busy: number; unsaved?: number }
     | { state: "cancelled" }
     | { state: "installing" }
     /** `install` threw. The wait has ended; a new `wait()` may try again. */
@@ -48,6 +48,12 @@ export interface InstallGateDeps {
     liveAgentSessions: () => AgentSession[]
     /** Runs the install. Called at most once per wait. */
     install: () => void
+    /**
+     * How many Editor files are unsaved. A restart discards them, so the wait
+     * also holds while this is above zero, exactly as it holds for a busy
+     * agent. Optional: absent means none.
+     */
+    unsaved?: () => number
     /** Tells the UI the wait started, changed, or ended. */
     report: (s: GateStatus) => void
     /** How often to re-check while waiting (catches panes that exit). Default 2000 ms. */
@@ -123,7 +129,8 @@ export function createInstallGate(deps: InstallGateDeps): InstallGate {
     const check = (): void => {
         if (timer === null) return
         const b = busy().length
-        if (b === 0) {
+        const u = deps.unsaved?.() ?? 0
+        if (b === 0 && u === 0) {
             // Latch before installing: `install` quits the app, and anything it
             // triggers synchronously (a signal, a re-check) must not re-enter.
             stop()
@@ -140,7 +147,7 @@ export function createInstallGate(deps: InstallGateDeps): InstallGate {
         // Every tick, not only on change: a Settings page opened mid-wait has
         // no other way to learn the wait exists, and it is where the wait is
         // cancelled. The renderer toasts only on the transition into waiting.
-        deps.report({ state: "waiting", busy: b })
+        deps.report(u > 0 ? { state: "waiting", busy: b, unsaved: u } : { state: "waiting", busy: b })
     }
 
     return {
