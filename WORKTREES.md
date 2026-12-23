@@ -63,6 +63,19 @@ git push -u origin wt/api-polish      # then open a PR on Azure DevOps / GitHub
 git switch main; git merge wt/api-polish
 ```
 
+## Trees the app creates, and `.worktreeinclude`
+
+This file is about the script for working on DevDeck itself. The app's own
+worktrees (Worktrees modal, the Board's "own worktree" toggle) are made by
+`src/main/worktrees.ts`, which does **not** link `node_modules`. Instead it reads the
+repo's `.worktreeinclude` (gitignore syntax, at the repo root; Claude Code and Orca
+read the same file) and copies the matching files into the new tree, only if git
+ignores them in the source checkout. Links are never followed on either side, at
+most 1 GiB / 20,000 files are copied (an over-limit top-level folder is skipped
+whole), and existing files are never overwritten. What was copied and skipped, with
+the reason, goes to the activity feed. No `.worktreeinclude`, no change. Listing
+`node_modules` in it copies it (subject to the cap); it is never linked.
+
 ## Rules of thumb
 
 - **One session per worktree.** Never point two sessions at the same folder.

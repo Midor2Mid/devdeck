@@ -17,6 +17,16 @@
 - **File > Exit asks too.** It used to quit past the "agents still running"
   question; it now closes the window the same way the X button does.
 
+### Worktrees
+
+- **New worktrees get your ignored setup files.** If the repo has a
+  `.worktreeinclude` (gitignore syntax; the file Claude Code and Orca also read),
+  a worktree DevDeck creates gets a copy of the matching files git ignores,
+  such as `.env`. Tracked and non-ignored files, links, and anything over
+  1 GiB / 20,000 files are not copied, and existing files are never overwritten.
+  The activity feed says what was copied and what was skipped, with the reason.
+  Without the file, nothing changes.
+
 ## 0.16.0 - 2026-12-21
 
 ### Projects and terminals

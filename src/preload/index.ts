@@ -9,6 +9,7 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 import type { BindMode } from "../main/guards"
 import type { TunnelStatus } from "../shared/tunnel"
 import type { ObservedModel } from "../shared/observedModel"
+import type { IncludeReport } from "../shared/worktreeInclude"
 import type { FolderState, RelocateResult } from "../main/projects"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -411,6 +412,8 @@ export interface WorktreeAddResult {
     path?: string
     branch?: string
     error?: string
+    /** What the repo's `.worktreeinclude` gave the tree. Absent when it has none. */
+    include?: IncludeReport
 }
 export interface ChangeFile {
     path: string

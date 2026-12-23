@@ -126,10 +126,14 @@ interface Edge extends Ref {
 
 const posix = (p: string): string => p.split(sep).join("/")
 
-/** Every `.ts`/`.tsx` file under `src/`, src-relative. */
+/**
+ * Every script file under `src/`, src-relative. JS and the `.mts`/`.cts`
+ * variants too: none exist today, and a rule that only reads `.ts` is a rule a
+ * `.js` file walks around.
+ */
 function sourceFiles(): string[] {
     return readdirSync(SRC, { recursive: true, encoding: "utf8" })
-        .filter((f) => /\.tsx?$/.test(f))
+        .filter((f) => /\.[mc]?[tj]sx?$/.test(f))
         .map(posix)
 }
 
@@ -152,7 +156,11 @@ function refsIn(file: string, text: string): Ref[] {
         text,
         ts.ScriptTarget.ESNext,
         /* setParentNodes */ true,
-        /\.tsx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS
+        /\.tsx$/.test(file)
+            ? ts.ScriptKind.TSX
+            : /\.[mc]?jsx?$/.test(file)
+              ? /x$/.test(file) ? ts.ScriptKind.JSX : ts.ScriptKind.JS
+              : ts.ScriptKind.TS
     )
     const out: Ref[] = []
     const push = (spec: string, typeOnly: boolean, node: ts.Node): void => {
@@ -195,20 +203,50 @@ function refsIn(file: string, text: string): Ref[] {
             // loads the module, `export type { x } from` does not.
             push(node.moduleSpecifier.text, node.isTypeOnly, node)
         } else if (
-            ts.isCallExpression(node) &&
-            (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-                (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+            ts.isImportEqualsDeclaration(node) &&
+            ts.isExternalModuleReference(node.moduleReference) &&
+            ts.isStringLiteralLike(node.moduleReference.expression)
         ) {
-            // `await import("x")` / `require("x")`: no such call crosses a layer
-            // today, and it is the first thing a future edit would reach for to
-            // get around a static rule.
+            // `import x = require("x")`: TypeScript's CommonJS import.
+            push(node.moduleReference.expression.text, node.isTypeOnly, node)
+        } else if (
+            ts.isImportTypeNode(node) &&
+            ts.isLiteralTypeNode(node.argument) &&
+            ts.isStringLiteralLike(node.argument.literal)
+        ) {
+            // `let p: import("x").T` / `typeof import("x")`: a type reference
+            // with no import statement at all.
+            push(node.argument.literal.text, true, node)
+        } else if (ts.isCallExpression(node) && isLoaderCall(node.expression)) {
+            // `await import("x")` / `require("x")` / `module.require("x")` /
+            // `createRequire(url)("x")`: no such call crosses a layer today,
+            // and it is the first thing a future edit would reach for to get
+            // around a static rule. A template literal with no substitution is
+            // the same string. (A specifier built at runtime, `"node" + "-pty"`,
+            // is beyond any static scan; R5's literal backstop is the most a
+            // scanner can do.)
             const arg = node.arguments[0]
-            if (arg && ts.isStringLiteral(arg)) push(arg.text, false, node)
+            if (arg && ts.isStringLiteralLike(arg)) push(arg.text, false, node)
         }
         ts.forEachChild(node, visit)
     }
     visit(sf)
     return out
+}
+
+/** Is this callee something that loads a module by name? */
+function isLoaderCall(callee: ts.Expression): boolean {
+    if (callee.kind === ts.SyntaxKind.ImportKeyword) return true
+    if (ts.isIdentifier(callee)) return callee.text === "require"
+    // `module.require(...)`
+    if (ts.isPropertyAccessExpression(callee) && callee.name.text === "require") return true
+    // `createRequire(import.meta.url)(...)`, however `createRequire` was reached.
+    if (ts.isCallExpression(callee)) {
+        const inner = callee.expression
+        const name = ts.isIdentifier(inner) ? inner.text : ts.isPropertyAccessExpression(inner) ? inner.name.text : ""
+        return name === "createRequire"
+    }
+    return false
 }
 
 /** The cross-layer edges among a file's refs. Relative specifiers only. */
@@ -505,6 +543,94 @@ describe("R4 — shared/ stays importable by both processes", () => {
             }
             visit(sf)
         }
+        expect(offenders, offenders.join("\n")).toEqual([])
+    })
+})
+
+describe("R5 — only src/main/pty.ts touches node-pty", () => {
+    // Why: every other module reaches the pty through `./pty`, which is what
+    // makes moving sessions into a separate pty-host process a one-module swap
+    // (G1 2026-12-23, finding 6). Nothing protected that fact until this rule.
+    //
+    // Stricter than "no value import": a type-only import is refused too. A
+    // module typed against node-pty's `IPty` is coupled to node-pty's shape, and
+    // a host that speaks a different protocol would have to edit it anyway.
+    const PTY_OWNER = "main/pty.ts"
+    const isNodePty = (spec: string): boolean => /^(@lydell\/)?node-pty(\/|$)/.test(spec)
+
+    /**
+     * Every import form `refsIn` knows, plus a backstop: ANY string or
+     * no-substitution template literal naming node-pty, wherever it sits. That
+     * catches loaders `refsIn` has no case for (an aliased require, a helper
+     * that takes a name). Outside pty.ts no module has a reason to spell the
+     * package name as a string; comments are not literals and stay free.
+     */
+    const offendersIn = (files: [string, string][]): string[] => {
+        const out = new Set<string>()
+        for (const [file, text] of files) {
+            if (file === PTY_OWNER) continue
+            for (const ref of refsIn(file, text)) {
+                if (isNodePty(ref.spec)) out.add(`${file}:${ref.line} -> ${ref.spec}`)
+            }
+            const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true)
+            const visit = (node: ts.Node): void => {
+                if (ts.isStringLiteralLike(node) && isNodePty(node.text)) {
+                    const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
+                    out.add(`${file}:${line} -> ${node.text}`)
+                }
+                ts.forEachChild(node, visit)
+            }
+            visit(sf)
+        }
+        return [...out]
+    }
+
+    it("sees the one import that is allowed", () => {
+        // If pty.ts stopped importing it, the rule below would pass vacuously
+        // over a renamed owner.
+        const refs = refsIn(PTY_OWNER, readFileSync(join(SRC, PTY_OWNER), "utf8"))
+        expect(refs.some((r) => isNodePty(r.spec) && !r.typeOnly)).toBe(true)
+    })
+
+    it("flags every import form elsewhere, type-only and subpath included", () => {
+        // One form per line, so each offender is a distinct `file:line`.
+        const forms = [
+            `import * as a from "@lydell/node-pty"`,
+            `import type { IPty } from "@lydell/node-pty"`,
+            `const b = require("node-pty")`,
+            `const c = await import("@lydell/node-pty/lib/index")`,
+            `export { spawn } from "@lydell/node-pty"`,
+            "const d = require(`node-pty`)",
+            "const e = await import(`@lydell/node-pty`)",
+            `import f = require("node-pty")`,
+            `let g: import("@lydell/node-pty").IPty`,
+            `type H = typeof import("node-pty")`,
+            `const i = createRequire(import.meta.url)("node-pty")`,
+            `const j = module.require("@lydell/node-pty")`,
+            `const k = loadNative("@lydell/node-pty")` // unknown loader: the literal backstop
+        ]
+        const text = [...forms, `import x from "node-pty-prebuilt"`, `// require("node-pty") in a comment`].join("\n")
+        const found = offendersIn([["main/other.ts", text]])
+        for (let n = 1; n <= forms.length; n++) {
+            expect(found.some((o) => o.startsWith(`main/other.ts:${n} `)), forms[n - 1]).toBe(true)
+        }
+        // A different package and a comment are not offenders.
+        expect(found.some((o) => /:1[45] /.test(o))).toBe(false)
+        // refsIn itself sees the import forms, not only the backstop.
+        const viaRefs = refsIn("main/other.ts", forms.slice(0, 12).join("\n")).filter((r) => isNodePty(r.spec))
+        expect(viaRefs.map((r) => r.line)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        expect(viaRefs.filter((r) => r.typeOnly).map((r) => r.line)).toEqual([2, 9, 10])
+    })
+
+    it("still cannot see a specifier built at runtime (stated, not fixed)", () => {
+        // `"node" + "-pty"` is beyond any static scan. Pinned so the limit is
+        // visible here rather than discovered.
+        expect(offendersIn([["main/other.ts", `const p = require("node" + "-pty")`]])).toEqual([])
+    })
+
+    it("has no other module importing it", () => {
+        const files = sourceFiles().map((f): [string, string] => [f, readFileSync(join(SRC, f), "utf8")])
+        const offenders = offendersIn(files)
         expect(offenders, offenders.join("\n")).toEqual([])
     })
 })

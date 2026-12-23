@@ -34,6 +34,7 @@ function WorktreesBody(): JSX.Element {
     const project = useStore((s) => s.activeProject())
     const newAgentInWorktree = useStore((s) => s.newAgentInWorktree)
     const newTab = useStore((s) => s.newTab)
+    const noteWorktreeInclude = useStore((s) => s.noteWorktreeInclude)
     const openChanges = useStore((s) => s.openChanges)
     const agents = useSettings((s) => s.agents)
 
@@ -103,7 +104,8 @@ function WorktreesBody(): JSX.Element {
             const res = await window.api.git.worktreeAdd(project.path, branch.trim())
             if (!res.ok || !res.path) setErr(res.error || "git worktree add failed")
             else {
-                newTab(SHELL, undefined, res.branch, res.path)
+                const termId = newTab(SHELL, undefined, res.branch, res.path)
+                noteWorktreeInclude(termId ?? "", res.include)
                 close(false)
                 return
             }
