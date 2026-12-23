@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **Ctrl+K picks the command you typed.** Typing `Reopen` and pressing Enter
+  ran Live board, whose long title happens to contain those letters in order.
+  Commands whose title is, starts with, or has words starting with what you
+  typed now come before scattered-letter matches, and Enter goes to the best
+  match. Sessions and projects keep their own order.
+- **Ctrl+K's focus ring covers the whole search row** instead of stopping short
+  of the Open folder button.
+- **Closing with unsaved Editor edits asks first.** Closing the window, File >
+  Exit and Restart & install used to discard unsaved files without a word. They
+  now say how many files are unsaved and which, in the same dialog as the
+  running-agents question when both apply. Esc and Enter cancel. Install when
+  agents are done also waits until every file is saved.
+
+### Performance
+
+- **Faster start.** The code editor now loads the first time you open the
+  Editor view instead of on every launch: the startup bundle is 1.7 MB instead
+  of 6.3 MB. The first visit to the Editor takes a moment longer (about 0.15 s).
+
 ## 0.17.0 - 2026-12-23
 
 ### Closing and updating

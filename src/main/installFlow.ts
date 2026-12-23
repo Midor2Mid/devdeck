@@ -16,6 +16,8 @@ import { actionAt, installPrompt, waitingPrompt, type Prompt } from "./closeProm
 export interface InstallFlowDeps {
     /** Agent ids of every live agent pty. */
     liveAgents: () => string[]
+    /** File names of unsaved Editor buffers. Optional: absent means none. */
+    unsaved?: () => string[]
     /** Agents the gate does not yet consider done. */
     busy: () => string[]
     isWaiting: () => boolean
@@ -36,7 +38,7 @@ export function createInstallFlow(deps: InstallFlowDeps): { request: () => Promi
             asking = true
             try {
                 if (deps.isWaiting()) {
-                    const p = waitingPrompt(deps.busy())
+                    const p = waitingPrompt(deps.busy(), deps.unsaved?.() ?? [])
                     const action = actionAt(p, await deps.ask(p))
                     if (action === "stop") deps.cancel()
                     else if (action === "install") {
@@ -45,7 +47,7 @@ export function createInstallFlow(deps: InstallFlowDeps): { request: () => Promi
                     }
                     return
                 }
-                const p = installPrompt(deps.liveAgents())
+                const p = installPrompt(deps.liveAgents(), deps.unsaved?.() ?? [])
                 if (!p) {
                     deps.install()
                     return

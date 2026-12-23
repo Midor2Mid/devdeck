@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
-import { slotOf, updateSlot, type EditorSlots } from "../editorSlots"
+import { slotOf, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
 import Editor, { type OnMount } from "@monaco-editor/react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -144,6 +144,18 @@ export function EditorPanel(): JSX.Element {
         )
     const setActivePath = (path: string | null): void =>
         setSlots((m) => updateSlot(m, projectId, (slot) => ({ ...slot, activePath: path })))
+    // Main asks before a close or an update restart, and only this component
+    // knows which buffers are unsaved, so every change to that list is pushed
+    // there. Keyed on the joined names: a keystroke in an already-dirty file
+    // changes `slots` but not the list, and sends nothing.
+    const unsaved = useMemo(() => unsavedNames(slots), [slots])
+    const unsavedKey = unsaved.join("\n")
+    useEffect(() => {
+        window.api.editor.reportUnsaved(unsaved)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [unsavedKey])
+    // Unmounted (the region crashed): the buffers are gone with it.
+    useEffect(() => () => window.api.editor.reportUnsaved([]), [])
     const [error, setError] = useState<string | null>(null)
     /** Path whose last save was refused because the file changed on disk. */
     const [conflict, setConflict] = useState<string | null>(null)

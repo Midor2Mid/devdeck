@@ -25,3 +25,12 @@ export function updateSlot<F>(
 ): EditorSlots<F> {
     return { ...slots, [projectId]: fn(slotOf(slots, projectId)) }
 }
+
+/**
+ * Names of every unsaved file, across ALL projects' slots - a quit discards
+ * project B's edits as surely as the visible project's. In slot order, one
+ * entry per file (two dirty `index.ts` are two files). Pure.
+ */
+export function unsavedNames<F extends { name: string; dirty: boolean }>(slots: EditorSlots<F>): string[] {
+    return Object.values(slots).flatMap((s) => s.files.filter((f) => f.dirty).map((f) => f.name))
+}

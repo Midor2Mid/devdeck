@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { useStore } from "./store"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
@@ -12,10 +12,10 @@ import { launchFromPhone } from "./phoneLaunch"
 import { PersistBlockedBar } from "./components/PersistBlockedBar"
 import { FolderNotice } from "./components/FolderNotice"
 import { RegionBoundary } from "./components/RegionBoundary"
+import { retryableLazy } from "./lazyRetry"
 import { Topbar } from "./components/Topbar"
 import { Deck } from "./components/Deck"
 import { TerminalView } from "./components/TerminalView"
-import { EditorPanel } from "./components/EditorPanel"
 import { BrowserPanel } from "./components/BrowserPanel"
 import { NoProjects } from "./components/NoProjects"
 import { paneAtIndex, pickInDirection, type PaneDir, type PaneRect } from "./paneNav"
@@ -71,11 +71,61 @@ function paneRects(): PaneRect[] {
     })
 }
 
+/**
+ * The Editor view is the only importer of Monaco (editor API, four language
+ * services, sixteen tokenizers): ~4.6 MB of the 6.3 MB entry bundle, parsed on
+ * every launch although most sessions never open the Editor. Split out, the
+ * entry is ~1.7 MB and time-to-interactive drops ~160 ms (round-8 perf,
+ * Experiment A). The price moves to the first Editor visit (~140 ms), shown by
+ * `EditorLoading` below. Not prefetched on idle: that would put the same parse
+ * back on the main thread at a moment the user did not choose.
+ */
+const editorChunk = retryableLazy(
+    () => import("./components/EditorPanel").then((m) => ({ default: m.EditorPanel })),
+    (factory) => lazy(factory)
+)
+
+/**
+ * Reads the current lazy at render time, so a RegionBoundary retry after a
+ * failed chunk load mounts a fresh import instead of the cached rejection.
+ */
+function EditorPanel(): JSX.Element {
+    const Panel = editorChunk.current()
+    return <Panel />
+}
+
+/**
+ * What the Editor view shows while its chunk loads: the panel's own two boxes
+ * (tree column, main area) so nothing moves when the real panel replaces it,
+ * and a line of muted text that fades in only if the wait is long enough to
+ * notice - a 140 ms flash of "Opening..." is noise, a slow disk is not.
+ */
+function EditorLoading(): JSX.Element {
+    return (
+        <div className="editor-panel" aria-busy="true">
+            <div className="editor-tree" />
+            <div className="editor-main">
+                <div className="editor-loading muted" role="status">
+                    Opening the editor…
+                </div>
+            </div>
+        </div>
+    )
+}
+
 export function App(): JSX.Element {
     // Slice selectors only — a whole-store subscription here would re-render
     // the entire app tree on every store mutation (pty status flips, drags…).
     const init = useStore((s) => s.init)
     const view = useStore((s) => s.view)
+    // Mount the Editor on its first visit and keep it mounted after, so open
+    // files and unsaved edits survive view switches exactly as before. Set
+    // during render (React's documented derive-from-props pattern) so the
+    // first Editor frame already renders the Suspense boundary, with no extra
+    // blank commit in between. A restore whose last view is Editor mounts it
+    // on the first render.
+    const [editorWanted, setEditorWanted] = useState(view === "editor")
+    if (view === "editor" && !editorWanted) setEditorWanted(true)
     const loadSettings = useSettings((s) => s.load)
     const settingsOpen = useSettings((s) => s.settingsOpen)
     const paletteOpen = useStore((s) => s.paletteOpen)
@@ -620,7 +670,11 @@ export function App(): JSX.Element {
                                 description="Your terminals and sessions are still running, and every other view still works. Switch away and back to retry this one."
                                 resetKey={view}
                             >
-                                <EditorPanel />
+                                {editorWanted && (
+                                    <Suspense fallback={<EditorLoading />}>
+                                        <EditorPanel />
+                                    </Suspense>
+                                )}
                             </RegionBoundary>
                         </div>
                         <div className="panel" style={{ display: view === "browser" ? "flex" : "none" }}>

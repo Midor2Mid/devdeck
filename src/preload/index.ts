@@ -273,6 +273,8 @@ export interface UpdateStatus {
     error?: string
     /** With `waiting`: live agents not yet reported done. */
     busy?: number
+    /** With `waiting`: Editor files still unsaved; the install also waits for these. Absent = none. */
+    unsaved?: number
 }
 export interface GitStatus {
     isRepo: boolean
@@ -720,6 +722,14 @@ const api = {
     },
     app: {
         version: (): Promise<string> => ipcRenderer.invoke("app:version")
+    },
+    /**
+     * The Editor's unsaved buffers live only in the renderer, and main is the
+     * process that asks before a close or an update restart. The Editor pushes
+     * the names of its unsaved files whenever that list changes.
+     */
+    editor: {
+        reportUnsaved: (names: string[]): void => ipcRenderer.send("editor:unsaved", names)
     },
     projectEnv: {
         get: (projectId: string): Promise<ProjectEnvPair[]> =>
