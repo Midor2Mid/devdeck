@@ -13,6 +13,7 @@ import { declaredFor } from "../declaredSignal"
 import type { DeclaredSignal } from "../../../shared/attention"
 import { sessionDir, worktreeLeaf } from "../worktree"
 import { paletteEmpty } from "../probeView"
+import { bestRowIndex, filterMatches, rankByTier } from "../paletteMatch"
 import { pointerStep, type PointerAt } from "../hoverSelect"
 import { contextMenu } from "../contextmenu"
 import { projectContextMenu } from "../projectMenu"
@@ -42,7 +43,8 @@ import type { Project } from "../../../preload/index"
  * FILTERS; it does not re-rank, and it cannot move a row from one section to
  * another. Within SESSIONS the order is `followRank` — `missionTail`'s RANK, the
  * same ladder Mission and Overview sort by — before and after a query; within
- * PROJECTS it is `orderProjects` (pins first, then MRU); within COMMANDS it is authored order.
+ * PROJECTS it is `orderProjects` (pins first, then MRU); within COMMANDS it is
+ * authored order, grouped by match strength once a query is typed.
  *
  * That rule is the whole reason this surface is allowed to exist. ROADMAP.md
  * forbids, in terms, "answering 'which agent needs me' a second time, in any
@@ -60,8 +62,11 @@ import type { Project } from "../../../preload/index"
  *   - `wantsYouLabel` (deck.ts) for `n want you` / `1 wants you`, the deck bar's
  *     own copy table, and nothing at zero.
  *   - `orderProjects` / `previousProjectId` for project ranking.
- *   - `matches()` below as the single matcher. Two match functions in one ranked
- *     list is how one query returns two orderings.
+ *   - `matchTier` (paletteMatch.ts) as the single matcher. Two match functions
+ *     in one ranked list is how one query returns two orderings. Within
+ *     COMMANDS - and only there - a stronger match (exact, prefix, word-start,
+ *     substring) is listed before a scattered-letters one; authored order holds
+ *     inside each tier. Sessions and projects are filtered, never re-ranked.
  *
  * There is NO loading state and none may be built: every row is in-memory store
  * state and nothing here awaits IPC.
@@ -81,19 +86,6 @@ type Row =
     | { kind: "session"; id: string; hay: string; session: AnySession; run: () => void }
     | { kind: "project"; id: string; hay: string; project: Project; run: () => void }
     | { kind: "command"; id: string; hay: string; command: Command; run: () => void }
-
-/** Fuzzy subsequence match (chars of q appear in order in text). */
-function matches(text: string, q: string): boolean {
-    if (!q) return true
-    const t = text.toLowerCase()
-    let i = 0
-    for (const c of q.toLowerCase()) {
-        i = t.indexOf(c, i)
-        if (i === -1) return false
-        i++
-    }
-    return true
-}
 
 export function CommandPalette(): JSX.Element {
     const store = useStore()
@@ -319,13 +311,17 @@ export function CommandPalette(): JSX.Element {
     // rule, expressed as three separate arrays that are only ever concatenated
     // in a fixed order.
     const sections = useMemo(() => {
-        const keep = (rows: Row[]): Row[] => rows.filter((r) => matches(r.hay, q))
+        const hay = (r: Row): string => r.hay
         return [
-            { label: "Sessions", rows: keep(sessionRows) },
-            { label: "Projects", rows: keep(projectRows) },
-            // The command list is long and every kind shares one cap, so the
-            // slice lands on the section that can afford it.
-            { label: "Commands", rows: keep(commandRows).slice(0, 100) }
+            { label: "Sessions", rows: filterMatches(sessionRows, q, hay) },
+            { label: "Projects", rows: filterMatches(projectRows, q, hay) },
+            // Commands carry no attention or recency claim, so match strength
+            // may order them: `Reopen` must list "Reopen the last closed
+            // session" above Live board's long title, which only contains the
+            // letters r-e-o-p-e-n scattered. The command list is long and every
+            // kind shares one cap, so the slice lands on the section that can
+            // afford it.
+            { label: "Commands", rows: rankByTier(commandRows, q, hay).slice(0, 100) }
         ].filter((s) => s.rows.length > 0)
     }, [sessionRows, projectRows, commandRows, q])
 
@@ -351,11 +347,13 @@ export function CommandPalette(): JSX.Element {
     // That gesture is the one this product has that is genuinely learned, and
     // losing it in the merge would be a regression dressed as a redesign. Once
     // the user types, selection goes to the first row of the first section that
-    // matched - which is the top SESSION when a session matched, and that is the
-    // cursor, not a ranking: the sections themselves never move.
+    // matched AS WELL AS anything else did - the top SESSION when a session
+    // matched best or tied, but not a project whose path merely contains the
+    // typed letters scattered when a command's title starts with them. That is
+    // the cursor, not a ranking: the sections themselves never move.
     useEffect(() => {
         if (q !== "") {
-            setSel(0)
+            setSel(bestRowIndex(rows, q, (r) => r.hay))
             return
         }
         const prev = previousProjectId(mru, activeId)
@@ -425,10 +423,10 @@ export function CommandPalette(): JSX.Element {
                         aria-activedescendant={rows[sel] ? "palette-row-" + sel : undefined}
                         placeholder="Find a session, a project or a command…"
                         value={q}
-                        onChange={(e) => {
-                            setQ(e.target.value)
-                            setSel(0)
-                        }}
+                        // No setSel here: the [q] effect above places the
+                        // cursor on the best match, and a reset to 0 in the same
+                        // batch would be overwritten anyway.
+                        onChange={(e) => setQ(e.target.value)}
                     />
                     {/* The one piece of switcher chrome that survives, because
                         Ctrl+O is a chord nobody has met on first run. One verb
