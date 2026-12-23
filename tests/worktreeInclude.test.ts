@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, promises as fsp, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { applyWorktreeInclude, isPlainRelative } from "../src/main/worktreeInclude"
@@ -9,6 +9,7 @@ import { removeTree } from "../src/main/removeTree"
 import {
     INCLUDE_LIST_MAX_BYTES,
     describeInclude,
+    escapeName,
     groupKeyOf,
     literalEntries,
     planBudget,
@@ -265,12 +266,60 @@ describe("the size cap", () => {
     })
 })
 
+describe("review fixes (round 7)", () => {
+    afterEach(() => vi.restoreAllMocks())
+
+    it("refuses an over-cap folder without lstat/realpath-ing every file", async () => {
+        // The count gate runs before any per-file syscall: vetting 100k files
+        // first and refusing them afterwards stalled creation for seconds.
+        makeRepo("big/\n.env\n")
+        put(".env", "SECRET")
+        for (let i = 0; i < 600; i++) put(`big/f${i}`, "x")
+        list(".env\nbig/\n")
+        const realpath = vi.spyOn(fsp, "realpath")
+        const lstat = vi.spyOn(fsp, "lstat")
+        const r = (await applyWorktreeInclude(repo, dest, { maxFiles: 100 }))!
+        expect(copiedPaths(r)).toEqual([".env"])
+        expect(reasonOf(r, "big/")).toMatch(/600 files: over the 100-file copy limit/)
+        expect(realpath.mock.calls.length).toBeLessThan(20) // was ~600
+        expect(lstat.mock.calls.length).toBeLessThan(20)
+        expect(existsSync(join(dest, "big"))).toBe(false)
+    })
+
+    it("does not claim a staged-only file is in the new tree", async () => {
+        makeRepo(".env\n", { "README.md": "x" })
+        put("staged.json", "{}")
+        git(["add", "staged.json"], repo)
+        list("staged.json\n")
+        const r = (await applyWorktreeInclude(repo, dest))!
+        const why = reasonOf(r, "staged.json")!
+        expect(why).toMatch(/tracked by git; not copied/)
+        expect(why).not.toMatch(/already in the new tree/)
+    })
+
+    it("escapes bidi and control characters in names it reports", async () => {
+        const evil = "a\u202etxt.exe"
+        makeRepo("a*\n")
+        put(evil, "x")
+        list("a*\n")
+        const r = (await applyWorktreeInclude(repo, dest))!
+        expect(r.copied.map((c) => c.path)).toEqual(["a\\u{202e}txt.exe"])
+        expect(describeInclude(r)).not.toMatch(/[\u202e\n]/)
+    })
+
+    it("escapeName makes every invisible character visible", () => {
+        expect(escapeName("ok.env")).toBe("ok.env")
+        expect(escapeName("x\ny\u200bz\u2066")).toBe("x\\u{a}y\\u{200b}z\\u{2066}")
+    })
+})
+
 describe("pure parts", () => {
     it("isPlainRelative accepts plain paths and refuses every escape form", () => {
         expect(isPlainRelative(".env")).toBe(true)
         expect(isPlainRelative("a/b/c.json")).toBe(true)
         for (const bad of ["", "../x", "a/../../x", "/etc/passwd", "C:/x", "a\\b", "a/./b", "a//b",
-            "x.env:stream", "nul", "a/CON.txt", "trail.", "trail ", "a\0b"]) {
+            "x.env:stream", "nul", "a/CON.txt", "trail.", "trail ", "a\0b",
+            "COM\u00b9", "LPT\u00b2.txt", "CONIN$", "conout$.log", "CLOCK$"]) {
             expect(isPlainRelative(bad), bad).toBe(false)
         }
     })

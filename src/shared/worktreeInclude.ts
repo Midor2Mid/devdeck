@@ -18,13 +18,14 @@ export const INCLUDE_LIST_MAX_BYTES = 64 * 1024
 export const INCLUDE_REPORT_MAX_SKIPPED = 50
 
 export interface IncludeCopied {
-    /** The file, or `<folder>/` when several files under one top-level folder were copied. */
+    /** Display form (see `escapeName`). The file, or `<folder>/` when several files under one top-level folder were copied. */
     path: string
     files: number
     bytes: number
 }
 
 export interface IncludeSkipped {
+    /** Display form (see `escapeName`), not a path to open. */
     path: string
     reason: string
 }
@@ -102,6 +103,19 @@ export function literalEntries(text: string): string[] {
     return out
 }
 
+/**
+ * A file name made safe to show: every control and invisible format character
+ * (bidi overrides like U+202E, zero-width characters, newlines) becomes a
+ * visible `\u{202e}`. Escaped rather than stripped, because stripping turns
+ * one name into a different, real-looking one. Pure.
+ */
+export function escapeName(s: string): string {
+    return s.replace(
+        /[\u0000-\u001f\u007f-\u009f\p{Cf}\u2028\u2029]/gu,
+        (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`
+    )
+}
+
 /** "1.2 MB" — for the one-line summary. */
 export function formatBytes(n: number): string {
     if (n < 1024) return `${n} B`
@@ -115,7 +129,7 @@ export function formatBytes(n: number): string {
  * the line can never read as "your files are there" when some are not. Pure.
  */
 export function describeInclude(r: IncludeReport): string {
-    if (r.error) return `.worktreeinclude not applied: ${r.error}`
+    if (r.error) return escapeName(`.worktreeinclude not applied: ${r.error}`)
     const names = (xs: string[]): string => {
         const shown = xs.slice(0, 4).join(", ")
         return xs.length > 4 ? `${shown} and ${xs.length - 4} more` : shown
@@ -132,5 +146,7 @@ export function describeInclude(r: IncludeReport): string {
         const extra = r.moreSkipped ? `; ${r.moreSkipped} more skipped` : ""
         parts.push("skipped " + names(listed) + extra)
     }
-    return ".worktreeinclude: " + parts.join("; ")
+    // Names are escaped in main already; again here because this line is what
+    // reaches the screen, whatever built the report.
+    return escapeName(".worktreeinclude: " + parts.join("; "))
 }

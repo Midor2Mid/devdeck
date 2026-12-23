@@ -6,6 +6,7 @@ import {
     INCLUDE_MAX_BYTES,
     INCLUDE_MAX_FILES,
     INCLUDE_REPORT_MAX_SKIPPED,
+    escapeName,
     formatBytes,
     groupKeyOf,
     literalEntries,
@@ -39,14 +40,19 @@ import {
  *    A tracked symlink in the checked-out tree cannot redirect a write. The
  *    file is created with O_EXCL, so nothing already there - a tracked file, a
  *    dangling link - is overwritten or followed.
- *  - SIZE: `INCLUDE_MAX_BYTES` / `INCLUDE_MAX_FILES` decided from lstat sizes
- *    up front, and enforced again on the bytes actually read, so a file that
- *    grows while being copied cannot carry the copy past the cap.
+ *  - SIZE: the file cap is applied to git's list by count BEFORE any per-file
+ *    syscall, so a listed 100k-file folder is refused in milliseconds rather
+ *    than vetted for seconds first. The byte cap is decided from lstat sizes
+ *    of what is left, and enforced again on the bytes actually read, so a file
+ *    that grows while being copied cannot carry the copy past the cap.
  *
  * Residual, stated rather than hidden: between the realpath check and the
  * open, a process that can already write inside the source checkout could
  * swap a folder for a junction. Windows has no O_NOFOLLOW for the path's
- * folders. That process already owns the repo the list came from.
+ * folders. The opened handle's dev/ino must match the vetted lstat, which
+ * refuses any swap that lands on a different file; what remains is a swap
+ * that is undone again before the open. That process already owns the repo
+ * the list came from.
  *
  * Never throws and never fails tree creation: the tree exists either way, and
  * the report says what it got.
@@ -111,7 +117,7 @@ function runGit(cwd: string, args: string[], input?: string): Promise<RunResult>
 const zsplit = (b: Buffer): string[] => b.toString("utf8").split("\0").filter(Boolean)
 
 /** Windows device names: `join(tree, "NUL")` is the null device, not a file. */
-const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i
+const RESERVED = /^(con|prn|aux|nul|conin\$|conout\$|clock\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(\..*)?$/i
 
 /**
  * A path git reported, accepted only in plain repo-relative form. Git does not
@@ -145,6 +151,9 @@ const errCode = (e: unknown): string => (e as NodeJS.ErrnoException)?.code ?? St
 interface Planned {
     rel: string
     size: number
+    /** Identity at vetting time; the opened handle must still be this file. */
+    dev: number
+    ino: number
 }
 
 export interface IncludeOptions {
@@ -203,7 +212,7 @@ async function apply(
 
     const skipped: IncludeSkipped[] = []
     const skip = (path: string, reason: string): void => {
-        skipped.push({ path, reason })
+        skipped.push({ path: escapeName(path), reason })
     }
 
     // Untracked paths matching the list. `--exclude-from` alone, so .gitignore
@@ -228,8 +237,12 @@ async function apply(
         ignored = new Set(zsplit(ci.stdout))
     }
 
-    // Vet every candidate before any byte moves.
-    const planned: Planned[] = []
+    // The file cap, decided on the CHEAP count before any per-file syscall.
+    // lstat + realpath cost ~170 us a file on Windows, so vetting a listed
+    // 100k-file node_modules first and refusing it afterwards stalled
+    // creation for ~17 s (security review, round 7). Groups are admitted
+    // smallest first, exactly as planBudget does for bytes below.
+    const byGroup = new Map<string, string[]>()
     for (const rel of candidates) {
         if (!ignored.has(rel)) {
             skip(rel, "not ignored by git; only gitignored files are copied")
@@ -239,6 +252,28 @@ async function apply(
             skip(rel, "unsafe path")
             continue
         }
+        const k = groupKeyOf(rel)
+        const g = byGroup.get(k)
+        if (g) g.push(rel)
+        else byGroup.set(k, [rel])
+    }
+    const countPlan = planBudget(
+        [...byGroup].map(([key, rels]) => ({ key, files: rels.length, bytes: 0 })),
+        Number.POSITIVE_INFINITY,
+        maxFiles
+    )
+    for (const g of countPlan.refused) {
+        const rels = byGroup.get(g.key)!
+        skip(
+            rels.length === 1 ? rels[0] : g.key + "/",
+            `${g.files} file${g.files === 1 ? "" : "s"}: over the ${maxFiles.toLocaleString("en-US")}-file copy limit`
+        )
+    }
+    const toVet = countPlan.accepted.flatMap((g) => byGroup.get(g.key)!)
+
+    // Vet every admitted candidate before any byte moves.
+    const planned: Planned[] = []
+    for (const rel of toVet) {
         const src = join(srcReal, ...rel.split("/"))
         let st
         try {
@@ -267,7 +302,7 @@ async function apply(
             skip(rel, "reached through a link to somewhere else; not copied")
             continue
         }
-        planned.push({ rel, size: st.size })
+        planned.push({ rel, size: st.size, dev: st.dev, ino: st.ino })
     }
 
     // Budget by top-level group, whole groups only.
@@ -301,7 +336,7 @@ async function apply(
         let files = 0
         let bytes = 0
         for (const p of ps) {
-            const r = await copyOne(srcReal, destReal, p.rel, budgetLeft)
+            const r = await copyOne(srcReal, destReal, p, budgetLeft)
             if (typeof r === "string") {
                 skip(p.rel, r)
                 continue
@@ -310,7 +345,7 @@ async function apply(
             bytes += r
             budgetLeft -= r
         }
-        if (files) copied.push({ path: ps.length === 1 ? ps[0].rel : g.key + "/", files, bytes })
+        if (files) copied.push({ path: escapeName(ps.length === 1 ? ps[0].rel : g.key + "/"), files, bytes })
     }
 
     // Tracked matches, collapsed per top-level group.
@@ -318,7 +353,7 @@ async function apply(
     for (const rel of trackedPaths) trackedGroups.set(groupKeyOf(rel), (trackedGroups.get(groupKeyOf(rel)) ?? 0) + 1)
     for (const [k, n] of trackedGroups) {
         const one = n === 1 ? trackedPaths.find((r) => groupKeyOf(r) === k)! : `${k}/ (${n} files)`
-        skip(one, "tracked by git; already in the new tree")
+        skip(one, "tracked by git; not copied (the checkout brings committed files)")
     }
 
     // List entries that named one exact path and matched nothing at all.
@@ -363,7 +398,8 @@ async function makeParents(destReal: string, rel: string): Promise<string | null
 }
 
 /** Copy one vetted file. Returns bytes written, or why it was skipped. */
-async function copyOne(srcReal: string, destReal: string, rel: string, budgetLeft: number): Promise<number | string> {
+async function copyOne(srcReal: string, destReal: string, p: Planned, budgetLeft: number): Promise<number | string> {
+    const rel = p.rel
     const src = join(srcReal, ...rel.split("/"))
     const dest = join(destReal, ...rel.split("/"))
     if (!within(dest, destReal) || dest === destReal) return "would land outside the new tree"
@@ -388,6 +424,11 @@ async function copyOne(srcReal: string, destReal: string, rel: string, budgetLef
         inFh = await fsp.open(src, FS.O_RDONLY)
         const st = await inFh.stat()
         if (!st.isFile()) return "is no longer a plain file"
+        // A file swapped for another (or for a link's target) between the
+        // vetting lstat and this open has a different identity. Narrows the
+        // race to nothing for a swapped FILE; a swapped parent FOLDER that
+        // leads to a different file is caught the same way.
+        if (st.dev !== p.dev || st.ino !== p.ino) return "changed while being copied; not copied"
         try {
             // O_EXCL: never overwrite, never follow whatever is already there.
             outFh = await fsp.open(dest, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL, st.mode & 0o777)
