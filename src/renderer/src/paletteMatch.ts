@@ -24,10 +24,17 @@ export const TIER_SUBSTRING = 3
 /** The query's characters appear in order, scattered. */
 export const TIER_SUBSEQUENCE = 4
 
-/** Lower-cased words of `t`, split on anything that is not a letter or digit. */
+/**
+ * Words of `t`, split on anything that is not a letter, a combining mark or a
+ * digit. Marks count as word characters so a decomposed accent (e + U+0301)
+ * does not cut a word in two.
+ */
 function words(t: string): string[] {
-    return t.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+    return t.split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean)
 }
+
+/** A query word the word-start tier can judge: letters, marks and digits only. */
+const PLAIN_WORD = /^[\p{L}\p{M}\p{N}]+$/u
 
 function isSubsequence(t: string, q: string): boolean {
     let i = 0
@@ -40,13 +47,15 @@ function isSubsequence(t: string, q: string): boolean {
 }
 
 /**
- * Each query word is a prefix of a text word, consuming text words left to
- * right. Punctuation in the query is ignored the same way it is in the text, so
- * `ai usage` and `ai-usage` both reach "AI usage — tokens & cost".
+ * Each space-separated query word is a prefix of a text word, consuming text
+ * words left to right. A query word carrying punctuation (`.env`, `a&b`) is
+ * not judged here: dropping its punctuation would match text that has none,
+ * so it falls through to the substring and subsequence tiers, which keep
+ * every typed character.
  */
 function wordStarts(t: string, q: string): boolean {
-    const qw = words(q)
-    if (!qw.length) return false
+    const qw = q.split(/\s+/).filter(Boolean)
+    if (!qw.length || !qw.every((w) => PLAIN_WORD.test(w))) return false
     const tw = words(t)
     let j = 0
     for (const w of qw) {

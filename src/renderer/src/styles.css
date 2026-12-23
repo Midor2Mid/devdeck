@@ -3414,9 +3414,12 @@ button .ic,
     font-size: var(--fs-sm);
     animation: dd-fade-in var(--dur) var(--ease) 400ms both;
 }
+/* Reduced motion drops the fade, not the delay: the delay is what keeps the
+   usual 150 ms wait from flashing text, and it is not motion. A zero-length
+   animation with `both` holds opacity 0 for the delay, then shows at once. */
 @media (prefers-reduced-motion: reduce) {
     .editor-loading {
-        animation: none;
+        animation: dd-fade-in 0s linear 400ms both;
     }
 }
 .editor-tabs {

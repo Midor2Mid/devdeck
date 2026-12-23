@@ -352,7 +352,9 @@ export function CommandPalette(): JSX.Element {
     // typed letters scattered when a command's title starts with them. That is
     // the cursor, not a ranking: the sections themselves never move.
     useEffect(() => {
-        if (q !== "") {
+        // Trimmed, as the matcher trims: a query of spaces filters nothing, so
+        // it is the empty query and keeps the flip-back preselect.
+        if (q.trim() !== "") {
             setSel(bestRowIndex(rows, q, (r) => r.hay))
             return
         }

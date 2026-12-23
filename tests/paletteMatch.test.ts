@@ -52,11 +52,23 @@ const top = (q: string): string | undefined => rankByTier(COMMANDS, q, id)[0]
 describe("palette command titles fixture", () => {
     it("every title is still authored in CommandPalette.tsx", () => {
         const here = dirname(fileURLToPath(import.meta.url))
-        const src = readFileSync(join(here, "../src/renderer/src/components/CommandPalette.tsx"), "utf8")
-        // "Go to X" and "Layout: X" are built from a prefix + name.
-        const literal = (t: string): string =>
-            t.startsWith("Go to ") && t !== "Go to Tasks" ? "\"Go to \"" : t.startsWith("Layout: ") ? "\"Layout: \"" : t
-        for (const t of COMMANDS) expect(src, t).toContain(literal(t))
+        const comp = join(here, "../src/renderer/src/components")
+        const src = readFileSync(join(comp, "CommandPalette.tsx"), "utf8")
+        const views = readFileSync(join(comp, "ViewKeys.tsx"), "utf8")
+        for (const t of COMMANDS) {
+            if (t.startsWith("Go to ") && t !== "Go to Tasks") {
+                // Built as "Go to " + v.name over DECK_VIEWS: the prefix in the
+                // palette, the name as a DECK_VIEWS entry.
+                expect(src).toContain('title: "Go to " + v.name')
+                expect(views, t).toContain(`name: "${t.slice(6)}"`)
+            } else if (t.startsWith("Layout: ")) {
+                expect(src).toContain('title: "Layout: " + l[0].toUpperCase() + l.slice(1)')
+                expect(src, t).toContain(`"${t.slice(8).toLowerCase()}"`)
+            } else {
+                // As the authored `title:` property, not merely somewhere in a comment.
+                expect(src, t).toMatch(new RegExp(`title: "${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`))
+            }
+        }
     })
 })
 
@@ -73,10 +85,24 @@ describe("matchTier", () => {
         expect(matchTier("Reopen the last closed session", "  REOPEN ")).toBe(TIER_PREFIX)
     })
 
-    it("word-start ignores punctuation on both sides", () => {
-        expect(matchTier("AI usage — tokens & cost", "ai-usage")).toBe(TIER_WORD_START)
+    it("word-start splits the text on punctuation but never drops the query's", () => {
+        expect(matchTier("AI usage — tokens & cost", "ai usage")).toBe(TIER_PREFIX)
+        expect(matchTier("AI usage — tokens & cost", "usage tok")).toBe(TIER_WORD_START)
         expect(matchTier("Go to Terminal", "go term")).toBe(TIER_WORD_START)
         expect(matchTier("Keyboard shortcuts (F1)", "f1")).toBe(TIER_WORD_START)
+        // A typed `-`, `.` or `&` must exist in the text: these used to
+        // word-start-match text that had none.
+        expect(matchTier("AI usage — tokens & cost", "ai-usage")).toBeNull()
+        expect(matchTier("env notes", ".env")).toBeNull()
+        expect(matchTier("a b", "a&b")).toBeNull()
+        expect(matchTier("copy .env file", ".env")).toBe(TIER_SUBSTRING)
+    })
+
+    it("a decomposed accent does not split a word", () => {
+        const nfd = "cafe\u0301 notes"
+        expect(matchTier(nfd, "notes")).toBe(TIER_WORD_START)
+        expect(matchTier(nfd, "cafe\u0301")).toBe(TIER_PREFIX)
+        expect(matchTier("my cafe\u0301", "cafe\u0301")).toBe(TIER_WORD_START)
     })
 
     it("still finds scattered-letter abbreviations, and rejects non-matches", () => {
@@ -138,6 +164,20 @@ describe("bestRowIndex", () => {
 
     it("ties go to the earlier row, so a session keeps the cursor on an equal match", () => {
         expect(bestRowIndex(["reopen-fix · devdeck", "Reopen the last closed session"], "reopen", id)).toBe(0)
+    })
+
+    it("uses the real row hay shapes: session `name project leaf`, project `name path`, command title", () => {
+        const rows = [
+            "claude devdeck fix-palette", // session: sessionName projectName leaf
+            "devdeck D:\\Personal\\Personal Projects\\Products\\devdeck", // project: name path
+            ...COMMANDS
+        ]
+        // `open` scatters through nothing here, but `reop` reaches only the command.
+        expect(rows[bestRowIndex(rows, "reop", id)]).toBe("Reopen the last closed session")
+        // A session whose leaf starts with the query takes the cursor on a tie with commands.
+        expect(bestRowIndex(rows, "fix", id)).toBe(0)
+        // The project's name is a prefix match: it beats a command's word-start.
+        expect(bestRowIndex(rows, "devdeck", id)).toBe(1)
     })
 
     it("is 0 when nothing matches", () => {

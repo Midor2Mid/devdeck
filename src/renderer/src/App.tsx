@@ -12,6 +12,7 @@ import { launchFromPhone } from "./phoneLaunch"
 import { PersistBlockedBar } from "./components/PersistBlockedBar"
 import { FolderNotice } from "./components/FolderNotice"
 import { RegionBoundary } from "./components/RegionBoundary"
+import { retryableLazy } from "./lazyRetry"
 import { Topbar } from "./components/Topbar"
 import { Deck } from "./components/Deck"
 import { TerminalView } from "./components/TerminalView"
@@ -79,7 +80,19 @@ function paneRects(): PaneRect[] {
  * `EditorLoading` below. Not prefetched on idle: that would put the same parse
  * back on the main thread at a moment the user did not choose.
  */
-const EditorPanel = lazy(() => import("./components/EditorPanel").then((m) => ({ default: m.EditorPanel })))
+const editorChunk = retryableLazy(
+    () => import("./components/EditorPanel").then((m) => ({ default: m.EditorPanel })),
+    (factory) => lazy(factory)
+)
+
+/**
+ * Reads the current lazy at render time, so a RegionBoundary retry after a
+ * failed chunk load mounts a fresh import instead of the cached rejection.
+ */
+function EditorPanel(): JSX.Element {
+    const Panel = editorChunk.current()
+    return <Panel />
+}
 
 /**
  * What the Editor view shows while its chunk loads: the panel's own two boxes
