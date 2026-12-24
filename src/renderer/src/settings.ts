@@ -420,6 +420,10 @@ export interface AppSettings {
          * dimmed, when DevDeck reopens. Off deletes what is saved.
          */
         persistShellOutput: boolean
+        /** Ctrl+C copies when text is selected, else interrupts (Windows Terminal). Off: always interrupts. */
+        ctrlCCopies: boolean
+        /** Ask before a multi-line paste into a shell that would run each line as typed. */
+        confirmMultilinePaste: boolean
     }
     editor: {
         fontSize: number
@@ -587,7 +591,9 @@ const DEFAULTS: AppSettings = {
         fontFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
         fontSize: 13,
         autoResumeAgents: true,
-        persistShellOutput: true
+        persistShellOutput: true,
+        ctrlCCopies: true,
+        confirmMultilinePaste: true
     },
     editor: {
         fontSize: 13,
