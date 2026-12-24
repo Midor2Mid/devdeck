@@ -7,7 +7,7 @@ import { readFileSync, mkdirSync } from "fs"
 import { createHash, randomUUID } from "crypto"
 import { join, dirname, basename } from "path"
 import { networkInterfaces } from "os"
-import { ptyEvents, replayOf, writePty, resizePty, sizeOf, hasSession } from "./pty"
+import { ptyEvents, replayOf, writePty, resizePty, sizeOf, hasSession, isPasting } from "./pty"
 import { CLIENT_HTML, MANIFEST, ICON_SVG } from "./remoteClient"
 import { PAIR_HTML, PAIR_CSP } from "./pairPage"
 import {
@@ -303,7 +303,8 @@ const CHOICE_REASONS: Record<string, string> = {
     unknown: "That prompt is no longer on screen.",
     consumed: "Already answered.",
     "not-an-option": "That is not one of the offered answers.",
-    "moved-on": "The terminal moved on - check it before answering again."
+    "moved-on": "The terminal moved on - check it before answering again.",
+    pasting: "A paste is still being typed into that terminal - answer again when it finishes."
 }
 
 /**
@@ -760,8 +761,12 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     // `await` anywhere between `consumeDecision` and `writePty` is
                     // what would break that - and only then would a lock be the fix.
                     // (`writePty` hands the bytes to the pty's input queue, also
-                    // synchronously: if a long paste is draining, its unwritten rest is
-                    // dropped and this answer is written next - see main/ptyWriteQueue.ts.)
+                    // synchronously. While a long paste drains, the queue CONSUMES
+                    // any input that lands - main/ptyWriteQueue.ts - so this handler
+                    // refuses first (`isPasting`, below) rather than spend the token
+                    // and report "accepted" for bytes that were swallowed. Phone
+                    // `{t:"input"}` gets no such check: a key from the phone stops
+                    // the paste and is consumed, exactly like a key at the desk.)
                     const decisionId = typeof msg.decisionId === "string" ? msg.decisionId : ""
                     const wanted = typeof msg.send === "string" ? msg.send : ""
                     const owner = decisionOwner(decisionId)
@@ -789,6 +794,15 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                             decisionId,
                             outcome: "rejected",
                             reason: "That answer belongs to a different session."
+                        })
+                        break
+                    }
+                    if (isPasting(owner)) {
+                        send(ws, {
+                            t: "choice:res",
+                            decisionId,
+                            outcome: "rejected",
+                            reason: CHOICE_REASONS.pasting
                         })
                         break
                     }

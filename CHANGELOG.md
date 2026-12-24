@@ -17,8 +17,9 @@
   (Settings > Terminal > Confirm multi-line paste). Copied text loses trailing
   padding and, when every line has it, Claude Code's box border.
 - **A long paste never holds the pane.** Pastes over 8 KB are fed in at the
-  speed Windows' console accepts them (about 12.5 KB/s). Pressing Ctrl+C or
-  typing anything during that stops the rest of the paste at once.
+  speed Windows' console accepts them (about 12.5 KB/s). Typing during that
+  stops the rest of the paste at once, and the key you pressed is not sent;
+  Ctrl+C stops it and interrupts. A toast says how much of the paste was sent.
 
 ## 0.18.0 - 2026-12-23
 

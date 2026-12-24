@@ -102,7 +102,12 @@ describe("pty input", () => {
             pty.writePty(ID, "\x03")
             expect(fakes[0].written.slice(-2)).toEqual(["\x1b[201~", "\x03"])
             expect(seen).toEqual([
-                { id: ID, droppedBytes: shape.length - sent.length - "\x1b[201~".length, totalBytes: shape.length }
+                {
+                    id: ID,
+                    droppedBytes: shape.length - sent.length - "\x1b[201~".length,
+                    totalBytes: shape.length,
+                    consumedKey: false
+                }
             ])
             // Exit and kill do not report a cancel.
             pty.writePty(ID, BIG)

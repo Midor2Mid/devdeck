@@ -44,10 +44,10 @@ function rig(): {
     s: ReturnType<typeof manual>
     drain: () => void
     out: () => string
-    cancels: { droppedBytes: number; totalBytes: number }[]
+    cancels: { droppedBytes: number; totalBytes: number; consumedKey: boolean }[]
 } {
     const writes: string[] = []
-    const cancels: { droppedBytes: number; totalBytes: number }[] = []
+    const cancels: { droppedBytes: number; totalBytes: number; consumedKey: boolean }[] = []
     const s = manual()
     const q = createWriteQueue({
         write: (d) => writes.push(d),
@@ -152,14 +152,33 @@ describe("ptyWriteQueue", () => {
             expect(s.pending()).toBe(0)
         })
 
-        it("an ordinary keystroke or a remote decision answer cancels it the same way", () => {
-            for (const key of ["a", "\x1b[A", "1", "y\r", "\x1b"]) {
-                const { writes, q, s } = rig()
+        it("any other input cancels it and is CONSUMED, not written (Enter must not submit a truncation)", () => {
+            // A keystroke, Enter, Esc, an arrow, a phone's {t:"input"} or a
+            // remote decision answer all reach the queue the same way.
+            for (const key of ["a", "\r", "\x1b[A", "1", "y\r", "\x1b", "\x1b[13u"]) {
+                const { writes, q, s, cancels } = rig()
                 q.write(bracket("k".repeat(CHUNK_MAX * 10)))
+                const before = writes.length
                 q.write(key)
-                expect(writes.slice(-2)).toEqual([PASTE_END, key])
+                expect(writes.slice(before)).toEqual([PASTE_END])
                 expect(s.pending()).toBe(0)
+                expect(cancels.map((c) => c.consumedKey)).toEqual([true])
+                // The paste is over: the NEXT key is written normally.
+                q.write(key)
+                expect(writes[writes.length - 1]).toBe(key)
             }
+        })
+
+        it("exactly \\x03 is written; \\x03 with anything else is consumed like a key", () => {
+            const a = rig()
+            a.q.write(bracket("k".repeat(CHUNK_MAX * 10)))
+            a.q.write("\x03")
+            expect(a.cancels[0].consumedKey).toBe(false)
+            const b = rig()
+            b.q.write(bracket("k".repeat(CHUNK_MAX * 10)))
+            b.q.write("\x03\x03")
+            expect(b.writes[b.writes.length - 1]).toBe(PASTE_END)
+            expect(b.cancels[0].consumedKey).toBe(true)
         })
 
         it("does not write a second end marker if the paste already wrote its own", () => {
@@ -171,15 +190,15 @@ describe("ptyWriteQueue", () => {
             expect(writes[writes.length - 1]).toBe("\x03")
         })
 
-        it("a new paste replaces the draining one", () => {
-            const { q, s, drain, out } = rig()
+        it("a second paste during a drain only stops the first; it is consumed too", () => {
+            const { q, s, drain, out, cancels } = rig()
             q.write(bracket("1".repeat(CHUNK_MAX * 10)))
             s.tick()
-            const second = bracket("2".repeat(CHUNK_MAX * 10))
-            q.write(second)
+            q.write(bracket("B".repeat(CHUNK_MAX * 10)))
             drain()
-            expect(out().endsWith(second)).toBe(true)
-            expect(out().split(PASTE_END).length - 1).toBe(2)
+            expect(out().includes("B")).toBe(false)
+            expect(out().endsWith(PASTE_END)).toBe(true)
+            expect(cancels.map((c) => c.consumedKey)).toEqual([true])
         })
 
         it("terminal reports do NOT cancel; they wait behind the paste in order", () => {
@@ -279,12 +298,13 @@ describe("ptyWriteQueue", () => {
             expect(cancels).toEqual([])
         })
 
-        it("on a keystroke mid-drain: closes the bracket, drops the submit, then writes the key", () => {
+        it("on a keystroke mid-drain: closes the bracket, drops the submit, consumes the key", () => {
             const { writes, q, s, out } = rig()
             q.write(shape)
             s.tick()
             q.write("x")
-            expect(writes.slice(-2)).toEqual([PASTE_END, "x"])
+            expect(writes[writes.length - 1]).toBe(PASTE_END)
+            expect(out().includes("x")).toBe(false)
             expect(out().includes("\r")).toBe(false)
             expect(out().split(PASTE_END).length - 1).toBe(1)
             expect(s.pending()).toBe(0)
@@ -304,8 +324,8 @@ describe("ptyWriteQueue", () => {
             q.write(PASTE_START + "z".repeat(20_000) + PASTE_END + "rm -rf x\r")
             q.write("k")
             // No marker invented for a shape we did not recognise.
-            expect(writes.slice(-1)).toEqual(["k"])
             expect(writes).not.toContain(PASTE_END)
+            expect(writes).not.toContain("k")
             expect(s.pending()).toBe(0)
         })
     })
@@ -332,7 +352,7 @@ describe("ptyWriteQueue", () => {
             q.write(t)
             const sent = writes.join("")
             q.write("a")
-            expect(cancels).toEqual([{ droppedBytes: u8(t) - u8(sent), totalBytes: u8(t) }])
+            expect(cancels).toEqual([{ droppedBytes: u8(t) - u8(sent), totalBytes: u8(t), consumedKey: true }])
         })
 
         it("is not called when a paste finishes, on close, or for a report", () => {
@@ -368,6 +388,24 @@ describe("ptyWriteQueue", () => {
         for (let i = 0; i < BEHIND_MAX + 50; i++) q.write("\x1b[<35;1;1M")
         drain()
         expect(out().split("\x1b[<").length - 1).toBe(BEHIND_MAX)
+    })
+
+    it("at the cap, evicts the oldest MOUSE report so a reply a program waits for survives", () => {
+        const { q, drain, out } = rig()
+        q.write("h".repeat(20_000))
+        q.write("\x1b[<35;1;1M") // oldest motion: evicted first
+        q.write("\x1b[5;7R") // a CPR some program is waiting for
+        for (let i = 0; i < BEHIND_MAX; i++) q.write(`\x1b[<35;${i + 2};1M`)
+        q.write("\x1b[?1;2c") // a DA reply arriving after the cap
+        drain()
+        const o = out()
+        expect(o.includes("\x1b[<35;1;1M")).toBe(false)
+        expect(o.includes("\x1b[5;7R")).toBe(true)
+        expect(o.includes("\x1b[?1;2c")).toBe(true)
+        expect(o.split("\x1b[").length - 1).toBe(BEHIND_MAX)
+        // Order of what is kept is preserved.
+        expect(o.indexOf("\x1b[5;7R")).toBeLessThan(o.indexOf(`\x1b[<35;${BEHIND_MAX + 1};1M`))
+        expect(o.endsWith("\x1b[?1;2c")).toBe(true)
     })
 
     describe("isTerminalReport", () => {

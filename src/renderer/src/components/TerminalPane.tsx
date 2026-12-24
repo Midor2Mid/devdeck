@@ -21,6 +21,7 @@ import {
     classifyKey,
     cleanCopy,
     hasCopyableText,
+    isNonTypingInput,
     pasteQuestion,
     pasteShellOf,
     pasteStoppedMessage,
@@ -471,22 +472,32 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 const pending = { text: plan.text, ...ask }
                 pendingPasteRef.current = pending
                 setPendingPaste(pending)
+                // The terminal answers the bar (see the JSX), so it keeps focus.
+                term.focus()
                 return
             }
             // A newer paste that needs no question supersedes one still waiting.
             dropPending()
             term.paste(plan.text)
         }
+        // One read at a time: whatever route asks while a read is in flight
+        // (a native paste event from a held key, a double right-click) is the
+        // same paste, not another one.
+        let pasteInFlight = false
         const pasteFromClipboard = (): void => {
+            if (pasteInFlight) return
+            pasteInFlight = true
             void window.api.clipboard
                 .readForPaste()
                 .catch((): ClipboardPaste => ({ kind: "error", reason: "unreadable" }))
                 .then((r) => {
+                    pasteInFlight = false
                     if (!alive.current) return
                     // Read at paste time: a pane's shell can change on restart.
                     const settings = useSettings.getState()
+                    // The pane's shell as spawned - an agent pane included, since
+                    // its shell takes the paste once the agent exits.
                     const shell = pasteShellOf({
-                        isAgent: useStore.getState().agentOf(termId) !== SHELL,
                         shellKind: useStore.getState().termShells[termId] ?? settings.terminal.shell,
                         customShellPath: settings.terminal.customShellPath
                     })
@@ -498,6 +509,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // xterm's hasSelection() is true for a drag over blank cells, whose text
         // is "" - which made Ctrl+C neither copy nor interrupt (review A S3).
         const selectionText = (): string => {
+            // Cheap check first: this runs on every keydown, and xterm clears
+            // the selection on input, so it is usually empty.
+            if (!term.hasSelection()) return ""
             const sel = term.getSelection()
             return hasCopyableText(sel) ? sel : ""
         }
@@ -562,6 +576,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     e.preventDefault()
                     pasteFromClipboard()
                     return false
+                case "paste-repeat":
+                    // A held paste chord: cancel the native paste too, or its
+                    // `paste` event reaches the capture listener once per repeat.
+                    e.preventDefault()
+                    return false
                 case "app":
                 case "swallow":
                     return false
@@ -615,9 +634,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         })
         // Main cut a long paste short (a key pressed mid-drain): say so here,
         // or the user sees a paste that looks complete and is not.
-        const offPasteCancelled = window.api.pty.onPasteCancelled(({ id, droppedBytes, totalBytes }) => {
-            if (id !== termId) return
-            toast(pasteStoppedMessage(droppedBytes, totalBytes))
+        const offPasteCancelled = window.api.pty.onPasteCancelled((p) => {
+            if (p.id !== termId) return
+            // The toast says the key was eaten only when main says it was
+            // (Ctrl+C is never consumed: it stops the paste and interrupts).
+            toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, p.consumedKey))
         })
         const inputSub = term.onData((data) => {
             // Answering a question by typing the answer is answering it, and
@@ -630,7 +651,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // paste the user had stopped looking at, nor append it to a command
             // typed since (review A S4). Confirming clears the ref before its
             // own term.paste arrives here.
-            if (pendingPasteRef.current && !isTerminalAutoReply(data)) dropPending()
+            // Replies and mouse reports are not typing: a pointer moving over a
+            // mouse-tracking program must not dismiss the question.
+            if (pendingPasteRef.current && !isNonTypingInput(data)) dropPending()
             // xterm also answers the terminal's own queries through onData; those
             // are not the user typing, so they must not clear the inferred label.
             // Forwarding to the pty below is unchanged.
@@ -937,19 +960,22 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             {/* A paste held for a question: several lines into a shell that
                 would run each one (C6), or a path no quoting makes safe here.
                 Notice-bar grammar: the stripe and glyph carry the state, the
-                one accent is the act the keyboard default (Enter, on the
-                focused Paste button) also takes. Enter and Esc also answer
-                from the terminal itself; any other typing there cancels. */}
+                one accent is the act Enter takes.
+                Focus STAYS in the terminal (QA pass 2): the user's eyes and
+                cursor are at the prompt, so the terminal's key handler answers
+                Enter / Esc, and any other key goes to the pane and cancels the
+                paste - one rule, wherever they were typing. The buttons are
+                still clickable; their mousedown is cancelled so a click never
+                moves focus out of the terminal either. */}
             {pendingPaste && (
                 <div
                     className="notice-bar term-paste-bar"
                     role="alertdialog"
                     aria-label="Confirm paste"
                     onKeyDown={(e) => {
-                        // Handled here rather than left to the buttons' native
-                        // activation, so the answer is the same whichever way
-                        // the key arrives: Enter takes the focused button
-                        // (Paste unless Tab moved to Cancel), Esc cancels.
+                        // Only reached if focus was moved onto the bar by hand
+                        // (Tab from elsewhere): Enter takes the focused button,
+                        // Esc cancels. Normally the terminal answers.
                         if (e.key !== "Enter" && e.key !== "Escape") return
                         e.preventDefault()
                         e.stopPropagation()
@@ -970,7 +996,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     <button
                         type="button"
                         className="notice-bar-action"
-                        autoFocus
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => resolvePaste(true)}
                     >
                         Paste
@@ -979,6 +1005,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                         type="button"
                         className="notice-bar-action secondary"
                         data-paste-answer="cancel"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => resolvePaste(false)}
                     >
                         Cancel
