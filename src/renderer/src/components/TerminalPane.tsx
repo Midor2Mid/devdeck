@@ -672,14 +672,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             if (p.id !== termId) return
             // The toast says the key was eaten only when main says it was
             // (Ctrl+C is never consumed: it stops the paste and interrupts).
-            // `consumedInput` is a proposed MAIN field; until it exists the
-            // pane's own last input names it, and anything else is "your input".
-            const kind = consumedInputKind(
-                p.consumedKey,
-                lastOwnInputRef.current,
-                Date.now(),
-                (p as { consumedInput?: unknown }).consumedInput
-            )
+            // Main's `inputKind` names what was dropped; the pane's own last
+            // input is only the fallback for an event without it.
+            const kind = consumedInputKind(p.consumedKey, lastOwnInputRef.current, Date.now(), p.inputKind)
             toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, kind))
         })
         const inputSub = term.onData((data) => {
