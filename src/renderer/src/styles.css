@@ -3059,6 +3059,19 @@ button .ic,
     justify-content: flex-end;
     gap: 6px;
 }
+/* The multi-line paste confirm (TerminalPane, round-9 C6): a `.notice-bar`
+   laid over the pane's TOP edge, so it covers old scrollback rather than the
+   prompt the paste is about to land on. Transient, so it reserves no rows (the
+   dead bar does; this would reflow the grid twice for a one-keypress answer).
+   Under the resume overlay and the find bar. No new token. */
+.term-paste-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 4;
+    flex-wrap: wrap;
+}
 /* Subtle focus ring — only meaningful once panes are split, kept very quiet. */
 .term-pane.focused::after {
     content: "";

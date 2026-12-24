@@ -2787,6 +2787,36 @@ export function SettingsModal(): JSX.Element {
                                 when you close the pane. Panes opened as agents are never saved.
                                 Turning this off deletes everything saved.
                             </p>
+                            <div className="setting-row">
+                                <label>Ctrl+C copies selected text</label>
+                                <input
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={s.terminal.ctrlCCopies}
+                                    onChange={(e) => s.setTerminal({ ctrlCCopies: e.target.checked })}
+                                />
+                            </div>
+                            <p className="settings-hint">
+                                With text selected, Ctrl+C copies it instead of interrupting, as
+                                in Windows Terminal. With nothing selected it always interrupts.
+                                Off: Ctrl+C always interrupts; Ctrl+Shift+C still copies.
+                            </p>
+                            <div className="setting-row">
+                                <label>Confirm multi-line paste</label>
+                                <input
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={s.terminal.confirmMultilinePaste}
+                                    onChange={(e) =>
+                                        s.setTerminal({ confirmMultilinePaste: e.target.checked })
+                                    }
+                                />
+                            </div>
+                            <p className="settings-hint">
+                                Asks before pasting several lines into a shell that would run each
+                                one as you paste it. Shells and agents that take a paste as one
+                                block (bracketed paste) are never asked.
+                            </p>
                         </div>
                     )}
 

@@ -12,11 +12,26 @@ import { THEMES } from "../themes"
 import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
+import { Icon } from "./Icon"
 import { ptyCreateOpts } from "../paneSpawn"
 import { askHooksConsentNow, shouldAskHooksConsent } from "../hooksConsent"
 import { scrollbackKeeper } from "../scrollbackRuntime"
 import { isUsableGrid } from "../../../shared/ptyGrid"
+import {
+    classifyKey,
+    cleanCopy,
+    needsMultilineConfirm,
+    pasteLineCount,
+    planPaste
+} from "../../../shared/termClipboard"
+import type { ClipboardPaste } from "../../../shared/clipboardPaste"
 import type { ExchangePreview } from "../../../preload/index"
+
+/** A multi-line paste waiting for the confirm bar's answer. */
+interface PendingPaste {
+    text: string
+    lines: number
+}
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
 
@@ -215,6 +230,25 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // The busy candidate awaiting "Continue anyway". One at a time; inline in
     // its own row rather than a modal, so the alternatives stay visible.
     const [confirming, setConfirming] = useState<string | null>(null)
+    // A multi-line paste held for the confirm bar (round-9 spec C6). The ref is
+    // what the key handler - a closure from mount - reads; the state draws the bar.
+    const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null)
+    const pendingPasteRef = useRef<PendingPaste | null>(null)
+    const resolvePaste = (send: boolean): void => {
+        const pending = pendingPasteRef.current
+        pendingPasteRef.current = null
+        setPendingPaste(null)
+        const term = termRef.current
+        if (!term) return
+        try {
+            if (send && pending) term.paste(pending.text)
+            term.focus()
+        } catch {
+            /* pane disposed while the bar was up */
+        }
+    }
+    const resolvePasteRef = useRef(resolvePaste)
+    resolvePasteRef.current = resolvePaste
     const startTimers = useRef<ReturnType<typeof setTimeout>[]>([])
     // Starts settled: until `spawn` arms it, nothing is waiting to be told
     // about - which is exactly a pane that mounted onto a dead session and is
@@ -400,20 +434,75 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         fitRef.current = fit
         paneRegistry.set(termId, { term, search })
 
-        // Copy/paste. Ctrl+Shift+C copies the selection; Ctrl+Shift+V (and
-        // right-click) paste the clipboard into the shell. Ctrl+C is left as-is
-        // (SIGINT), and plain Ctrl+V still hits xterm's native paste. Clipboard
-        // goes through Electron's module (the renderer's deny-all permission
+        // Copy/paste. Every decision is in termClipboard.ts; this wires it up.
+        // Clipboard goes through main (the renderer's deny-all permission
         // handler blocks the async Clipboard API).
+        //
+        // ONE paste path. Ctrl+V, Ctrl+Shift+V, Shift+Insert, right-click and a
+        // DOM `paste` event all end in `pasteFromClipboard`, exactly once: the
+        // key chords cancel the browser's native paste (so no `paste` event
+        // follows), and a `paste` event from anywhere else is caught at capture
+        // on the container, before xterm's own listener could paste it a
+        // second time, unsanitized.
+        //
         // `term.paste()`, not a raw `pty.input()`: xterm wraps the payload in
-        // DECSET 2004 brackets when the shell has asked for bracketed paste, so a
-        // newline in the clipboard lands on the prompt instead of executing. The
-        // raw write bypassed the capability the terminal already had — and it was
-        // reached from the documented Ctrl+Shift+V chord, not just right-click.
-        // A shell that never enabled 2004 receives exactly the same bytes as before.
+        // DECSET 2004 brackets when the shell has asked for bracketed paste, so
+        // a newline lands on the prompt instead of executing. `planPaste` has
+        // already stripped any bracket marker from the clipboard, so pasted
+        // text cannot close that bracket early and run the rest as typed.
+        const deliver = (text: string, fromText: boolean): void => {
+            if (
+                fromText &&
+                needsMultilineConfirm(
+                    text,
+                    term.modes.bracketedPasteMode,
+                    useSettings.getState().terminal.confirmMultilinePaste
+                )
+            ) {
+                // Nothing is sent until the bar is answered.
+                const pending = { text, lines: pasteLineCount(text) }
+                pendingPasteRef.current = pending
+                setPendingPaste(pending)
+                return
+            }
+            // A newer paste that needs no question supersedes one still waiting.
+            if (pendingPasteRef.current) {
+                pendingPasteRef.current = null
+                setPendingPaste(null)
+            }
+            term.paste(text)
+        }
         const pasteFromClipboard = (): void => {
-            window.api.clipboard.readText().then((t) => {
-                if (t) term.paste(t)
+            void window.api.clipboard
+                .readForPaste()
+                .catch((): ClipboardPaste => ({ kind: "error", reason: "unreadable" }))
+                .then((r) => {
+                    if (!alive.current) return
+                    const plan = planPaste(r)
+                    if (plan.kind === "toast") toast(plan.message)
+                    else if (plan.kind === "write") deliver(plan.text, plan.fromText)
+                })
+        }
+        // Clearing the selection IS a key copy's success signal - the highlight
+        // vanishing is how the user learns it worked. Do it only once the write
+        // is confirmed, or a refused clipboard takes the selection away too and
+        // leaves nothing to copy by hand.
+        const copySelection = (failMessage: string, clearOnSuccess: boolean): void => {
+            const sel = term.getSelection()
+            if (!sel) return
+            void window.api.clipboard.writeText(cleanCopy(sel)).then((ok) => {
+                if (!ok) {
+                    toast(failMessage)
+                    return
+                }
+                if (!clearOnSuccess) return
+                // The pane can be closed while the write is in flight; xterm
+                // throws on a disposed terminal.
+                try {
+                    term.clearSelection()
+                } catch {
+                    /* pane went away mid-copy */
+                }
             })
         }
         // App-reserved chords must not reach the pty. App.tsx preventDefaults them
@@ -421,74 +510,60 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // plain Ctrl+K writes \x0b, so opening the switcher left a stray ^K on the
         // command line. Returning false means "xterm ignores this key"; the DOM
         // event still propagates, so the app handler (and find-in-terminal) run.
-        // Keep in sync with the shortcut block in App.tsx.
-        const isAppChord = (e: KeyboardEvent): boolean => {
-            if (e.code === "Tab") return true // Ctrl+Tab / Ctrl+Shift+Tab — cycle sessions
-            if (e.shiftKey) {
-                // Ctrl+Shift+ P palette · F search/find · R review · J jump · K prev project
-                return ["KeyP", "KeyF", "KeyR", "KeyJ", "KeyK"].includes(e.code)
-            }
-            if (e.code === "KeyK") return true // Ctrl+K — project switcher
-            return /^Digit[1-9]$/.test(e.code) // Ctrl+1..9 — switch view
-        }
+        // Keep `isAppChord` in termClipboard.ts in sync with App.tsx.
         term.attachCustomKeyEventHandler((e) => {
-            if (e.type !== "keydown") return true
-            const mod = e.ctrlKey || e.metaKey
-            // Alt+digit (jump to session) and Alt+arrow (move between panes) are
-            // the app's. Without this xterm still ENCODES them, so Alt+Left would
-            // write \x1b[1;3D into the shell on its way to moving focus. Narrow on
-            // purpose: AltGr arrives as Ctrl+Alt on Windows layouts, so anything
-            // carrying Ctrl is left alone, as is every other Alt combination.
-            if (e.altKey && !mod) {
-                if (/^Digit[1-9]$/.test(e.code)) return false
-                if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.code)) return false
-                return true
-            }
-            if (!mod || e.altKey) return true
-            if (e.shiftKey) {
-                const k = e.key.toLowerCase()
-                if (k === "c") {
-                    const sel = term.getSelection()
-                    if (sel) {
-                        // Clearing the selection IS this copy's success signal -
-                        // the highlight vanishing is how the user learns it
-                        // worked. Do it only once the write is confirmed, or a
-                        // refused clipboard takes the selection away too and
-                        // leaves nothing to copy by hand.
-                        void window.api.clipboard.writeText(sel).then((ok) => {
-                            if (!ok) {
-                                toast("Couldn't reach the clipboard - your selection is still there")
-                                return
-                            }
-                            // The pane can be closed while the write is in
-                            // flight; xterm throws on a disposed terminal.
-                            try {
-                                term.clearSelection()
-                            } catch {
-                                /* pane went away mid-copy */
-                            }
-                        })
-                    }
+            // The multi-line confirm answers from the terminal too, so focus
+            // being back in the pane can never send the Enter on to the shell.
+            if (pendingPasteRef.current && e.type === "keydown" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                if (e.key === "Enter") {
+                    e.preventDefault()
+                    resolvePasteRef.current(true)
                     return false
                 }
-                if (k === "v") {
+                if (e.key === "Escape") {
+                    e.preventDefault()
+                    resolvePasteRef.current(false)
+                    return false
+                }
+            }
+            const action = classifyKey(e, {
+                hasSelection: term.hasSelection(),
+                // Read per key press, so the setting applies to open panes.
+                ctrlCCopies: useSettings.getState().terminal.ctrlCCopies
+            })
+            switch (action) {
+                case "copy":
+                    // No `\x03` on failure either: the selection is still there,
+                    // and a second press retries.
+                    e.preventDefault()
+                    copySelection("Couldn't reach the clipboard - your selection is still there", true)
+                    return false
+                case "paste":
+                    // Cancels the native paste, which would otherwise fire a
+                    // `paste` event and deliver the clipboard a second time.
+                    e.preventDefault()
                     pasteFromClipboard()
                     return false
-                }
+                case "app":
+                case "swallow":
+                    return false
+                default:
+                    return true
             }
-            return !isAppChord(e)
         })
+        const onPasteEvent = (e: ClipboardEvent): void => {
+            e.preventDefault()
+            e.stopPropagation()
+            pasteFromClipboard()
+        }
+        container.addEventListener("paste", onPasteEvent, true)
         const onContextMenu = (e: MouseEvent): void => {
             e.preventDefault()
-            const sel = term.getSelection()
             // Right-click copies a selection if there is one, else pastes. A
             // silent copy has no success signal to withhold, so the only honest
             // thing to add is the failure: without it the user walks away
             // believing they hold text they do not.
-            if (sel)
-                void window.api.clipboard.writeText(sel).then((ok) => {
-                    if (!ok) toast("Couldn't reach the clipboard - nothing was copied")
-                })
+            if (term.hasSelection()) copySelection("Couldn't reach the clipboard - nothing was copied", false)
             else pasteFromClipboard()
         }
         container.addEventListener("contextmenu", onContextMenu)
@@ -685,6 +760,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             clearTimeout(startFallback)
             ro.disconnect()
             container.removeEventListener("contextmenu", onContextMenu)
+            container.removeEventListener("paste", onPasteEvent, true)
             paneRegistry.delete(termId)
             term.dispose()
             // NOTE: intentionally NOT killing the pty - session persists.
@@ -825,6 +901,52 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 identically under prefers-reduced-motion, and cannot imply
                 progress nothing here is measuring. `!hold` so a held pane's
                 card or dead bar is never competing with it. */}
+            {/* Multi-line paste into a shell that would run each line (C6).
+                Notice-bar grammar: the stripe and glyph carry the state, the
+                one accent is the act the keyboard default (Enter, on the
+                focused Paste button) also takes. Esc cancels; both also work
+                from the terminal itself (see the key handler). */}
+            {pendingPaste && (
+                <div
+                    className="notice-bar term-paste-bar"
+                    role="alertdialog"
+                    aria-label="Confirm multi-line paste"
+                    onKeyDown={(e) => {
+                        // Handled here rather than left to the buttons' native
+                        // activation, so the answer is the same whichever way
+                        // the key arrives: Enter takes the focused button
+                        // (Paste unless Tab moved to Cancel), Esc cancels.
+                        if (e.key !== "Enter" && e.key !== "Escape") return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        const onCancel = (e.target as HTMLElement).dataset.pasteAnswer === "cancel"
+                        resolvePaste(e.key === "Enter" && !onCancel)
+                    }}
+                >
+                    <Icon name="help" size={14} />
+                    <span className="notice-bar-text">
+                        {pendingPaste.lines === 1
+                            ? "Paste 1 line? It will run as typed."
+                            : `Paste ${pendingPaste.lines} lines? Each line will run as typed.`}
+                    </span>
+                    <button
+                        type="button"
+                        className="notice-bar-action"
+                        autoFocus
+                        onClick={() => resolvePaste(true)}
+                    >
+                        Paste
+                    </button>
+                    <button
+                        type="button"
+                        className="notice-bar-action secondary"
+                        data-paste-answer="cancel"
+                        onClick={() => resolvePaste(false)}
+                    >
+                        Cancel
+                    </button>
+                </div>
+            )}
             {!hold && startNotice && (
                 <div className="term-starting" role="status">
                     {startNotice === "slow" ? "Still starting" : "Starting"} {startName}…
