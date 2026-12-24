@@ -8,6 +8,7 @@ import {
     PACE_MS,
     PASTE_START,
     PASTE_END,
+    BEHIND_MAX,
     type Schedule
 } from "../src/main/ptyWriteQueue"
 
@@ -43,14 +44,21 @@ function rig(): {
     s: ReturnType<typeof manual>
     drain: () => void
     out: () => string
+    cancels: { droppedBytes: number; totalBytes: number }[]
 } {
     const writes: string[] = []
+    const cancels: { droppedBytes: number; totalBytes: number }[] = []
     const s = manual()
-    const q = createWriteQueue({ write: (d) => writes.push(d), schedule: s.schedule })
+    const q = createWriteQueue({
+        write: (d) => writes.push(d),
+        schedule: s.schedule,
+        onCancel: (c) => cancels.push(c)
+    })
     return {
         writes,
         q,
         s,
+        cancels,
         drain: () => {
             while (s.tick()) {
                 /* crank */
@@ -255,6 +263,113 @@ describe("ptyWriteQueue", () => {
         expect(writes.join("")).toBe(big)
     })
 
+    describe("an app-sent bracketed prompt with a trailing submit (diffai.ts pasteThenSubmit)", () => {
+        // Reviewer repro (round-9-review-B-1 S1): ESC[200~ + 40,000 chars +
+        // ESC[201~\r, one keystroke mid-drain, left the bracket OPEN.
+        const shape = PASTE_START + "d".repeat(40_000) + PASTE_END + "\r"
+
+        it("delivers whole, with the end marker and the submit as one final write", () => {
+            const { writes, q, drain, out, cancels } = rig()
+            q.write(shape)
+            drain()
+            expect(out()).toBe(shape)
+            expect(writes[writes.length - 1]).toBe(PASTE_END + "\r")
+            // The marker is never cut across two writes.
+            expect(writes.filter((w) => w.includes("\x1b")).length).toBe(2)
+            expect(cancels).toEqual([])
+        })
+
+        it("on a keystroke mid-drain: closes the bracket, drops the submit, then writes the key", () => {
+            const { writes, q, s, out } = rig()
+            q.write(shape)
+            s.tick()
+            q.write("x")
+            expect(writes.slice(-2)).toEqual([PASTE_END, "x"])
+            expect(out().includes("\r")).toBe(false)
+            expect(out().split(PASTE_END).length - 1).toBe(1)
+            expect(s.pending()).toBe(0)
+        })
+
+        it("also accepts CRLF / LF trailers", () => {
+            for (const trailer of ["\r\n", "\n", "\r\r"]) {
+                const { writes, q, drain } = rig()
+                q.write(PASTE_START + "z".repeat(20_000) + PASTE_END + trailer)
+                drain()
+                expect(writes[writes.length - 1]).toBe(PASTE_END + trailer)
+            }
+        })
+
+        it("a trailer that is not just CR/LF is an ordinary unbracketed write", () => {
+            const { writes, q, s } = rig()
+            q.write(PASTE_START + "z".repeat(20_000) + PASTE_END + "rm -rf x\r")
+            q.write("k")
+            // No marker invented for a shape we did not recognise.
+            expect(writes.slice(-1)).toEqual(["k"])
+            expect(writes).not.toContain(PASTE_END)
+            expect(s.pending()).toBe(0)
+        })
+    })
+
+    describe("onCancel reports what was dropped", () => {
+        const u8 = (t: string): number => Buffer.byteLength(t, "utf8")
+
+        it("bracketed: sent + marker + dropped == total; the dropped submit counts", () => {
+            const { writes, q, s, cancels } = rig()
+            const shape = PASTE_START + "\u00e9".repeat(30_000) + PASTE_END + "\r"
+            q.write(shape)
+            s.tick()
+            s.tick()
+            const sent = writes.join("")
+            q.write("\x03")
+            expect(cancels.length).toBe(1)
+            expect(cancels[0].totalBytes).toBe(u8(shape))
+            expect(u8(sent) + u8(PASTE_END) + cancels[0].droppedBytes).toBe(u8(shape))
+        })
+
+        it("unbracketed: sent + dropped == total", () => {
+            const { writes, q, cancels } = rig()
+            const t = "line\r".repeat(5000)
+            q.write(t)
+            const sent = writes.join("")
+            q.write("a")
+            expect(cancels).toEqual([{ droppedBytes: u8(t) - u8(sent), totalBytes: u8(t) }])
+        })
+
+        it("is not called when a paste finishes, on close, or for a report", () => {
+            const a = rig()
+            a.q.write("f".repeat(20_000))
+            a.q.write("\x1b[I")
+            a.drain()
+            expect(a.cancels).toEqual([])
+            const b = rig()
+            b.q.write("f".repeat(20_000))
+            b.q.close()
+            expect(b.cancels).toEqual([])
+        })
+
+        it("a throwing onCancel does not stop the interrupt from being written", () => {
+            const writes: string[] = []
+            const q = createWriteQueue({
+                write: (d) => writes.push(d),
+                schedule: manual().schedule,
+                onCancel: () => {
+                    throw new Error("listener bug")
+                }
+            })
+            q.write("g".repeat(20_000))
+            expect(() => q.write("\x03")).not.toThrow()
+            expect(writes[writes.length - 1]).toBe("\x03")
+        })
+    })
+
+    it("caps the reports held behind a paste", () => {
+        const { q, drain, out } = rig()
+        q.write("h".repeat(20_000))
+        for (let i = 0; i < BEHIND_MAX + 50; i++) q.write("\x1b[<35;1;1M")
+        drain()
+        expect(out().split("\x1b[<").length - 1).toBe(BEHIND_MAX)
+    })
+
     describe("isTerminalReport", () => {
         it("recognises what xterm sends by itself", () => {
             for (const r of [
@@ -270,7 +385,12 @@ describe("ptyWriteQueue", () => {
                 "\x1b]11;rgb:0000/0000/0000\x1b\\",
                 "\x1b]10;rgb:ffff/ffff/ffff\x07",
                 "\x1bP1$r0m\x1b\\",
-                "\x1b[O\x1b[I"
+                "\x1b[O\x1b[I",
+                "\x1b[0n",
+                "\x1b[?997;1n",
+                "\x1b[?12;40R",
+                "\x1b[?12;40;1R",
+                "\x1b[?0u"
             ]) {
                 expect(isTerminalReport(r)).toBe(true)
             }

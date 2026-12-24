@@ -4,8 +4,8 @@ import { webContents } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
-import { readForPaste } from "./clipboardRead"
-import type { ClipboardPaste } from "../shared/clipboardPaste"
+import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
+import type { ClipboardPaste, PasteCancelled } from "../shared/clipboardPaste"
 import * as projects from "./projects"
 import * as files from "./files"
 import { atomicWrite } from "./atomic"
@@ -730,6 +730,11 @@ function registerIpc(): void {
     ptyMgr.ptyEvents.on("data", (d) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("pty:data", d)
     })
+    // A paste cut short by later input (main/ptyWriteQueue.ts). Without this
+    // the truncation is silent; the pane turns it into a toast.
+    ptyMgr.ptyEvents.on("pasteCancelled", (d: PasteCancelled) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("pty:pasteCancelled", d)
+    })
     // What shell actually launched, for the diagnostics record's resolved half.
     // pty.ts is the only place that knows whether the renderer's resolution or
     // `defaultShell()` won, and it announces it rather than importing a recorder.
@@ -961,7 +966,12 @@ function registerIpc(): void {
     // to a temp PNG (main/clipboardRead.ts). The IPC arguments are dropped on
     // purpose - there is nothing a renderer may choose here, not even where the
     // image goes - and readForPaste never throws.
-    ipcMain.handle("clipboard:readForPaste", (): ClipboardPaste => readForPaste())
+    // Main window only, like the other handlers that touch the disk: each call
+    // can write a temp file.
+    ipcMain.handle("clipboard:readForPaste", (e): ClipboardPaste => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return { kind: "empty" }
+        return readForPaste()
+    })
     // `handle`, not `on`, and it reports whether the write actually landed.
     //
     // This used to be fire-and-forget, which meant nothing in the renderer could
@@ -1889,6 +1899,9 @@ app.whenReady().then(() => {
     } catch {
         // A damaged usage file must not stop the app starting.
     }
+    // Screenshots pasted in an earlier session (main/clipboardRead.ts) should
+    // not wait for the next image paste to age out. Never throws.
+    prunePastedImages()
     registerIpc()
     applyNavigationGuards()
     applySecurity()

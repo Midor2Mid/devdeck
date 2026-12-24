@@ -23,7 +23,7 @@ import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
 import type { PickedElement } from "../shared/browserPick"
-import type { ClipboardPaste } from "../shared/clipboardPaste"
+import type { ClipboardPaste, PasteCancelled } from "../shared/clipboardPaste"
 import type { ActivitySummary } from "../shared/boardActivity"
 import type { ProbeReport, ProbeRequest, ProbeResult, ProbeState } from "../shared/probe"
 import type {
@@ -490,6 +490,16 @@ const api = {
             ): void => cb(p)
             ipcRenderer.on("pty:exit", handler)
             return () => ipcRenderer.removeListener("pty:exit", handler)
+        },
+        /**
+         * A long paste into pane `id` was cut short by later input (a key,
+         * Ctrl+C, a remote answer): `droppedBytes` of it never reached the
+         * program, any submit after it included. Returns an unsubscribe.
+         */
+        onPasteCancelled: (cb: (p: PasteCancelled) => void): (() => void) => {
+            const handler = (_e: unknown, p: PasteCancelled): void => cb(p)
+            ipcRenderer.on("pty:pasteCancelled", handler)
+            return () => ipcRenderer.removeListener("pty:pasteCancelled", handler)
         }
     },
     /**
