@@ -494,7 +494,9 @@ const api = {
         /**
          * A long paste into pane `id` was cut short by later input (a key,
          * Ctrl+C, a remote answer): `droppedBytes` of it never reached the
-         * program, any submit after it included. Returns an unsubscribe.
+         * program, any submit after it included. `consumedKey` is true when
+         * that input was dropped too (everything but exactly Ctrl+C).
+         * Returns an unsubscribe.
          */
         onPasteCancelled: (cb: (p: PasteCancelled) => void): (() => void) => {
             const handler = (_e: unknown, p: PasteCancelled): void => cb(p)

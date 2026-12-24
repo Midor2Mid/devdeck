@@ -67,6 +67,7 @@ vi.mock("../src/main/pty", async () => {
         ptyEvents,
         sizeOf: (id: string) => h.sizes[id] ?? null,
         hasSession: (id: string) => h.sizes[id] !== undefined || h.dead.includes(id),
+        isPasting: () => false,
         // Deliberately different per id, so a server that replays getBuffer
         // instead of replayOf is caught (see "replays the buffer minus...").
         getBuffer: (id: string) => h.buffers[id] ?? "",
