@@ -759,6 +759,9 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     // `{t:"input"}` and no `upload` can interleave. Introducing an
                     // `await` anywhere between `consumeDecision` and `writePty` is
                     // what would break that - and only then would a lock be the fix.
+                    // (`writePty` hands the bytes to the pty's input queue, also
+                    // synchronously: if a long paste is draining, its unwritten rest is
+                    // dropped and this answer is written next - see main/ptyWriteQueue.ts.)
                     const decisionId = typeof msg.decisionId === "string" ? msg.decisionId : ""
                     const wanted = typeof msg.send === "string" ? msg.send : ""
                     const owner = decisionOwner(decisionId)
