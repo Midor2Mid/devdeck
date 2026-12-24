@@ -5,7 +5,7 @@ import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
-import type { ClipboardPaste, PasteCancelled } from "../shared/clipboardPaste"
+import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
 import * as projects from "./projects"
 import * as files from "./files"
 import { atomicWrite } from "./atomic"
@@ -734,6 +734,11 @@ function registerIpc(): void {
     // the truncation is silent; the pane turns it into a toast.
     ptyMgr.ptyEvents.on("pasteCancelled", (d: PasteCancelled) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("pty:pasteCancelled", d)
+    })
+    // Paste start/stop, so the approval buttons and broadcast can refuse a
+    // write the queue would consume instead of reporting it sent.
+    ptyMgr.ptyEvents.on("pasting", (d: PastingState) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("pty:pasting", d)
     })
     // What shell actually launched, for the diagnostics record's resolved half.
     // pty.ts is the only place that knows whether the renderer's resolution or
