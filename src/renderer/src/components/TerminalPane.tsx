@@ -472,6 +472,8 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 const pending = { text: plan.text, ...ask }
                 pendingPasteRef.current = pending
                 setPendingPaste(pending)
+                // The terminal answers the bar (see the JSX), so it keeps focus.
+                term.focus()
                 return
             }
             // A newer paste that needs no question supersedes one still waiting.
@@ -634,10 +636,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // or the user sees a paste that looks complete and is not.
         const offPasteCancelled = window.api.pty.onPasteCancelled((p) => {
             if (p.id !== termId) return
-            // `consumedKey` is MAIN's (pty:pasteCancelled); read defensively so
-            // the toast claims the key was eaten only when main said so.
-            const consumed = (p as { consumedKey?: unknown }).consumedKey === true
-            toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, consumed))
+            // The toast says the key was eaten only when main says it was
+            // (Ctrl+C is never consumed: it stops the paste and interrupts).
+            toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, p.consumedKey))
         })
         const inputSub = term.onData((data) => {
             // Answering a question by typing the answer is answering it, and
@@ -959,19 +960,22 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             {/* A paste held for a question: several lines into a shell that
                 would run each one (C6), or a path no quoting makes safe here.
                 Notice-bar grammar: the stripe and glyph carry the state, the
-                one accent is the act the keyboard default (Enter, on the
-                focused Paste button) also takes. Enter and Esc also answer
-                from the terminal itself; any other typing there cancels. */}
+                one accent is the act Enter takes.
+                Focus STAYS in the terminal (QA pass 2): the user's eyes and
+                cursor are at the prompt, so the terminal's key handler answers
+                Enter / Esc, and any other key goes to the pane and cancels the
+                paste - one rule, wherever they were typing. The buttons are
+                still clickable; their mousedown is cancelled so a click never
+                moves focus out of the terminal either. */}
             {pendingPaste && (
                 <div
                     className="notice-bar term-paste-bar"
                     role="alertdialog"
                     aria-label="Confirm paste"
                     onKeyDown={(e) => {
-                        // Handled here rather than left to the buttons' native
-                        // activation, so the answer is the same whichever way
-                        // the key arrives: Enter takes the focused button
-                        // (Paste unless Tab moved to Cancel), Esc cancels.
+                        // Only reached if focus was moved onto the bar by hand
+                        // (Tab from elsewhere): Enter takes the focused button,
+                        // Esc cancels. Normally the terminal answers.
                         if (e.key !== "Enter" && e.key !== "Escape") return
                         e.preventDefault()
                         e.stopPropagation()
@@ -992,7 +996,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     <button
                         type="button"
                         className="notice-bar-action"
-                        autoFocus
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => resolvePaste(true)}
                     >
                         Paste
@@ -1001,6 +1005,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                         type="button"
                         className="notice-bar-action secondary"
                         data-paste-answer="cancel"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => resolvePaste(false)}
                     >
                         Cancel

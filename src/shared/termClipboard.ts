@@ -5,6 +5,7 @@
  * See .superpowers/loop/round-9-spec.md (C1-C9).
  */
 import type { ClipboardPaste } from "./clipboardPaste"
+import { isTerminalReport } from "./termReports"
 
 /** The parts of a KeyboardEvent the decision reads - a plain object in tests. */
 export interface KeyLike {
@@ -373,16 +374,10 @@ export function planPaste(r: ClipboardPaste, shell: PasteShell): PastePlan {
 
 /**
  * Input xterm sends on the terminal's behalf rather than the user's: replies to
- * queries (DA, CPR, DSR, focus, OSC colour reports) and mouse reports. Used to
- * decide whether the user typed while a paste waits on the bar - a moving
- * pointer over a mouse-tracking program must not answer it.
+ * queries and mouse reports. Used to decide whether the user typed while a
+ * paste waits on the bar - a moving pointer over a mouse-tracking program must
+ * not answer it. The same definition main's paste queue uses (termReports.ts).
  */
 export function isNonTypingInput(data: string): boolean {
-    return (
-        /^\x1b\[[?>]?[\d;]*[cnR]$/.test(data) || // DA, DSR status / DECXCPR / colour-scheme, CPR
-        /^\x1b\[[IO]$/.test(data) || // focus in / out
-        /^\x1b\[<[\d;]+[Mm]$/.test(data) || // SGR mouse
-        /^\x1b\[M[\s\S]{3}$/.test(data) || // X10 mouse
-        /^\x1b\][\d;]+;[^\x07\x1b]*(?:\x07|\x1b\\)$/.test(data) // OSC reply (colours)
-    )
+    return isTerminalReport(data)
 }
