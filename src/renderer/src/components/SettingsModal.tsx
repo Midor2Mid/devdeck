@@ -2799,7 +2799,9 @@ export function SettingsModal(): JSX.Element {
                             <p className="settings-hint">
                                 With text selected, Ctrl+C copies it instead of interrupting, as
                                 in Windows Terminal. With nothing selected it always interrupts.
-                                Off: Ctrl+C always interrupts; Ctrl+Shift+C still copies.
+                                A selection scrolled out of view still counts - click the terminal
+                                to clear it. Off: Ctrl+C always interrupts; Ctrl+Shift+C still
+                                copies.
                             </p>
                             <div className="setting-row">
                                 <label>Confirm multi-line paste</label>

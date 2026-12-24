@@ -450,7 +450,12 @@ export function createPty(opts: CreateOpts): void {
         reportDead(id, notice)
         return
     }
-    const input = createWriteQueue({ write: (d) => proc.write(d) })
+    const input = createWriteQueue({
+        write: (d) => proc.write(d),
+        // Same emitter as "data"/"exit"; index.ts forwards it to the window as
+        // `pty:pasteCancelled` so the pane can say its paste was cut short.
+        onCancel: (c) => ptyEvents.emit("pasteCancelled", { id, ...c })
+    })
     const live: Live = { kind: "live", proc, input, buffer: "", agentId: opts.agentId, cwd }
     sessions.set(id, live)
     spawnTimes.set(id, Date.now())

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest"
+import { CHUNK_MAX, PACE_MS } from "../src/main/ptyWriteQueue"
 import {
     sanitizePaste,
     formatPastedPaths,
@@ -7,6 +8,12 @@ import {
     needsMultilineConfirm,
     pasteLineCount,
     planPaste,
+    hasCopyableText,
+    pasteShellOf,
+    pasteStoppedMessage,
+    pasteQuestion,
+    PASTE_UNITS_PER_SEC,
+    LONG_PASTE_BYTES,
     type KeyLike
 } from "../src/shared/termClipboard"
 
@@ -24,6 +31,7 @@ function key(over: Partial<KeyLike>): KeyLike {
         ...over
     }
 }
+const w = (text: string, fromText = true, riskyPath = false) => ({ text, fromText, riskyPath })
 const noSel = { hasSelection: false, ctrlCCopies: true }
 const sel = { hasSelection: true, ctrlCCopies: true }
 
@@ -32,26 +40,149 @@ describe("sanitizePaste", () => {
         expect(sanitizePaste(`a${ESC}[201~rm -rf x\r`)).toBe("arm -rf x\r")
         expect(sanitizePaste(`${ESC}[200~x${ESC}[201~${ESC}[201~y${ESC}[200~`)).toBe("xy")
     })
-    it("leaves ordinary text, other escapes and lookalikes byte-identical", () => {
-        const s = `ls -la\r\n${ESC}[31mred${ESC}[0m [201~ 201~ \u00e9\u{1F600}`
+    it("review B1: a ConPTY win32-input Enter cannot press Enter on its own", () => {
+        // `calc` + "Enter key down" in win32-input-mode: no CR, no LF, ran in cmd and PowerShell.
+        const out = sanitizePaste(`calc${ESC}[13;28;13;1;0;1_`)
+        expect(out).toBe("calc")
+        expect(out).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/)
+        // Ctrl+Break the same way.
+        expect(sanitizePaste(`x${ESC}[67;46;3;1;8;1_y`)).toBe("xy")
+    })
+    it("removes CSI, OSC, DCS/APC and two-byte escapes whole", () => {
+        expect(sanitizePaste(`${ESC}[31mred${ESC}[0m`)).toBe("red")
+        expect(sanitizePaste(`a${ESC}]0;title${"\x07"}b`)).toBe("ab")
+        expect(sanitizePaste(`a${ESC}]8;;http://x${ESC}\\link${ESC}]8;;${ESC}\\b`)).toBe("alinkb")
+        expect(sanitizePaste(`a${ESC}Pq#0;1${ESC}\\b`)).toBe("ab")
+        expect(sanitizePaste(`a${ESC}_payload${ESC}\\b`)).toBe("ab")
+        expect(sanitizePaste(`a${ESC}Ob${ESC}7c`)).toBe("abc")
+        expect(sanitizePaste(`a${ESC}`)).toBe("a")
+    })
+    it("strips C0 except TAB/CR/LF, DEL, and C1 (incl. the 8-bit CSI)", () => {
+        expect(sanitizePaste("a\x00b\x03c\x04d\x08e\x7ff\x9b31mg\x85h")).toBe("abcdef31mgh")
+        expect(sanitizePaste("keep\ttab\r\nand\rcr\n")).toBe("keep\ttab\r\nand\rcr\n")
+    })
+    it("leaves ordinary text and lookalikes byte-identical", () => {
+        const s = `ls -la\r\n[201~ 201~ \u00e9\u{1F600} | \u2502 $env:X`
         expect(sanitizePaste(s)).toBe(s)
         expect(sanitizePaste("")).toBe("")
     })
     it("does not rebuild a marker out of the pieces it removed", () => {
-        // Removing the inner marker must not leave a new ESC[201~ behind.
-        expect(sanitizePaste(`${ESC}[20${ESC}[201~1~`)).not.toContain(`${ESC}[201~`)
+        expect(sanitizePaste(`${ESC}[20${ESC}[201~1~`)).not.toContain(ESC)
     })
 })
 
 describe("formatPastedPaths", () => {
-    it("joins with one space and quotes only paths with whitespace", () => {
-        expect(formatPastedPaths(["C:\\a\\b.txt", "D:\\My Files\\c.png"])).toBe(
-            'C:\\a\\b.txt "D:\\My Files\\c.png"'
-        )
-        expect(formatPastedPaths(["C:\\tab\there"])).toBe('"C:\\tab\there"')
+    it("leaves safe paths bare, one space apart, no trailing newline", () => {
+        for (const sh of ["powershell", "cmd", "posix", "agent", "unknown"] as const)
+            expect(formatPastedPaths(["C:\\a\\b.txt", "D:\\x-y_z\\c.png"], sh)).toEqual({
+                text: "C:\\a\\b.txt D:\\x-y_z\\c.png",
+                risky: false
+            })
     })
-    it("a single path is returned bare, with no trailing newline", () => {
-        expect(formatPastedPaths(["C:\\x.png"])).toBe("C:\\x.png")
+    it("PowerShell: single quotes, nothing expands, quote chars doubled", () => {
+        expect(formatPastedPaths(["D:\\My Files\\c.png"], "powershell").text).toBe("'D:\\My Files\\c.png'")
+        expect(formatPastedPaths(["C:\\dl\\a;calc.exe;.txt"], "powershell").text).toBe("'C:\\dl\\a;calc.exe;.txt'")
+        expect(formatPastedPaths(["C:\\dl\\notes $(calc).txt"], "powershell").text).toBe("'C:\\dl\\notes $(calc).txt'")
+        expect(formatPastedPaths(["C:\\dl\\it's.txt"], "powershell").text).toBe("'C:\\dl\\it''s.txt'")
+        // PowerShell also closes a single-quoted string on the typographic quotes.
+        expect(formatPastedPaths(["C:\\dl\\it\u2019s.txt"], "powershell").text).toBe("'C:\\dl\\it\u2019\u2019s.txt'")
+        expect(formatPastedPaths(["C:\\dl\\a;calc.exe;.txt"], "powershell").risky).toBe(false)
+    })
+    it("cmd: double quotes; % and \" need a confirm", () => {
+        expect(formatPastedPaths(["C:\\dl\\a&calc.exe&.txt"], "cmd")).toEqual({
+            text: '"C:\\dl\\a&calc.exe&.txt"',
+            risky: false
+        })
+        expect(formatPastedPaths(["C:\\dl\\100%PATH%.txt"], "cmd").risky).toBe(true)
+        expect(formatPastedPaths(["C:\\dl\\100%.txt"], "powershell").risky).toBe(false)
+    })
+    it('a " anywhere needs a confirm, in every shell', () => {
+        for (const sh of ["powershell", "cmd", "posix", "agent", "unknown"] as const)
+            expect(formatPastedPaths(['C:\\a"b'], sh).risky).toBe(true)
+    })
+    it("posix shells: single quotes with ' as '\\''", () => {
+        expect(formatPastedPaths(["C:\\it's here"], "posix").text).toBe("'C:\\it'\\''s here'")
+    })
+    it("agent CLIs: double quotes, no confirm for ordinary punctuation", () => {
+        expect(formatPastedPaths(["C:\\a b\\x", "C:\\y"], "agent")).toEqual({ text: '"C:\\a b\\x" C:\\y', risky: false })
+    })
+    it("unknown shell: double quotes, and a confirm whenever a path leaves the safe set", () => {
+        expect(formatPastedPaths(["C:\\a b"], "unknown")).toEqual({ text: '"C:\\a b"', risky: true })
+        expect(formatPastedPaths(["C:\\ab"], "unknown").risky).toBe(false)
+    })
+})
+
+describe("pasteShellOf", () => {
+    it("maps the pane to how it parses a pasted path", () => {
+        expect(pasteShellOf({ isAgent: true, shellKind: "cmd", customShellPath: "" })).toBe("agent")
+        expect(pasteShellOf({ isAgent: false, shellKind: "powershell", customShellPath: "" })).toBe("powershell")
+        expect(pasteShellOf({ isAgent: false, shellKind: "cmd", customShellPath: "" })).toBe("cmd")
+        expect(pasteShellOf({ isAgent: false, shellKind: "gitbash", customShellPath: "" })).toBe("posix")
+        expect(pasteShellOf({ isAgent: false, shellKind: "wsl", customShellPath: "" })).toBe("posix")
+        expect(pasteShellOf({ isAgent: false, shellKind: "custom", customShellPath: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" })).toBe("powershell")
+        expect(pasteShellOf({ isAgent: false, shellKind: "custom", customShellPath: "C:\\tools\\nu.exe" })).toBe("unknown")
+        expect(pasteShellOf({ isAgent: false, shellKind: undefined, customShellPath: "" })).toBe("unknown")
+    })
+})
+
+describe("hasCopyableText (review A S3)", () => {
+    it("a selection of blank cells is no selection", () => {
+        expect(hasCopyableText("")).toBe(false)
+        expect(hasCopyableText("   \n  ")).toBe(false)
+        expect(hasCopyableText(" a ")).toBe(true)
+    })
+})
+
+describe("pasteStoppedMessage", () => {
+    it("says how much of the paste was sent, in the total's unit, never rounding up", () => {
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024)).toBe("Paste stopped - 4 of 30 KB sent")
+        expect(pasteStoppedMessage(30 * 1024 - 100, 30 * 1024)).toBe("Paste stopped - 0 of 30 KB sent")
+        expect(pasteStoppedMessage(300, 900)).toBe("Paste stopped - 600 of 900 bytes sent")
+        expect(pasteStoppedMessage(1024 * 1024, 3 * 1024 * 1024)).toBe("Paste stopped - 2.0 of 3.0 MB sent")
+        expect(pasteStoppedMessage(1, 1024 * 1024 * 1.25)).toBe("Paste stopped - 1.2 of 1.3 MB sent")
+    })
+    it("without a usable total, says only what was not sent", () => {
+        expect(pasteStoppedMessage(30 * 1024, undefined)).toBe("Paste stopped - 30 KB not sent")
+        expect(pasteStoppedMessage(1, NaN)).toBe("Paste stopped - 1 byte not sent")
+        expect(pasteStoppedMessage(10, 5)).toBe("Paste stopped - 10 bytes not sent")
+    })
+    it("a missing or nonsense count does not invent a number", () => {
+        expect(pasteStoppedMessage(undefined, 100)).toBe("Paste stopped - the rest was not sent")
+        expect(pasteStoppedMessage(NaN, 100)).toBe("Paste stopped - the rest was not sent")
+        expect(pasteStoppedMessage(-3, 100)).toBe("Paste stopped - the rest was not sent")
+    })
+})
+
+describe("long paste estimate", () => {
+    it("the typing rate is main's queue pace", () => {
+        expect(PASTE_UNITS_PER_SEC).toBe((CHUNK_MAX * 1000) / PACE_MS)
+    })
+    it("asks above 256 KB only, by UTF-8 size, with size and duration", () => {
+        const at = "a".repeat(LONG_PASTE_BYTES)
+        expect(pasteQuestion(w(at), true, false)).toBeNull()
+        expect(pasteQuestion(w(at + "a"), true, false)?.question).toBe(
+            "Paste 256 KB? About 20 seconds to type in. Typing stops it."
+        )
+        // 100k three-byte characters: 300 KB of UTF-8 though only 100k units.
+        expect(pasteQuestion(w("\u20ac".repeat(100_000)), true, false)?.question).toBe(
+            "Paste 293 KB? About 8 seconds to type in. Typing stops it."
+        )
+    })
+    it("rounds minutes to the half", () => {
+        expect(pasteQuestion(w("a".repeat(1.2 * 1024 * 1024)), true, false)?.question).toBe(
+            "Paste 1.2 MB? About 1\u00bd minutes to type in. Typing stops it."
+        )
+        expect(pasteQuestion(w("a".repeat(5 * 1024 * 1024)), true, false)?.question).toBe(
+            "Paste 5.0 MB? About 7 minutes to type in. Typing stops it."
+        )
+        expect(pasteQuestion(w("a".repeat(800 * 1024)), true, false)?.question).toBe(
+            "Paste 800 KB? About 1 minute to type in. Typing stops it."
+        )
+    })
+    it("a long multi-line paste into an unbracketed shell says both", () => {
+        expect(pasteQuestion(w("a".repeat(300 * 1024) + "\nb"), false, true)?.question).toBe(
+            "Paste 300 KB? About 24 seconds to type in. Typing stops it. Each of its 2 lines will run as typed."
+        )
     })
 })
 
@@ -122,6 +253,18 @@ describe("classifyKey", () => {
         ]
         for (const k of app) expect(classifyKey(k, noSel), JSON.stringify(k)).toBe("app")
     })
+    it("matches C/V by layout: Latin key first, physical key for non-Latin layouts", () => {
+        // Cyrillic layout: key is a Cyrillic letter, code is still KeyC/KeyV.
+        expect(classifyKey(key({ code: "KeyC", key: "\u0441", ctrlKey: true }), sel)).toBe("copy")
+        expect(classifyKey(key({ code: "KeyV", key: "\u043c", ctrlKey: true }), noSel)).toBe("paste")
+        // Dvorak: the physical V key types "k", so it is not paste. (App chords
+        // stay physical-key based, matching App.tsx.)
+        expect(classifyKey(key({ code: "KeyV", key: "k", ctrlKey: true }), noSel)).not.toBe("paste")
+    })
+    it("a held-down paste chord pastes once, not once per auto-repeat", () => {
+        expect(classifyKey(key({ code: "KeyV", key: "v", ctrlKey: true, repeat: true }), noSel)).toBe("swallow")
+        expect(classifyKey(key({ code: "Insert", key: "Insert", shiftKey: true, repeat: true }), noSel)).toBe("swallow")
+    })
     it("ordinary keys, AltGr and non-keydown events pass", () => {
         expect(classifyKey(key({ code: "KeyA", key: "a" }), noSel)).toBe("pass")
         expect(classifyKey(key({ code: "KeyL", key: "l", ctrlKey: true }), noSel)).toBe("pass")
@@ -149,42 +292,73 @@ describe("needsMultilineConfirm / pasteLineCount", () => {
 
 describe("planPaste", () => {
     it("text is sanitized and flagged as text", () => {
-        expect(planPaste({ kind: "text", text: `a${ESC}[201~b` })).toEqual({
+        expect(planPaste({ kind: "text", text: `a${ESC}[201~b` }, "powershell")).toEqual({
             kind: "write",
             text: "ab",
-            fromText: true
+            fromText: true,
+            riskyPath: false
         })
     })
-    it("files and image become paths", () => {
-        expect(planPaste({ kind: "files", paths: ["C:\\a b\\x", "C:\\y"] })).toEqual({
+    it("files and image become quoted paths for the pane's shell", () => {
+        expect(planPaste({ kind: "files", paths: ["C:\\a b\\x", "C:\\y"] }, "powershell")).toEqual({
             kind: "write",
-            text: '"C:\\a b\\x" C:\\y',
-            fromText: false
+            text: "'C:\\a b\\x' C:\\y",
+            fromText: false,
+            riskyPath: false
         })
-        expect(planPaste({ kind: "image", path: "C:\\T\\devdeck-paste\\1.png" })).toEqual({
+        // Review B N1: the image path goes through the same quoting.
+        expect(planPaste({ kind: "image", path: "C:\\Users\\John Doe\\T\\1.png" }, "cmd")).toEqual({
             kind: "write",
-            text: "C:\\T\\devdeck-paste\\1.png",
-            fromText: false
+            text: '"C:\\Users\\John Doe\\T\\1.png"',
+            fromText: false,
+            riskyPath: false
         })
+        expect(planPaste({ kind: "files", paths: ["C:\\a%b%"] }, "cmd")).toMatchObject({ riskyPath: true })
     })
     it("empty, or text that sanitizes to nothing, writes nothing and says nothing", () => {
-        expect(planPaste({ kind: "empty" })).toEqual({ kind: "nothing" })
-        expect(planPaste({ kind: "text", text: "" })).toEqual({ kind: "nothing" })
-        expect(planPaste({ kind: "text", text: `${ESC}[201~` })).toEqual({ kind: "nothing" })
-        expect(planPaste({ kind: "files", paths: [] })).toEqual({ kind: "nothing" })
+        expect(planPaste({ kind: "empty" }, "cmd")).toEqual({ kind: "nothing" })
+        expect(planPaste({ kind: "text", text: "" }, "cmd")).toEqual({ kind: "nothing" })
+        expect(planPaste({ kind: "text", text: `${ESC}[201~\x03` }, "cmd")).toEqual({ kind: "nothing" })
+        expect(planPaste({ kind: "files", paths: [] }, "cmd")).toEqual({ kind: "nothing" })
     })
     it("every error is a toast and never a write", () => {
-        expect(planPaste({ kind: "error", reason: "too-large" })).toEqual({
+        expect(planPaste({ kind: "error", reason: "too-large" }, "cmd")).toEqual({
             kind: "toast",
             message: "Clipboard text is over 5 MB - nothing was pasted"
         })
-        expect(planPaste({ kind: "error", reason: "unreadable" })).toEqual({
+        expect(planPaste({ kind: "error", reason: "unreadable" }, "cmd")).toEqual({
             kind: "toast",
             message: "Couldn't read the clipboard - nothing was pasted"
         })
-        expect(planPaste({ kind: "error", reason: "image-failed" })).toEqual({
+        expect(planPaste({ kind: "error", reason: "image-failed" }, "cmd")).toEqual({
             kind: "toast",
             message: "Couldn't save the clipboard image - nothing was pasted"
+        })
+    })
+})
+
+describe("pasteQuestion", () => {
+    it("asks about multi-line text with a first-line preview", () => {
+        expect(pasteQuestion(w("git status\nrm -rf x"), false, true)).toEqual({
+            question: "Paste 2 lines? Each line will run as typed.",
+            preview: "git status"
+        })
+        expect(pasteQuestion(w("one\n"), false, true)?.question).toBe("Paste 1 line? It will run as typed.")
+    })
+    it("truncates a long first line", () => {
+        const q = pasteQuestion(w("x".repeat(200) + "\ny"), false, true)
+        expect(q?.preview.length).toBeLessThanOrEqual(81)
+        expect(q?.preview.endsWith("\u2026")).toBe(true)
+    })
+    it("no question for bracketed, single-line or opted-out text", () => {
+        expect(pasteQuestion(w("a\nb"), true, true)).toBeNull()
+        expect(pasteQuestion(w("a"), false, true)).toBeNull()
+        expect(pasteQuestion(w("a\nb"), false, false)).toBeNull()
+    })
+    it("always asks about a risky path, even in bracketed mode", () => {
+        expect(pasteQuestion(w('"C:\\a%b%"', false, true), true, false)).toEqual({
+            question: "Paste this path? Part of the name may run as code in this shell.",
+            preview: '"C:\\a%b%"'
         })
     })
 })

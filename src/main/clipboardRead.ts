@@ -32,6 +32,15 @@ export const IMAGE_DIR_NAME = "devdeck-paste"
 export const IMAGE_KEEP_MS = 24 * 60 * 60 * 1000
 /** At most this many pasted images are kept (the newest). */
 export const IMAGE_KEEP_MAX = 20
+/**
+ * Larger images are refused BEFORE `toPNG()`: the encode is synchronous on the
+ * main process, so a huge bitmap would stall every window and every pty for
+ * its duration. 40 megapixels is above any single-monitor screenshot (8K is
+ * 33 MP) and well below the sizes that take seconds to encode.
+ */
+export const IMAGE_MAX_PIXELS = 40_000_000
+/** Larger encoded PNGs are refused rather than written. */
+export const IMAGE_MAX_BYTES = 64 * 1024 * 1024
 /** The only names this module ever writes, and so the only ones prune may delete. */
 const IMAGE_NAME = /^paste-\d+-[0-9a-f]{12}\.png$/
 
@@ -54,15 +63,20 @@ const MAX_PATH_UNITS = 32767
 
 /**
  * Accepted only if it is an absolute drive (`C:\`) or UNC (`\\`) path and holds
- * no character Windows forbids in a path that would also change what it does
- * at a prompt: C0/C1 controls (a CR is Enter, an ESC can close a bracketed
- * paste) and `"` (would break the renderer's quoting).
+ * no character Windows forbids in a file name: C0/C1 controls (a CR is Enter,
+ * an ESC can close a bracketed paste), `"` (would break the renderer's
+ * quoting) and `< > | * ?` (redirections, pipes and wildcards at a prompt).
+ * A list carrying any of them was not produced by a file system. The one `?`
+ * Windows does use, in the `\\?\` / `\\.\` device prefix, is stripped before
+ * the check. This does not make every legal name shell-safe (`;`, `&`, `$` are
+ * legal) - quoting for the pane's shell is the renderer's job.
  */
 function isPlainAbsolutePath(p: string): boolean {
     if (!p || p.length > MAX_PATH_UNITS) return false
     if (!/^(?:[A-Za-z]:\\|\\\\[^\\])/.test(p)) return false
+    const rest = p.replace(/^\\\\[?.]\\/, "")
     // eslint-disable-next-line no-control-regex
-    return !/[\u0000-\u001f\u007f-\u009f"]/.test(p)
+    return !/[\u0000-\u001f\u007f-\u009f"<>|*?]/.test(rest)
 }
 
 function decodeAnsi(b: Buffer): string {
@@ -131,8 +145,13 @@ function samePath(a: string, b: string): boolean {
  * hostile entry from turning a paste into a write or delete elsewhere.
  */
 function ownImageDir(root: string): string | null {
+    mkdirSync(join(root, IMAGE_DIR_NAME), { recursive: true })
+    return provenImageDir(root)
+}
+
+/** The ownership check alone, for a directory that already exists. Throws if it does not. */
+function provenImageDir(root: string): string | null {
     const dir = join(root, IMAGE_DIR_NAME)
-    mkdirSync(dir, { recursive: true })
     const st = lstatSync(dir)
     if (!st.isDirectory()) return null
     const real = realpathSync.native(dir)
@@ -172,6 +191,21 @@ export function pruneImages(dir: string, now: number): void {
             /* in use or already gone; the next paste tries again */
         }
     })
+}
+
+/**
+ * Prune at launch, so screenshots from earlier sessions do not sit in temp
+ * until the next image paste (which may never come). Creates nothing: no
+ * directory, no prune. Refuses a directory that is not provably ours, exactly
+ * as the write path does. Never throws.
+ */
+export function pruneOnStartup(root: string = tmpdir(), now: number = Date.now()): void {
+    try {
+        const dir = provenImageDir(root)
+        if (dir) pruneImages(dir, now)
+    } catch {
+        /* no directory, or unreadable: nothing to prune */
+    }
 }
 
 /**
@@ -232,7 +266,10 @@ export function readForPaste(opts: ReadForPasteOpts = {}): ClipboardPaste {
         const img = clipboard.readImage()
         if (img.isEmpty()) return { kind: "empty" }
         try {
+            const { width, height } = img.getSize()
+            if (width * height > IMAGE_MAX_PIXELS) return { kind: "error", reason: "image-failed" }
             const png = img.toPNG()
+            if (png.length > IMAGE_MAX_BYTES) return { kind: "error", reason: "image-failed" }
             if (png.length <= PNG_SIGNATURE.length || !png.subarray(0, 8).equals(PNG_SIGNATURE)) {
                 return { kind: "error", reason: "image-failed" }
             }

@@ -88,6 +88,31 @@ describe("pty input", () => {
         expect(sent.length).toBeLessThan(BIG.length / 2)
     })
 
+    it("emits pasteCancelled with the dropped bytes when input cuts a paste short", () => {
+        const seen: unknown[] = []
+        const on = (e: unknown): void => {
+            seen.push(e)
+        }
+        pty.ptyEvents.on("pasteCancelled", on)
+        try {
+            pty.createPty({ id: ID })
+            const shape = "\x1b[200~" + BIG + "\x1b[201~\r"
+            pty.writePty(ID, shape)
+            const sent = fakes[0].written.join("")
+            pty.writePty(ID, "\x03")
+            expect(fakes[0].written.slice(-2)).toEqual(["\x1b[201~", "\x03"])
+            expect(seen).toEqual([
+                { id: ID, droppedBytes: shape.length - sent.length - "\x1b[201~".length, totalBytes: shape.length }
+            ])
+            // Exit and kill do not report a cancel.
+            pty.writePty(ID, BIG)
+            fakes[0].onExitCb?.({ exitCode: 0 })
+            expect(seen.length).toBe(1)
+        } finally {
+            pty.ptyEvents.off("pasteCancelled", on)
+        }
+    })
+
     it("drops the rest of a paste when the process exits mid-drain", async () => {
         pty.createPty({ id: ID })
         pty.writePty(ID, BIG)

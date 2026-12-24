@@ -3072,6 +3072,11 @@ button .ic,
     z-index: 4;
     flex-wrap: wrap;
 }
+/* The first-line preview is arbitrary clipboard text: break it anywhere rather
+   than push the actions off a narrow split. */
+.term-paste-bar code {
+    overflow-wrap: anywhere;
+}
 /* Subtle focus ring — only meaningful once panes are split, kept very quiet. */
 .term-pane.focused::after {
     content: "";

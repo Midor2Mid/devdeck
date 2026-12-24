@@ -27,14 +27,26 @@
  *   lands INSIDE the bracketed-paste markers, where the program reads it as
  *   pasted text, and in an unbracketed shell it splices into the pasted lines.
  *   Waiting was rejected: that is the minutes-long hostage this replaces.
- * - CLOSE THE BRACKET. If the cancelled paste opened with ESC[200~ and its
- *   ESC[201~ has not been written, ESC[201~ is written first, so the program
- *   is not left in paste mode reading the interrupt as pasted text. The end
- *   marker is its own write, never split across chunks.
+ * - CLOSE THE BRACKET. A write is bracketed when it starts with ESC[200~ and
+ *   its LAST ESC[201~ is followed by nothing but CR/LF - the renderer's paste
+ *   (`term.paste`) ends at the marker, the app's own prompts (diffai.ts
+ *   `pasteThenSubmit`) end `ESC[201~\r`. Only the part before that marker is
+ *   paced; the marker and its trailer are owed and go as ONE final write, so
+ *   the marker is never cut across chunks. If the paste is cancelled, the
+ *   marker alone is written first - the program is not left in paste mode
+ *   reading the interrupt as pasted text - and the trailer is NOT: a submit
+ *   after a truncated prompt would send the truncation as if it were whole.
+ * - SAY SO. A cancel calls `onCancel` with the UTF-8 bytes dropped (the
+ *   unwritten body plus any dropped trailer) and the write's total, so the
+ *   renderer can tell the user the paste was cut short instead of leaving a
+ *   silent truncation. Close (exit/kill) does not report: the pane's own exit
+ *   notice already says why everything stopped.
  * - REPORTS WAIT. Replies the terminal emulator sends on its own (focus in/out,
- *   cursor-position and device-attribute reports, mouse reports, OSC/DCS
- *   replies) do not cancel: a focus event from clicking another tab is not the
- *   user giving up on the paste. They are queued behind it in order.
+ *   cursor-position, status and device-attribute reports, mouse reports,
+ *   OSC/DCS replies) do not cancel: a focus event from clicking another tab is
+ *   not the user giving up on the paste. They are queued behind it in order,
+ *   at most BEHIND_MAX of them (mouse motion during a minutes-long paste would
+ *   otherwise grow without bound); later ones are dropped.
  * - NO SPLIT SURROGATES. A chunk never ends between the halves of a pair.
  * - DEATH DROPS. `close()` (exit/kill) or a throwing sink drops everything
  *   left, writes nothing more (no end marker into a dead process), and cancels
@@ -52,6 +64,15 @@ export const PACE_MS = 80
 
 export const PASTE_START = "\x1b[200~"
 export const PASTE_END = "\x1b[201~"
+/** Most terminal reports held behind a draining paste. */
+export const BEHIND_MAX = 256
+
+export interface PasteCancel {
+    /** UTF-8 bytes of the write that were never handed to the pty. */
+    droppedBytes: number
+    /** UTF-8 bytes of the whole write. */
+    totalBytes: number
+}
 
 /** Run `fn` after about `ms`; returns a canceller. */
 export type Schedule = (fn: () => void, ms: number) => () => void
@@ -60,6 +81,8 @@ export interface WriteQueueOpts {
     /** The real write. May throw (the process died); the queue then stops. */
     write: (data: string) => void
     schedule?: Schedule
+    /** A draining paste was cut short by new input. Not called on close. */
+    onCancel?: (c: PasteCancel) => void
 }
 
 export interface WriteQueue {
@@ -77,12 +100,13 @@ const defaultSchedule: Schedule = (fn, ms) => {
 
 /**
  * One or more replies a terminal emulator generates by itself rather than from
- * a key: focus (CSI I / CSI O), cursor position (CSI r;c R), device attributes
+ * a key: focus (CSI I / CSI O), cursor position (CSI r;c R, DECXCPR CSI ? r;c R),
+ * status (CSI n / CSI ? ... n), keyboard-protocol query (CSI ? flags u), device attributes
  * (CSI ? / > / = ... c), mode reports (CSI ... $y), window reports (CSI ... t),
  * SGR and X10 mouse, OSC replies and DCS replies.
  */
 // eslint-disable-next-line no-control-regex
-const REPORT = /^(?:\x1b\[[IO]|\x1b\[\d+;\d+R|\x1b\[[?>=][\d;]*c|\x1b\[\??[\d;]*\$y|\x1b\[[\d;]*t|\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[M[\s\S]{3}|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/
+const REPORT = /^(?:\x1b\[[IO]|\x1b\[\??\d+;\d+(?:;\d+)?R|\x1b\[\??[\d;]*n|\x1b\[\?\d*u|\x1b\[[?>=][\d;]*c|\x1b\[\??[\d;]*\$y|\x1b\[[\d;]*t|\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[M[\s\S]{3}|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1bP[^\x1b]*\x1b\\)+$/
 
 export function isTerminalReport(s: string): boolean {
     return REPORT.test(s)
@@ -104,11 +128,25 @@ export function nextChunkEnd(s: string, from: number): number {
 }
 
 interface Paste {
-    /** The text to pace out, WITHOUT a trailing end marker. */
+    /** The text to pace out, WITHOUT the end marker and its trailer. */
     body: string
     offset: number
-    /** Started with ESC[200~ and ended with ESC[201~: the marker is still owed. */
-    owesEnd: boolean
+    /** `ESC[201~` plus any CR/LF trailer, still owed; "" for an unbracketed write. */
+    tail: string
+    totalBytes: number
+}
+
+const utf8 = (s: string): number => Buffer.byteLength(s, "utf8")
+
+/** Split a big write into its paced body and the owed end marker + CR/LF trailer. */
+function shapeOf(data: string): { body: string; tail: string } {
+    if (data.startsWith(PASTE_START)) {
+        const at = data.lastIndexOf(PASTE_END)
+        if (at >= PASTE_START.length && /^[\r\n]*$/.test(data.slice(at + PASTE_END.length))) {
+            return { body: data.slice(0, at), tail: data.slice(at) }
+        }
+    }
+    return { body: data, tail: "" }
 }
 
 export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
@@ -168,9 +206,10 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
             cancelTimer = schedule(step, PACE_MS)
             return
         }
-        if (p.owesEnd) {
-            p.owesEnd = false
-            if (!sink(PASTE_END)) return
+        if (p.tail) {
+            const tail = p.tail
+            p.tail = ""
+            if (!sink(tail)) return
         }
         release()
     }
@@ -181,17 +220,19 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
         if (!p) return
         paste = null
         stopTimer()
-        if (p.owesEnd && !sink(PASTE_END)) return
+        const dropped = utf8(p.body.slice(p.offset)) + (p.tail ? utf8(p.tail) - utf8(PASTE_END) : 0)
+        if (p.tail && !sink(PASTE_END)) return
         release()
+        try {
+            opts.onCancel?.({ droppedBytes: dropped, totalBytes: p.totalBytes })
+        } catch {
+            // A listener's bug must not stop the input that cancelled the
+            // paste from being written right after this.
+        }
     }
 
     const startPaste = (data: string): void => {
-        const bracketed = data.startsWith(PASTE_START) && data.endsWith(PASTE_END)
-        paste = {
-            body: bracketed ? data.slice(0, -PASTE_END.length) : data,
-            offset: 0,
-            owesEnd: bracketed
-        }
+        paste = { ...shapeOf(data), offset: 0, totalBytes: utf8(data) }
         // The first chunk goes now (CHUNK_MAX > PASTE_START.length, so the
         // start marker is never split); the pacing is between chunks.
         step()
@@ -202,7 +243,7 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
             if (closed || typeof data !== "string" || data.length === 0) return
             if (paste) {
                 if (isTerminalReport(data)) {
-                    behind.push(data)
+                    if (behind.length < BEHIND_MAX) behind.push(data)
                     return
                 }
                 cancelPaste()

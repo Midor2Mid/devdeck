@@ -8,7 +8,11 @@ import { TERMINAL_PASTE_MAX_BYTES } from "../src/shared/clipboardPaste"
 const h = vi.hoisted(() => ({
     text: "" as string | (() => string),
     hdrop: Buffer.alloc(0) as Buffer | (() => Buffer),
-    image: null as null | { isEmpty: () => boolean; toPNG: () => Buffer },
+    image: null as null | {
+        isEmpty: () => boolean
+        toPNG: () => Buffer
+        getSize?: () => { width: number; height: number }
+    },
     readImageThrows: false,
     /** When set, fs.writeFileSync writes this many bytes and then throws. */
     failWriteAfter: -1,
@@ -24,7 +28,8 @@ vi.mock("electron", () => ({
         },
         readImage: (): unknown => {
             if (h.readImageThrows) throw new Error("clipboard busy")
-            return h.image ?? { isEmpty: () => true, toPNG: () => Buffer.alloc(0) }
+            const img = h.image ?? { isEmpty: () => true, toPNG: (): Buffer => Buffer.alloc(0) }
+            return { getSize: () => ({ width: 40, height: 30 }), ...img }
         }
     }
 }))
@@ -43,7 +48,7 @@ vi.mock("fs", async (importOriginal) => {
     }
 })
 
-const { parseHDrop, readForPaste, pruneImages, IMAGE_KEEP_MAX, IMAGE_KEEP_MS } = await import(
+const { parseHDrop, readForPaste, pruneImages, pruneOnStartup, IMAGE_KEEP_MAX, IMAGE_KEEP_MS, IMAGE_MAX_PIXELS } = await import(
     "../src/main/clipboardRead"
 )
 
@@ -66,6 +71,11 @@ function dropfiles(paths: string[], opts: { wide?: boolean; pFiles?: number; ter
 describe("parseHDrop", () => {
     it("reads a wide list of several files, with spaces and non-ASCII", () => {
         const paths = ["C:\\Users\\me\\a file.txt", "D:\\données\\bé.png", "C:\\x\\日本語.md", "\\\\server\\share\\f.txt"]
+        expect(parseHDrop(dropfiles(paths))).toEqual(paths)
+    })
+
+    it("accepts the \\\\?\\ long-path prefix (its ? is the prefix, not a wildcard)", () => {
+        const paths = ["\\\\?\\C:\\very\\long\\a.txt", "\\\\?\\UNC\\srv\\share\\b.txt"]
         expect(parseHDrop(dropfiles(paths))).toEqual(paths)
     })
 
@@ -127,7 +137,14 @@ describe("parseHDrop", () => {
             "relative\\path.txt",
             "\\rooted-no-drive.txt",
             "C:relative.txt",
-            "C:\\a\u009bb"
+            "C:\\a\u009bb",
+            // Not legal in a Windows name; a CF_HDROP carrying them is forged,
+            // and unquoted they are pipes and redirections at a prompt.
+            "C:\\a|calc.txt",
+            "C:\\a>out.txt",
+            "C:\\a<in.txt",
+            "C:\\*.txt",
+            "C:\\a?.txt"
         ]) {
             expect(parseHDrop(dropfiles(["C:\\ok.txt", bad]))).toEqual([])
         }
@@ -278,6 +295,22 @@ describe("readForPaste", () => {
             expect(readdirSync(dir())).toEqual([])
         })
 
+        it("refuses an image too large to encode without stalling main, before encoding it", () => {
+            let encoded = false
+            h.image = {
+                isEmpty: () => false,
+                getSize: () => ({ width: 20_000, height: 20_000 }),
+                toPNG: () => {
+                    encoded = true
+                    return png()
+                }
+            }
+            expect(20_000 * 20_000).toBeGreaterThan(IMAGE_MAX_PIXELS)
+            expect(read()).toEqual({ kind: "error", reason: "image-failed" })
+            expect(encoded).toBe(false)
+            expect(existsSync(dir())).toBe(false)
+        })
+
         it("refuses a devdeck-paste that is a file", () => {
             writeFileSync(dir(), "x")
             h.image = { isEmpty: () => false, toPNG: png }
@@ -365,5 +398,29 @@ describe("pruneImages", () => {
 
     it("never throws on a missing directory", () => {
         expect(() => pruneImages(join(d, "nope"), Date.now())).not.toThrow()
+    })
+
+    it("pruneOnStartup prunes an existing image dir and creates nothing when there is none", () => {
+        const now = Date.now()
+        expect(() => pruneOnStartup(d, now)).not.toThrow()
+        expect(existsSync(join(d, "devdeck-paste"))).toBe(false)
+        mkdirSync(join(d, "devdeck-paste"))
+        const old = join(d, "devdeck-paste", name(1))
+        writeFileSync(old, "x")
+        utimesSync(old, new Date(0), new Date(0))
+        pruneOnStartup(d, now)
+        expect(existsSync(old)).toBe(false)
+    })
+
+    it("pruneOnStartup will not prune through a junction", () => {
+        const now = Date.now()
+        const elsewhere = join(d, "elsewhere")
+        mkdirSync(elsewhere)
+        const victim = join(elsewhere, name(2))
+        writeFileSync(victim, "x")
+        utimesSync(victim, new Date(0), new Date(0))
+        symlinkSync(elsewhere, join(d, "devdeck-paste"), "junction")
+        pruneOnStartup(d, now)
+        expect(existsSync(victim)).toBe(true)
     })
 })

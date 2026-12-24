@@ -17,3 +17,16 @@ export type ClipboardPaste =
     /** Nothing pasteable: the renderer does nothing and shows no toast. */
     | { kind: "empty" }
     | { kind: "error"; reason: "unreadable" | "too-large" | "image-failed" }
+
+/**
+ * Main -> renderer (`pty:pasteCancelled`): a paced paste into pty `id` was cut
+ * short by later input (main/ptyWriteQueue.ts). `droppedBytes` UTF-8 bytes of
+ * it never reached the program, including any submit (CR) that followed it;
+ * `totalBytes` is the whole write. Never sent for a pane that exited or was
+ * killed.
+ */
+export interface PasteCancelled {
+    id: string
+    droppedBytes: number
+    totalBytes: number
+}
