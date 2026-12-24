@@ -144,12 +144,67 @@ function sizeLabel(bytes: number): string {
 export function pasteStoppedMessage(
     droppedBytes: number | undefined,
     totalBytes: number | undefined,
-    consumedKey?: boolean
+    consumed?: ConsumedInput | false
 ): string {
-    // Only when main says so: the key that stopped the paste was eaten, so the
-    // user knows to press it again. Ctrl+C is never consumed.
-    const tail = consumedKey === true ? ". Your key was not sent." : ""
+    // Only when main says the stopping input was dropped (Ctrl+C never is: it
+    // stops the paste and interrupts), named as precisely as we know it.
+    const tail = consumed ? CONSUMED_COPY[consumed] : ""
     return stoppedCore(droppedBytes, totalBytes) + tail
+}
+
+/** What the input that stopped a paste was: a keystroke, a second paste, or something else (an app send, the phone). */
+export type ConsumedInput = "key" | "paste" | "other"
+
+const CONSUMED_COPY: Record<ConsumedInput, string> = {
+    key: ". Your key was not sent.",
+    paste: ". Your second paste was not sent.",
+    other: ". Your input was not sent."
+}
+
+/** How recent this pane's own input must be to be taken as the one main consumed. */
+const OWN_INPUT_WINDOW_MS = 1000
+
+/**
+ * Names the consumed input for the toast. Main's attribution wins when the
+ * event carries one. Otherwise the pane's own last input (key or paste, which
+ * it knows because it sent it) counts if it went out within the last second;
+ * anything else is "other" - the neutral wording, never a guess at "key".
+ */
+export function consumedInputKind(
+    consumed: boolean,
+    lastOwnInput: { at: number; kind: "key" | "paste" } | null,
+    now: number,
+    fromMain?: unknown
+): ConsumedInput | false {
+    if (!consumed) return false
+    if (fromMain !== undefined) return fromMain === "key" || fromMain === "paste" ? fromMain : "other"
+    if (lastOwnInput && now - lastOwnInput.at <= OWN_INPUT_WINDOW_MS) return lastOwnInput.kind
+    return "other"
+}
+
+/**
+ * The shell each pane's CURRENT process was started with (review B-3 N1). A
+ * pane spawned on the default shell has no `termShells` entry, so reading the
+ * default at paste time quoted for the NEW default after a settings change.
+ * A remount re-attaches the same process through the same spawn call, so the
+ * first record for a process sticks until that process exits.
+ */
+export class SpawnedShells {
+    private readonly shells = new Map<string, { shellKind: string; customShellPath: string }>()
+
+    /** Called on every spawn request; only the first per process is kept. */
+    noteSpawn(termId: string, shell: { shellKind: string; customShellPath: string }): void {
+        if (!this.shells.has(termId)) this.shells.set(termId, { ...shell })
+    }
+
+    /** The process exited: the next spawn is a new process, maybe on a new shell. */
+    forget(termId: string): void {
+        this.shells.delete(termId)
+    }
+
+    shellOf(termId: string): { shellKind: string; customShellPath: string } | undefined {
+        return this.shells.get(termId)
+    }
 }
 
 function stoppedCore(droppedBytes: number | undefined, totalBytes: number | undefined): string {

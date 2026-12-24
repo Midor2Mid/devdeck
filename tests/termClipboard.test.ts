@@ -15,6 +15,8 @@ import {
     PASTE_UNITS_PER_SEC,
     LONG_PASTE_BYTES,
     isNonTypingInput,
+    consumedInputKind,
+    SpawnedShells,
     type KeyLike
 } from "../src/shared/termClipboard"
 
@@ -162,13 +164,19 @@ describe("pasteStoppedMessage", () => {
         expect(pasteStoppedMessage(1024 * 1024, 3 * 1024 * 1024)).toBe("Paste stopped - 2.0 of 3.0 MB sent")
         expect(pasteStoppedMessage(1, 1024 * 1024 * 1.25)).toBe("Paste stopped - 1.2 of 1.3 MB sent")
     })
-    it("adds that the stopping key was not sent only when main says it consumed it", () => {
-        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, true)).toBe(
+    it("names what was not sent only when main says the input was consumed (review A-3)", () => {
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, "key")).toBe(
             "Paste stopped - 4 of 30 KB sent. Your key was not sent."
+        )
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, "paste")).toBe(
+            "Paste stopped - 4 of 30 KB sent. Your second paste was not sent."
+        )
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, "other")).toBe(
+            "Paste stopped - 4 of 30 KB sent. Your input was not sent."
         )
         expect(pasteStoppedMessage(26 * 1024, 30 * 1024, false)).toBe("Paste stopped - 4 of 30 KB sent")
         expect(pasteStoppedMessage(26 * 1024, 30 * 1024, undefined)).toBe("Paste stopped - 4 of 30 KB sent")
-        expect(pasteStoppedMessage(undefined, undefined, true)).toBe(
+        expect(pasteStoppedMessage(undefined, undefined, "key")).toBe(
             "Paste stopped - the rest was not sent. Your key was not sent."
         )
     })
@@ -396,5 +404,45 @@ describe("pasteQuestion", () => {
             question: "Paste this path? Part of the name may run as code in this shell.",
             preview: '"C:\\a%b%"'
         })
+    })
+})
+
+describe("consumedInputKind", () => {
+    const now = 10_000
+    it("not consumed: nothing to name", () => {
+        expect(consumedInputKind(false, { at: now - 50, kind: "key" }, now)).toBe(false)
+    })
+    it("the pane's own input just before the event is what was consumed", () => {
+        expect(consumedInputKind(true, { at: now - 50, kind: "key" }, now)).toBe("key")
+        expect(consumedInputKind(true, { at: now - 50, kind: "paste" }, now)).toBe("paste")
+    })
+    it("no recent input from this pane: it came from elsewhere (an app send, the phone)", () => {
+        expect(consumedInputKind(true, { at: now - 5_000, kind: "key" }, now)).toBe("other")
+        expect(consumedInputKind(true, null, now)).toBe("other")
+    })
+    it("main's own attribution wins when it sends one", () => {
+        expect(consumedInputKind(true, { at: now - 50, kind: "key" }, now, "paste")).toBe("paste")
+        expect(consumedInputKind(true, null, now, "key")).toBe("key")
+        expect(consumedInputKind(true, null, now, "bogus")).toBe("other")
+    })
+})
+
+describe("SpawnedShells (review B-3 N1)", () => {
+    it("records the shell a process started with and keeps it across remounts", () => {
+        const s = new SpawnedShells()
+        s.noteSpawn("t1", { shellKind: "powershell", customShellPath: "" })
+        // The default changed to cmd; a remount re-attaches the SAME process.
+        s.noteSpawn("t1", { shellKind: "cmd", customShellPath: "" })
+        expect(s.shellOf("t1")).toEqual({ shellKind: "powershell", customShellPath: "" })
+    })
+    it("forgets on exit, so a restart records the new process's shell", () => {
+        const s = new SpawnedShells()
+        s.noteSpawn("t1", { shellKind: "powershell", customShellPath: "" })
+        s.forget("t1")
+        s.noteSpawn("t1", { shellKind: "cmd", customShellPath: "" })
+        expect(s.shellOf("t1")?.shellKind).toBe("cmd")
+    })
+    it("unknown pane: undefined, so the caller does not guess", () => {
+        expect(new SpawnedShells().shellOf("nope")).toBeUndefined()
     })
 })
