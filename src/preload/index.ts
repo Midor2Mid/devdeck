@@ -23,6 +23,7 @@ import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
 import type { PickedElement } from "../shared/browserPick"
+import type { ClipboardPaste } from "../shared/clipboardPaste"
 import type { ActivitySummary } from "../shared/boardActivity"
 import type { ProbeReport, ProbeRequest, ProbeResult, ProbeState } from "../shared/probe"
 import type {
@@ -687,6 +688,8 @@ const api = {
     },
     clipboard: {
         readText: (): Promise<string> => ipcRenderer.invoke("clipboard:read"),
+        /** What the terminal should paste: text, copied files, an image saved to a temp file, or nothing. */
+        readForPaste: (): Promise<ClipboardPaste> => ipcRenderer.invoke("clipboard:readForPaste"),
         /**
          * Copy text, and say whether it landed.
          *

@@ -955,6 +955,8 @@ function registerIpc(): void {
     // --- Clipboard (via Electron's module — the renderer's deny-all permission
     //     handler blocks navigator.clipboard, so terminal copy/paste routes here) ---
     ipcMain.handle("clipboard:read", () => clipboard.readText())
+    // Stub for round 9: the real reader (files, images, size cap) lands in main/clipboardRead.ts.
+    ipcMain.handle("clipboard:readForPaste", () => ({ kind: "text", text: clipboard.readText() }))
     // `handle`, not `on`, and it reports whether the write actually landed.
     //
     // This used to be fire-and-forget, which meant nothing in the renderer could

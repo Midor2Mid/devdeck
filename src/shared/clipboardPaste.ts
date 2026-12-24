@@ -1,0 +1,19 @@
+/**
+ * What the terminal's paste path gets back from main's clipboard read.
+ * Contract between main (src/main/clipboardRead.ts) and the renderer
+ * (TerminalPane). See .superpowers/loop/round-9-spec.md.
+ */
+
+/** Largest paste the terminal accepts, in UTF-8 bytes. Larger is refused, never truncated. */
+export const TERMINAL_PASTE_MAX_BYTES = 5 * 1024 * 1024
+
+export type ClipboardPaste =
+    /** UTF-16 string as read; NOT sanitized (the renderer strips control sequences). */
+    | { kind: "text"; text: string }
+    /** Absolute Windows paths, unquoted, at least one. */
+    | { kind: "files"; paths: string[] }
+    /** A PNG main just wrote under os.tmpdir()/devdeck-paste/. */
+    | { kind: "image"; path: string }
+    /** Nothing pasteable: the renderer does nothing and shows no toast. */
+    | { kind: "empty" }
+    | { kind: "error"; reason: "unreadable" | "too-large" | "image-failed" }
