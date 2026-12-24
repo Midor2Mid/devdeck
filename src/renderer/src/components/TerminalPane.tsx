@@ -21,6 +21,7 @@ import {
     classifyKey,
     cleanCopy,
     hasCopyableText,
+    isNonTypingInput,
     pasteQuestion,
     pasteShellOf,
     pasteStoppedMessage,
@@ -477,16 +478,24 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             dropPending()
             term.paste(plan.text)
         }
+        // One read at a time: whatever route asks while a read is in flight
+        // (a native paste event from a held key, a double right-click) is the
+        // same paste, not another one.
+        let pasteInFlight = false
         const pasteFromClipboard = (): void => {
+            if (pasteInFlight) return
+            pasteInFlight = true
             void window.api.clipboard
                 .readForPaste()
                 .catch((): ClipboardPaste => ({ kind: "error", reason: "unreadable" }))
                 .then((r) => {
+                    pasteInFlight = false
                     if (!alive.current) return
                     // Read at paste time: a pane's shell can change on restart.
                     const settings = useSettings.getState()
+                    // The pane's shell as spawned - an agent pane included, since
+                    // its shell takes the paste once the agent exits.
                     const shell = pasteShellOf({
-                        isAgent: useStore.getState().agentOf(termId) !== SHELL,
                         shellKind: useStore.getState().termShells[termId] ?? settings.terminal.shell,
                         customShellPath: settings.terminal.customShellPath
                     })
@@ -498,6 +507,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // xterm's hasSelection() is true for a drag over blank cells, whose text
         // is "" - which made Ctrl+C neither copy nor interrupt (review A S3).
         const selectionText = (): string => {
+            // Cheap check first: this runs on every keydown, and xterm clears
+            // the selection on input, so it is usually empty.
+            if (!term.hasSelection()) return ""
             const sel = term.getSelection()
             return hasCopyableText(sel) ? sel : ""
         }
@@ -562,6 +574,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     e.preventDefault()
                     pasteFromClipboard()
                     return false
+                case "paste-repeat":
+                    // A held paste chord: cancel the native paste too, or its
+                    // `paste` event reaches the capture listener once per repeat.
+                    e.preventDefault()
+                    return false
                 case "app":
                 case "swallow":
                     return false
@@ -615,9 +632,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         })
         // Main cut a long paste short (a key pressed mid-drain): say so here,
         // or the user sees a paste that looks complete and is not.
-        const offPasteCancelled = window.api.pty.onPasteCancelled(({ id, droppedBytes, totalBytes }) => {
-            if (id !== termId) return
-            toast(pasteStoppedMessage(droppedBytes, totalBytes))
+        const offPasteCancelled = window.api.pty.onPasteCancelled((p) => {
+            if (p.id !== termId) return
+            // `consumedKey` is MAIN's (pty:pasteCancelled); read defensively so
+            // the toast claims the key was eaten only when main said so.
+            const consumed = (p as { consumedKey?: unknown }).consumedKey === true
+            toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, consumed))
         })
         const inputSub = term.onData((data) => {
             // Answering a question by typing the answer is answering it, and
@@ -630,7 +650,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // paste the user had stopped looking at, nor append it to a command
             // typed since (review A S4). Confirming clears the ref before its
             // own term.paste arrives here.
-            if (pendingPasteRef.current && !isTerminalAutoReply(data)) dropPending()
+            // Replies and mouse reports are not typing: a pointer moving over a
+            // mouse-tracking program must not dismiss the question.
+            if (pendingPasteRef.current && !isNonTypingInput(data)) dropPending()
             // xterm also answers the terminal's own queries through onData; those
             // are not the user typing, so they must not clear the inferred label.
             // Forwarding to the pty below is unchanged.

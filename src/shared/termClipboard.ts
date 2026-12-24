@@ -25,8 +25,10 @@ export interface KeyLike {
  * - `app`     an app chord: xterm must not encode it, the DOM event still bubbles.
  * - `pass`    xterm handles it as usual.
  * - `swallow` nothing happens (Ctrl+Shift+C with nothing selected).
+ * - `paste-repeat` an auto-repeat of a paste chord: cancel the native paste
+ *   and do nothing, so holding the key pastes once.
  */
-export type KeyAction = "copy" | "paste" | "app" | "pass" | "swallow"
+export type KeyAction = "copy" | "paste" | "paste-repeat" | "app" | "pass" | "swallow"
 
 // Whole escape sequences first, so their parameters do not survive as text:
 // OSC / DCS / SOS / PM / APC up to their terminator (BEL or ST), then CSI -
@@ -53,18 +55,16 @@ export function sanitizePaste(text: string): string {
 }
 
 /**
- * How the pane will parse a pasted path. `agent` is an agent CLI reading the
- * text as text; `unknown` is a custom shell we cannot identify.
+ * How the pane's shell parses a pasted path; `unknown` is a custom shell we
+ * cannot identify. There is no separate kind for an agent pane: an agent is
+ * typed into the pane's shell, and when it exits that shell's prompt is what
+ * receives the next paste (review B-2 S2a). A path quoted for the shell is
+ * still plain text to an agent CLI.
  */
-export type PasteShell = "powershell" | "cmd" | "posix" | "agent" | "unknown"
+export type PasteShell = "powershell" | "cmd" | "posix" | "unknown"
 
-/** The pane's facts, reduced to how it parses pasted text. */
-export function pasteShellOf(pane: {
-    isAgent: boolean
-    shellKind: string | undefined
-    customShellPath: string
-}): PasteShell {
-    if (pane.isAgent) return "agent"
+/** The pane's shell (as spawned), reduced to how it parses pasted text. */
+export function pasteShellOf(pane: { shellKind: string | undefined; customShellPath: string }): PasteShell {
     switch (pane.shellKind) {
         case "powershell":
             return "powershell"
@@ -140,7 +140,18 @@ function sizeLabel(bytes: number): string {
  * than did. Without a usable total it says only what was dropped; without a
  * usable drop count it invents no number.
  */
-export function pasteStoppedMessage(droppedBytes: number | undefined, totalBytes: number | undefined): string {
+export function pasteStoppedMessage(
+    droppedBytes: number | undefined,
+    totalBytes: number | undefined,
+    consumedKey?: boolean
+): string {
+    // Only when main says so: the key that stopped the paste was eaten, so the
+    // user knows to press it again. Ctrl+C is never consumed.
+    const tail = consumedKey === true ? ". Your key was not sent." : ""
+    return stoppedCore(droppedBytes, totalBytes) + tail
+}
+
+function stoppedCore(droppedBytes: number | undefined, totalBytes: number | undefined): string {
     const valid = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0
     if (!valid(droppedBytes)) return "Paste stopped - the rest was not sent"
     if (!valid(totalBytes) || totalBytes < droppedBytes) return `Paste stopped - ${sizeLabel(droppedBytes)} not sent`
@@ -256,10 +267,10 @@ export function classifyKey(
     }
     // A held paste chord pastes once: each repeat would be another clipboard
     // read (and, for an image, another PNG encode and temp file).
-    if (e.code === "Insert" && e.shiftKey && !mod && !e.altKey) return e.repeat ? "swallow" : "paste"
+    if (e.code === "Insert" && e.shiftKey && !mod && !e.altKey) return e.repeat ? "paste-repeat" : "paste"
     if (!mod || e.altKey) return "pass"
     const k = letterOf(e)
-    if (k === "v") return e.repeat ? "swallow" : "paste"
+    if (k === "v") return e.repeat ? "paste-repeat" : "paste"
     if (k === "c") {
         if (e.shiftKey) return ctx.hasSelection ? "copy" : "swallow"
         // Windows Terminal: copy when something is selected, else interrupt.
@@ -297,7 +308,9 @@ export function pasteQuestion(
     bracketedMode: boolean,
     confirmMultiline: boolean
 ): { question: string; preview: string } | null {
-    const first = plan.text.split(/\r\n|\r|\n/)[0]
+    // The first line with something on it: a blank first line must not make
+    // the preview look harmless above "Each of its N lines will run".
+    const first = plan.text.split(/\r\n|\r|\n/).find((l) => /\S/.test(l)) ?? ""
     const preview = first.length > PREVIEW_MAX ? first.slice(0, PREVIEW_MAX) + "\u2026" : first
     if (plan.riskyPath)
         return { question: "Paste this path? Part of the name may run as code in this shell.", preview }
@@ -356,4 +369,20 @@ export function planPaste(r: ClipboardPaste, shell: PasteShell): PastePlan {
         default:
             return { kind: "nothing" }
     }
+}
+
+/**
+ * Input xterm sends on the terminal's behalf rather than the user's: replies to
+ * queries (DA, CPR, DSR, focus, OSC colour reports) and mouse reports. Used to
+ * decide whether the user typed while a paste waits on the bar - a moving
+ * pointer over a mouse-tracking program must not answer it.
+ */
+export function isNonTypingInput(data: string): boolean {
+    return (
+        /^\x1b\[[?>]?[\d;]*[cnR]$/.test(data) || // DA, DSR status / DECXCPR / colour-scheme, CPR
+        /^\x1b\[[IO]$/.test(data) || // focus in / out
+        /^\x1b\[<[\d;]+[Mm]$/.test(data) || // SGR mouse
+        /^\x1b\[M[\s\S]{3}$/.test(data) || // X10 mouse
+        /^\x1b\][\d;]+;[^\x07\x1b]*(?:\x07|\x1b\\)$/.test(data) // OSC reply (colours)
+    )
 }

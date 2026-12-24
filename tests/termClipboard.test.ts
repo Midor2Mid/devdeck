@@ -14,6 +14,7 @@ import {
     pasteQuestion,
     PASTE_UNITS_PER_SEC,
     LONG_PASTE_BYTES,
+    isNonTypingInput,
     type KeyLike
 } from "../src/shared/termClipboard"
 
@@ -73,7 +74,7 @@ describe("sanitizePaste", () => {
 
 describe("formatPastedPaths", () => {
     it("leaves safe paths bare, one space apart, no trailing newline", () => {
-        for (const sh of ["powershell", "cmd", "posix", "agent", "unknown"] as const)
+        for (const sh of ["powershell", "cmd", "posix", "unknown"] as const)
             expect(formatPastedPaths(["C:\\a\\b.txt", "D:\\x-y_z\\c.png"], sh)).toEqual({
                 text: "C:\\a\\b.txt D:\\x-y_z\\c.png",
                 risky: false
@@ -97,14 +98,15 @@ describe("formatPastedPaths", () => {
         expect(formatPastedPaths(["C:\\dl\\100%.txt"], "powershell").risky).toBe(false)
     })
     it('a " anywhere needs a confirm, in every shell', () => {
-        for (const sh of ["powershell", "cmd", "posix", "agent", "unknown"] as const)
+        for (const sh of ["powershell", "cmd", "posix", "unknown"] as const)
             expect(formatPastedPaths(['C:\\a"b'], sh).risky).toBe(true)
     })
     it("posix shells: single quotes with ' as '\\''", () => {
         expect(formatPastedPaths(["C:\\it's here"], "posix").text).toBe("'C:\\it'\\''s here'")
     })
-    it("agent CLIs: double quotes, no confirm for ordinary punctuation", () => {
-        expect(formatPastedPaths(["C:\\a b\\x", "C:\\y"], "agent")).toEqual({ text: '"C:\\a b\\x" C:\\y', risky: false })
+    it("unknown shell: $, backtick, %, &, ; all ask first", () => {
+        for (const c of ["$", "`", "%", "&", ";"])
+            expect(formatPastedPaths([`C:\\dl\\a${c}b.txt`], "unknown").risky, c).toBe(true)
     })
     it("unknown shell: double quotes, and a confirm whenever a path leaves the safe set", () => {
         expect(formatPastedPaths(["C:\\a b"], "unknown")).toEqual({ text: '"C:\\a b"', risky: true })
@@ -113,15 +115,34 @@ describe("formatPastedPaths", () => {
 })
 
 describe("pasteShellOf", () => {
-    it("maps the pane to how it parses a pasted path", () => {
-        expect(pasteShellOf({ isAgent: true, shellKind: "cmd", customShellPath: "" })).toBe("agent")
-        expect(pasteShellOf({ isAgent: false, shellKind: "powershell", customShellPath: "" })).toBe("powershell")
-        expect(pasteShellOf({ isAgent: false, shellKind: "cmd", customShellPath: "" })).toBe("cmd")
-        expect(pasteShellOf({ isAgent: false, shellKind: "gitbash", customShellPath: "" })).toBe("posix")
-        expect(pasteShellOf({ isAgent: false, shellKind: "wsl", customShellPath: "" })).toBe("posix")
-        expect(pasteShellOf({ isAgent: false, shellKind: "custom", customShellPath: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" })).toBe("powershell")
-        expect(pasteShellOf({ isAgent: false, shellKind: "custom", customShellPath: "C:\\tools\\nu.exe" })).toBe("unknown")
-        expect(pasteShellOf({ isAgent: false, shellKind: undefined, customShellPath: "" })).toBe("unknown")
+    it("maps the pane's shell to how it parses a pasted path", () => {
+        expect(pasteShellOf({ shellKind: "powershell", customShellPath: "" })).toBe("powershell")
+        expect(pasteShellOf({ shellKind: "cmd", customShellPath: "" })).toBe("cmd")
+        expect(pasteShellOf({ shellKind: "gitbash", customShellPath: "" })).toBe("posix")
+        expect(pasteShellOf({ shellKind: "wsl", customShellPath: "" })).toBe("posix")
+        expect(pasteShellOf({ shellKind: "custom", customShellPath: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" })).toBe("powershell")
+        expect(pasteShellOf({ shellKind: "custom", customShellPath: "C:\\tools\\nu.exe" })).toBe("unknown")
+        expect(pasteShellOf({ shellKind: undefined, customShellPath: "" })).toBe("unknown")
+    })
+    it("review B-2 S2a: an agent pane is its shell underneath, so a path is quoted for that shell", () => {
+        // The agent's pane runs PowerShell; when the agent exits the prompt is PowerShell's,
+        // where "..." would run $(...). Single quotes are still plain text to the agent.
+        const shell = pasteShellOf({ shellKind: "powershell", customShellPath: "" })
+        expect(formatPastedPaths(["C:\\dl\\a $('IN'+'J').txt"], shell)).toEqual({
+            text: "'C:\\dl\\a $(''IN''+''J'').txt'",
+            risky: false
+        })
+    })
+})
+
+describe("isNonTypingInput", () => {
+    it("terminal replies and mouse reports are not typing", () => {
+        for (const d of ["\x1b[?1;2c", "\x1b[12;40R", "\x1b[I", "\x1b[O", "\x1b[<0;10;5M", "\x1b[<0;10;5m", "\x1b[M #!", "\x1b]11;rgb:0000/0000/0000\x1b\\", "\x1b]10;rgb:ffff/ffff/ffff\x07", "\x1b[0n", "\x1b[?997;1n"])
+            expect(isNonTypingInput(d), JSON.stringify(d)).toBe(true)
+    })
+    it("keys and text are typing", () => {
+        for (const d of ["x", "\r", "\x1b", "\x1b[A", "\x1b[13u", "git status", "\x03"])
+            expect(isNonTypingInput(d), JSON.stringify(d)).toBe(false)
     })
 })
 
@@ -140,6 +161,16 @@ describe("pasteStoppedMessage", () => {
         expect(pasteStoppedMessage(300, 900)).toBe("Paste stopped - 600 of 900 bytes sent")
         expect(pasteStoppedMessage(1024 * 1024, 3 * 1024 * 1024)).toBe("Paste stopped - 2.0 of 3.0 MB sent")
         expect(pasteStoppedMessage(1, 1024 * 1024 * 1.25)).toBe("Paste stopped - 1.2 of 1.3 MB sent")
+    })
+    it("adds that the stopping key was not sent only when main says it consumed it", () => {
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, true)).toBe(
+            "Paste stopped - 4 of 30 KB sent. Your key was not sent."
+        )
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, false)).toBe("Paste stopped - 4 of 30 KB sent")
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024, undefined)).toBe("Paste stopped - 4 of 30 KB sent")
+        expect(pasteStoppedMessage(undefined, undefined, true)).toBe(
+            "Paste stopped - the rest was not sent. Your key was not sent."
+        )
     })
     it("without a usable total, says only what was not sent", () => {
         expect(pasteStoppedMessage(30 * 1024, undefined)).toBe("Paste stopped - 30 KB not sent")
@@ -261,9 +292,11 @@ describe("classifyKey", () => {
         // stay physical-key based, matching App.tsx.)
         expect(classifyKey(key({ code: "KeyV", key: "k", ctrlKey: true }), noSel)).not.toBe("paste")
     })
-    it("a held-down paste chord pastes once, not once per auto-repeat", () => {
-        expect(classifyKey(key({ code: "KeyV", key: "v", ctrlKey: true, repeat: true }), noSel)).toBe("swallow")
-        expect(classifyKey(key({ code: "Insert", key: "Insert", shiftKey: true, repeat: true }), noSel)).toBe("swallow")
+    it("a held-down paste chord pastes once: repeats are paste-repeat (cancelled natively, not pasted)", () => {
+        expect(classifyKey(key({ code: "KeyV", key: "v", ctrlKey: true, repeat: true }), noSel)).toBe("paste-repeat")
+        expect(classifyKey(key({ code: "Insert", key: "Insert", shiftKey: true, repeat: true }), noSel)).toBe(
+            "paste-repeat"
+        )
     })
     it("ordinary keys, AltGr and non-keydown events pass", () => {
         expect(classifyKey(key({ code: "KeyA", key: "a" }), noSel)).toBe("pass")
@@ -344,6 +377,9 @@ describe("pasteQuestion", () => {
             preview: "git status"
         })
         expect(pasteQuestion(w("one\n"), false, true)?.question).toBe("Paste 1 line? It will run as typed.")
+    })
+    it("previews the first non-blank line, so a blank first line cannot hide the payload", () => {
+        expect(pasteQuestion(w("\n   \nrm -rf x\necho"), false, true)?.preview).toBe("rm -rf x")
     })
     it("truncates a long first line", () => {
         const q = pasteQuestion(w("x".repeat(200) + "\ny"), false, true)
