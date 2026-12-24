@@ -490,6 +490,15 @@ const api = {
             ): void => cb(p)
             ipcRenderer.on("pty:exit", handler)
             return () => ipcRenderer.removeListener("pty:exit", handler)
+        },
+        /**
+         * Main cut a paced paste short: input arrived mid-drain and the rest was
+         * dropped. `droppedBytes` is what was never written to the pty.
+         */
+        onPasteCancelled: (cb: (p: { id: string; droppedBytes: number }) => void): (() => void) => {
+            const handler = (_e: unknown, p: { id: string; droppedBytes: number }): void => cb(p)
+            ipcRenderer.on("pty:pasteCancelled", handler)
+            return () => ipcRenderer.removeListener("pty:pasteCancelled", handler)
         }
     },
     /**

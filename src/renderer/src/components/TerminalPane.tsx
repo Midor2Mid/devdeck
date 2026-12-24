@@ -20,17 +20,22 @@ import { isUsableGrid } from "../../../shared/ptyGrid"
 import {
     classifyKey,
     cleanCopy,
-    needsMultilineConfirm,
-    pasteLineCount,
-    planPaste
+    hasCopyableText,
+    pasteQuestion,
+    pasteShellOf,
+    pasteStoppedMessage,
+    planPaste,
+    type PastePlan
 } from "../../../shared/termClipboard"
 import type { ClipboardPaste } from "../../../shared/clipboardPaste"
 import type { ExchangePreview } from "../../../preload/index"
 
-/** A multi-line paste waiting for the confirm bar's answer. */
+/** A paste waiting for the confirm bar's answer. */
 interface PendingPaste {
     text: string
-    lines: number
+    question: string
+    /** The first line, so the question can be answered without guessing. */
+    preview: string
 }
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -230,7 +235,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // The busy candidate awaiting "Continue anyway". One at a time; inline in
     // its own row rather than a modal, so the alternatives stay visible.
     const [confirming, setConfirming] = useState<string | null>(null)
-    // A multi-line paste held for the confirm bar (round-9 spec C6). The ref is
+    // A paste held for the confirm bar (round-9 spec C6, and risky paths). The ref is
     // what the key handler - a closure from mount - reads; the state draws the bar.
     const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null)
     const pendingPasteRef = useRef<PendingPaste | null>(null)
@@ -450,27 +455,27 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // a newline lands on the prompt instead of executing. `planPaste` has
         // already stripped any bracket marker from the clipboard, so pasted
         // text cannot close that bracket early and run the rest as typed.
-        const deliver = (text: string, fromText: boolean): void => {
-            if (
-                fromText &&
-                needsMultilineConfirm(
-                    text,
-                    term.modes.bracketedPasteMode,
-                    useSettings.getState().terminal.confirmMultilinePaste
-                )
-            ) {
+        const dropPending = (): void => {
+            if (!pendingPasteRef.current) return
+            pendingPasteRef.current = null
+            setPendingPaste(null)
+        }
+        const deliver = (plan: Extract<PastePlan, { kind: "write" }>): void => {
+            const ask = pasteQuestion(
+                plan,
+                term.modes.bracketedPasteMode,
+                useSettings.getState().terminal.confirmMultilinePaste
+            )
+            if (ask) {
                 // Nothing is sent until the bar is answered.
-                const pending = { text, lines: pasteLineCount(text) }
+                const pending = { text: plan.text, ...ask }
                 pendingPasteRef.current = pending
                 setPendingPaste(pending)
                 return
             }
             // A newer paste that needs no question supersedes one still waiting.
-            if (pendingPasteRef.current) {
-                pendingPasteRef.current = null
-                setPendingPaste(null)
-            }
-            term.paste(text)
+            dropPending()
+            term.paste(plan.text)
         }
         const pasteFromClipboard = (): void => {
             void window.api.clipboard
@@ -478,17 +483,30 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 .catch((): ClipboardPaste => ({ kind: "error", reason: "unreadable" }))
                 .then((r) => {
                     if (!alive.current) return
-                    const plan = planPaste(r)
+                    // Read at paste time: a pane's shell can change on restart.
+                    const settings = useSettings.getState()
+                    const shell = pasteShellOf({
+                        isAgent: useStore.getState().agentOf(termId) !== SHELL,
+                        shellKind: useStore.getState().termShells[termId] ?? settings.terminal.shell,
+                        customShellPath: settings.terminal.customShellPath
+                    })
+                    const plan = planPaste(r, shell)
                     if (plan.kind === "toast") toast(plan.message)
-                    else if (plan.kind === "write") deliver(plan.text, plan.fromText)
+                    else if (plan.kind === "write") deliver(plan)
                 })
+        }
+        // xterm's hasSelection() is true for a drag over blank cells, whose text
+        // is "" - which made Ctrl+C neither copy nor interrupt (review A S3).
+        const selectionText = (): string => {
+            const sel = term.getSelection()
+            return hasCopyableText(sel) ? sel : ""
         }
         // Clearing the selection IS a key copy's success signal - the highlight
         // vanishing is how the user learns it worked. Do it only once the write
         // is confirmed, or a refused clipboard takes the selection away too and
         // leaves nothing to copy by hand.
         const copySelection = (failMessage: string, clearOnSuccess: boolean): void => {
-            const sel = term.getSelection()
+            const sel = selectionText()
             if (!sel) return
             void window.api.clipboard.writeText(cleanCopy(sel)).then((ok) => {
                 if (!ok) {
@@ -527,7 +545,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 }
             }
             const action = classifyKey(e, {
-                hasSelection: term.hasSelection(),
+                hasSelection: selectionText() !== "",
                 // Read per key press, so the setting applies to open panes.
                 ctrlCCopies: useSettings.getState().terminal.ctrlCCopies
             })
@@ -563,7 +581,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // silent copy has no success signal to withhold, so the only honest
             // thing to add is the failure: without it the user walks away
             // believing they hold text they do not.
-            if (term.hasSelection()) copySelection("Couldn't reach the clipboard - nothing was copied", false)
+            if (selectionText()) copySelection("Couldn't reach the clipboard - nothing was copied", false)
             else pasteFromClipboard()
         }
         container.addEventListener("contextmenu", onContextMenu)
@@ -592,6 +610,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             if (id !== termId) return
             settleStarting()
             writeExitNotice(term, exitCode)
+            // A held paste must not land in whatever process replaces this one.
+            dropPending()
+        })
+        // Main cut a long paste short (a key pressed mid-drain): say so here,
+        // or the user sees a paste that looks complete and is not.
+        const offPasteCancelled = window.api.pty.onPasteCancelled(({ id, droppedBytes }) => {
+            if (id !== termId) return
+            toast(pasteStoppedMessage(droppedBytes))
         })
         const inputSub = term.onData((data) => {
             // Answering a question by typing the answer is answering it, and
@@ -599,6 +625,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // only place the store can learn about the commonest act there is.
             // A Set write, no render: see `actedOn` in store.ts.
             useStore.getState().notePaneInput(termId)
+            // Typing while a paste waits on the bar cancels the paste, and the
+            // keystroke goes on as typed: a later Enter must never confirm a
+            // paste the user had stopped looking at, nor append it to a command
+            // typed since (review A S4). Confirming clears the ref before its
+            // own term.paste arrives here.
+            if (pendingPasteRef.current && !isTerminalAutoReply(data)) dropPending()
             // xterm also answers the terminal's own queries through onData; those
             // are not the user typing, so they must not clear the inferred label.
             // Forwarding to the pty below is unchanged.
@@ -755,6 +787,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             alive.current = false
             offData()
             offExit()
+            offPasteCancelled()
             inputSub.dispose()
             clearStartTimers()
             clearTimeout(startFallback)
@@ -901,16 +934,17 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 identically under prefers-reduced-motion, and cannot imply
                 progress nothing here is measuring. `!hold` so a held pane's
                 card or dead bar is never competing with it. */}
-            {/* Multi-line paste into a shell that would run each line (C6).
+            {/* A paste held for a question: several lines into a shell that
+                would run each one (C6), or a path no quoting makes safe here.
                 Notice-bar grammar: the stripe and glyph carry the state, the
                 one accent is the act the keyboard default (Enter, on the
-                focused Paste button) also takes. Esc cancels; both also work
-                from the terminal itself (see the key handler). */}
+                focused Paste button) also takes. Enter and Esc also answer
+                from the terminal itself; any other typing there cancels. */}
             {pendingPaste && (
                 <div
                     className="notice-bar term-paste-bar"
                     role="alertdialog"
-                    aria-label="Confirm multi-line paste"
+                    aria-label="Confirm paste"
                     onKeyDown={(e) => {
                         // Handled here rather than left to the buttons' native
                         // activation, so the answer is the same whichever way
@@ -925,9 +959,13 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 >
                     <Icon name="help" size={14} />
                     <span className="notice-bar-text">
-                        {pendingPaste.lines === 1
-                            ? "Paste 1 line? It will run as typed."
-                            : `Paste ${pendingPaste.lines} lines? Each line will run as typed.`}
+                        {pendingPaste.question}
+                        {pendingPaste.preview && (
+                            <>
+                                {" "}
+                                <code>{pendingPaste.preview}</code>
+                            </>
+                        )}
                     </span>
                     <button
                         type="button"
