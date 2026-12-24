@@ -6,6 +6,7 @@ import { createHash } from "crypto"
 import { cleanTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
 import { isUsableGrid } from "../shared/ptyGrid"
 import { createCoalescer } from "./ptyCoalesce"
+import { createWriteQueue, type WriteQueue } from "./ptyWriteQueue"
 
 /**
  * A running pty and the tail of what it has printed.
@@ -13,6 +14,14 @@ import { createCoalescer } from "./ptyCoalesce"
 interface Live {
     kind: "live"
     proc: nodePty.IPty
+    /**
+     * Every write to `proc` goes through this (main/ptyWriteQueue.ts): small
+     * writes pass straight through, a big paste is chunked, and a keystroke
+     * typed during a drain lands after it. One per process, never per id - a
+     * restart over a corpse gets a fresh queue, so the old process's leftover
+     * chunks can never be written into its replacement. Closed on exit and kill.
+     */
+    input: WriteQueue
     /** Rolling tail of output, replayed when a client attaches to this id. */
     buffer: string
     /**
@@ -440,7 +449,8 @@ export function createPty(opts: CreateOpts): void {
         reportDead(id, notice)
         return
     }
-    const live: Live = { kind: "live", proc, buffer: "", agentId: opts.agentId, cwd }
+    const input = createWriteQueue({ write: (d) => proc.write(d) })
+    const live: Live = { kind: "live", proc, input, buffer: "", agentId: opts.agentId, cwd }
     sessions.set(id, live)
     spawnTimes.set(id, Date.now())
     // A restart (spawning over a corpse) reaches here with a fresh, empty
@@ -499,11 +509,10 @@ export function createPty(opts: CreateOpts): void {
         if (kept !== data) coalescer.flush(id)
         if (!sentInitial) {
             sentInitial = true
-            try {
-                proc.write(opts.initialCommand + "\r")
-            } catch {
-                /* the session can die between its first byte and this write */
-            }
+            // Through the queue like everything else, so it cannot interleave
+            // with a paste. The queue swallows the throw of a session that died
+            // between its first byte and this write.
+            input.write(opts.initialCommand + "\r")
         }
     })
     proc.onExit(({ exitCode }) => {
@@ -513,6 +522,9 @@ export function createPty(opts: CreateOpts): void {
         // per the doc comment above, must be flagged so a listener doesn't
         // mistake a live id for a dead one either.
         const stale = sessions.get(id) !== live
+        // Whatever is still queued was meant for this process, which is gone -
+        // stale or not, since the queue belongs to `live`, not to the id.
+        input.close()
         if (!stale) {
             sessions.set(id, { kind: "dead", buffer: live.buffer, exitCode, diedAt: Date.now() })
         }
@@ -525,10 +537,26 @@ export function createPty(opts: CreateOpts): void {
 }
 
 export function writePty(id: string, data: string): void {
+    // Callers are IPC and the remote server, so the types are a hope, not a
+    // guarantee: a non-string reaching node-pty is written as whatever it
+    // coerces to ("[object Object]") into a live agent.
+    if (typeof id !== "string" || typeof data !== "string") return
     const e = sessions.get(id)
     // Nothing is listening on a corpse. Previously this was a throw caught by
     // the caller; now it cannot be written at all.
-    if (e?.kind === "live") e.proc.write(data)
+    if (e?.kind === "live") e.input.write(data)
+}
+
+/**
+ * The `pty:input` IPC payload, unvalidated. Destructuring it in the handler
+ * threw on a null or non-object payload; this ignores anything that is not
+ * `{ id: string, data: string }` naming a live session.
+ */
+export function onPtyInput(payload: unknown): void {
+    if (!payload || typeof payload !== "object") return
+    const { id, data } = payload as { id?: unknown; data?: unknown }
+    if (typeof id !== "string" || typeof data !== "string") return
+    writePty(id, data)
 }
 
 export function resizePty(id: string, cols: number, rows: number): void {
@@ -651,6 +679,8 @@ function reapTree(proc: nodePty.IPty): void {
 }
 
 function killEntry(e: Live): void {
+    // Before the kill, so no queued chunk is written into a dying process.
+    e.input.close()
     reapTree(e.proc)
     try {
         e.proc.kill()

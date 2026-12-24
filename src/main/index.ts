@@ -4,6 +4,8 @@ import { webContents } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
+import { readForPaste } from "./clipboardRead"
+import type { ClipboardPaste } from "../shared/clipboardPaste"
 import * as projects from "./projects"
 import * as files from "./files"
 import { atomicWrite } from "./atomic"
@@ -834,7 +836,7 @@ function registerIpc(): void {
         triggers.applyTriggers(ok)
     })
 
-    ipcMain.on("pty:input", (_e, { id, data }) => ptyMgr.writePty(id, data))
+    ipcMain.on("pty:input", (_e, payload: unknown) => ptyMgr.onPtyInput(payload))
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
     ipcMain.on("pty:kill", (_e, { id }) => {
         ptyMgr.killPty(id)
@@ -955,8 +957,11 @@ function registerIpc(): void {
     // --- Clipboard (via Electron's module — the renderer's deny-all permission
     //     handler blocks navigator.clipboard, so terminal copy/paste routes here) ---
     ipcMain.handle("clipboard:read", () => clipboard.readText())
-    // Stub for round 9: the real reader (files, images, size cap) lands in main/clipboardRead.ts.
-    ipcMain.handle("clipboard:readForPaste", () => ({ kind: "text", text: clipboard.readText() }))
+    // The terminal's paste read: text, an Explorer file list, or an image saved
+    // to a temp PNG (main/clipboardRead.ts). The IPC arguments are dropped on
+    // purpose - there is nothing a renderer may choose here, not even where the
+    // image goes - and readForPaste never throws.
+    ipcMain.handle("clipboard:readForPaste", (): ClipboardPaste => readForPaste())
     // `handle`, not `on`, and it reports whether the write actually landed.
     //
     // This used to be fire-and-forget, which meant nothing in the renderer could
