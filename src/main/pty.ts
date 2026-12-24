@@ -455,7 +455,9 @@ export function createPty(opts: CreateOpts): void {
         write: (d) => proc.write(d),
         // Same emitter as "data"/"exit"; index.ts forwards it to the window as
         // `pty:pasteCancelled` so the pane can say its paste was cut short.
-        onCancel: (c) => ptyEvents.emit("pasteCancelled", { id, ...c })
+        onCancel: (c) => ptyEvents.emit("pasteCancelled", { id, ...c }),
+        // Forwarded as `pty:pasting` so desktop senders can refuse up front.
+        onDrainChange: (pasting) => ptyEvents.emit("pasting", { id, pasting })
     })
     const live: Live = { kind: "live", proc, input, buffer: "", agentId: opts.agentId, cwd }
     sessions.set(id, live)

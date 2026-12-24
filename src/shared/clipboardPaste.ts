@@ -24,12 +24,32 @@ export type ClipboardPaste =
  * it never reached the program, including any submit (CR) that followed it;
  * `totalBytes` is the whole write. `consumedKey` is true when the input that
  * stopped the paste was itself dropped - every input except exactly "\x03",
- * which is written after the paste is closed. Never sent for a pane that
- * exited or was killed.
+ * which is written after the paste is closed. `inputKind` says what that
+ * input looked like (main/ptyWriteQueue.ts `inputKindOf`) so the toast can name
+ * it. Never sent for a pane that exited or was killed.
  */
 export interface PasteCancelled {
     id: string
     droppedBytes: number
     totalBytes: number
     consumedKey: boolean
+    inputKind: PasteInputKind
+}
+
+/**
+ * "key": one character, control character or key escape sequence. "paste": a
+ * bracketed or pace-sized write. "other": anything else (an approval token, a
+ * reply line, a short prompt).
+ */
+export type PasteInputKind = "key" | "paste" | "other"
+
+/**
+ * Main -> renderer (`pty:pasting`): pty `id` started (true) or stopped (false)
+ * pacing out a paste. While true, main CONSUMES any input to that pty except
+ * exactly "\x03", so a desktop sender that reports what it sent (approval
+ * buttons, broadcast) refuses instead of claiming a send that will be dropped.
+ */
+export interface PastingState {
+    id: string
+    pasting: boolean
 }

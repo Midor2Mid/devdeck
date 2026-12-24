@@ -23,7 +23,7 @@ import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
 import type { PickedElement } from "../shared/browserPick"
-import type { ClipboardPaste, PasteCancelled } from "../shared/clipboardPaste"
+import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
 import type { ActivitySummary } from "../shared/boardActivity"
 import type { ProbeReport, ProbeRequest, ProbeResult, ProbeState } from "../shared/probe"
 import type {
@@ -502,6 +502,16 @@ const api = {
             const handler = (_e: unknown, p: PasteCancelled): void => cb(p)
             ipcRenderer.on("pty:pasteCancelled", handler)
             return () => ipcRenderer.removeListener("pty:pasteCancelled", handler)
+        },
+        /**
+         * Pane `id` started (`pasting: true`) or stopped pacing out a paste.
+         * While it is, main consumes input to it (except exactly Ctrl+C).
+         * Returns an unsubscribe.
+         */
+        onPasting: (cb: (p: PastingState) => void): (() => void) => {
+            const handler = (_e: unknown, p: PastingState): void => cb(p)
+            ipcRenderer.on("pty:pasting", handler)
+            return () => ipcRenderer.removeListener("pty:pasting", handler)
         }
     },
     /**
