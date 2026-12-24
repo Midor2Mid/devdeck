@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest"
+import { CHUNK_MAX, PACE_MS } from "../src/main/ptyWriteQueue"
 import {
     sanitizePaste,
     formatPastedPaths,
@@ -11,6 +12,8 @@ import {
     pasteShellOf,
     pasteStoppedMessage,
     pasteQuestion,
+    PASTE_UNITS_PER_SEC,
+    LONG_PASTE_BYTES,
     type KeyLike
 } from "../src/shared/termClipboard"
 
@@ -28,6 +31,7 @@ function key(over: Partial<KeyLike>): KeyLike {
         ...over
     }
 }
+const w = (text: string, fromText = true, riskyPath = false) => ({ text, fromText, riskyPath })
 const noSel = { hasSelection: false, ctrlCCopies: true }
 const sel = { hasSelection: true, ctrlCCopies: true }
 
@@ -130,16 +134,55 @@ describe("hasCopyableText (review A S3)", () => {
 })
 
 describe("pasteStoppedMessage", () => {
-    it("says how much was not sent, in honest units", () => {
-        expect(pasteStoppedMessage(30 * 1024)).toBe("Paste stopped - 30 KB not sent")
-        expect(pasteStoppedMessage(1536)).toBe("Paste stopped - 2 KB not sent")
-        expect(pasteStoppedMessage(500)).toBe("Paste stopped - 500 bytes not sent")
-        expect(pasteStoppedMessage(1)).toBe("Paste stopped - 1 byte not sent")
+    it("says how much of the paste was sent, in the total's unit, never rounding up", () => {
+        expect(pasteStoppedMessage(26 * 1024, 30 * 1024)).toBe("Paste stopped - 4 of 30 KB sent")
+        expect(pasteStoppedMessage(30 * 1024 - 100, 30 * 1024)).toBe("Paste stopped - 0 of 30 KB sent")
+        expect(pasteStoppedMessage(300, 900)).toBe("Paste stopped - 600 of 900 bytes sent")
+        expect(pasteStoppedMessage(1024 * 1024, 3 * 1024 * 1024)).toBe("Paste stopped - 2.0 of 3.0 MB sent")
+        expect(pasteStoppedMessage(1, 1024 * 1024 * 1.25)).toBe("Paste stopped - 1.2 of 1.3 MB sent")
+    })
+    it("without a usable total, says only what was not sent", () => {
+        expect(pasteStoppedMessage(30 * 1024, undefined)).toBe("Paste stopped - 30 KB not sent")
+        expect(pasteStoppedMessage(1, NaN)).toBe("Paste stopped - 1 byte not sent")
+        expect(pasteStoppedMessage(10, 5)).toBe("Paste stopped - 10 bytes not sent")
     })
     it("a missing or nonsense count does not invent a number", () => {
-        expect(pasteStoppedMessage(undefined)).toBe("Paste stopped - the rest was not sent")
-        expect(pasteStoppedMessage(NaN)).toBe("Paste stopped - the rest was not sent")
-        expect(pasteStoppedMessage(-3)).toBe("Paste stopped - the rest was not sent")
+        expect(pasteStoppedMessage(undefined, 100)).toBe("Paste stopped - the rest was not sent")
+        expect(pasteStoppedMessage(NaN, 100)).toBe("Paste stopped - the rest was not sent")
+        expect(pasteStoppedMessage(-3, 100)).toBe("Paste stopped - the rest was not sent")
+    })
+})
+
+describe("long paste estimate", () => {
+    it("the typing rate is main's queue pace", () => {
+        expect(PASTE_UNITS_PER_SEC).toBe((CHUNK_MAX * 1000) / PACE_MS)
+    })
+    it("asks above 256 KB only, by UTF-8 size, with size and duration", () => {
+        const at = "a".repeat(LONG_PASTE_BYTES)
+        expect(pasteQuestion(w(at), true, false)).toBeNull()
+        expect(pasteQuestion(w(at + "a"), true, false)?.question).toBe(
+            "Paste 256 KB? About 20 seconds to type in. Typing stops it."
+        )
+        // 100k three-byte characters: 300 KB of UTF-8 though only 100k units.
+        expect(pasteQuestion(w("\u20ac".repeat(100_000)), true, false)?.question).toBe(
+            "Paste 293 KB? About 8 seconds to type in. Typing stops it."
+        )
+    })
+    it("rounds minutes to the half", () => {
+        expect(pasteQuestion(w("a".repeat(1.2 * 1024 * 1024)), true, false)?.question).toBe(
+            "Paste 1.2 MB? About 1\u00bd minutes to type in. Typing stops it."
+        )
+        expect(pasteQuestion(w("a".repeat(5 * 1024 * 1024)), true, false)?.question).toBe(
+            "Paste 5.0 MB? About 7 minutes to type in. Typing stops it."
+        )
+        expect(pasteQuestion(w("a".repeat(800 * 1024)), true, false)?.question).toBe(
+            "Paste 800 KB? About 1 minute to type in. Typing stops it."
+        )
+    })
+    it("a long multi-line paste into an unbracketed shell says both", () => {
+        expect(pasteQuestion(w("a".repeat(300 * 1024) + "\nb"), false, true)?.question).toBe(
+            "Paste 300 KB? About 24 seconds to type in. Typing stops it. Each of its 2 lines will run as typed."
+        )
     })
 })
 
@@ -295,7 +338,6 @@ describe("planPaste", () => {
 })
 
 describe("pasteQuestion", () => {
-    const w = (text: string, fromText = true, riskyPath = false) => ({ text, fromText, riskyPath })
     it("asks about multi-line text with a first-line preview", () => {
         expect(pasteQuestion(w("git status\nrm -rf x"), false, true)).toEqual({
             question: "Paste 2 lines? Each line will run as typed.",

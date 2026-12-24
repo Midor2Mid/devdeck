@@ -124,13 +124,63 @@ export function hasCopyableText(sel: string): boolean {
     return /\S/.test(sel)
 }
 
-/** The toast for a paste main cut short, from `pty:pasteCancelled`'s count. */
-export function pasteStoppedMessage(droppedBytes: number | undefined): string {
-    if (typeof droppedBytes !== "number" || !Number.isFinite(droppedBytes) || droppedBytes <= 0)
-        return "Paste stopped - the rest was not sent"
-    if (droppedBytes < 1024)
-        return `Paste stopped - ${droppedBytes} byte${droppedBytes === 1 ? "" : "s"} not sent`
-    return `Paste stopped - ${Math.round(droppedBytes / 1024)} KB not sent`
+const KB = 1024
+const MB = 1024 * 1024
+
+/** A size for people: bytes, whole KB, or MB to one decimal. */
+function sizeLabel(bytes: number): string {
+    if (bytes < KB) return `${bytes} byte${bytes === 1 ? "" : "s"}`
+    if (bytes < MB) return `${Math.round(bytes / KB)} KB`
+    return `${(bytes / MB).toFixed(1)} MB`
+}
+
+/**
+ * The toast for a paste main cut short (`pty:pasteCancelled`). "Sent" is
+ * rounded DOWN, in the total's unit, so the toast never claims more arrived
+ * than did. Without a usable total it says only what was dropped; without a
+ * usable drop count it invents no number.
+ */
+export function pasteStoppedMessage(droppedBytes: number | undefined, totalBytes: number | undefined): string {
+    const valid = (n: number | undefined): n is number => typeof n === "number" && Number.isFinite(n) && n > 0
+    if (!valid(droppedBytes)) return "Paste stopped - the rest was not sent"
+    if (!valid(totalBytes) || totalBytes < droppedBytes) return `Paste stopped - ${sizeLabel(droppedBytes)} not sent`
+    const sent = totalBytes - droppedBytes
+    if (totalBytes < KB) return `Paste stopped - ${sent} of ${totalBytes} bytes sent`
+    if (totalBytes < MB) return `Paste stopped - ${Math.floor(sent / KB)} of ${Math.round(totalBytes / KB)} KB sent`
+    return `Paste stopped - ${(Math.floor((sent / MB) * 10) / 10).toFixed(1)} of ${(totalBytes / MB).toFixed(1)} MB sent`
+}
+
+/**
+ * How fast main's queue types a long paste in, in UTF-16 units per second
+ * (main/ptyWriteQueue.ts: CHUNK_MAX units every PACE_MS). Duplicated rather
+ * than imported - shared/ must not depend on main/ - and pinned equal by test.
+ */
+export const PASTE_UNITS_PER_SEC = 12_800
+/** Above this many UTF-8 bytes a paste asks first: it takes tens of seconds to type in. */
+export const LONG_PASTE_BYTES = 256 * KB
+
+function utf8Bytes(text: string): number {
+    let n = 0
+    for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i)
+        if (c < 0x80) n += 1
+        else if (c < 0x800) n += 2
+        else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+            n += 4
+            i++
+        } else n += 3
+    }
+    return n
+}
+
+/** "20 seconds", "1 minute", "1½ minutes" - an estimate, so minutes go to the half. */
+function durationLabel(units: number): string {
+    const secs = units / PASTE_UNITS_PER_SEC
+    if (secs < 60) return `${Math.max(1, Math.round(secs))} seconds`
+    const halves = Math.round(secs / 30)
+    const whole = Math.floor(halves / 2)
+    const label = halves % 2 ? `${whole}\u00bd` : `${whole}`
+    return `${label} minute${halves === 2 ? "" : "s"}`
 }
 
 const GUTTER_L = "\u2502 "
@@ -238,8 +288,8 @@ const PREVIEW_MAX = 80
 
 /**
  * The confirm bar's question for a write, or null to paste at once. A risky
- * path is always asked about; multi-line text only outside bracketed paste and
- * with the setting on. The preview is the first line, so the question can be
+ * path and a paste over LONG_PASTE_BYTES are always asked about; multi-line
+ * text only outside bracketed paste and with the setting on. The preview is the first line, so the question can be
  * answered without guessing what is on the clipboard (review B N8).
  */
 export function pasteQuestion(
@@ -251,8 +301,16 @@ export function pasteQuestion(
     const preview = first.length > PREVIEW_MAX ? first.slice(0, PREVIEW_MAX) + "\u2026" : first
     if (plan.riskyPath)
         return { question: "Paste this path? Part of the name may run as code in this shell.", preview }
-    if (!plan.fromText || !needsMultilineConfirm(plan.text, bracketedMode, confirmMultiline)) return null
-    const n = pasteLineCount(plan.text)
+    const multi = plan.fromText && needsMultilineConfirm(plan.text, bracketedMode, confirmMultiline)
+    const n = multi ? pasteLineCount(plan.text) : 0
+    // Asked whatever the settings: a paste this long is a commitment of tens of
+    // seconds to minutes, and any key typed meanwhile cuts it short.
+    const bytes = plan.text.length > LONG_PASTE_BYTES / 4 ? utf8Bytes(plan.text) : 0
+    if (bytes > LONG_PASTE_BYTES) {
+        const long = `Paste ${sizeLabel(bytes)}? About ${durationLabel(plan.text.length)} to type in. Typing stops it.`
+        return { question: multi ? `${long} Each of its ${n} lines will run as typed.` : long, preview }
+    }
+    if (!multi) return null
     return {
         question: n === 1 ? "Paste 1 line? It will run as typed." : `Paste ${n} lines? Each line will run as typed.`,
         preview

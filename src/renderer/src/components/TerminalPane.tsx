@@ -615,9 +615,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         })
         // Main cut a long paste short (a key pressed mid-drain): say so here,
         // or the user sees a paste that looks complete and is not.
-        const offPasteCancelled = window.api.pty.onPasteCancelled(({ id, droppedBytes }) => {
+        const offPasteCancelled = window.api.pty.onPasteCancelled(({ id, droppedBytes, totalBytes }) => {
             if (id !== termId) return
-            toast(pasteStoppedMessage(droppedBytes))
+            toast(pasteStoppedMessage(droppedBytes, totalBytes))
         })
         const inputSub = term.onData((data) => {
             // Answering a question by typing the answer is answering it, and
