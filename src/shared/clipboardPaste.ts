@@ -22,11 +22,14 @@ export type ClipboardPaste =
  * Main -> renderer (`pty:pasteCancelled`): a paced paste into pty `id` was cut
  * short by later input (main/ptyWriteQueue.ts). `droppedBytes` UTF-8 bytes of
  * it never reached the program, including any submit (CR) that followed it;
- * `totalBytes` is the whole write. Never sent for a pane that exited or was
- * killed.
+ * `totalBytes` is the whole write. `consumedKey` is true when the input that
+ * stopped the paste was itself dropped - every input except exactly "\x03",
+ * which is written after the paste is closed. Never sent for a pane that
+ * exited or was killed.
  */
 export interface PasteCancelled {
     id: string
     droppedBytes: number
     totalBytes: number
+    consumedKey: boolean
 }

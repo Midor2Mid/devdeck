@@ -18,7 +18,8 @@ interface Live {
      * Every write to `proc` goes through this (main/ptyWriteQueue.ts): small
      * writes pass straight through, a big paste is paced out in chunks, and
      * any non-report input during a paste cancels its unwritten rest (closing
-     * an open bracket first) and is written at once. One per process, never per id - a
+     * an open bracket first) and is consumed - except exactly "\x03", which is
+     * written. One per process, never per id - a
      * restart over a corpse gets a fresh queue, so the old process's leftover
      * chunks can never be written into its replacement. Closed on exit and kill.
      */
@@ -551,6 +552,17 @@ export function writePty(id: string, data: string): void {
     // Nothing is listening on a corpse. Previously this was a throw caught by
     // the caller; now it cannot be written at all.
     if (e?.kind === "live") e.input.write(data)
+}
+
+/**
+ * True while this session's input queue is pacing out a paste. Any input that
+ * arrives now stops the paste and is consumed (main/ptyWriteQueue.ts), so a
+ * caller that must not lose its write - the remote decision handler - checks
+ * this first and refuses instead of reporting success for swallowed bytes.
+ */
+export function isPasting(id: string): boolean {
+    const e = sessions.get(id)
+    return e?.kind === "live" && e.input.draining()
 }
 
 /**

@@ -25,7 +25,9 @@ const h = vi.hoisted(() => {
         tails: {} as Record<string, string>,
         // Every `writePty(id, data)` the server made, in order. The order is
         // load-bearing - see the atomicity test at the bottom.
-        written: [] as [string, string][]
+        written: [] as [string, string][],
+        // Sessions whose pty input queue is draining a paste right now.
+        pasting: new Set<string>()
     }
 })
 
@@ -53,6 +55,7 @@ vi.mock("../src/main/pty", async () => {
         resizePty: () => {},
         sizeOf: () => null,
         hasSession: () => false,
+        isPasting: (id: string) => h.pasting.has(id),
         // Both run the fixture through the REAL `lastLines`, because production's
         // getTail does. A mock that hashed the raw fixture would compute a digest
         // production never computes, and "has the screen moved on?" would then be
@@ -200,6 +203,7 @@ beforeEach(async () => {
     sessions = []
     h.tails = {}
     h.written = []
+    h.pasting.clear()
     clearDecision("t1")
     clearDecision("t2")
     await start({ port: PORT, bind: "lan", deviceTtlDays: 30, tls: false }, deps)
@@ -355,6 +359,29 @@ describe("{t:\"choice\"} - answering a permission prompt from a phone (Task 6)",
                 ["t1", "1"],
                 ["t1", "1"]
             ])
+        } finally {
+            ws.close()
+        }
+    })
+
+    // The pty queue CONSUMES any input that lands while a paste drains
+    // (main/ptyWriteQueue.ts). An answer written then would be swallowed while
+    // the phone was told "accepted" and the token spent - so the server refuses
+    // first, says why, and leaves the decision answerable.
+    it("refuses while a paste is draining into that session, spends nothing, writes nothing", async () => {
+        const d = menuOn("t1")
+        const ws = await pairedSocket()
+        try {
+            await attach(ws, "t1")
+            h.pasting.add("t1")
+            const res = await tap(ws, { id: "t1", decisionId: d.id, send: "1" })
+            expect(res.outcome).toBe("rejected")
+            expect(res.reason).toMatch(/paste/i)
+            expect(h.written).toEqual([])
+            h.pasting.delete("t1")
+            const again = await tap(ws, { id: "t1", decisionId: d.id, send: "1" })
+            expect(again.outcome).toBe("accepted")
+            expect(h.written).toEqual([["t1", "1"]])
         } finally {
             ws.close()
         }
