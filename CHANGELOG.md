@@ -20,6 +20,14 @@
   speed Windows' console accepts them (about 12.5 KB/s). Typing during that
   stops the rest of the paste at once, and the key you pressed is not sent;
   Ctrl+C stops it and interrupts. A toast says how much of the paste was sent.
+- **Nothing claims "sent" when a paste swallowed it.** While a paste is going
+  into a pane, approval buttons, broadcast and phone answers are refused with
+  a reason and stay answerable, instead of being dropped. When a paste is cut
+  short the notice says what was not sent: your key, a second paste, or other
+  input.
+- **Pasted paths are quoted for the pane's own shell** (single quotes in
+  PowerShell, double quotes in cmd), using the shell the pane started with even
+  if the default changes later. A path no quoting makes safe asks first.
 
 ## 0.18.0 - 2026-12-23
 
