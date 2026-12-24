@@ -16,8 +16,9 @@ interface Live {
     proc: nodePty.IPty
     /**
      * Every write to `proc` goes through this (main/ptyWriteQueue.ts): small
-     * writes pass straight through, a big paste is chunked, and a keystroke
-     * typed during a drain lands after it. One per process, never per id - a
+     * writes pass straight through, a big paste is paced out in chunks, and
+     * any non-report input during a paste cancels its unwritten rest (closing
+     * an open bracket first) and is written at once. One per process, never per id - a
      * restart over a corpse gets a fresh queue, so the old process's leftover
      * chunks can never be written into its replacement. Closed on exit and kill.
      */

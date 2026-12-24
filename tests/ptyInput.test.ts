@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest"
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 
 /**
  * pty.ts's input side: every write goes through the per-process queue
@@ -45,15 +45,20 @@ const pty = await import("../src/main/pty")
 
 const ID = "in-1"
 const BIG = Array.from({ length: 30000 }, (_, i) => `${i}\n`).join("")
-const tick = (): Promise<void> => new Promise((r) => setImmediate(r))
+// Paced at PACE_MS per chunk, so a real-time drain of BIG would take ~14 s.
 const drain = async (): Promise<void> => {
-    for (let i = 0; i < 200; i++) await tick()
+    vi.advanceTimersByTime(120_000)
 }
 
 describe("pty input", () => {
     beforeEach(() => {
+        vi.useFakeTimers()
         pty.killPty(ID)
         fakes = []
+    })
+    afterEach(() => {
+        pty.killPty(ID)
+        vi.useRealTimers()
     })
 
     it("a small write is one synchronous proc.write", () => {
@@ -62,14 +67,25 @@ describe("pty input", () => {
         expect(fakes[0].written).toEqual(["ls\r"])
     })
 
-    it("a big paste arrives whole, in order, with a keystroke typed mid-drain after it", async () => {
+    it("a big paste arrives whole, paced, when nothing interrupts it", async () => {
         pty.createPty({ id: ID })
         pty.writePty(ID, BIG)
         expect(fakes[0].written.join("").length).toBeLessThan(BIG.length)
-        pty.writePty(ID, "\r")
         await drain()
-        expect(fakes[0].written.join("")).toBe(BIG + "\r")
+        expect(fakes[0].written.join("")).toBe(BIG)
         expect(fakes[0].written.length).toBeGreaterThan(2)
+    })
+
+    it("Ctrl+C mid-paste closes the bracket and interrupts at once; the rest is never written", async () => {
+        pty.createPty({ id: ID })
+        pty.writePty(ID, "\x1b[200~" + BIG + "\x1b[201~")
+        vi.advanceTimersByTime(400)
+        pty.writePty(ID, "\x03")
+        expect(fakes[0].written.slice(-2)).toEqual(["\x1b[201~", "\x03"])
+        const sent = fakes[0].written.join("")
+        await drain()
+        expect(fakes[0].written.join("")).toBe(sent)
+        expect(sent.length).toBeLessThan(BIG.length / 2)
     })
 
     it("drops the rest of a paste when the process exits mid-drain", async () => {
