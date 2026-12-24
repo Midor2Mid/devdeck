@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Terminal copy and paste
+
+- **Every paste route behaves the same.** Ctrl+V, Ctrl+Shift+V, Shift+Insert and
+  right-click all paste once, through the same path. Pasted text can no longer
+  end a bracketed paste early and run the rest as if typed.
+- **Ctrl+C copies selected text** and interrupts only when nothing is selected,
+  like Windows Terminal. A failed copy keeps the selection and sends nothing.
+  Turn it off in Settings > Terminal.
+- **Files and images paste as paths.** Copying files in Explorer pastes their
+  paths; an image on the clipboard is saved as a PNG in your temp folder and
+  its path is pasted. Pastes over 5 MB are refused rather than cut short.
+- **Multi-line pastes ask first** in a shell that would run each line
+  (Settings > Terminal > Confirm multi-line paste). Copied text loses trailing
+  padding and, when every line has it, Claude Code's box border.
+- **A long paste never holds the pane.** Pastes over 8 KB are fed in at the
+  speed Windows' console accepts them (about 12.5 KB/s). Pressing Ctrl+C or
+  typing anything during that stops the rest of the paste at once.
+
 ## 0.18.0 - 2026-12-23
 
 ### Fixes
