@@ -22,6 +22,8 @@ import {
     cleanCopy,
     hasCopyableText,
     isNonTypingInput,
+    consumedInputKind,
+    SpawnedShells,
     pasteQuestion,
     pasteShellOf,
     pasteStoppedMessage,
@@ -30,6 +32,21 @@ import {
 } from "../../../shared/termClipboard"
 import type { ClipboardPaste } from "../../../shared/clipboardPaste"
 import type { ExchangePreview } from "../../../preload/index"
+
+/**
+ * The shell each pane's live process started with, for quoting pasted paths.
+ * Module-level so it survives the pane's remounts (tab and project switches
+ * re-attach the same process); forgotten when the process exits.
+ */
+const spawnedShells = new SpawnedShells()
+let spawnedShellsWired = false
+function wireSpawnedShells(): void {
+    if (spawnedShellsWired) return
+    spawnedShellsWired = true
+    // One app-wide listener: a pane that is not mounted when its process dies
+    // must still drop the record, or its restart would inherit the old shell.
+    window.api.pty.onExit(({ id }) => spawnedShells.forget(id))
+}
 
 /** A paste waiting for the confirm bar's answer. */
 interface PendingPaste {
@@ -240,6 +257,19 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // what the key handler - a closure from mount - reads; the state draws the bar.
     const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null)
     const pendingPasteRef = useRef<PendingPaste | null>(null)
+    // This pane's own last input to its pty, and whether it was a paste - so a
+    // "Paste stopped" toast can say what it dropped (review A-3). `pastingRef`
+    // is true only inside our own term.paste calls, whose onData is synchronous.
+    const lastOwnInputRef = useRef<{ at: number; kind: "key" | "paste" } | null>(null)
+    const pastingRef = useRef(false)
+    const pasteToTerm = (term: Terminal, text: string): void => {
+        pastingRef.current = true
+        try {
+            term.paste(text)
+        } finally {
+            pastingRef.current = false
+        }
+    }
     const resolvePaste = (send: boolean): void => {
         const pending = pendingPasteRef.current
         pendingPasteRef.current = null
@@ -247,7 +277,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const term = termRef.current
         if (!term) return
         try {
-            if (send && pending) term.paste(pending.text)
+            if (send && pending) pasteToTerm(term, pending.text)
             term.focus()
         } catch {
             /* pane disposed while the bar was up */
@@ -422,6 +452,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const container = containerRef.current
         if (!container) return
         alive.current = true
+        wireSpawnedShells()
 
         const term = new Terminal({
             fontFamily: useSettings.getState().terminal.fontFamily,
@@ -478,7 +509,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             }
             // A newer paste that needs no question supersedes one still waiting.
             dropPending()
-            term.paste(plan.text)
+            pasteToTerm(term, plan.text)
         }
         // One read at a time: whatever route asks while a read is in flight
         // (a native paste event from a held key, a double right-click) is the
@@ -493,14 +524,17 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 .then((r) => {
                     pasteInFlight = false
                     if (!alive.current) return
-                    // Read at paste time: a pane's shell can change on restart.
+                    // The shell this pane's live process was spawned with - an
+                    // agent pane included, since its shell takes the paste once
+                    // the agent exits. Falls back to what a spawn now would use
+                    // only for a pane with no process recorded.
                     const settings = useSettings.getState()
-                    // The pane's shell as spawned - an agent pane included, since
-                    // its shell takes the paste once the agent exits.
-                    const shell = pasteShellOf({
-                        shellKind: useStore.getState().termShells[termId] ?? settings.terminal.shell,
-                        customShellPath: settings.terminal.customShellPath
-                    })
+                    const shell = pasteShellOf(
+                        spawnedShells.shellOf(termId) ?? {
+                            shellKind: useStore.getState().termShells[termId] ?? settings.terminal.shell,
+                            customShellPath: settings.terminal.customShellPath
+                        }
+                    )
                     const plan = planPaste(r, shell)
                     if (plan.kind === "toast") toast(plan.message)
                     else if (plan.kind === "write") deliver(plan)
@@ -638,7 +672,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             if (p.id !== termId) return
             // The toast says the key was eaten only when main says it was
             // (Ctrl+C is never consumed: it stops the paste and interrupts).
-            toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, p.consumedKey))
+            // Main's `inputKind` names what was dropped; the pane's own last
+            // input is only the fallback for an event without it.
+            const kind = consumedInputKind(p.consumedKey, lastOwnInputRef.current, Date.now(), p.inputKind)
+            toast(pasteStoppedMessage(p.droppedBytes, p.totalBytes, kind))
         })
         const inputSub = term.onData((data) => {
             // Answering a question by typing the answer is answering it, and
@@ -654,6 +691,8 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // Replies and mouse reports are not typing: a pointer moving over a
             // mouse-tracking program must not dismiss the question.
             if (pendingPasteRef.current && !isNonTypingInput(data)) dropPending()
+            if (!isNonTypingInput(data))
+                lastOwnInputRef.current = { at: Date.now(), kind: pastingRef.current ? "paste" : "key" }
             // xterm also answers the terminal's own queries through onData; those
             // are not the user typing, so they must not clear the inferred label.
             // Forwarding to the pty below is unchanged.
@@ -734,6 +773,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // keeper hands it out): a remount re-writes the cached block,
                 // but a later spawn there is over this run's own screen.
                 if (scrollbackKeeper.takeInheritCursor(termId)) opts.inheritCursor = true
+                // What this process is started with, for quoting pastes. Only the
+                // first record per process sticks (a remount re-attaches).
+                spawnedShells.noteSpawn(termId, {
+                    shellKind,
+                    customShellPath: useSettings.getState().terminal.customShellPath
+                })
                 // A real spawn is being attempted for this id, so drop any
                 // never-started mark from a previous failure - otherwise a pane
                 // that failed once would stay unpersistable even after a

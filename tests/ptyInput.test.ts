@@ -106,7 +106,8 @@ describe("pty input", () => {
                     id: ID,
                     droppedBytes: shape.length - sent.length - "\x1b[201~".length,
                     totalBytes: shape.length,
-                    consumedKey: false
+                    consumedKey: false,
+                    inputKind: "key"
                 }
             ])
             // Exit and kill do not report a cancel.
@@ -115,6 +116,29 @@ describe("pty input", () => {
             expect(seen.length).toBe(1)
         } finally {
             pty.ptyEvents.off("pasteCancelled", on)
+        }
+    })
+
+    it("emits pasting true/false around a paced paste", async () => {
+        const seen: unknown[] = []
+        const on = (e: unknown): void => {
+            seen.push(e)
+        }
+        pty.ptyEvents.on("pasting", on)
+        try {
+            pty.createPty({ id: ID })
+            pty.writePty(ID, "small")
+            expect(seen).toEqual([])
+            pty.writePty(ID, BIG)
+            expect(pty.isPasting(ID)).toBe(true)
+            await drain()
+            expect(pty.isPasting(ID)).toBe(false)
+            expect(seen).toEqual([
+                { id: ID, pasting: true },
+                { id: ID, pasting: false }
+            ])
+        } finally {
+            pty.ptyEvents.off("pasting", on)
         }
     })
 

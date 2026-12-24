@@ -352,7 +352,7 @@ describe("ptyWriteQueue", () => {
             q.write(t)
             const sent = writes.join("")
             q.write("a")
-            expect(cancels).toEqual([{ droppedBytes: u8(t) - u8(sent), totalBytes: u8(t), consumedKey: true }])
+            expect(cancels).toEqual([{ droppedBytes: u8(t) - u8(sent), totalBytes: u8(t), consumedKey: true, inputKind: "key" }])
         })
 
         it("is not called when a paste finishes, on close, or for a report", () => {
@@ -406,6 +406,46 @@ describe("ptyWriteQueue", () => {
         // Order of what is kept is preserved.
         expect(o.indexOf("\x1b[5;7R")).toBeLessThan(o.indexOf(`\x1b[<35;${BEHIND_MAX + 1};1M`))
         expect(o.endsWith("\x1b[?1;2c")).toBe(true)
+    })
+
+    describe("inputKind tells the renderer what was consumed", () => {
+        const kindOf = (input: string): string | undefined => {
+            const { q, cancels } = rig()
+            q.write(bracket("k".repeat(CHUNK_MAX * 10)))
+            q.write(input)
+            return (cancels[0] as { inputKind?: string }).inputKind
+        }
+        it("a single key, control char or key escape sequence is a key", () => {
+            for (const k of ["a", "\r", "\x03", "\x1b", "\x1b[A", "\x1b[1;5C", "\x1b[3~", "\x1bOP", "\x1bv", "\u00e9", "\u{1F600}"]) {
+                expect(kindOf(k)).toBe("key")
+            }
+        })
+        it("a bracketed or big write is a paste", () => {
+            expect(kindOf(bracket("x"))).toBe("paste")
+            expect(kindOf("p".repeat(DIRECT_MAX + 1))).toBe("paste")
+        })
+        it("anything else (an approval token, a reply, a short prompt) is other", () => {
+            for (const k of ["y\r", "hello\r", "12", "\x03\x03"]) expect(kindOf(k)).toBe("other")
+        })
+    })
+
+    describe("onDrainChange", () => {
+        it("fires true when a paste starts and false when it finishes, is cancelled or closed", () => {
+            const seen: boolean[] = []
+            const s = manual()
+            const q = createWriteQueue({ write: () => undefined, schedule: s.schedule, onDrainChange: (d) => seen.push(d) })
+            q.write("x")
+            expect(seen).toEqual([])
+            q.write("a".repeat(DIRECT_MAX + 1))
+            while (s.tick()) {
+                /* crank */
+            }
+            q.write("b".repeat(DIRECT_MAX + 1))
+            q.write("\x03")
+            q.write("c".repeat(DIRECT_MAX + 1))
+            q.close()
+            expect(seen).toEqual([true, false, true, false, true, false])
+        })
     })
 
     describe("isTerminalReport", () => {

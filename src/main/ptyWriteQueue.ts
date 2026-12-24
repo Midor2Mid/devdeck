@@ -87,6 +87,24 @@ export interface PasteCancel {
     totalBytes: number
     /** The cancelling input was dropped (anything but exactly "\x03"). */
     consumedKey: boolean
+    /** What the cancelling input looked like, for the renderer's wording. */
+    inputKind: InputKind
+}
+
+/**
+ * "key": one character, one control character, or one key escape sequence
+ * (CSI ... final, SS3 x, ESC x). "paste": a bracketed write or one big enough
+ * to be paced. "other": anything else - an approval token such as "y\r", a
+ * reply line, a short app-sent prompt.
+ */
+export type InputKind = PasteInputKind
+
+// eslint-disable-next-line no-control-regex
+const ONE_KEY = /^(?:\x1b(?:\[[\d;?<>=]*[\x40-\x7e]|O[\s\S]|[\s\S])|[\s\S])$/u
+
+export function inputKindOf(data: string): InputKind {
+    if (data.startsWith(PASTE_START) || data.length > DIRECT_MAX) return "paste"
+    return ONE_KEY.test(data) ? "key" : "other"
 }
 
 /** The one input that is written after cancelling a paste rather than consumed. */
@@ -96,6 +114,7 @@ const INTERRUPT = "\x03"
 export type Schedule = (fn: () => void, ms: number) => () => void
 
 import { isTerminalReport, isMouseReport } from "../shared/termReports"
+import type { PasteInputKind } from "../shared/clipboardPaste"
 
 export interface WriteQueueOpts {
     /** The real write. May throw (the process died); the queue then stops. */
@@ -103,6 +122,13 @@ export interface WriteQueueOpts {
     schedule?: Schedule
     /** A draining paste was cut short by new input. Not called on close. */
     onCancel?: (c: PasteCancel) => void
+    /**
+     * A paste started draining (true) or stopped - finished, cancelled or
+     * closed (false). Lets main tell the renderer, so a desktop sender can
+     * refuse up front instead of reporting "sent" for input this queue would
+     * consume.
+     */
+    onDrainChange?: (draining: boolean) => void
 }
 
 export interface WriteQueue {
@@ -168,6 +194,18 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
     let cancelTimer: (() => void) | null = null
     let closed = false
 
+    /** Every change of `paste` goes through here, so onDrainChange sees each edge once. */
+    const setPaste = (next: Paste | null): void => {
+        const was = paste !== null
+        paste = next
+        if (was === (next !== null)) return
+        try {
+            opts.onDrainChange?.(next !== null)
+        } catch {
+            /* a listener's bug must not wedge the queue */
+        }
+    }
+
     const stopTimer = (): void => {
         if (cancelTimer) {
             cancelTimer()
@@ -177,7 +215,7 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
 
     const close = (): void => {
         closed = true
-        paste = null
+        setPaste(null)
         behind = []
         stopTimer()
     }
@@ -196,7 +234,7 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
 
     /** The paste is over (finished or cancelled): release what waited behind it. */
     const release = (): void => {
-        paste = null
+        setPaste(null)
         stopTimer()
         const queued = behind
         behind = []
@@ -226,16 +264,16 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
     }
 
     /** Drop the unwritten rest of the paste, closing its bracket if it is open. */
-    const cancelPaste = (consumedKey: boolean): void => {
+    const cancelPaste = (consumedKey: boolean, inputKind: InputKind): void => {
         const p = paste
         if (!p) return
-        paste = null
+        setPaste(null)
         stopTimer()
         const dropped = utf8(p.body.slice(p.offset)) + (p.tail ? utf8(p.tail) - utf8(PASTE_END) : 0)
         if (p.tail && !sink(PASTE_END)) return
         release()
         try {
-            opts.onCancel?.({ droppedBytes: dropped, totalBytes: p.totalBytes, consumedKey })
+            opts.onCancel?.({ droppedBytes: dropped, totalBytes: p.totalBytes, consumedKey, inputKind })
         } catch {
             // A listener's bug must not stop the input that cancelled the
             // paste from being written right after this.
@@ -243,7 +281,7 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
     }
 
     const startPaste = (data: string): void => {
-        paste = { ...shapeOf(data), offset: 0, totalBytes: utf8(data) }
+        setPaste({ ...shapeOf(data), offset: 0, totalBytes: utf8(data) })
         // The first chunk goes now (CHUNK_MAX > PASTE_START.length, so the
         // start marker is never split); the pacing is between chunks.
         step()
@@ -262,7 +300,7 @@ export function createWriteQueue(opts: WriteQueueOpts): WriteQueue {
                     return
                 }
                 const consumed = data !== INTERRUPT
-                cancelPaste(consumed)
+                cancelPaste(consumed, inputKindOf(data))
                 if (closed || consumed) return
             }
             if (data.length <= DIRECT_MAX) sink(data)

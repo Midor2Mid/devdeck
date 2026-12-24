@@ -21,6 +21,7 @@ import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
 import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
+import { setPasting, isPasting } from "./pasting"
 import { WaitingNotices, waitingText } from "./waitingNotice"
 import { toggleZoom } from "./paneNav"
 import {
@@ -2608,6 +2609,12 @@ export const useStore = create<AppState>((set, get) => {
             const viewAtStart = get().view
             if (!dataSubscribed) {
                 window.api.pty.onData(onPtyData)
+                // Mirror of main's paste-draining state (renderer/src/pasting.ts).
+                // Guarded because the many store tests stub `window.api.pty`
+                // without it; production preload always provides it.
+                if (window.api.pty.onPasting) {
+                    window.api.pty.onPasting(({ id, pasting }) => setPasting(id, pasting))
+                }
                 // App-global, not per-pane: TerminalPane's own onExit only fires while a
                 // pane is mounted, and Mission has to know about a process that died in a
                 // tab you were not looking at.
@@ -3994,12 +4001,28 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         broadcast: (termIds, text) => {
-            for (const id of termIds) writePty(id, text)
+            // A pane main is pacing a paste into would consume this prompt
+            // (main/ptyWriteQueue.ts), so it is skipped and named rather than
+            // counted as sent.
+            const sent = termIds.filter((id) => !isPasting(id))
+            const skipped = termIds.filter((id) => isPasting(id))
+            for (const id of sent) writePty(id, text)
+            if (skipped.length) {
+                toast(`Not sent to ${skipped.map(labelForTerm).join(", ")} - a paste is still going in. Send again when it finishes.`)
+            }
             // Keep the focused-agent notion coherent after a fan-out.
-            if (termIds.length) set({ lastAgentTermId: termIds[termIds.length - 1] })
+            if (sent.length) set({ lastAgentTermId: sent[sent.length - 1] })
         },
 
         respondApproval: (termId, keys) => {
+            // The one refusal before the send: while main paces a paste into
+            // this pane it consumes any other input (main/ptyWriteQueue.ts), so
+            // "Sent y" would be a lie and the answer would vanish. Nothing is
+            // recorded, so the prompt stays answerable.
+            if (isPasting(termId)) {
+                toast(`Not sent - a paste is still going into ${labelForTerm(termId)}. Answer again when it finishes.`)
+                return
+            }
             // The send stays first and stays unconditional: qa verified the
             // keystroke reaches the pty (`RECEIVED "y\r\n"`), and the feedback
             // below must never be what decides whether the answer goes.
