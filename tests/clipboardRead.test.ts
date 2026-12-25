@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
-import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, utimesSync, symlinkSync } from "fs"
+import { mkdtempSync, rmSync, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, utimesSync, symlinkSync, realpathSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { TERMINAL_PASTE_MAX_BYTES } from "../src/shared/clipboardPaste"
@@ -155,7 +155,9 @@ describe("readForPaste", () => {
     let root: string
 
     beforeEach(() => {
-        root = mkdtempSync(join(tmpdir(), "cliptest-"))
+        // Long form: readForPaste returns realpathSync.native, and the CI runner's
+        // tmpdir() is an 8.3 short path (RUNNER~1), so a short root never prefixes it.
+        root = realpathSync.native(mkdtempSync(join(tmpdir(), "cliptest-")))
         h.text = ""
         h.hdrop = Buffer.alloc(0)
         h.image = null
