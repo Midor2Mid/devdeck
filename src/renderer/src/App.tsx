@@ -126,6 +126,11 @@ export function App(): JSX.Element {
     // on the first render.
     const [editorWanted, setEditorWanted] = useState(view === "editor")
     if (view === "editor" && !editorWanted) setEditorWanted(true)
+    // The Browser panel's <webview> is a whole extra Chromium guest (~42 MB
+    // and a process, measured 2026-12-25), so it too mounts on first visit and
+    // stays mounted after, keeping the page and its history across switches.
+    const [browserWanted, setBrowserWanted] = useState(view === "browser")
+    if (view === "browser" && !browserWanted) setBrowserWanted(true)
     const loadSettings = useSettings((s) => s.load)
     const settingsOpen = useSettings((s) => s.settingsOpen)
     const paletteOpen = useStore((s) => s.paletteOpen)
@@ -683,7 +688,7 @@ export function App(): JSX.Element {
                                 description="Your terminals and sessions are still running, and every other view still works. Switch away and back to retry this one."
                                 resetKey={view}
                             >
-                                <BrowserPanel />
+                                {browserWanted && <BrowserPanel />}
                             </RegionBoundary>
                         </div>
                             </>

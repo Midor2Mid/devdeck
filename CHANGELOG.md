@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Performance
+
+- **About 47 MB less memory at startup.** The Browser panel now loads the first
+  time you open it, instead of loading a hidden page at every launch
+  (idle 153 MB to 106 MB, one fewer process). Once opened it stays loaded.
+
 ### Terminal copy and paste
 
 - **Every paste route behaves the same.** Ctrl+V, Ctrl+Shift+V, Shift+Insert and
