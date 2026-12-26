@@ -6,6 +6,9 @@ import "@fontsource-variable/geist-mono"
 import "./styles.css"
 import { App } from "./App"
 import { ErrorBoundary } from "./components/ErrorBoundary"
+import { installInputModality } from "./inputModality"
+
+installInputModality()
 
 // NOTE: intentionally no React.StrictMode - its dev-only double-invoke of
 // effects would create/kill each pty twice and make terminals flaky.

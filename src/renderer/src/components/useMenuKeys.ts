@@ -1,31 +1,21 @@
-import { useEffect, type KeyboardEvent, type RefObject } from "react"
+import type { KeyboardEvent, RefObject } from "react"
 
 /**
- * Keyboard behaviour for a hand-built dropdown menu, matching ContextMenuLayer:
- * focus lands on the first item when it opens, ArrowUp/ArrowDown move (wrapping),
- * Home/End jump, Escape and Tab close, and focus goes back to whatever opened it.
- * Items must be focusable `[role="menuitem"]` elements (real buttons), so Enter
- * and Space activate them natively.
+ * Arrow-key navigation for a hand-built dropdown menu, matching ContextMenuLayer:
+ * ArrowUp/ArrowDown move (wrapping), Home/End jump, Tab closes (the ARIA menu
+ * pattern - Tab must not walk focus out behind the menu). Items must be
+ * focusable `[role="menuitem"]` elements (real buttons), so Enter and Space
+ * activate them natively.
  *
- * For menus whose rows are richer than a context-menu label (badges, a second
- * button per row); anything plainer should just use `contextMenu()`.
+ * Opening, Escape, outside presses and focus in/out are `usePopover`'s, shared
+ * with every other popover; this is only the keys that are particular to a menu.
  */
 export function useMenuKeys(
-    open: boolean,
     menuRef: RefObject<HTMLElement>,
     close: () => void
 ): (e: KeyboardEvent<HTMLElement>) => void {
-    useEffect(() => {
-        if (!open) return
-        const prev = document.activeElement as HTMLElement | null
-        menuRef.current?.querySelector<HTMLElement>("[role=\"menuitem\"]")?.focus()
-        return () => {
-            prev?.focus?.()
-        }
-    }, [open, menuRef])
-
     return (e) => {
-        if (e.key === "Escape" || e.key === "Tab") {
+        if (e.key === "Tab") {
             e.preventDefault()
             e.stopPropagation()
             close()
@@ -33,7 +23,9 @@ export function useMenuKeys(
         }
         if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Home" && e.key !== "End") return
         e.preventDefault()
-        const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>("[role=\"menuitem\"]") ?? [])
+        const items = Array.from(
+            menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []
+        )
         if (!items.length) return
         const i = items.indexOf(document.activeElement as HTMLElement)
         let next = 0
