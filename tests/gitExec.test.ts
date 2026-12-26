@@ -23,7 +23,7 @@ vi.mock("../src/main/gitBin", async (orig) => ({
 }))
 
 import type { ExecFileException } from "child_process"
-import { execGit, spawnGit, GIT_NOT_FOUND, hardenedArgs, isReadOnlyGit, untrustedFilterOverrides } from "../src/main/gitExec"
+import { execGit, spawnGit, GIT_NOT_FOUND, hardenedArgs, isReadOnlyGit, filterScan, filterEnv } from "../src/main/gitExec"
 
 describe("gitExec", () => {
     beforeEach(() => {
@@ -56,10 +56,10 @@ describe("gitExec", () => {
 describe("hardenedArgs", () => {
     it("reads get the full read-only config; diff never runs external diff or textconv", () => {
         const a = hardenedArgs(["diff", "--", "x"])
-        expect(a.slice(-5)).toEqual(["diff", "--no-ext-diff", "--no-textconv", "--", "x"])
+        expect(a.slice(-6)).toEqual(["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--", "x"])
         for (const k of ["core.fsmonitor=false", "core.sshCommand=false", "log.showSignature=false"])
             expect(a).toContain(k)
-        expect(hardenedArgs(["status", "--porcelain"])).toContain("core.fsmonitor=false")
+        expect(hardenedArgs(["status", "--porcelain"]).slice(-3)).toEqual(["status", "--ignore-submodules=dirty", "--porcelain"])
     })
 
     it("user-triggered network ops keep the user's ssh/credentials but never run fsmonitor", () => {
@@ -87,38 +87,58 @@ describe("hardenedArgs", () => {
     })
 })
 
-describe("untrustedFilterOverrides", () => {
-    const z = (...e: [string, string, string][]): string => e.map(([s, k, v]) => `${s}\0${k}\n${v}`).join("\0") + "\0"
+describe("filterScan", () => {
+    const z = (...e: [string, string, string][]): Buffer =>
+        Buffer.from(e.map(([s, k, v]) => `${s}\0${k}\n${v}\0`).join(""), "utf8")
+    const blanks = (n: string): string[] => ["clean", "smudge", "process", "required"].map((c) => `filter.${n}.${c}`)
 
-    it("blanks every filter the repository defines", () => {
-        const o = untrustedFilterOverrides(z(["local", "filter.evil.clean", "touch pwned"]))
-        expect(o).toEqual([
-            "-c", "filter.evil.clean=", "-c", "filter.evil.smudge=", "-c", "filter.evil.process=",
-            "-c", "filter.evil.required=false"
-        ])
+    it("blanks every filter the repository defines, names taken verbatim", () => {
+        expect(filterScan(z(["local", "filter.evil.clean", "touch pwned"]))).toEqual({ ok: true, keys: blanks("evil") })
+        expect(filterScan(z(["local", "filter.a=b.c.clean", "x"]))).toEqual({ ok: true, keys: blanks("a=b.c") })
     })
 
     it("keeps the user's own filters, and a local copy identical to them (git lfs install --local)", () => {
-        expect(
-            untrustedFilterOverrides(
-                z(
-                    ["global", "filter.lfs.clean", "git-lfs clean -- %f"],
-                    ["local", "filter.lfs.clean", "git-lfs clean -- %f"],
-                    ["system", "filter.lfs.process", "git-lfs filter-process"]
-                )
+        const r = filterScan(
+            z(
+                ["global", "filter.lfs.clean", "git-lfs clean -- %f"],
+                ["local", "filter.lfs.clean", "git-lfs clean -- %f"],
+                ["system", "filter.lfs.process", "git-lfs filter-process"]
             )
-        ).toEqual([])
+        )
+        expect(r).toEqual({ ok: true, keys: [] })
     })
 
     it("blanks a trusted filter the repository redefines", () => {
-        const o = untrustedFilterOverrides(
-            z(["global", "filter.lfs.process", "git-lfs filter-process"], ["worktree", "filter.lfs.process", "evil"])
-        )
-        expect(o).toContain("filter.lfs.process=")
+        const r = filterScan(z(["global", "filter.lfs.process", "git-lfs"], ["worktree", "filter.lfs.process", "evil"]))
+        expect(r).toEqual({ ok: true, keys: blanks("lfs") })
     })
 
-    it("ignores junk", () => {
-        expect(untrustedFilterOverrides("")).toEqual([])
-        expect(untrustedFilterOverrides("garbage")).toEqual([])
+    it("fails closed on anything it cannot represent exactly", () => {
+        const bad = [
+            Buffer.concat([Buffer.from("local\0filter."), Buffer.from([0xff]), Buffer.from(".clean\nx\0")]),
+            Buffer.from("local\0filter.a\nb.clean\nx\0"), // a newline in the name
+            Buffer.from("mystery\0filter.a.clean\nx\0"),
+            Buffer.from("local\0filter.a.clean\nx"), // unterminated
+            Buffer.from("local\0")
+        ]
+        for (const b of bad) expect(filterScan(b), JSON.stringify(b.toString("latin1"))).toEqual({ ok: false })
+        expect(filterScan(Buffer.alloc(0))).toEqual({ ok: true, keys: [] })
+    })
+})
+
+describe("filterEnv", () => {
+    it("appends after an existing GIT_CONFIG_COUNT, blanking commands and clearing required", () => {
+        const e = filterEnv(["filter.a=b.clean", "filter.a=b.required"], {
+            GIT_CONFIG_COUNT: "1",
+            GIT_CONFIG_KEY_0: "user.name",
+            GIT_CONFIG_VALUE_0: "me"
+        })!
+        expect(e.GIT_CONFIG_COUNT).toBe("3")
+        expect(e.GIT_CONFIG_KEY_0).toBe("user.name")
+        expect([e.GIT_CONFIG_KEY_1, e.GIT_CONFIG_VALUE_1]).toEqual(["filter.a=b.clean", ""])
+        expect([e.GIT_CONFIG_KEY_2, e.GIT_CONFIG_VALUE_2]).toEqual(["filter.a=b.required", "false"])
+    })
+    it("refuses a malformed existing count", () => {
+        expect(filterEnv(["filter.x.clean"], { GIT_CONFIG_COUNT: "two" })).toBeNull()
     })
 })

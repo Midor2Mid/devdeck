@@ -64,47 +64,112 @@ const RUNS_FILTERS = new Set(["status", "diff"])
  * on every index refresh, diff.external and diff.<driver>.textconv on diff,
  * filter.<driver>.clean on status/diff. `-c` beats repo config, so reads
  * override all of it; `--no-ext-diff --no-textconv` go on every diff.
- * `filterOverrides` comes from untrustedFilterOverrides().
+ * status/diff also get `--ignore-submodules=dirty`: without it git recurses
+ * into each submodule's working tree, where that submodule's own config and
+ * filters apply and none of our blanking reaches (verified on 2.46).
+ * Filter drivers are blanked through the environment - see filterScan().
  */
-export function hardenedArgs(args: readonly string[], filterOverrides: readonly string[] = []): string[] {
+export function hardenedArgs(args: readonly string[]): string[] {
     if (!isReadOnlyGit(args)) return [...BASELINE, ...args]
-    const body = args[0] === "diff" ? ["diff", "--no-ext-diff", "--no-textconv", ...args.slice(1)] : [...args]
-    return [...READ_ONLY_GIT_CONFIG, ...filterOverrides, ...body]
+    const [sub, ...rest] = args
+    const extra =
+        sub === "diff"
+            ? ["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"]
+            : sub === "status"
+              ? ["--ignore-submodules=dirty"]
+              : []
+    return [...READ_ONLY_GIT_CONFIG, sub, ...extra, ...rest]
 }
 
 const TRUSTED_SCOPES = new Set(["system", "global", "command"])
+const UNTRUSTED_SCOPES = new Set(["local", "worktree"])
+const FILTER_CMDS = new Set(["clean", "smudge", "process"])
+const PREFIX = "filter."
+
+/** Why a status/diff was refused rather than run with a filter we could not blank. */
+export const FILTER_REFUSED =
+    "This repository's git config defines a filter driver DevDeck cannot safely switch off, so it was not read automatically. Run git there yourself if you trust it."
+
+export type FilterScan = { ok: true; keys: string[] } | { ok: false }
 
 /**
- * `-c filter.<name>.<key>=` blanks for every filter driver the repository
- * itself defines (local/worktree scope), from
- * `git config -z --show-scope --get-regexp ^filter\.`. A blank command is
- * skipped by git (verified on 2.46: status and diff still work, nothing runs).
- * A local value identical to the user's own system/global one is kept, so a
- * `git lfs install --local` repo still reads LFS files correctly. Filters can
- * not be named any other way: they are keyed by a name only config knows.
+ * The config keys (`filter.<name>.<cmd>`, plus `.required`) to blank for every filter driver
+ * the repository itself defines (local/worktree scope), from the raw bytes of
+ * `git config -z --show-scope --get-regexp ^filter\.`.
+ *
+ * Parsed by position, not by regex: a `.+` pattern missed names containing a
+ * newline and mangled non-UTF-8 ones, and a miss there means the filter runs.
+ * So anything from an untrusted scope that cannot be represented EXACTLY -
+ * invalid UTF-8, an unknown scope, a key with no `<name>.<cmd>` shape, a
+ * ragged record list - returns { ok: false } and the caller refuses the read.
+ *
+ * A local entry byte-identical to one from the user's own system/global
+ * config is kept, so a `git lfs install --local` repo still reads LFS files.
  */
-export function untrustedFilterOverrides(configZ: string): string[] {
+export function filterScan(configZ: Buffer): FilterScan {
+    const tokens: Buffer[] = []
+    let from = 0
+    for (let i = 0; i < configZ.length; i++) {
+        if (configZ[i] === 0) {
+            tokens.push(configZ.subarray(from, i))
+            from = i + 1
+        }
+    }
+    // -z terminates every field, so a well-formed answer has no trailing bytes
+    // and an even number of fields (scope, key\nvalue).
+    if (from !== configZ.length || tokens.length % 2 !== 0) return { ok: false }
     const trusted = new Set<string>()
-    const local: { name: string; entry: string }[] = []
-    const parts = configZ.split("\0")
-    for (let i = 0; i + 1 < parts.length; i += 2) {
-        const scope = parts[i]
-        const nl = parts[i + 1].indexOf("\n")
-        const key = nl === -1 ? parts[i + 1] : parts[i + 1].slice(0, nl)
-        const value = nl === -1 ? "" : parts[i + 1].slice(nl + 1)
-        const m = /^filter\.(.+)\.(clean|smudge|process)$/.exec(key)
-        if (!m) continue
-        const entry = `${key}\n${value}`
-        if (TRUSTED_SCOPES.has(scope)) trusted.add(entry)
-        else local.push({ name: m[1], entry })
+    const untrusted: { key: string; exact: string }[] = []
+    for (let i = 0; i < tokens.length; i += 2) {
+        const scope = tokens[i].toString("latin1")
+        const rec = tokens[i + 1]
+        const exact = rec.toString("latin1") // byte-exact, for the identity check
+        if (TRUSTED_SCOPES.has(scope)) {
+            trusted.add(exact)
+            continue
+        }
+        if (!UNTRUSTED_SCOPES.has(scope)) return { ok: false }
+        const text = rec.toString("utf8")
+        if (!Buffer.from(text, "utf8").equals(rec)) return { ok: false }
+        const nl = text.indexOf("\n")
+        const key = nl === -1 ? text : text.slice(0, nl)
+        if (!key.startsWith(PREFIX)) return { ok: false }
+        const dot = key.lastIndexOf(".")
+        if (dot <= PREFIX.length) return { ok: false }
+        if (!FILTER_CMDS.has(key.slice(dot + 1))) continue // required, etc.
+        untrusted.push({ key, exact })
     }
-    const names = new Set(local.filter((l) => !trusted.has(l.entry)).map((l) => l.name))
-    const out: string[] = []
+    const names = new Set<string>()
+    for (const u of untrusted) if (!trusted.has(u.exact)) names.add(u.key.slice(PREFIX.length, u.key.lastIndexOf(".")))
+    const keys: string[] = []
     for (const n of names) {
-        for (const k of ["clean", "smudge", "process"]) out.push("-c", `filter.${n}.${k}=`)
-        out.push("-c", `filter.${n}.required=false`)
+        for (const c of FILTER_CMDS) keys.push(`${PREFIX}${n}.${c}`)
+        // A blank command with required=true is an error, not a skip.
+        keys.push(`${PREFIX}${n}.required`)
     }
-    return out
+    return { ok: true, keys }
+}
+
+/**
+ * `keys` blanked through GIT_CONFIG_COUNT / GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n,
+ * appended after any the caller already set. Not `-c`: `-c` splits its
+ * argument at the first `=`, so a driver named `a=b` turned
+ * `-c filter.a=b.clean=` into a different key and the real one ran. Env keys
+ * carry the name verbatim. Null if an existing count is malformed.
+ */
+export function filterEnv(keys: readonly string[], base: NodeJS.ProcessEnv): NodeJS.ProcessEnv | null {
+    if (!keys.length) return base
+    const raw = base.GIT_CONFIG_COUNT
+    if (raw !== undefined && raw !== "" && !/^\d+$/.test(raw)) return null
+    let n = raw ? Number(raw) : 0
+    const env: NodeJS.ProcessEnv = { ...base }
+    for (const k of keys) {
+        env[`GIT_CONFIG_KEY_${n}`] = k
+        env[`GIT_CONFIG_VALUE_${n}`] = k.endsWith(".required") ? "false" : ""
+        n++
+    }
+    env.GIT_CONFIG_COUNT = String(n)
+    return env
 }
 
 /** Read-only queries never fetch, prompt, or open any transport. */
@@ -112,12 +177,17 @@ function readEnv(base: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv {
     return { ...(base ?? process.env), GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_ALLOW_PROTOCOL: "" }
 }
 
+function refused(): ExecFileException {
+    return Object.assign(new Error(FILTER_REFUSED), { code: "EFILTER" }) as unknown as ExecFileException
+}
+
 /**
  * execFile for git. Same callback contract as execFile (string stdout/stderr);
  * when git is missing the callback gets an ENOENT error asynchronously, as a
  * real spawn failure would, and nothing is spawned. Arguments go through
- * hardenedArgs(); status/diff first ask config which filter drivers the repo
- * defines, and fail closed if that query itself fails (exit 1 = none defined).
+ * hardenedArgs(). status/diff first ask config which filter drivers the repo
+ * defines and blank them; they fail closed if that query fails (exit 1 = none
+ * defined) or filterScan() cannot represent a driver exactly.
  */
 export function execGit(
     args: readonly string[],
@@ -130,23 +200,30 @@ export function execGit(
         return
     }
     const read = isReadOnlyGit(args)
-    const runOpts = read ? { ...opts, env: readEnv(opts.env) } : opts
-    const run = (filters: string[]): void => {
-        execFile(bin, hardenedArgs(args, filters), runOpts, (err, stdout, stderr) =>
+    const env = read ? readEnv(opts.env) : opts.env
+    const run = (runEnv: NodeJS.ProcessEnv | undefined): void => {
+        execFile(bin, hardenedArgs(args), { ...opts, env: runEnv }, (err, stdout, stderr) =>
             cb(err, String(stdout ?? ""), String(stderr ?? ""))
         )
     }
     if (!RUNS_FILTERS.has(args[0])) {
-        run([])
+        run(env)
         return
     }
     const query = [...READ_ONLY_GIT_CONFIG, "config", "-z", "--show-scope", "--get-regexp", "^filter\\."]
-    execFile(bin, query, runOpts, (err, stdout, stderr) => {
+    execFile(bin, query, { ...opts, env, encoding: "buffer" }, (err, stdout, stderr) => {
         if (err && err.code !== 1) {
-            cb(err, String(stdout ?? ""), String(stderr ?? ""))
+            cb(err, "", String(stderr ?? ""))
             return
         }
-        run(err ? [] : untrustedFilterOverrides(String(stdout ?? "")))
+        const out = Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ""), "utf8")
+        const scan = err ? ({ ok: true, keys: [] } as FilterScan) : filterScan(out)
+        const runEnv = scan.ok ? filterEnv(scan.keys, env ?? process.env) : null
+        if (!runEnv) {
+            cb(refused(), "", FILTER_REFUSED)
+            return
+        }
+        run(runEnv)
     })
 }
 
