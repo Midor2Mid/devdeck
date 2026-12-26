@@ -22,7 +22,8 @@ import { declaredFor, saidLine, saidFullTip } from "../declaredSignal"
 import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
-import type { SystemInfo } from "../../../preload/index"
+import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
+import { gitRowView, quietProjects } from "../missionGitRow"
 
 
 // Whether the ports wall is open, persisted across view switches + restarts
@@ -179,6 +180,36 @@ export function MissionControl(): JSX.Element {
         }
     }, [view, projects])
 
+    // One quiet git line per project at rest. Read on entering Mission and on
+    // window focus - never on a timer, and never a fetch: a branch nobody is
+    // working on does not move by itself, and the focus read catches a commit
+    // made in another window. `undefined` = not answered yet, `null` = the IPC
+    // failed; gitRowView draws both, and neither as a branch.
+    const [heads, setHeads] = useState<Record<string, GitHeadlineResult | null>>({})
+    useEffect(() => {
+        if (view !== "mission") return
+        let on = true
+        let lastRead = 0
+        const readAll = (): void => {
+            // Alt-tabbing through windows fires focus in bursts; one read per
+            // few seconds is all a resting branch can need.
+            if (Date.now() - lastRead < 5000) return
+            lastRead = Date.now()
+            for (const p of projects) {
+                window.api.git
+                    .headline(p.id)
+                    .then((h) => on && setHeads((prev) => ({ ...prev, [p.id]: h })))
+                    .catch(() => on && setHeads((prev) => ({ ...prev, [p.id]: null })))
+            }
+        }
+        readAll()
+        window.addEventListener("focus", readAll)
+        return () => {
+            on = false
+            window.removeEventListener("focus", readAll)
+        }
+    }, [view, projects])
+
     // Ambient system state (Docker + listening ports).
     const [sys, setSys] = useState<SystemInfo | null>(null)
     useEffect(() => {
@@ -329,6 +360,11 @@ export function MissionControl(): JSX.Element {
         }
         return { s, prompt, keyStatus, input, st: resolveTileState(input, now) }
     })
+    // A project is "at rest" when no session in it has a live process - the
+    // same hasProcess question the tiles ask, so a held or exited pane does
+    // not keep its project off the list.
+    const running = new Set(resolved.filter((r) => hasProcess(r.input, r.input.held)).map((r) => r.s.projectId))
+    const atRest = quietProjects(projects, running)
     // The same predicate the deck bar's flag reads (tileState's wantsYou) — see
     // its doc comment for why this app cannot afford two counts for one
     // question again.
@@ -702,6 +738,45 @@ export function MissionControl(): JSX.Element {
                     </div>
                 )}
             </div>
+
+            {/* ideas-round: misc - the per-project git line */}
+            {atRest.length > 0 && (
+                <div className="mission-section">
+                    <div className="mission-head">
+                        <span className="section-label">Projects at rest</span>
+                        <span className="muted small">no agent running · local git, never fetched</span>
+                    </div>
+                    <div className="mission-git">
+                        {atRest.map((p) => {
+                            const v = gitRowView(heads[p.id], now)
+                            return (
+                                <div key={p.id} className="mission-git-row">
+                                    <span className="mission-git-proj">{p.name}</span>
+                                    {v.note ? (
+                                        <span className="mission-git-note">{v.note}</span>
+                                    ) : (
+                                        <>
+                                            <span className="mission-git-branch" data-tip={v.branch}>
+                                                <Icon name="gitBranch" size={12} />
+                                                {v.branch}
+                                            </span>
+                                            {v.sync && (
+                                                <span className="mission-git-sync" data-tip={v.syncTip}>
+                                                    {v.sync}
+                                                </span>
+                                            )}
+                                            <span className="mission-git-subject" data-tip={v.subject}>
+                                                {v.subject}
+                                            </span>
+                                            {v.ago && <span className="mission-git-ago">{v.ago}</span>}
+                                        </>
+                                    )}
+                                </div>
+                            )
+                        })}
+                    </div>
+                </div>
+            )}
 
             {ownership && ownership.files.length > 0 && (
                 <div className="mission-section">

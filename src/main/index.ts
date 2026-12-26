@@ -25,6 +25,7 @@ import {
     verifyGitHubToken,
     pullLatest
 } from "./git"
+import { headlineForProject } from "./gitHeadline"
 import { readMcp, writeMcp, registerDevdeck, unregisterDevdeck, type McpServer } from "./mcp"
 import * as mcpserver from "./mcpserver"
 import * as attention from "./attention"
@@ -1485,6 +1486,10 @@ function registerIpc(): void {
 
     // --- Git ---
     ipcMain.handle("git:status", (_e, cwd: string) => gitStatus(cwd))
+    // Mission's per-project line. Takes a project ID, not a path, so the
+    // renderer can only ask about folders the user registered - see
+    // headlineForProject. Local reads only; it never fetches.
+    ipcMain.handle("git:headline", (_e, projectId: unknown) => headlineForProject(projectId))
     ipcMain.handle("git:getIdentity", (_e, cwd: string) => getIdentity(cwd))
     ipcMain.handle("git:setIdentity", (_e, { cwd, identity }) => setIdentity(cwd, identity))
 
