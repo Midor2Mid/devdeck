@@ -26,6 +26,12 @@ import { useIdeasStatus } from "../useIdeasStatus"
  */
 export function ToolCluster(): JSX.Element {
     const openSettings = useSettings((s) => s.openSettings)
+    // Tasks has no key of its own, so while it is the view the More key is
+    // where you are: it takes the view keys' underline, or nothing on the deck
+    // would say where you are. Off with no project, like the view keys.
+    const view = useStore((s) => s.view)
+    const projects = useStore((s) => s.projects)
+    const moreIsHere = view === "tasks" && viewKeysLive(projects)
     const [scriptsOpen, setScriptsOpen] = useState(false)
     const [contextOpen, setContextOpen] = useState(false)
     // A report is a fact, not an agent blocked on you: the NEW word, never the
@@ -98,9 +104,15 @@ export function ToolCluster(): JSX.Element {
                 {/* A plain button, not IconButton: the accessible name and the tip
                     differ while a report is new. */}
                 <button
-                    className={"deck-tool" + (ideasNew ? " has-new" : "")}
-                    aria-label={ideasNew ? "More, new Ideas report" : "More"}
-                    data-tip={ideasNew ? "More — a new Ideas report is ready" : "More"}
+                    className={"deck-tool" + (ideasNew ? " has-new" : "") + (moreIsHere ? " on" : "")}
+                    aria-label={
+                        (ideasNew ? "More, new Ideas report" : "More") + (moreIsHere ? " (Tasks is open)" : "")
+                    }
+                    aria-current={moreIsHere ? "page" : undefined}
+                    data-tip={
+                        (ideasNew ? "More — a new Ideas report is ready" : "More") +
+                        (moreIsHere ? " · you are in Tasks" : "")
+                    }
                     data-tip-pos="top"
                     onClick={overflow}
                 >
