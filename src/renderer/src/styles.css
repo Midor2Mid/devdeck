@@ -4222,9 +4222,16 @@ button .ic,
 button.swatch:not(:disabled):active {
     transform: scale(1.06);
 }
+/* One fixed key column for every group's table: each table used to size its
+   own, so descriptions started at a different x under each heading. */
 .shortcuts-table {
     border-collapse: collapse;
     font-size: var(--fs-sm);
+    width: 100%;
+    table-layout: fixed;
+}
+.shortcuts-table td:first-child {
+    width: 220px;
 }
 /* Group heading in Settings -> Shortcuts (Global / Terminal / Editor /
    Database). Quieter than the section's h3 so the groups read as divisions of
@@ -8547,4 +8554,17 @@ button.swatch {
 .pr-actions > button {
     flex: none;
     white-space: nowrap;
+}
+/* A row of controls in Settings. The class was used in seven places with no
+   base rule, so "Add to this project" and "Remove from project" touched, and
+   Rotate sat shorter than the token field it rotates. */
+.row-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--sp-sm);
+}
+.row-inline > input {
+    flex: 1;
+    min-width: 0;
 }
