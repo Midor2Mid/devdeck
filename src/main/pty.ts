@@ -5,6 +5,7 @@ import { spawnSync } from "child_process"
 import { createHash } from "crypto"
 import { cleanTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
 import { isUsableGrid } from "../shared/ptyGrid"
+import { noteResize, trimSizeLog, type SizeMark } from "../shared/ptySizeLog"
 import { createCoalescer } from "./ptyCoalesce"
 import { createWriteQueue, type WriteQueue } from "./ptyWriteQueue"
 
@@ -45,6 +46,12 @@ interface Live {
      * the comparison is against a value nobody spawned into.
      */
     cwd: string
+    /**
+     * Where in `buffer` each resize happened (shared/ptySizeLog.ts), so a
+     * re-parse of the buffer can follow the sizes the live pane went through
+     * instead of replaying every ConPTY repaint at the final size.
+     */
+    sizes: SizeMark[]
 }
 
 /**
@@ -193,6 +200,19 @@ export interface CreateOpts {
 /** What ConPTY opens an inherit-cursor session with: a cursor-position query (DSR 6). */
 export const INHERIT_CURSOR_QUERY = "\x1b[6n"
 
+/**
+ * `carry + data` with every cursor-position query removed, and any trailing
+ * proper prefix of one (`ESC`, `ESC[`, `ESC[6`) held back as the next carry.
+ * For the kept buffer only: the live stream still carries every query.
+ */
+export function stripCursorQueries(carry: string, data: string): { kept: string; carry: string } {
+    const text = (carry + data).split(INHERIT_CURSOR_QUERY).join("")
+    for (let n = INHERIT_CURSOR_QUERY.length - 1; n > 0; n--) {
+        if (text.endsWith(INHERIT_CURSOR_QUERY.slice(0, n))) return { kept: text.slice(0, -n), carry: text.slice(-n) }
+    }
+    return { kept: text, carry: "" }
+}
+
 /** The shell a pane gets when none is named. Exported so `pty:create` can quote for it. */
 export function defaultShell(): { file: string; args: string[] } {
     if (process.platform === "win32") {
@@ -311,6 +331,17 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
             ? { cols: opts.cols, rows: opts.rows }
             : { cols: 80, rows: 24 }),
         env: terminalEnv(opts.env),
+        // The conpty.dll + OpenConsole.exe node-pty ships, not the inbox
+        // one (audit2 TERMINAL-5). Measured on Windows 11 22621: after a
+        // width change the inbox conhost reflows its screen but leaves its
+        // cursor one row low, so every keystroke PSReadLine echoed landed on
+        // its own line under the prompt - its own repaint says so
+        // (`ESC[7;1H`, then the typed text, with the prompt on row 6). The
+        // shipped ConPTY leaves reflow to the terminal and resyncs the
+        // cursor by asking for it (`ESC[6n`, stripped from the kept buffer
+        // below); xterm then reflows the cursor line too (TerminalPane's
+        // `reflowCursorLine`). Ignored off Windows.
+        useConptyDll: process.platform === "win32",
         // ConPTY asks the terminal where its cursor is (DSR 6) and waits for
         // the answer; the mounted xterm that requested this replies on its own.
         ...(opts.inheritCursor === true && !opts.agentId && process.platform === "win32"
@@ -459,7 +490,16 @@ export function createPty(opts: CreateOpts): void {
         // Forwarded as `pty:pasting` so desktop senders can refuse up front.
         onDrainChange: (pasting) => ptyEvents.emit("pasting", { id, pasting })
     })
-    const live: Live = { kind: "live", proc, input, buffer: "", agentId: opts.agentId, cwd }
+    const live: Live = {
+        kind: "live",
+        proc,
+        input,
+        buffer: "",
+        agentId: opts.agentId,
+        cwd,
+        // The size spawnShell gave ConPTY, which is what its first paint is at.
+        sizes: [isUsableGrid(opts.cols, opts.rows) ? { at: 0, cols: opts.cols!, rows: opts.rows! } : { at: 0, cols: 80, rows: 24 }]
+    }
     sessions.set(id, live)
     spawnTimes.set(id, Date.now())
     // A restart (spawning over a corpse) reaches here with a fresh, empty
@@ -475,30 +515,20 @@ export function createPty(opts: CreateOpts): void {
     // for free: a shell slower than half a second had its command written into a
     // pty that was not reading yet, and the command was simply gone.
     let sentInitial = !opts.initialCommand
-    // An inherit-cursor spawn opens with ConPTY asking where the cursor is
-    // (`ESC[6n`). The mounted xterm must see it live and answer it once - but
-    // it must never be KEPT: every replay of the kept buffer (a remount, a
-    // reload, the phone attaching) hands it to a fresh xterm, which answers
-    // again, and that `ESC[r;cR` reaches the live shell as an F3 key press
-    // (cmd.exe retypes the last command). `head` holds a prefix of the first
-    // chunk(s) while it can still be the query, so a split `ESC[6` + `n` is
-    // caught too; it is non-null only until the first chunk is decided.
-    let head: string | null = opts.inheritCursor === true && !opts.agentId ? "" : null
+    // ConPTY asks the terminal where its cursor is (`ESC[6n`): at the start
+    // of an inherit-cursor spawn, and - with the bundled conpty.dll - after
+    // every resize, because there the terminal owns reflow and ConPTY resyncs
+    // from the answer. The mounted xterm must see each query live and answer
+    // it once, but none may be KEPT: every replay of the kept buffer (a
+    // remount, a reload, the phone attaching) hands it to a fresh xterm,
+    // which answers again, and that `ESC[r;cR` reaches the live shell as a
+    // key press (cmd.exe retypes the last command on F3). `queryCarry` holds a
+    // chunk's trailing prefix of the query so a split `ESC[6` + `n` is caught.
+    let queryCarry = ""
     proc.onData((data) => {
-        let kept = data
-        if (head !== null) {
-            const h = head + data
-            if (h.startsWith(INHERIT_CURSOR_QUERY)) {
-                kept = h.slice(INHERIT_CURSOR_QUERY.length)
-                head = null
-            } else if (INHERIT_CURSOR_QUERY.startsWith(h)) {
-                head = h
-                kept = ""
-            } else {
-                kept = h
-                head = null
-            }
-        }
+        const stripped = stripCursorQueries(queryCarry, data)
+        queryCarry = stripped.carry
+        const kept = stripped.kept
         live.buffer += kept
         const { clean, carry } = safeSplit((rawCarry.get(id) ?? "") + data)
         rawCarry.set(id, carry)
@@ -508,6 +538,7 @@ export function createPty(opts: CreateOpts): void {
             let trimmed = live.buffer.slice(-BUFFER_CAP)
             const nl = trimmed.indexOf("\n")
             if (nl > -1 && nl < 8192) trimmed = trimmed.slice(nl + 1)
+            live.sizes = trimSizeLog(live.sizes, live.buffer.length - trimmed.length)
             live.buffer = trimmed
         }
         coalescer.push(id, data)
@@ -594,12 +625,19 @@ export function resizePty(id: string, cols: number, rows: number): void {
         /* resize can race with exit */
         return
     }
+    e.sizes = noteResize(e.sizes, e.buffer.length, cols, rows)
     // Announced so every transport can follow the real grid: a phone that
     // mirrors this pty draws at the host's size, and has to learn when the
     // desktop pane (or another phone) changes it. Bytes printed at the old
     // size go out before the size message that would re-wrap them.
     coalescer.flush(id)
     ptyEvents.emit("resize", { id, cols, rows })
+}
+
+/** The resize marks for a live session's kept buffer; [] for a corpse or an unknown id. */
+export function sizeLogOf(id: string): SizeMark[] {
+    const e = sessions.get(id)
+    return e?.kind === "live" ? e.sizes.map((m) => ({ ...m })) : []
 }
 
 /**

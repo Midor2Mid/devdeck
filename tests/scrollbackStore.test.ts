@@ -37,6 +37,21 @@ describe("scrollback store", () => {
         expect(readFileSync(join(sb.scrollbackDir(), `${ID}.txt`), "utf8")).toBe("hello")
     })
 
+    // audit2 TERMINAL-14: a 20 s write interval was what a crash lost.
+    it("writes a held snapshot to disk on its own within a few seconds", () => {
+        vi.useFakeTimers()
+        try {
+            sb.flushSync() // no timer left over from an earlier test
+            sb.put(ID, "settled output")
+            expect(files()).toEqual([])
+            expect(sb.FLUSH_MS).toBeLessThanOrEqual(5_000)
+            vi.advanceTimersByTime(sb.FLUSH_MS)
+            expect(files()).toEqual([`${ID}.txt`])
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it("keeps only the newest snapshot per pane", () => {
         sb.put(ID, "one")
         sb.put(ID, "two")

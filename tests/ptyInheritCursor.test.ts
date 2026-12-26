@@ -73,11 +73,15 @@ describe("inherit-cursor spawn: the opening cursor query is live, never kept", (
         expect(pty.getBuffer(ID)).toBe("\x1b[mPS> ")
     })
 
-    it("drops only the opening query: a later one, asked by a program, is kept like any output", () => {
+    // audit2 TERMINAL-5: the bundled ConPTY asks after every resize, so a
+    // later query is the common case. Any kept query is answered again by
+    // whatever replays the buffer, into a process that did not ask.
+    it("drops every query, not only the opening one, and still sends each one live", () => {
         pty.createPty({ id: ID, inheritCursor: true })
         feed(`${DSR}PS> `)
         feed(`vim${DSR}`)
-        expect(pty.getBuffer(ID)).toBe(`PS> vim${DSR}`)
+        expect(pty.getBuffer(ID)).toBe(`PS> vim`)
+        expect(live.join("")).toBe(`${DSR}PS> vim${DSR}`)
     })
 
     it("keeps a first chunk that is not the query untouched", () => {
@@ -86,10 +90,16 @@ describe("inherit-cursor spawn: the opening cursor query is live, never kept", (
         expect(pty.getBuffer(ID)).toBe("\x1b[mhello")
     })
 
-    it("leaves an ordinary spawn's buffer exactly as received", () => {
+    it("strips the query from an ordinary spawn's buffer too, and nothing else", () => {
         pty.createPty({ id: ID })
-        feed(`${DSR}PS> `)
-        expect(pty.getBuffer(ID)).toBe(`${DSR}PS> `)
+        feed(`${DSR}PS> \x1b[31mred\x1b[m`)
+        expect(pty.getBuffer(ID)).toBe(`PS> \x1b[31mred\x1b[m`)
+    })
+
+    it("holds a trailing prefix of the query until the next chunk decides it", () => {
+        expect(pty.stripCursorQueries("", "abc\x1b[")).toEqual({ kept: "abc", carry: "\x1b[" })
+        expect(pty.stripCursorQueries("\x1b[", "6nX")).toEqual({ kept: "X", carry: "" })
+        expect(pty.stripCursorQueries("\x1b[", "31m")).toEqual({ kept: "\x1b[31m", carry: "" })
     })
 
     it("regression: replaying the kept buffer into a fresh xterm types nothing into the pty", async () => {

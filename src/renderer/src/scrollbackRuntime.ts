@@ -1,42 +1,12 @@
-import { Terminal } from "@xterm/xterm"
-import { SerializeAddon } from "@xterm/addon-serialize"
-import { SCROLLBACK_MAX_LINES } from "../../shared/scrollback"
 import { createKeeper } from "./scrollbackKeeper"
 import { useStore, SHELL } from "./store"
 import { useSettings } from "./settings"
 import { collectLeaves } from "./layout"
-
-/**
- * Parse `buffer` in a terminal that is never opened, and serialize it.
- *
- * Never attached to the DOM, so it renders nothing; and nothing subscribes to
- * its onData, so any query in the buffer (DA, DSR) that xterm answers goes
- * nowhere - in particular not to the pty.
- */
-function serializeBuffer(buffer: string, cols: number, rows: number): Promise<string> {
-    const term = new Terminal({
-        cols: Math.max(2, cols),
-        rows: Math.max(1, rows),
-        scrollback: SCROLLBACK_MAX_LINES,
-        allowProposedApi: true
-    })
-    const addon = new SerializeAddon()
-    term.loadAddon(addon)
-    return new Promise((resolve) => {
-        term.write(buffer, () => {
-            try {
-                resolve(addon.serialize({ scrollback: SCROLLBACK_MAX_LINES, excludeModes: true, excludeAltBuffer: true }))
-            } catch {
-                resolve("")
-            } finally {
-                term.dispose()
-            }
-        })
-    })
-}
+import { windowsPtyOption } from "./xtermCompat"
+import { serializeBuffer } from "./serializeBuffer"
 
 export const scrollbackKeeper = createKeeper({
-    serialize: serializeBuffer,
+    serialize: (buffer, cols, rows, sizes) => serializeBuffer(buffer, cols, rows, sizes, windowsPtyOption()),
     api: {
         source: (id) => window.api.scrollback.source(id),
         save: (id, text) => window.api.scrollback.save(id, text),
