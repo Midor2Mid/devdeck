@@ -35,8 +35,8 @@ export function BoardControls({
                 <span className="board-pref-text">
                     Start agents when moved to Doing
                     <span id="board-pref-auto-help" className="board-pref-help">
-                        A card that never ran is dispatched, with Dispatch's confirmations; one that already ran
-                        only moves. Uses agent sessions on your own plan.
+                        Moving a new card to Doing starts an agent on it, with the same checks as Dispatch.
+                        A card that already ran just moves. Agents use your own plan.
                     </span>
                 </span>
             </label>

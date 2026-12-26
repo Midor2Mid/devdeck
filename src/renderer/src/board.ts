@@ -234,6 +234,27 @@ export function restoreBoardTasks(raw: unknown, nowMs: number = Date.now()): Boa
     })
 }
 
+/**
+ * A card title as typed into the rename field: one line, whitespace collapsed.
+ * `null` for a blank entry, which keeps the old title - an empty card has
+ * nothing for Dispatch to send.
+ */
+export function cleanCardTitle(raw: string): string | null {
+    const t = raw.replace(/\s+/g, " ").trim()
+    return t ? t : null
+}
+
+/**
+ * Put a deleted card back where it was. `at` is its old index in the whole
+ * list; clamped, so an undo after other cards changed still lands. A card whose
+ * id is already present is not duplicated.
+ */
+export function reinsertTask<T extends { id: string }>(tasks: T[], task: T, at: number): T[] {
+    if (tasks.some((t) => t.id === task.id)) return tasks
+    const i = Math.max(0, Math.min(at, tasks.length))
+    return [...tasks.slice(0, i), task, ...tasks.slice(i)]
+}
+
 /** Split pasted text into task titles, one per non-blank line, stripping list markers. */
 export function parseChecklist(text: string): string[] {
     return text

@@ -7090,12 +7090,14 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     font-size: var(--fs-sm);
     color: var(--muted);
 }
+/* Columns run the board's full height: an empty column used to shrink to its
+   header, leaving most of the board blank and the drop target a sliver. */
 .board-cols {
     display: flex;
     gap: 12px;
     flex: 1;
     min-height: 0;
-    align-items: flex-start;
+    align-items: stretch;
 }
 .board-col {
     flex: 1;
@@ -7194,6 +7196,16 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     white-space: pre-wrap;
     word-break: break-word;
 }
+.board-card-rename {
+    font-size: var(--fs-body);
+    font-family: inherit;
+    color: var(--text);
+    background: var(--bg-3);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius, 6px);
+    padding: 2px 6px;
+    min-width: 0;
+}
 .board-card-foot {
     display: flex;
     align-items: center;
@@ -7270,7 +7282,8 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
    chevron is part of the same control, not a second accent beside it. */
 .board-dispatch {
     display: inline-flex;
-    align-items: center;
+    /* stretch: the chevron is as tall as the button it belongs to. */
+    align-items: stretch;
     gap: 3px;
     position: relative;
 }

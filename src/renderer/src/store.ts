@@ -71,6 +71,8 @@ import { recordMru, previousProjectId, orderByMru } from "./projectMru"
 import { unreadByProject } from "./projectUnread"
 import {
     parseChecklist,
+    cleanCardTitle,
+    reinsertTask,
     costWindow,
     restoreBoardTasks,
     restoreBoardPrefs,
@@ -345,6 +347,9 @@ interface AppState extends Persisted {
     addBoardTask: (projectId: string, title: string, notes?: string) => void
     moveBoardTask: (id: string, column: BoardColumn) => void
     removeBoardTask: (id: string) => void
+    /** Put back a card removed by `removeBoardTask` (the delete toast's Undo). */
+    restoreBoardTask: (task: BoardTask, at: number) => void
+    renameBoardTask: (id: string, title: string) => void
     /**
      * Price a dispatched card from the transcripts and cache it on the card. Reads
      * files on disk, so it's called on demand (board mount, card finishing) rather
@@ -3107,6 +3112,16 @@ export const useStore = create<AppState>((set, get) => {
         },
         removeBoardTask: (id) => {
             set((s) => ({ boardTasks: s.boardTasks.filter((t) => t.id !== id) }))
+            persist()
+        },
+        restoreBoardTask: (task, at) => {
+            set((s) => ({ boardTasks: reinsertTask(s.boardTasks, task, at) }))
+            persist()
+        },
+        renameBoardTask: (id, title) => {
+            const clean = cleanCardTitle(title)
+            if (!clean) return
+            set((s) => ({ boardTasks: s.boardTasks.map((t) => (t.id === id ? { ...t, title: clean } : t)) }))
             persist()
         },
         setBoardPref: (projectId, key, value) => {

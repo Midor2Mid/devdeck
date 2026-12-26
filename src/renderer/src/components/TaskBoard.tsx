@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { glossaryTip } from "../glossary"
 import { createPortal } from "react-dom"
+import { glossaryTip } from "../glossary"
+import { undoToast } from "../toast"
 import { useStore, actedAfter } from "../store"
 import { useSettings, aiModeAgents, type AgentPreset } from "../settings"
 import {
@@ -277,6 +278,8 @@ export function TaskBoard(): JSX.Element {
     const failedStarts = useStore((s) => s.failedStarts)
     const termAgents = useStore((s) => s.termAgents)
     const removeBoardTask = useStore((s) => s.removeBoardTask)
+    const restoreBoardTask = useStore((s) => s.restoreBoardTask)
+    const renameBoardTask = useStore((s) => s.renameBoardTask)
     const dispatchBoardTask = useStore((s) => s.dispatchBoardTask)
     const jumpToTerm = useStore((s) => s.jumpToTerm)
     const openChanges = useStore((s) => s.openChanges)
@@ -296,6 +299,24 @@ export function TaskBoard(): JSX.Element {
     const aiAgents = useMemo(() => aiModeAgents(agents), [agents])
 
     const [draft, setDraft] = useState("")
+    // The card whose title is being edited, and the text in its field.
+    const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
+    const commitRename = (): void => {
+        if (renaming) renameBoardTask(renaming.id, renaming.text)
+        setRenaming(null)
+    }
+    // One click deleted a card for good, next to the `›` it is easy to miss
+    // for (audit2 CONTROLS-7). Same promise as a closed terminal: Undo.
+    const deleteCard = (id: string): void => {
+        const all = useStore.getState().boardTasks
+        const at = all.findIndex((x) => x.id === id)
+        if (at < 0) return
+        const task = all[at]
+        removeBoardTask(id)
+        undoToast(`Deleted "${task.title.length > 40 ? task.title.slice(0, 40) + "…" : task.title}"`, () =>
+            restoreBoardTask(task, at)
+        )
+    }
 
     // Price dispatched cards when the board opens, when one is dispatched, and
     // when its agent settles or it finishes.
@@ -433,11 +454,32 @@ export function TaskBoard(): JSX.Element {
                                     <div
                                         key={t.id}
                                         className="board-card"
-                                        draggable={!starting && notesHover !== t.id}
+                                        draggable={!starting && notesHover !== t.id && renaming?.id !== t.id}
                                         aria-busy={starting || undefined}
                                         onDragStart={(e) => e.dataTransfer.setData("text/board-task", t.id)}
                                     >
-                                        <div className="board-card-title">{t.title}</div>
+                                        {renaming?.id === t.id ? (
+                                            <input
+                                                className="board-card-rename"
+                                                autoFocus
+                                                aria-label="Task title"
+                                                value={renaming.text}
+                                                onChange={(e) => setRenaming({ id: t.id, text: e.target.value })}
+                                                onBlur={commitRename}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "Enter") commitRename()
+                                                    if (e.key === "Escape") setRenaming(null)
+                                                }}
+                                            />
+                                        ) : (
+                                            <div
+                                                className="board-card-title"
+                                                data-tip="Double-click to edit"
+                                                onDoubleClick={() => setRenaming({ id: t.id, text: t.title })}
+                                            >
+                                                {t.title}
+                                            </div>
+                                        )}
                                         {t.column === "todo" && !t.dispatchedAt && failedStarts[t.id] && !starting && (
                                             <div className="board-activity-note">
                                                 Couldn't start the agent. Use Dispatch to try again.
@@ -547,10 +589,11 @@ export function TaskBoard(): JSX.Element {
                                             )}
                                             <button
                                                 className="board-btn board-del"
-                                                data-tip={busyTip ?? "Delete"}
+                                                data-tip={busyTip ?? "Delete (you can undo)"}
+                                                aria-label="Delete task"
                                                 aria-disabled={starting || undefined}
                                                 onClick={() => {
-                                                    if (!starting) removeBoardTask(t.id)
+                                                    if (!starting) deleteCard(t.id)
                                                 }}
                                             >
                                                 ×

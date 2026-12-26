@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { COLUMNS, tasksByColumn, parseChecklist, type BoardTask } from "../src/renderer/src/board"
+import { COLUMNS, tasksByColumn, parseChecklist, cleanCardTitle, reinsertTask, type BoardTask } from "../src/renderer/src/board"
 
 function task(over: Partial<BoardTask>): BoardTask {
     return { id: "t", projectId: "p", title: "x", column: "todo", createdAt: 0, ...over }
@@ -41,5 +41,30 @@ describe("parseChecklist", () => {
     })
     it("skips blank lines and trims", () => {
         expect(parseChecklist("  a  \n\n   \n b ")).toEqual(["a", "b"])
+    })
+})
+
+describe("cleanCardTitle", () => {
+    it("collapses to one trimmed line", () => {
+        expect(cleanCardTitle("  fix   the\nlogin  ")).toBe("fix the login")
+    })
+    it("is null for a blank entry, so the old title stays", () => {
+        expect(cleanCardTitle("   \n ")).toBeNull()
+    })
+})
+
+describe("reinsertTask", () => {
+    const a = { id: "a" }
+    const b = { id: "b" }
+    const c = { id: "c" }
+    it("puts the card back at its old index", () => {
+        expect(reinsertTask([a, c], b, 1)).toEqual([a, b, c])
+    })
+    it("clamps an index past the end", () => {
+        expect(reinsertTask([a], b, 9)).toEqual([a, b])
+    })
+    it("does not duplicate a card already present", () => {
+        const list = [a, b]
+        expect(reinsertTask(list, b, 0)).toBe(list)
     })
 })
