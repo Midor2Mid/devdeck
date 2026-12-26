@@ -50,6 +50,7 @@ export type IconName =
     | "zap"
     | "diamond"
     | "hammer"
+    | "kanban"
 
 const P: Record<IconName, JSX.Element> = {
     terminal: (
@@ -301,6 +302,16 @@ const P: Record<IconName, JSX.Element> = {
     ),
     diamond: (
         <path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z" />
+    ),
+    // The task board: three columns of cards. Not `list`, which reads as a
+    // menu, and not `layers`, which is the Grid/overview vocabulary.
+    kanban: (
+        <>
+            <rect width="18" height="18" x="3" y="3" rx="2" />
+            <path d="M8 7v7" />
+            <path d="M12 7v4" />
+            <path d="M16 7v9" />
+        </>
     ),
     hammer: (
         <>
