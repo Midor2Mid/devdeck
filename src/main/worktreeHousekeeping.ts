@@ -1,4 +1,4 @@
-import { lstatSync } from "fs"
+import { lstatSync, readdirSync } from "fs"
 import { join } from "path"
 import { git as realGit, parseWorktreeList, type GitRun, type Worktree } from "./worktrees"
 import { isWithinRoots } from "./files"
@@ -147,6 +147,40 @@ export function isUnreachable(wt: Worktree): boolean {
     return !!wt.prunable || /^(\\\\|\/\/)/.test(wt.path)
 }
 
+/** Does this folder hold anything? Missing = no; unreadable = yes (unknown refuses). */
+export type HasContent = (p: string) => boolean
+const realHasContent: HasContent = (p) => {
+    try {
+        return readdirSync(p).length > 0
+    } catch (err) {
+        return (err as NodeJS.ErrnoException).code !== "ENOENT"
+    }
+}
+
+/**
+ * Submodules checked out inside `wt` (gitlinks, mode 160000, whose folder has
+ * content), or null when git could not list them. Status runs with
+ * `--ignore-submodules=dirty` (a submodule's own config must not run during
+ * an automatic read), so their uncommitted work is not in the dirty count;
+ * removal treats each as an unknown instead of as clean.
+ */
+export async function populatedSubmodules(
+    wt: string,
+    git: GitRun = realGit,
+    hasContent: HasContent = realHasContent
+): Promise<string[] | null> {
+    const r = await git(wt, ["ls-files", "-s", "-z"])
+    if (!r.ok) return null
+    const out: string[] = []
+    for (const rec of r.stdout.split("\0")) {
+        const tab = rec.indexOf("\t")
+        if (tab === -1 || !rec.startsWith("160000 ")) continue
+        const p = rec.slice(tab + 1)
+        if (hasContent(join(wt, p)) && !out.includes(p)) out.push(p)
+    }
+    return out
+}
+
 /** The facts for one worktree. */
 async function describe(
     repo: string,
@@ -171,6 +205,9 @@ async function describe(
     if (wt.main || unreachable) return blank
     const status = await git(wt.path, ["status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=normal"])
     if (!status.ok) return blank
+    const subs = await populatedSubmodules(wt.path, git)
+    // Not knowing whether there are submodules is not knowing the status.
+    if (subs === null) return blank
     const parsed = parseStatusIgnored(status.stdout)
     // A link is never content - removal unlinks it and leaves its target - so
     // a junctioned node_modules is not listed as something that would be lost.
@@ -183,7 +220,8 @@ async function describe(
         dirty: parsed.dirty,
         untracked: parsed.untracked.filter(notLink),
         ignored: parsed.ignored.filter(notLink),
-        ahead
+        ahead,
+        ...(subs.length ? { submodules: subs } : {})
     }
 }
 

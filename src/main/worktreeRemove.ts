@@ -1,7 +1,7 @@
 import { lstatSync } from "fs"
 import { join } from "path"
 import { removeTree } from "./removeTree"
-import { parseStatusIgnored } from "./worktreeHousekeeping"
+import { parseStatusIgnored, populatedSubmodules } from "./worktreeHousekeeping"
 import { git as realGit, parseWorktreeList, type GitRun } from "./worktrees"
 import { sameDir } from "../shared/paths"
 
@@ -63,6 +63,13 @@ export async function removeWorktreeFolder(
         const real = [...parsed.untracked, ...parsed.ignored].filter((p) => !isLink(join(worktreePath, p.replace(/\/$/, ""))))
         if (parsed.dirty > 0 || real.length > 0) {
             return { ok: false, error: "Files appeared in it just now, so nothing was removed. Look again and retry." }
+        }
+        // Status cannot see inside submodules (--ignore-submodules=dirty), so
+        // a populated one is unknown work, and one click never deletes it.
+        const subs = await populatedSubmodules(worktreePath, git)
+        if (subs === null) return { ok: false, error: "Couldn't list its submodules, so nothing was removed." }
+        if (subs.length) {
+            return { ok: false, error: `It has submodules (${subs.join(", ")}) DevDeck can't check, so nothing was removed.` }
         }
     }
     try {

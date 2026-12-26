@@ -43,6 +43,14 @@ export interface WorktreeInfo {
      */
     ahead: number | null
     /**
+     * Populated submodules inside it (gitlinks whose folder has content).
+     * Their work is invisible to the status above - automatic reads pass
+     * `--ignore-submodules=dirty` so a submodule's own config cannot run
+     * anything - so a populated submodule is an UNKNOWN: one click refuses,
+     * and the confirm dialog names it. Absent = none.
+     */
+    submodules?: string[]
+    /**
      * Live terminal panes whose STARTING folder is inside this worktree. A pane
      * that started elsewhere and `cd`'d in is not seen - main knows a pane's
      * spawn cwd, not its current one. Git's own dirty check is the second lock
@@ -99,6 +107,9 @@ export function blockedReason(info: WorktreeInfo, base: string | null): string |
     if (dirty > 0) return `${plural(dirty, "uncommitted change", "uncommitted changes")}.`
     const loose = looseFiles(info)
     if (loose.length > 0) return `Would also delete ${nameList(loose)}.`
+    if (info.submodules?.length) {
+        return `Has ${plural(info.submodules.length, "submodule", "submodules")} (${nameList(info.submodules)}) whose changes DevDeck can't check.`
+    }
     if (info.ahead === null) {
         return base
             ? `Couldn't tell whether its commits are in ${base}.`
@@ -134,6 +145,11 @@ export function lossLines(info: WorktreeInfo, base: string | null): string[] {
     }
     if (info.untracked?.length) lines.push(`Untracked, will be deleted: ${nameList(info.untracked, 5)}.`)
     if (info.ignored?.length) lines.push(`Ignored by git, will be deleted: ${nameList(info.ignored, 5)}.`)
+    if (info.submodules?.length) {
+        lines.push(
+            `Submodules, deleted with anything uncommitted inside them (not checked): ${nameList(info.submodules, 5)}.`
+        )
+    }
     if (!detached(info)) {
         const what =
             info.ahead && info.ahead > 0
