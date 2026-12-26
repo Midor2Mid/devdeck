@@ -5,6 +5,8 @@ import { isUnsafeAgent, useSettings } from "../settings"
 import { launchModelOptions } from "../models"
 import { useStore } from "../store"
 import { holdersSummary, type CwdHolder } from "../ownership"
+import { placeFloating } from "../floating"
+import { usePopover } from "./usePopover"
 
 /**
  * Options for one agent launch, hung off the launch button rather than placed in
@@ -101,26 +103,28 @@ export function LaunchOptions({
     useLayoutEffect(() => {
         const box = rootRef.current
         if (!box || !anchor) return
-        const a = anchor.getBoundingClientRect()
         const b = box.getBoundingClientRect()
-        const gap = 6
-        const edge = 8
-        let top = a.bottom + gap
-        if (top + b.height > window.innerHeight - edge) top = a.top - b.height - gap
-        top = Math.max(edge, top)
-        let left = a.right - b.width // right-aligned to the button it hangs off
-        left = Math.max(edge, Math.min(left, window.innerWidth - b.width - edge))
-        setPos({ left, top })
+        // Right-aligned to the button it hangs off.
+        const p = placeFloating(
+            anchor.getBoundingClientRect(),
+            { width: b.width, height: b.height },
+            { width: window.innerWidth, height: window.innerHeight },
+            { side: "bottom", align: "end", gap: 6 }
+        )
+        setPos({ left: p.left, top: p.top })
     }, [worktree, agents.length, anchor])
 
-    // Focus the first thing worth typing into, so the popover is keyboard-usable
-    // from the moment it opens.
+    // The shared dismiss: Escape, an outside press that still reaches what it
+    // landed on, focus into the popover once it is measured (it is
+    // `visibility: hidden` until then, and a hidden element cannot take focus -
+    // which is why Escape and Enter used to do nothing after a mouse open), and
+    // focus back to the caret on close. The root takes focus, so Enter launches.
+    const anchorRef = useRef<HTMLElement | null>(anchor)
+    anchorRef.current = anchor
+    usePopover({ open: true, onClose, popoverRef: rootRef, anchorRef, ready: pos !== null, initialFocus: "self" })
     useEffect(() => {
         if (worktree) branchRef.current?.focus()
     }, [worktree])
-    useEffect(() => {
-        rootRef.current?.focus()
-    }, [])
 
     const chosen = agents.find((a) => a.id === agentId)
     // Only where a model can actually be passed: a preset with no model env var
@@ -139,18 +143,14 @@ export function LaunchOptions({
 
     return createPortal(
         <>
-            <div className="menu-backdrop" onClick={onClose} />
             <div
                 className="launch-opts"
                 ref={rootRef}
                 tabIndex={-1}
+                data-overlay
                 // Hidden until measured, so it never flashes at the top-left.
                 style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
                 onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                        e.stopPropagation()
-                        onClose()
-                    }
                     // Enter launches from anywhere in the popover — it's the only
                     // action here, so it shouldn't need a trip to the button.
                     if (e.key === "Enter" && !e.shiftKey) {

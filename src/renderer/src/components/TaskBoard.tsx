@@ -22,6 +22,10 @@ import { cardProgress } from "../hookProgress"
 import { useCardCollisions } from "../useCardCollisions"
 import { CardCollision } from "./CardCollision"
 import { boardCostTotal, cardCostText, cardCostTip } from "../cardCostView"
+import { placeFloating } from "../floating"
+import { usePopover } from "./usePopover"
+import { confirm } from "../confirm"
+import { useMenuKeys } from "./useMenuKeys"
 
 const COL_LABEL: Record<BoardColumn, string> = {
     todo: "Todo",
@@ -104,20 +108,26 @@ function CardDispatch({
         const anchor = caretRef.current
         const menu = menuRef.current
         if (!anchor || !menu) return
-        const a = anchor.getBoundingClientRect()
         const b = menu.getBoundingClientRect()
-        const gap = 3
-        const edge = 8
-        let top = a.bottom + gap
-        // Flip above the caret when there isn't room below — the bottom-most
-        // card in a full column, or any card once the column fills, is
-        // exactly the case that used to leave the menu clipped and unreachable.
-        if (top + b.height > window.innerHeight - edge) top = a.top - b.height - gap
-        top = Math.max(edge, top)
-        let left = a.right - b.width // right-aligned to the caret, as before
-        left = Math.max(edge, Math.min(left, window.innerWidth - b.width - edge))
-        setPos({ left, top })
+        // Right-aligned to the caret; flips above it when there isn't room
+        // below — the bottom-most card in a full column is exactly the case
+        // that used to leave the menu clipped and unreachable.
+        const p = placeFloating(
+            anchor.getBoundingClientRect(),
+            { width: b.width, height: b.height },
+            { width: window.innerWidth, height: window.innerHeight },
+            { side: "bottom", align: "end", gap: 3 }
+        )
+        setPos({ left: p.left, top: p.top })
     }, [open, aiAgents.length])
+    // Escape, an outside press that still lands (the click on `›` Move forward
+    // used to be spent closing this menu), focus in and back out.
+    const closeMenu = (): void => {
+        setOpen(false)
+        setPos(null)
+    }
+    usePopover({ open, onClose: closeMenu, popoverRef: menuRef, anchorRef: caretRef, ready: pos !== null })
+    const menuKeys = useMenuKeys(menuRef, closeMenu)
 
     return (
         <span className="board-dispatch">
@@ -145,16 +155,20 @@ function CardDispatch({
                         : "Override the agent for this dispatch"
                 }
                 disabled={noAiAgents}
-                onClick={() => setOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => (open ? closeMenu() : setOpen(true))}
             >
                 <Icon name="chevronDown" size={11} />
             </button>
             {open &&
                 createPortal(
                     <>
-                        <div className="menu-backdrop" onClick={() => setOpen(false)} />
                         <div
                             ref={menuRef}
+                            role="menu"
+                            aria-label="Dispatch with"
+                            onKeyDown={menuKeys}
                             className="agent-menu board-dispatch-menu"
                             // Hidden until measured (0-sized on the first paint), so it
                             // never flashes at the top-left before position is known.
@@ -167,7 +181,7 @@ function CardDispatch({
                                         role="menuitem"
                                         className="agent-menu-name"
                                         onClick={() => {
-                                            setOpen(false)
+                                            closeMenu()
                                             void dispatchBoardTask(task.id, { worktree, agentId: a.id })
                                         }}
                                     >
@@ -548,8 +562,18 @@ export function TaskBoard(): JSX.Element {
                                                 className="board-btn board-del"
                                                 data-tip={busyTip ?? "Delete"}
                                                 aria-disabled={starting || undefined}
-                                                onClick={() => {
-                                                    if (!starting) removeBoardTask(t.id)
+                                                onClick={async () => {
+                                                    if (starting) return
+                                                    // A card is the user's own writing and the
+                                                    // delete has no undo; a 19px × beside the
+                                                    // move arrow is an easy miss (audit2 CONTROLS-7).
+                                                    const ok = await confirm({
+                                                        title: "Delete this card?",
+                                                        message: `"${t.title}" will be removed from the board. This cannot be undone.`,
+                                                        confirmLabel: "Delete",
+                                                        danger: true
+                                                    })
+                                                    if (ok) removeBoardTask(t.id)
                                                 }}
                                             >
                                                 ×

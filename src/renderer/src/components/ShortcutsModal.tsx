@@ -1,4 +1,5 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import { useLayer } from "./usePopover"
 import { DECK_VIEWS } from "./ViewKeys"
 import { shortcutGroups, keyParts } from "../shortcuts"
 import { ModalBoundary } from "./Modal"
@@ -21,6 +22,8 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }): JSX.Elemen
 }
 
 function ShortcutsBody({ onClose }: { onClose: () => void }): JSX.Element {
+    const layerRef = useRef<HTMLDivElement>(null)
+    useLayer(true, layerRef)
     useEffect(() => {
         const h = (e: KeyboardEvent): void => {
             if (e.key === "Escape") onClose()
@@ -31,10 +34,12 @@ function ShortcutsBody({ onClose }: { onClose: () => void }): JSX.Element {
 
     return (
         <div className="switcher-backdrop" onMouseDown={onClose}>
-            <div className="shortcuts-modal" onMouseDown={(e) => e.stopPropagation()}>
+            <div ref={layerRef} className="shortcuts-modal" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="shortcuts-head">
                     <h3>Keyboard shortcuts</h3>
-                    <button onClick={onClose}>Close</button>
+                    <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={onClose}>
+                        ×
+                    </button>
                 </div>
                 <div className="shortcuts-grid">
                     {GROUPS.map((g) => (

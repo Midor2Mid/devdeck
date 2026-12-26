@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { useLayer } from "./usePopover"
 import { useStore } from "../store"
 import { ModalBoundary } from "./Modal"
 import { pointerStep, type PointerAt } from "../hoverSelect"
@@ -31,6 +32,8 @@ function SearchBody(): JSX.Element {
     const [loading, setLoading] = useState(false)
     const inputRef = useRef<HTMLInputElement>(null)
     const listRef = useRef<HTMLDivElement>(null)
+    const layerRef = useRef<HTMLDivElement>(null)
+    useLayer(true, layerRef)
     // Same rule as the palette: a hit list that scrolls under a still cursor
     // fires mouse events the user did not cause, and an ungated hover then
     // fights the arrow keys for the selection. See hoverSelect.ts.
@@ -108,6 +111,7 @@ function SearchBody(): JSX.Element {
     return (
         <div className="switcher-backdrop" onMouseDown={() => close(false)}>
             <div
+                ref={layerRef}
                 className="search-modal"
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={onKeyDown}

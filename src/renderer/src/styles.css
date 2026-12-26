@@ -325,10 +325,10 @@ select:focus {
     position: relative;
 }
 .sb-id-menu {
-    position: absolute;
-    bottom: 130%;
-    left: 0;
-    z-index: 30;
+    /* Portalled to <body> and placed by DeckStatus (the bar clips overflow).
+       47: the deck-popover layer, above the Activity drawer's scrim. */
+    position: fixed;
+    z-index: 47;
     min-width: 200px;
     background: var(--bg-2);
     border: 1px solid var(--border);
@@ -461,10 +461,15 @@ button .ic,
 }
 
 /* ---------- Custom tooltips (data-tip) ---------- */
+/* The top-most layer: portalled to <body>, above every modal (50), palette
+   (60), toast (70), menu (81) and the MRU overlay (85). Placed by
+   `placeFloating` (flip + clamp inside the window on all four edges), so it is
+   laid out at a natural width rather than squeezed by the nearest edge. */
 .tip {
     position: fixed;
     z-index: 9999;
-    max-width: 250px;
+    width: max-content;
+    max-width: min(250px, calc(100vw - 16px));
     padding: 6px 9px;
     background: var(--bg-2);
     color: var(--text);
@@ -511,12 +516,20 @@ button .ic,
     padding: 2px 6px 6px;
 }
 .group-menu-item {
+    /* A real <button> (menu rows must be reachable by keyboard), reset to a row. */
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    color: var(--text);
     padding: 6px 8px;
     border-radius: 6px;
     cursor: pointer;
 }
-.group-menu-item:hover {
+.group-menu-item:hover,
+.group-menu-item:focus-visible {
     background: var(--bg-3);
+    color: var(--text);
 }
 
 /* ---------- The one search surface (backdrop, head, empty states) ----------
@@ -2081,11 +2094,6 @@ button .ic,
 }
 .agent-menu-wrap {
     position: relative;
-}
-.menu-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 19;
 }
 .agent-menu {
     position: absolute;
@@ -5958,7 +5966,8 @@ kbd {
 /* ---------- Toasts ---------- */
 .toasts {
     position: fixed;
-    bottom: 38px;
+    /* Clear the whole deck (Deck.tsx publishes its live height), not a guess. */
+    bottom: calc(var(--deck-h, 38px) + 8px);
     right: 16px;
     z-index: 70;
     display: flex;
@@ -6132,11 +6141,6 @@ kbd {
 }
 
 /* ---------- Context menu ---------- */
-.ctx-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 80;
-}
 .ctx-menu {
     position: fixed;
     z-index: 81;
@@ -6920,11 +6924,6 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
        stops at the deck so its tools stay reachable, and a popover they open
        has to paint over the scrim it reaches up into. */
     z-index: 47;
-}
-/* The click-away layer for a deck popover sits between the scrim and the
-   popover, so a click outside closes the popover rather than the drawer. */
-.deck-tasks-wrap > .menu-backdrop {
-    z-index: 46;
 }
 /* Anchored to a tool at the RIGHT end of the bar, where `left: 0` would run the
    popover off the window edge. */

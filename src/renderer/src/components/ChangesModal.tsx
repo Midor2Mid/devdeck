@@ -6,6 +6,7 @@ import { ipcMessage } from "../../../shared/ipcError"
 import type { ChangeFile } from "../../../preload/index"
 import { CommentableDiff, CommentQueueBar } from "./DiffComments"
 import { changeWord } from "../changesView"
+import { confirm } from "../confirm"
 
 /**
  * Review a repo's pending changes (a project or a worktree): see each file's
@@ -182,7 +183,7 @@ function ChangesBody(): JSX.Element | null {
                 <span id="changes-modal-title">Diff · {target.label}</span>
                 <div>
                     <button className="btn-min" onClick={refresh}>refresh</button>
-                    <button className="btn-min" aria-label="Close" onClick={() => close()}>×</button>
+                    <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={() => close()}>×</button>
                 </div>
             </div>
 
@@ -244,8 +245,18 @@ function ChangesBody(): JSX.Element | null {
                                 <button
                                     className="btn-min danger"
                                     disabled={busy}
-                                    onClick={() => {
-                                        if (confirm(`Discard changes to ${sel.path}? This cannot be undone.`))
+                                    onClick={async () => {
+                                        // The in-app dialog, not window.confirm: the native
+                                        // one is modal to the whole renderer, so every
+                                        // terminal stopped repainting while it was up
+                                        // (audit2 CONTROLS-5).
+                                        const ok = await confirm({
+                                            title: "Discard changes?",
+                                            message: `Discard changes to ${sel.path}? This cannot be undone.`,
+                                            confirmLabel: "Discard",
+                                            danger: true
+                                        })
+                                        if (ok)
                                             act(
                                                 () => window.api.git.discard(cwd, sel.path, sel.untracked),
                                                 "Discarded.",

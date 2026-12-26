@@ -1,0 +1,75 @@
+/**
+ * The stack of open floating layers: modals, dialogs, menus and popovers.
+ *
+ * It exists so that "which layer does this Escape / this outside click belong
+ * to" has one answer. Before it, every popover listened to the whole window on
+ * its own and guessed whether something sat above it by querying the DOM for a
+ * list of class names - a list each copy kept slightly differently. Now a layer
+ * registers when it opens and only the top one acts: one Escape closes one
+ * layer, and a click inside a confirm dialog never also closes the popover
+ * underneath it.
+ *
+ * The tooltip layer subscribes too: any layer opening or closing withdraws the
+ * visible tip, so a tip is never left painted on top of a surface it does not
+ * belong to.
+ *
+ * Plain module state rather than a zustand store: nothing renders from it, and
+ * a store would invite exactly the selector-returns-a-fresh-array render loop
+ * this codebase keeps relearning.
+ */
+interface Layer {
+    id: number
+    /** The layer's own element, read lazily (it may mount after registering). */
+    el: () => Element | null
+}
+
+let layers: Layer[] = []
+let nextId = 1
+const listeners = new Set<() => void>()
+
+function emit(): void {
+    for (const fn of listeners) fn()
+}
+
+/** Register a layer as the new top. Returns its id, for `closeLayer`/`isTopLayer`. */
+export function openLayer(el: () => Element | null = () => null): number {
+    const id = nextId++
+    layers = [...layers, { id, el }]
+    emit()
+    return id
+}
+
+/** Remove a layer, wherever it sits (an inner layer may close before an outer one). */
+export function closeLayer(id: number): void {
+    const before = layers.length
+    layers = layers.filter((l) => l.id !== id)
+    if (layers.length !== before) emit()
+}
+
+export function isTopLayer(id: number): boolean {
+    return layers.length > 0 && layers[layers.length - 1].id === id
+}
+
+export function layerCount(): number {
+    return layers.length
+}
+
+/** The element of the layer below `id`, if any - where focus goes when `id`'s own return target is gone. */
+export function layerBelow(id: number): Element | null {
+    const i = layers.findIndex((l) => l.id === id)
+    return i > 0 ? layers[i - 1].el() : null
+}
+
+/** Called after every open/close. Returns the unsubscribe. */
+export function onLayersChange(fn: () => void): () => void {
+    listeners.add(fn)
+    return () => {
+        listeners.delete(fn)
+    }
+}
+
+/** Test seam: forget every layer and listener. */
+export function resetLayers(): void {
+    layers = []
+    listeners.clear()
+}

@@ -109,7 +109,7 @@ function PrBody(): JSX.Element | null {
         <Modal onClose={() => close()} className="pr-modal" labelledBy="pr-modal-title">
             <div className="modal-head">
                 <span id="pr-modal-title">Open pull request</span>
-                <button className="btn-min" onClick={() => close()}>×</button>
+                <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={() => close()}>×</button>
             </div>
             <div className="modal-body pr-body">
                 <div className="pr-route">

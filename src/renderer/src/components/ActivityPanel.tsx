@@ -1,4 +1,6 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import { isTopLayer } from "../overlayStack"
+import { useLayer } from "./usePopover"
 import { useStore, type ActivityKind } from "../store"
 
 const ICON: Record<ActivityKind, string> = {
@@ -32,12 +34,17 @@ export function ActivityPanel(): JSX.Element {
     // bubble listener never heard Esc in the common case. The drawer is only
     // mounted while open, so this only ever consumes an Esc that closes it -
     // and once it does, the shell must not also receive the ESC byte.
+    // On the overlay stack, so a popover or dialog opened above it takes the key
+    // first; the DOM check stays for the surfaces that do not register.
+    const drawerRef = useRef<HTMLDivElement>(null)
+    const layer = useLayer(true, drawerRef)
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
             if (e.key !== "Escape") return
+            if (layer.current && !isTopLayer(layer.current)) return
             if (
                 document.querySelector(
-                    '[role="dialog"], .switcher-backdrop, .modal-backdrop, .ctx-menu, .menu-backdrop, .agent-menu'
+                    '[role="dialog"], .switcher-backdrop, .modal-backdrop, .ctx-menu, [data-overlay]'
                 )
             )
                 return
@@ -51,7 +58,7 @@ export function ActivityPanel(): JSX.Element {
 
     return (
         <div className="drawer-backdrop" onMouseDown={() => close(false)}>
-            <div className="drawer" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="drawer" ref={drawerRef} onMouseDown={(e) => e.stopPropagation()}>
                 <div className="drawer-head">
                     <span>Activity</span>
                     <div>

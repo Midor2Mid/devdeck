@@ -85,7 +85,7 @@ function WorktreesBody(): JSX.Element {
         return (
             <Modal onClose={() => close(false)} labelledBy="worktrees-modal-title">
                 <div className="modal-head"><span id="worktrees-modal-title">Worktrees</span>
-                    <button className="btn-min" onClick={() => close(false)}>×</button>
+                    <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={() => close(false)}>×</button>
                 </div>
                 <div className="modal-body"><p className="muted">No project selected.</p></div>
             </Modal>
@@ -153,7 +153,7 @@ function WorktreesBody(): JSX.Element {
         <Modal onClose={() => close(false)} className="worktrees-modal" labelledBy="worktrees-modal-title">
             <div className="modal-head">
                 <span id="worktrees-modal-title">Worktrees · {project.name}</span>
-                <button className="btn-min" onClick={() => close(false)}>×</button>
+                <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={() => close(false)}>×</button>
             </div>
 
             <div className="modal-body">

@@ -1,0 +1,58 @@
+import { describe, it, expect, beforeEach, vi } from "vitest"
+import {
+    closeLayer,
+    isTopLayer,
+    layerBelow,
+    layerCount,
+    onLayersChange,
+    openLayer,
+    resetLayers
+} from "../src/renderer/src/overlayStack"
+
+describe("overlayStack", () => {
+    beforeEach(() => resetLayers())
+
+    it("only the newest layer is top", () => {
+        const a = openLayer()
+        const b = openLayer()
+        expect(isTopLayer(a)).toBe(false)
+        expect(isTopLayer(b)).toBe(true)
+        closeLayer(b)
+        expect(isTopLayer(a)).toBe(true)
+    })
+
+    it("closing an inner layer out of order keeps the order of the rest", () => {
+        const a = openLayer()
+        const b = openLayer()
+        const c = openLayer()
+        closeLayer(b)
+        expect(layerCount()).toBe(2)
+        expect(isTopLayer(c)).toBe(true)
+        closeLayer(c)
+        expect(isTopLayer(a)).toBe(true)
+    })
+
+    it("names the element of the layer below", () => {
+        const el = { id: "changes" } as unknown as Element
+        const a = openLayer(() => el)
+        const b = openLayer()
+        expect(layerBelow(b)).toBe(el)
+        expect(layerBelow(a)).toBeNull()
+    })
+
+    it("notifies on open and close, not on a repeated close", () => {
+        const fn = vi.fn()
+        const off = onLayersChange(fn)
+        const a = openLayer()
+        closeLayer(a)
+        closeLayer(a)
+        expect(fn).toHaveBeenCalledTimes(2)
+        off()
+        openLayer()
+        expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it("nothing is top with no layers", () => {
+        expect(isTopLayer(1)).toBe(false)
+    })
+})

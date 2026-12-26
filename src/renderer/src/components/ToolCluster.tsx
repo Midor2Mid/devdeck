@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { Icon } from "./Icon"
@@ -9,6 +9,7 @@ import { ContextIndex } from "./ContextIndex"
 import { DECK_VIEWS, viewKeysLive } from "./ViewKeys"
 import { useIdeasStatus } from "../useIdeasStatus"
 import { useViewportClamp } from "./useViewportClamp"
+import { usePopover } from "./usePopover"
 
 /**
  * The deck bar's tools: Scripts, Settings, More.
@@ -44,23 +45,15 @@ export function ToolCluster(): JSX.Element {
     const ideasNew = !!ideas?.unreadReportId
     const ideasLabel = ideas?.running ? "Ideas — generating" : ideasNew ? "Ideas — new report" : "Ideas"
 
-    // Esc closes an open deck popover. Capture phase, like the Activity drawer,
-    // so a focused terminal does not swallow it - and the drawer's own Esc
-    // stands down while a popover is open, so one Esc closes one layer.
-    const popoverOpen = scriptsOpen || contextOpen
-    useEffect(() => {
-        if (!popoverOpen) return
-        const onKey = (e: KeyboardEvent): void => {
-            if (e.key !== "Escape") return
-            if (document.querySelector('[role="dialog"], .modal-backdrop, .switcher-backdrop')) return
-            e.preventDefault()
-            e.stopPropagation()
-            setScriptsOpen(false)
-            setContextOpen(false)
-        }
-        window.addEventListener("keydown", onKey, true)
-        return () => window.removeEventListener("keydown", onKey, true)
-    }, [popoverOpen])
+    // Escape, outside presses and focus are the shared popover behaviour; the
+    // drawer's own Escape stands down while one is open because a popover is a
+    // layer above it on the overlay stack.
+    const scriptsWrap = useRef<HTMLDivElement>(null)
+    const scriptsPop = useRef<HTMLDivElement>(null)
+    const contextWrap = useRef<HTMLDivElement>(null)
+    const contextPop = useRef<HTMLDivElement>(null)
+    usePopover({ open: scriptsOpen, onClose: () => setScriptsOpen(false), popoverRef: scriptsPop, anchorRef: scriptsWrap })
+    usePopover({ open: contextOpen, onClose: () => setContextOpen(false), popoverRef: contextPop, anchorRef: contextWrap })
 
     const overflow = (e: React.MouseEvent): void => {
         const s = useStore.getState()
@@ -76,7 +69,7 @@ export function ToolCluster(): JSX.Element {
 
     return (
         <div className="deck-tools">
-            <div className="deck-tasks-wrap">
+            <div className="deck-tasks-wrap" ref={scriptsWrap}>
                 {/* "Scripts", not "Tasks": this popover runs package.json scripts
                     and saved shell commands, while the Tasks view is the agent
                     task board. They sat on the SAME bar under the same word and
@@ -94,9 +87,8 @@ export function ToolCluster(): JSX.Element {
                 </IconButton>
                 {scriptsOpen && (
                     <>
-                        <div className="menu-backdrop" onClick={() => setScriptsOpen(false)} />
-                        <DeckPopover>
-                            <TaskRunner />
+                        <DeckPopover popRef={scriptsPop}>
+                            <TaskRunner onDone={() => setScriptsOpen(false)} />
                         </DeckPopover>
                     </>
                 )}
@@ -114,7 +106,7 @@ export function ToolCluster(): JSX.Element {
                 time the popover paints, and a popover with no anchor would have
                 nothing to hang off. Kept on the More button so it opens where
                 the click was. */}
-            <div className="deck-tasks-wrap">
+            <div className="deck-tasks-wrap" ref={contextWrap}>
                 {/* A plain button, not IconButton: the accessible name and the tip
                     differ while a report is new. */}
                 <button
@@ -135,8 +127,7 @@ export function ToolCluster(): JSX.Element {
                 </button>
                 {contextOpen && (
                     <>
-                        <div className="menu-backdrop" onClick={() => setContextOpen(false)} />
-                        <DeckPopover right>
+                        <DeckPopover right popRef={contextPop}>
                             <ContextIndex onClose={() => setContextOpen(false)} />
                         </DeckPopover>
                     </>
@@ -151,12 +142,21 @@ export function ToolCluster(): JSX.Element {
  * `right: 0` for a tool at the bar's end) is a guess about where the button
  * sits; the measured shift is what makes it true at every window width.
  */
-function DeckPopover({ right = false, children }: { right?: boolean; children: React.ReactNode }): JSX.Element {
-    const ref = useRef<HTMLDivElement>(null)
-    const dx = useViewportClamp(ref)
+function DeckPopover({
+    right = false,
+    popRef,
+    children
+}: {
+    right?: boolean
+    popRef: React.RefObject<HTMLDivElement>
+    children: React.ReactNode
+}): JSX.Element {
+    const dx = useViewportClamp(popRef)
     return (
         <div
-            ref={ref}
+            ref={popRef}
+            tabIndex={-1}
+            data-overlay
             className={"deck-popover" + (right ? " deck-popover-right" : "")}
             style={dx ? { transform: `translateX(${dx}px)` } : undefined}
             onClick={(e) => e.stopPropagation()}

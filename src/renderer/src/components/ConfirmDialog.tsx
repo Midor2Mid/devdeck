@@ -1,10 +1,35 @@
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
+import { useLayer } from "./usePopover"
+import { layerBelow } from "../overlayStack"
 import { useConfirm, enterAnswer, focusCancel } from "../confirm"
 
 // Renders the active confirmation request (if any). Mount once in App.
 export function ConfirmDialog(): JSX.Element | null {
     const current = useConfirm((s) => s.current)
     const answer = useConfirm((s) => s.answer)
+    const layerRef = useRef<HTMLDivElement>(null)
+    const layer = useLayer(!!current, layerRef)
+
+    // Focus goes back to whatever asked: the Diff window's discard button, a
+    // tab's close. Without this it fell to <body>, where no Escape reaches the
+    // window underneath. The opener is read while rendering a new request -
+    // `autoFocus` moves focus into the dialog during commit, before any effect
+    // could see where it was. If the opener is gone or disabled by then, focus
+    // goes to the window underneath instead.
+    const opener = useRef<{ req: unknown; el: HTMLElement | null }>({ req: null, el: null })
+    if (current && opener.current.req !== current) {
+        opener.current = { req: current, el: document.activeElement as HTMLElement | null }
+    }
+    useEffect(() => {
+        if (!current) return
+        const el = opener.current.el
+        const below = layerBelow(layer.current ?? 0)
+        return () => {
+            if (el?.isConnected) el.focus()
+            if (document.activeElement !== el && below instanceof HTMLElement) below.focus()
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [current])
 
     useEffect(() => {
         if (!current) return
@@ -20,7 +45,7 @@ export function ConfirmDialog(): JSX.Element | null {
 
     return (
         <div className="switcher-backdrop" onMouseDown={() => answer(false)}>
-            <div className="confirm-dialog" onMouseDown={(e) => e.stopPropagation()}>
+            <div ref={layerRef} role="dialog" aria-modal="true" className="confirm-dialog" onMouseDown={(e) => e.stopPropagation()}>
                 {current.title && <div className="confirm-title">{current.title}</div>}
                 <div className="confirm-message">{current.message}</div>
                 <div className="confirm-actions">

@@ -285,7 +285,7 @@ export function UsagePanel(): JSX.Element {
             ) : (
                 buckets.map((b) => (
                     <div key={b.key} className="usage-bar-row">
-                        <span className="usage-bar-label" title={b.label}>
+                        <span className="usage-bar-label" data-tip={b.label}>
                             {b.label}
                         </span>
                         <div className="usage-bar-track">
@@ -323,7 +323,7 @@ export function UsagePanel(): JSX.Element {
                             {w.label}
                         </button>
                     ))}
-                    <button className="btn-min" onClick={() => close(false)} data-tip="Close">
+                    <button className="btn-min" onClick={() => close(false)} aria-label="Close" data-tip="Close (Esc)">
                         ×
                     </button>
                 </div>
@@ -458,14 +458,14 @@ export function UsagePanel(): JSX.Element {
                                                     {r.outcome}
                                                 </span>
                                             )}
-                                            <span className="usage-run-label" title={r.label}>
+                                            <span className="usage-run-label" data-tip={r.label}>
                                                 {r.label}
                                             </span>
                                             <span
                                                 className={
                                                     "usage-run-cost" + (r.exclusive ? "" : " approx")
                                                 }
-                                                title={r.exclusive ? undefined : exclusionTip(r.reason)}
+                                                data-tip={r.exclusive ? undefined : exclusionTip(r.reason)}
                                             >
                                                 {/* Exact cents, like the total above them: a run row
                                                     and the figure it pays into must agree. */}
@@ -474,7 +474,7 @@ export function UsagePanel(): JSX.Element {
                                         </div>
                                         <div className="usage-run-meta">
                                             <span className="usage-run-when">{fmtWhen(r.endedAt)}</span>
-                                            <span className="usage-run-proj" title={r.projectName}>
+                                            <span className="usage-run-proj" data-tip={r.projectName}>
                                                 {r.projectName}
                                             </span>
                                             {r.agentIds.length > 0 && (

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react"
 import { RegionBoundary } from "./RegionBoundary"
+import { closeLayer, isTopLayer, layerBelow, openLayer } from "../overlayStack"
+import { lastInput } from "../inputModality"
 
 /**
  * The boundary a modal wraps ITSELF in.
@@ -91,8 +93,16 @@ export function Modal({
                       )
                   ).filter((n) => n.offsetParent !== null)
                 : []
-        const first = initialFocus === "dialog" ? undefined : focusables()[0]
+        // A modal opened with the mouse does not start with a focus ring on its
+        // first button - Settings drew the accent on "Appearance", AI usage on
+        // "Today" while "7 days" was selected (audit2 VISUAL-12, CONTROLS-10).
+        // Programmatic focus matches :focus-visible, so the dialog itself takes
+        // focus instead; Tab goes to the first control from there. A text field
+        // still takes focus, because typing is what that modal is for.
+        let first = initialFocus === "dialog" ? undefined : focusables()[0]
+        if (first && lastInput() === "pointer" && !isTextEntry(first)) first = undefined
         ;(first ?? el)?.focus()
+        const layer = openLayer(() => ref.current)
         const onKey = (e: KeyboardEvent): void => {
             if (e.key === "Escape") {
                 e.stopPropagation()
@@ -116,9 +126,25 @@ export function Modal({
             }
         }
         el?.addEventListener("keydown", onKey)
+        // Escape with focus lost to <body> (the control that had it was removed
+        // or disabled) still closes the top modal - otherwise the only way out
+        // is the mouse (audit2 NEWUSER-8).
+        const onLostKey = (e: KeyboardEvent): void => {
+            if (e.key !== "Escape" || !isTopLayer(layer)) return
+            const active = document.activeElement
+            if (active && active !== document.body) return
+            onCloseRef.current()
+        }
+        window.addEventListener("keydown", onLostKey)
         return () => {
             el?.removeEventListener("keydown", onKey)
+            window.removeEventListener("keydown", onLostKey)
+            const below = layerBelow(layer)
+            closeLayer(layer)
             prev?.focus?.()
+            // The opener may be gone or disabled now; then focus returns to the
+            // window this one was opened from, so its Escape and Tab still work.
+            if (document.activeElement !== prev && below instanceof HTMLElement) below.focus()
         }
     }, [])
     return (
@@ -136,4 +162,10 @@ export function Modal({
             </div>
         </div>
     )
+}
+
+function isTextEntry(el: HTMLElement): boolean {
+    if (el instanceof HTMLTextAreaElement || el.isContentEditable) return true
+    if (!(el instanceof HTMLInputElement)) return false
+    return !["button", "checkbox", "radio", "range", "color", "file", "submit", "reset"].includes(el.type)
 }
