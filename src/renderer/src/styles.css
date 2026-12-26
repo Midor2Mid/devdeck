@@ -977,9 +977,14 @@ button .ic,
     grid-column: 2 / -1;
     color: var(--muted);
 }
-/* Match system's explanation sits under the theme cards, in their column. */
+/* Match system's explanation sits under the theme cards, in their column:
+   a setting-row with an empty label cell, so it follows that column's width. */
 .appearance-match-hint {
-    margin: -6px 0 14px calc(160px + 12px);
+    margin-top: -6px;
+}
+.appearance-match-hint > .settings-hint {
+    grid-column: 2;
+    margin: 0;
 }
 .mission-chip {
     display: inline-flex;

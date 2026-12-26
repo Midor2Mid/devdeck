@@ -2674,10 +2674,12 @@ export function SettingsModal(): JSX.Element {
                             {/* Says which theme each side gets, so the picker
                                 shrinking to two cards is explained where it happens. */}
                             {s.appearance.matchSystem && (
-                                <p className="settings-hint appearance-match-hint">
-                                    Washi while Windows is in light mode, the dark theme above while
-                                    it is in dark mode. Switches as soon as Windows does.
-                                </p>
+                                <div className="setting-row appearance-match-hint">
+                                    <p className="settings-hint">
+                                        Washi while Windows is in light mode, the dark theme above while
+                                        it is in dark mode. Switches as soon as Windows does.
+                                    </p>
+                                </div>
                             )}
                             <div className="setting-row">
                                 <label>Style</label>
