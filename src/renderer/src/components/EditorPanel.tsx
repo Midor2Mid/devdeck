@@ -22,7 +22,7 @@ import type { DirEntry } from "../../../preload/index"
 import { CHANGED_ON_DISK } from "../../../shared/fsErrors"
 import { Icon } from "./Icon"
 import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
-import { changeFor, changeKey, changeLetter, changeWord } from "../changesView"
+import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
 
 interface OpenFile {
     path: string
@@ -42,11 +42,6 @@ interface OpenFile {
 
 // File extension → Monaco language id.
 
-
-/** `path` relative to the project root, in the separators the OS gave. */
-function relTo(projectPath: string, path: string): string {
-    return path.startsWith(projectPath) ? path.slice(projectPath.length).replace(/^[\\/]/, "") : path
-}
 
 function FileTree({
     dir,
@@ -90,15 +85,16 @@ function FileTree({
             {entries.map((entry) => {
                 // Paths match git's only when the project is the repo root,
                 // which is what the Changes window assumes too.
-                const rel = relTo(projectPath, entry.path)
-                const change = changes.byKey ? changeFor(changes.byKey, rel) : undefined
+                const rel = relKey(projectPath, entry.path)
+                const change = changes.byKey && rel ? changeFor(changes.byKey, rel) : undefined
+                const ref = relPath(projectPath, entry.path) ?? entry.path.replace(/\\/g, "/")
                 return entry.isDir ? (
                     <div key={entry.path}>
                         <div className="tree-row dir" onClick={() => toggle(entry.path)}>
                             <span className="caret">{expanded.has(entry.path) ? "▾" : "▸"}</span>
                             <span className="tree-name">{entry.name}</span>
                             {/* Collapsed folders would hide every marker inside them. */}
-                            {(change || changes.dirs.has(changeKey(rel))) && (
+                            {(change || (rel !== undefined && changes.dirs.has(rel))) && (
                                 <span className="tree-git" data-tip="Holds uncommitted changes">
                                     •
                                 </span>
@@ -118,7 +114,7 @@ function FileTree({
                         draggable
                         data-tip="Drag onto an agent session to insert @path"
                         onDragStart={(e) => {
-                            const payload = "@" + rel.replace(/\\/g, "/") + " "
+                            const payload = "@" + ref + " "
                             setDragPayload(payload)
                             e.dataTransfer.effectAllowed = "copy"
                             e.dataTransfer.setData("text/plain", payload)
@@ -203,11 +199,9 @@ export function EditorPanel(): JSX.Element {
 
     const sendActiveToClaude = (): void => {
         if (!active || !activeProject) return
-        const rel = active.path.startsWith(activeProject.path)
-            ? active.path.slice(activeProject.path.length).replace(/^[\\/]/, "")
-            : active.path
         // Claude Code references files with @path (forward slashes).
-        const ok = sendToClaude("@" + rel.replace(/\\/g, "/") + " ")
+        const rel = relPath(activeProject.path, active.path) ?? active.path.replace(/\\/g, "/")
+        const ok = sendToClaude("@" + rel + " ")
         if (ok) {
             setSent(true)
             setTimeout(() => setSent(false), 1500)

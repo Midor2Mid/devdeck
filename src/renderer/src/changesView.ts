@@ -70,6 +70,32 @@ export function changeKey(path: string): string {
 }
 
 /**
+ * `path` relative to the project root with forward slashes and its own case
+ * (what an `@path` reference wants), or undefined when it is not under the root.
+ *
+ * Compared case-folded with either separator, not as typed: a project stored
+ * as `C:/proj` while `fs.readDir` hands back `C:\\proj\\src` matched nothing,
+ * so the tree showed no markers and no warning for a repo with changes. The
+ * separator check keeps `C:/proj-2/x` from reading as inside `C:/proj`.
+ */
+export function relPath(projectPath: string, path: string): string | undefined {
+    const root = projectPath.replace(/\\/g, "/").replace(/\/+$/, "")
+    const p = path.replace(/\\/g, "/").replace(/\/+$/, "")
+    if (!root) return undefined
+    // Sliced, then folded: lower-casing can change a string's length.
+    if (p.slice(0, root.length).toLowerCase() !== root.toLowerCase()) return undefined
+    if (p.length === root.length) return ""
+    if (p[root.length] !== "/") return undefined
+    return p.slice(root.length + 1)
+}
+
+/** `relPath` as a change key, for lookups against git's paths. */
+export function relKey(projectPath: string, path: string): string | undefined {
+    const rel = relPath(projectPath, path)
+    return rel === undefined ? undefined : changeKey(rel)
+}
+
+/**
  * The change label for a tree entry, or undefined when git reports none.
  * `rel` is the entry's path relative to the repo root. A directory git
  * reports whole (`?? build/`) marks everything under it.
