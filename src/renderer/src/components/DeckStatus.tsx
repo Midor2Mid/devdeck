@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { toast } from "../toast"
 import type { GitStatus, GitIdentity, PullResult } from "../../../preload/index"
 import { Icon } from "./Icon"
 import { sessionDir, worktreeLeaf } from "../worktree"
+import { placeFloating } from "../floating"
+import { usePopover } from "./usePopover"
+import { useMenuKeys } from "./useMenuKeys"
 
 /**
  * Facts about the repo you are in: branch, pull, changes, identity, remote.
@@ -52,6 +56,7 @@ export function DeckStatus(): JSX.Element {
     const [git, setGit] = useState<GitStatus | null>(null)
     const [identity, setIdentity] = useState<GitIdentity | null>(null)
     const [pickerOpen, setPickerOpen] = useState(false)
+    const identityRef = useRef<HTMLSpanElement>(null)
     const [pulling, setPulling] = useState(false)
     // The project path still drives the identity chip and is the fallback for a
     // session with no override (and for no session at all).
@@ -214,6 +219,9 @@ export function DeckStatus(): JSX.Element {
                     {git.changes === null && project && path && (
                         <span
                             className="sb-item sb-changes unknown"
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => activateOnKey(e, () => openChanges(path, leaf ?? project.name))}
                             data-tip={
                                 leaf
                                     ? "Couldn't read this worktree — click to try the diff"
@@ -228,6 +236,9 @@ export function DeckStatus(): JSX.Element {
                     {git.changes !== null && git.changes > 0 && project && path && (
                         <span
                             className="sb-item sb-changes"
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => activateOnKey(e, () => openChanges(path, leaf ?? project.name))}
                             data-tip={
                                 leaf
                                     ? "Uncommitted changes in this worktree — click to review the diff"
@@ -241,31 +252,41 @@ export function DeckStatus(): JSX.Element {
                     )}
                     <span className="sb-git-id">
                         <span
+                            ref={identityRef}
                             className="sb-item sb-identity"
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`Git identity: ${identity?.name || "not set"}`}
+                            aria-haspopup="menu"
+                            aria-expanded={pickerOpen}
                             data-tip={`Git identity: ${identity?.name || "not set"} — click to switch account`}
                             data-tip-pos="top"
                             onClick={() => setPickerOpen((v) => !v)}
+                            onKeyDown={(e) => activateOnKey(e, () => setPickerOpen((v) => !v))}
                         >
                             <Icon name="user" size={12} />
                         </span>
                         {pickerOpen && (
-                            <>
-                                <div className="menu-backdrop" onClick={() => setPickerOpen(false)} />
-                                <div className="sb-id-menu">
-                                    <div className="group-menu-title">Apply git account</div>
-                                    {gitAccounts.length === 0 && (
-                                        <div className="muted small" style={{ padding: "4px 8px" }}>
-                                            Add accounts in Settings → Git
-                                        </div>
-                                    )}
-                                    {gitAccounts.map((a) => (
-                                        <div key={a.id} className="group-menu-item" onClick={() => applyAccount(a)}>
-                                            {a.label}
-                                            <span className="muted small"> · {a.email}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </>
+                            <IdentityMenu anchorRef={identityRef} onClose={() => setPickerOpen(false)}>
+                                <div className="group-menu-title">Apply git account</div>
+                                {gitAccounts.length === 0 && (
+                                    <div className="muted small" style={{ padding: "4px 8px" }}>
+                                        Add accounts in Settings → Git
+                                    </div>
+                                )}
+                                {gitAccounts.map((a) => (
+                                    <button
+                                        key={a.id}
+                                        type="button"
+                                        role="menuitem"
+                                        className="group-menu-item"
+                                        onClick={() => void applyAccount(a)}
+                                    >
+                                        {a.label}
+                                        <span className="muted small"> · {a.email}</span>
+                                    </button>
+                                ))}
+                            </IdentityMenu>
                         )}
                     </span>
                 </>
@@ -276,5 +297,63 @@ export function DeckStatus(): JSX.Element {
                 </span>
             )}
         </div>
+    )
+}
+
+/** Enter/Space on a `role="button"` span does what its click does. */
+function activateOnKey(e: KeyboardEvent<HTMLElement>, act: () => void): void {
+    if (e.key !== "Enter" && e.key !== " ") return
+    e.preventDefault()
+    act()
+}
+
+/**
+ * The git-identity menu, portalled to <body> and placed above its icon.
+ *
+ * It used to be `position: absolute` inside `.deck-status`, which is
+ * `overflow: hidden` - so it opened in the DOM, painted nothing, and its
+ * invisible backdrop ate the next click (audit2 CONTROLS-2). Out of the bar it
+ * cannot be clipped, and `placeFloating` keeps it inside the window.
+ */
+function IdentityMenu({
+    anchorRef,
+    onClose,
+    children
+}: {
+    anchorRef: React.RefObject<HTMLElement>
+    onClose: () => void
+    children: ReactNode
+}): JSX.Element {
+    const ref = useRef<HTMLDivElement>(null)
+    const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+    useLayoutEffect(() => {
+        const a = anchorRef.current
+        const m = ref.current
+        if (!a || !m) return
+        const b = m.getBoundingClientRect()
+        const p = placeFloating(
+            a.getBoundingClientRect(),
+            { width: b.width, height: b.height },
+            { width: window.innerWidth, height: window.innerHeight },
+            { side: "top", align: "end", gap: 6 }
+        )
+        setPos({ left: p.left, top: p.top })
+    }, [anchorRef])
+    usePopover({ open: true, onClose, popoverRef: ref, anchorRef, ready: pos !== null })
+    const keys = useMenuKeys(ref, onClose)
+    return createPortal(
+        <div
+            ref={ref}
+            className="sb-id-menu"
+            role="menu"
+            aria-label="Apply git account"
+            tabIndex={-1}
+            data-overlay
+            onKeyDown={keys}
+            style={pos ? { left: pos.left, top: pos.top } : { left: 0, top: 0, visibility: "hidden" }}
+        >
+            {children}
+        </div>,
+        document.body
     )
 }

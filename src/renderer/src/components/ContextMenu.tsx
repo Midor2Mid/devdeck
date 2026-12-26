@@ -1,8 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
 import { useContextMenu } from "../contextmenu"
+import { usePopover } from "./usePopover"
 
 /**
- * Renders the active context menu at the cursor; a backdrop dismisses it.
+ * Renders the active context menu at the cursor. Dismissed by the shared
+ * popover behaviour (`usePopover`): Escape, or a press anywhere else - which,
+ * with no backdrop to land on, also reaches what it was aimed at.
  * Keyboard: focus lands on the first item on open; ArrowUp/ArrowDown move
  * (wrapping), Home/End jump, Enter/Space activate, Escape closes.
  */
@@ -26,21 +29,8 @@ export function ContextMenuLayer(): JSX.Element | null {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, x, y, items])
 
-    // On open, focus the first enabled menuitem so arrow keys work immediately
-    // (fall back to the menu itself so Escape still dismisses). On close,
-    // restore focus to the element that was focused when the menu opened so
-    // keyboard users return to where they were after Escape/Enter.
-    useEffect(() => {
-        if (!open) return
-        const prev = document.activeElement as HTMLElement | null
-        const first = menuRef.current?.querySelector<HTMLElement>(
-            "[role=\"menuitem\"]:not([aria-disabled])"
-        )
-        ;(first ?? menuRef.current)?.focus()
-        return () => {
-            prev?.focus?.()
-        }
-    }, [open, items])
+    // Focus to the first enabled item on open, back to where it was on close.
+    usePopover({ open, onClose: close, popoverRef: menuRef })
 
     if (!open) return null
 
@@ -90,14 +80,6 @@ export function ContextMenuLayer(): JSX.Element | null {
 
     return (
         <>
-            <div
-                className="ctx-backdrop"
-                onClick={close}
-                onContextMenu={(e) => {
-                    e.preventDefault()
-                    close()
-                }}
-            />
             <div
                 ref={menuRef}
                 className="ctx-menu"

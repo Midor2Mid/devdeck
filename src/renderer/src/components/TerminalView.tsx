@@ -21,6 +21,7 @@ import { contextMenu, useContextMenu } from "../contextmenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
 import { useMenuKeys } from "./useMenuKeys"
+import { usePopover } from "./usePopover"
 import { heldPanes, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
@@ -148,7 +149,14 @@ export function TerminalView(): JSX.Element {
     const [query, setQuery] = useState("")
     const [menuOpen, setMenuOpen] = useState(false)
     const agentMenuRef = useRef<HTMLDivElement>(null)
-    const agentMenuKeys = useMenuKeys(menuOpen, agentMenuRef, () => setMenuOpen(false))
+    const agentMenuBtnRef = useRef<HTMLButtonElement>(null)
+    const agentMenuKeys = useMenuKeys(agentMenuRef, () => setMenuOpen(false))
+    usePopover({
+        open: menuOpen,
+        onClose: () => setMenuOpen(false),
+        popoverRef: agentMenuRef,
+        anchorRef: agentMenuBtnRef
+    })
     const [overTabId, setOverTabId] = useState<string | null>(null)
     const reorderTabs = useStore((s) => s.reorderTabs)
     const setDraggingTabId = useStore((s) => s.setDraggingTabId)
@@ -640,9 +648,11 @@ export function TerminalView(): JSX.Element {
                     )}
                     <div className="agent-menu-wrap">
                         <button
+                            ref={agentMenuBtnRef}
                             className="icon-action"
                             onClick={() => setMenuOpen((v) => !v)}
                             aria-label="More agents & SSH hosts"
+                            aria-expanded={menuOpen}
                             aria-haspopup="menu"
                             data-tip="More agents & SSH hosts"
                         >
@@ -650,7 +660,6 @@ export function TerminalView(): JSX.Element {
                         </button>
                         {menuOpen && (
                             <>
-                                <div className="menu-backdrop" onClick={() => setMenuOpen(false)} />
                                 <div
                                     className="agent-menu"
                                     role="menu"

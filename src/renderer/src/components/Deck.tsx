@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { useStore } from "../store"
 import { deriveDeckStrips } from "../deck"
 import { ProjectStrip } from "./ProjectStrip"
@@ -21,6 +22,23 @@ export function Deck(): JSX.Element {
     void termAgents
     void termNames
 
+    // Publish the deck's live height as --deck-h, so surfaces that float above
+    // it (toasts) clear the whole deck. It is one row or two depending on
+    // whether a strip is showing, and a fixed 38px offset put toasts on top of
+    // the strip row and the tooltips drawn over it (audit2 CONTROLS-8).
+    const deckRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+        const el = deckRef.current
+        if (!el) return
+        const root = document.documentElement
+        const ro = new ResizeObserver(() => root.style.setProperty("--deck-h", `${el.offsetHeight}px`))
+        ro.observe(el)
+        return () => {
+            ro.disconnect()
+            root.style.removeProperty("--deck-h")
+        }
+    }, [])
+
     const active = projects.find((p) => p.id === activeId)
     const strips = deriveDeckStrips(
         agentSessions(),
@@ -28,7 +46,7 @@ export function Deck(): JSX.Element {
     )
 
     return (
-        <div className="deck">
+        <div className="deck" ref={deckRef}>
             <div className="deck-strips">
                 {strips.length === 0 ? (
                     // No strip means no active project, which has two causes.
