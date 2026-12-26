@@ -70,7 +70,8 @@ vi.mock("child_process", async (orig) => {
             const child = new EE() as EventEmitter & { stdout: EventEmitter }
             child.stdout = new EE()
             // `git config --global <key>`: answer from h.git, else exit 1 (unset).
-            const val = h.git[args[2]]
+            // gitExec prefixes `-c key=value` hardening before the subcommand.
+            const val = h.git[args.slice(args.lastIndexOf("-c") + 2)[2]]
             setTimeout(() => {
                 if (val) child.stdout.emit("data", Buffer.from(val + "\n"))
                 child.emit("close", val ? 0 : 1)
