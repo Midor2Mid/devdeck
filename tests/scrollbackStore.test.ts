@@ -52,6 +52,14 @@ describe("scrollback store", () => {
         }
     })
 
+    // audit2 QA: a hard kill 3 s after the last output lost it, because the
+    // renderer's settle wait, its tick and main's write delay added up to ~5 s.
+    it("bounds what a hard kill loses well under 3 s after the last output", async () => {
+        const { CAPTURE_QUIET_MS, CAPTURE_TICK_MS } = await import("../src/shared/scrollback")
+        // Leaves ~1 s of headroom for the off-screen serialize and the IPC hop.
+        expect(CAPTURE_QUIET_MS + CAPTURE_TICK_MS + sb.FLUSH_MS).toBeLessThanOrEqual(2_000)
+    })
+
     it("keeps only the newest snapshot per pane", () => {
         sb.put(ID, "one")
         sb.put(ID, "two")

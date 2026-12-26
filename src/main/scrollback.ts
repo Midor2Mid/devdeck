@@ -28,12 +28,13 @@ import {
  */
 
 /**
- * Short on purpose (audit2 TERMINAL-14). The renderer already waits for a
- * pane's output to settle (CAPTURE_QUIET_MS) and sends one snapshot per
- * settle, so this is not what bounds disk traffic; at 20 s it was what a
- * crash lost - measured, the last 10-30 s of output never reached the file.
+ * Short on purpose (audit2 TERMINAL-14, fix2). The renderer already waits for
+ * a pane's output to settle (CAPTURE_QUIET_MS) and sends one snapshot per
+ * settle, so this is not what bounds disk traffic - it only batches panes
+ * that settle together. At 20 s, and again at 2 s on top of the renderer's
+ * wait, it was what a crash lost.
  */
-export const FLUSH_MS = 2_000
+export const FLUSH_MS = 250
 /** A file larger than this was not written by this module; refuse to read it. */
 const READ_LIMIT = SCROLLBACK_MAX_BYTES * 2
 

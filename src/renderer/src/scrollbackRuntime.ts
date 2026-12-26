@@ -4,6 +4,7 @@ import { useSettings } from "./settings"
 import { collectLeaves } from "./layout"
 import { windowsPtyOption } from "./xtermCompat"
 import { serializeBuffer } from "./serializeBuffer"
+import { CAPTURE_TICK_MS } from "../../shared/scrollback"
 
 export const scrollbackKeeper = createKeeper({
     serialize: (buffer, cols, rows, sizes) => serializeBuffer(buffer, cols, rows, sizes, windowsPtyOption()),
@@ -19,7 +20,6 @@ export const scrollbackKeeper = createKeeper({
     now: () => Date.now()
 })
 
-const TICK_MS = 1000
 let started = false
 
 /**
@@ -40,7 +40,7 @@ export function startScrollbackKeeper(): void {
 
 function listen(): void {
     window.api.pty.onData(({ id, replay }) => scrollbackKeeper.noteData(id, !!replay))
-    setInterval(() => void scrollbackKeeper.tick(), TICK_MS)
+    setInterval(() => void scrollbackKeeper.tick(), CAPTURE_TICK_MS)
     const s = useStore.getState()
     if (s.persistBlocked?.file === "workspace.json") return
     const keep = Object.values(s.tabsByProject).flatMap((tabs) => tabs.flatMap((t) => collectLeaves(t.root)))

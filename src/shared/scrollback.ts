@@ -307,8 +307,17 @@ export function restoredBlock(saved: string): string {
 /** The one line a pane shows when a saved buffer exists but could not be read. */
 export const RESTORE_UNREADABLE_LINE = "\x1b[0;2m(Couldn't read the saved output from your last run.)\x1b[0m\r\n"
 
-/** When a dirty pane is snapshotted: once output has been quiet, or has streamed for too long. */
-export const CAPTURE_QUIET_MS = 2000
+/**
+ * When a dirty pane is snapshotted: once output has been quiet, or has streamed
+ * for too long. What a hard kill loses is bounded by quiet + one renderer tick
+ * (CAPTURE_TICK_MS) + main's write delay (main/scrollback FLUSH_MS); at
+ * 2000 + 1000 + 2000 a kill 3 s after the last output lost it (audit2 QA).
+ * Streaming output is still capped by CAPTURE_MAX_WAIT_MS, so a shorter quiet
+ * costs one snapshot per pause, not one per line.
+ */
+export const CAPTURE_QUIET_MS = 750
+/** How often the renderer checks its dirty panes against the rule above. */
+export const CAPTURE_TICK_MS = 250
 export const CAPTURE_MAX_WAIT_MS = 15000
 
 export interface DirtyMark {
