@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.21.0 - 2026-12-27
+
+### Fresh-eyes audit: colour, tooltips, terminal, first run
+
+- **Brighter colours.** The accent swatches, editor and terminal palettes are
+  brighter in Sumi, Washi and Slate. A contrast test now fails any text pair
+  too faint to read.
+- **Tooltips are never cut off or covered.** They render above everything and
+  flip or shift to stay on screen. Every popover and menu closes with Esc or a
+  click outside, and that click is not swallowed.
+- **Terminal.** Closing and undoing a tab acts on the right tab. Git Bash is
+  found wherever Git is installed, and its path can be set in Settings. Font
+  size has bounds. A restored terminal keeps its output without blank padding.
+  Ctrl+K and Ctrl+O reach the shell when a terminal has focus (the palette is
+  Ctrl+Shift+P there). New scrollback setting; Find shows a live match count.
+- **Editor syntax colouring works**, in each theme's colours.
+- **Mission loads straight away**, and its project names open the project.
+  The project name in the top bar lists your projects.
+- **Glossary** (Shift+F1): one line for each of DevDeck's terms.
+- **Open PR** on a repo with no remote explains why instead of showing a git error.
+- **Discarding changes asks in the app**, not in a system dialog.
+- **The menu bar hides until you press Alt**, and the title bar and window
+  background follow the theme.
+
+### Security
+
+- Git and system tools (reg, tasklist, netstat, taskkill) run from absolute
+  paths, never a copy planted in a project folder.
+- A repository's own config can no longer run programs during DevDeck's
+  automatic status, diff and log reads, including through submodules.
+  Removing a worktree that contains submodules asks first.
+
+### Known issue
+
+- In Windows PowerShell 5.1, typing right after a resize can overwrite the
+  prompt. This is PSReadLine 2.0's bug; updating PSReadLine or using
+  PowerShell 7 avoids it.
+
+
 ## 0.20.0 - 2026-12-26
 
 - **Hold Ctrl+Shift+K to see your recent projects.** Keep holding and tap K to
