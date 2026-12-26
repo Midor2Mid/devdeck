@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { Icon } from "./Icon"
@@ -8,6 +8,7 @@ import { TaskRunner } from "./TaskRunner"
 import { ContextIndex } from "./ContextIndex"
 import { viewKeysLive } from "./ViewKeys"
 import { useIdeasStatus } from "../useIdeasStatus"
+import { useViewportClamp } from "./useViewportClamp"
 
 /**
  * The deck bar's tools: Scripts, Settings, More.
@@ -81,9 +82,9 @@ export function ToolCluster(): JSX.Element {
                 {scriptsOpen && (
                     <>
                         <div className="menu-backdrop" onClick={() => setScriptsOpen(false)} />
-                        <div className="deck-popover" onClick={(e) => e.stopPropagation()}>
+                        <DeckPopover>
                             <TaskRunner />
-                        </div>
+                        </DeckPopover>
                     </>
                 )}
             </div>
@@ -122,12 +123,32 @@ export function ToolCluster(): JSX.Element {
                 {contextOpen && (
                     <>
                         <div className="menu-backdrop" onClick={() => setContextOpen(false)} />
-                        <div className="deck-popover deck-popover-right" onClick={(e) => e.stopPropagation()}>
+                        <DeckPopover right>
                             <ContextIndex onClose={() => setContextOpen(false)} />
-                        </div>
+                        </DeckPopover>
                     </>
                 )}
             </div>
+        </div>
+    )
+}
+
+/**
+ * A deck popover, kept inside the window. The CSS anchor (`left: 0`, or
+ * `right: 0` for a tool at the bar's end) is a guess about where the button
+ * sits; the measured shift is what makes it true at every window width.
+ */
+function DeckPopover({ right = false, children }: { right?: boolean; children: React.ReactNode }): JSX.Element {
+    const ref = useRef<HTMLDivElement>(null)
+    const dx = useViewportClamp(ref)
+    return (
+        <div
+            ref={ref}
+            className={"deck-popover" + (right ? " deck-popover-right" : "")}
+            style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+            onClick={(e) => e.stopPropagation()}
+        >
+            {children}
         </div>
     )
 }
