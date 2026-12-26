@@ -522,3 +522,103 @@ export function applyStyle(id: StyleId): void {
 export function migrateAppearance<T extends { theme: ThemeId; style: StyleId }>(appearance: T): T {
     return { ...appearance, theme: resolveTheme(appearance.theme).id, style: resolveStyle(appearance.style).id }
 }
+
+// ---------- Match system light/dark ----------
+// Off by default. When on, the OS chooses between light and dark and the user
+// chooses only WHICH dark: Washi is the one light theme, so there is nothing to
+// choose on that side. The effective theme is still written to
+// `appearance.theme`, so every reader of that field (the xterm palette, the
+// Monaco theme, the accent Reset) keeps working without knowing this exists.
+
+export type DarkThemeId = Exclude<ThemeId, "washi">
+
+/** The dark theme Match system uses until the user picks one. */
+export const DEFAULT_DARK_THEME: DarkThemeId = "sumi"
+
+/** The theme Match system paints while the OS is in light mode. */
+export const SYSTEM_LIGHT_THEME: ThemeId = "washi"
+
+/** Is this theme id one Match system may use for the dark side? */
+export function isDarkTheme(id: unknown): id is DarkThemeId {
+    return typeof id === "string" && Object.prototype.hasOwnProperty.call(THEMES, id) && THEMES[id as ThemeId].mode === "dark"
+}
+
+/** Resolve a persisted dark-theme choice, defaulting when it names no dark theme. */
+export function resolveDarkTheme(id: unknown): DarkThemeId {
+    return isDarkTheme(id) ? id : DEFAULT_DARK_THEME
+}
+
+/** The theme Match system paints for an OS colour scheme. Pure. */
+export function systemTheme(osDark: boolean, darkTheme: DarkThemeId): ThemeId {
+    return osDark ? darkTheme : SYSTEM_LIGHT_THEME
+}
+
+/**
+ * The accent to carry across a theme change the user did not make.
+ *
+ * A hand-picked theme resets the accent to that theme's default (setAppearance
+ * always has). A switch the OS made is different: resetting there would wipe a
+ * picked accent every evening. So an accent that is still the old theme's own
+ * default follows to the new theme's default, and anything else is a choice and
+ * stays. Compared after resolving, so `#B8895C` and `b8895c` are the same pick.
+ */
+export function accentAcross(accent: string, from: ThemeId, to: ThemeId): string {
+    const fromTheme = resolveTheme(from)
+    return resolveAccent(accent, fromTheme) === fromTheme.accent ? resolveTheme(to).accent : accent
+}
+
+export interface AppearanceState {
+    theme: ThemeId
+    style: StyleId
+    accent: string
+    /** Follow the OS light/dark setting. */
+    matchSystem: boolean
+    /** The dark theme Match system uses - also the last dark theme picked by hand. */
+    darkTheme: DarkThemeId
+}
+
+/**
+ * Apply an appearance change, with Match system folded in. Pure: the OS scheme
+ * is an argument so the rules can be tested without a window.
+ *
+ * - Picking a dark theme by hand also records it as the dark choice, so turning
+ *   Match system on later lands on the dark theme the user last wanted.
+ * - With Match system on, the theme is the OS's call: a hand pick of a dark
+ *   theme only changes which dark, and takes effect when the OS is dark.
+ * - Accent: an explicit accent wins; a hand-picked theme resets it to that
+ *   theme's default (the long-standing rule); a system-made switch carries it
+ *   with `accentAcross`.
+ *
+ * Call with an empty patch to re-derive after the OS scheme changed.
+ */
+export function nextAppearance(
+    prev: AppearanceState,
+    patch: Partial<AppearanceState>,
+    osDark: boolean
+): AppearanceState {
+    const next: AppearanceState = { ...prev, ...patch }
+    if (isDarkTheme(patch.theme)) next.darkTheme = patch.theme
+    next.darkTheme = resolveDarkTheme(next.darkTheme)
+    if (next.matchSystem) next.theme = systemTheme(osDark, next.darkTheme)
+    if (patch.accent === undefined && next.theme !== prev.theme) {
+        // "By hand" means the hand pick is what actually painted - under Match
+        // system a dark pick while the OS is light leaves Washi, so it changes
+        // nothing here and the accent must not be reset under the user.
+        next.accent =
+            patch.theme !== undefined && patch.theme === next.theme
+                ? THEMES[next.theme].accent
+                : accentAcross(prev.accent, prev.theme, next.theme)
+    }
+    return next
+}
+
+/** Coerce the two Match-system fields of a persisted appearance block. Off unless explicitly on. */
+export function migrateSystemMatch<T extends object>(
+    appearance: T & { matchSystem?: unknown; darkTheme?: unknown }
+): Omit<T, "matchSystem" | "darkTheme"> & { matchSystem: boolean; darkTheme: DarkThemeId } {
+    return {
+        ...appearance,
+        matchSystem: appearance.matchSystem === true,
+        darkTheme: resolveDarkTheme(appearance.darkTheme)
+    }
+}

@@ -913,6 +913,74 @@ button .ic,
     flex-wrap: wrap;
     gap: 6px;
 }
+
+/* ideas-round: misc */
+/* Mission's per-project git line. Deliberately quieter than the review rows
+   above it - no surface, no border, no button: it is a fact to glance at, not
+   a queue. Each row is its own grid on the same fixed tracks, so branches and
+   counts line up down the list without a table. */
+.mission-git {
+    display: flex;
+    flex-direction: column;
+}
+.mission-git-row {
+    display: grid;
+    grid-template-columns: minmax(0, 180px) minmax(0, 200px) 96px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 10px;
+    font-size: var(--fs-sm);
+    border-bottom: 1px solid var(--border-soft);
+}
+.mission-git-row:last-child {
+    border-bottom: none;
+}
+.mission-git-row > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mission-git-proj {
+    color: var(--text);
+    font-weight: 600;
+}
+/* Block, not flex: a flex container cannot ellipsize its text, and a long
+   branch name must truncate rather than push the counts out of their track. */
+.mission-git-branch {
+    color: var(--text);
+    font-family: var(--font-mono);
+}
+.mission-git-branch > svg {
+    vertical-align: -2px;
+    margin-right: 4px;
+    color: var(--muted);
+}
+/* Grid column 3 even when a row has no upstream answer, so the subject never
+   slides left into the counts' track. */
+.mission-git-sync {
+    grid-column: 3;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+}
+.mission-git-subject {
+    grid-column: 4;
+    color: var(--muted);
+}
+.mission-git-ago {
+    grid-column: 5;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+}
+.mission-git-note {
+    grid-column: 2 / -1;
+    color: var(--muted);
+}
+/* Match system's explanation sits under the theme cards, in their column. */
+.appearance-match-hint {
+    margin: -6px 0 14px calc(160px + 12px);
+}
 .mission-chip {
     display: inline-flex;
     align-items: center;
