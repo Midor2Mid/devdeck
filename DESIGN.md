@@ -102,6 +102,10 @@ encode the **default identity — Slate (cool dark) + Modern Pro** — but the s
 component definitions hold under every theme/style:
 
 - **Themes (color):** Slate (dark, default), Sumi (warm dark), Washi (light).
+  **Match system** (off by default) lets Windows pick the side: Washi while it
+  is light, the user's chosen dark theme (Sumi or Slate, Sumi until picked)
+  while it is dark, switching live. It is not a fourth theme - the effective
+  theme is still written to `appearance.theme`, so the matrix stays six skins.
 - **Styles (shape/depth/type):** Modern Pro (default), Wabi-sabi.
 
   **The matrix is 3 themes × 2 styles = 6 skins**, and `themes.ts` (`ThemeId`,
@@ -1078,6 +1082,24 @@ A **removable value chip** (`.model-item`, Settings → Agents → Models you us
 1px `--border` box on `--bg-2` with the value in `<code>` and a `.row-remove` ×.
 Form (the box) carries "this is one item you can remove"; no fill, no accent -
 the list is a set of equals, none selected.
+
+### Mission's at-rest git line
+
+Each project with no live agent gets **one line** in Mission's "Projects at rest"
+section (`.mission-git-row`): name · branch (branch glyph, mono) · `↑n ↓m` ·
+last commit subject · age. It is the quietest row in Mission on purpose - no
+surface, no border box, no button, only a `--border-soft` hairline between rows -
+because it is a fact to glance at, not a queue to work (the review rows above it
+carry the box and the actions). No accent anywhere on it. Ink follows the
+facts-use-text rule: name and branch `--text`, counts and subject `--muted`, age
+`--faint`; values (branch, counts) are mono with tabular numerals, so the counts
+column holds still down the list. Every row is its own grid on the same fixed
+tracks, which aligns the columns without a table.
+
+Honesty: ahead/behind is read locally and **DevDeck never fetches**, so the tip
+says "as of the last fetch". "No upstream", "upstream gone", "not a git
+repository" and "couldn't read git" are words, never a zero or a blank branch -
+and a detached HEAD or an empty repo makes no ahead/behind claim at all.
 
 ### Overflow and the scroll affordance
 

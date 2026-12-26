@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Match system light / dark.** Settings > Appearance can follow Windows:
+  Washi in light mode and your chosen dark theme (Sumi or Slate) in dark mode,
+  switching as soon as Windows does. Off by default.
+- **Projects at rest on Mission.** Every project with no agent running shows
+  one line: branch, commits ahead/behind its upstream (as of the last fetch -
+  DevDeck never fetches), and the last commit with its age.
+
 ## 0.19.1 - 2026-12-26
 
 ### Interface fixes from a hands-on review
