@@ -26,15 +26,27 @@ export function ActivityPanel(): JSX.Element {
     // Esc closes it, like every modal - but only when it is the top layer. F1
     // opens the shortcuts over the drawer, and one Esc must close that alone,
     // so anything stacked above (a dialog, the palette or shortcuts, a menu)
-    // takes the key first.
+    // takes the key first; so does an open deck popover.
+    //
+    // Capture phase: a focused terminal's keydown handler stops the event, so a
+    // bubble listener never heard Esc in the common case. The drawer is only
+    // mounted while open, so this only ever consumes an Esc that closes it -
+    // and once it does, the shell must not also receive the ESC byte.
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
             if (e.key !== "Escape") return
-            if (document.querySelector('[role="dialog"], .switcher-backdrop, .modal-backdrop, .ctx-menu')) return
+            if (
+                document.querySelector(
+                    '[role="dialog"], .switcher-backdrop, .modal-backdrop, .ctx-menu, .menu-backdrop, .agent-menu'
+                )
+            )
+                return
+            e.preventDefault()
+            e.stopPropagation()
             close(false)
         }
-        window.addEventListener("keydown", onKey)
-        return () => window.removeEventListener("keydown", onKey)
+        window.addEventListener("keydown", onKey, true)
+        return () => window.removeEventListener("keydown", onKey, true)
     }, [close])
 
     return (

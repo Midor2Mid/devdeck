@@ -1,4 +1,4 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { Icon } from "./Icon"
@@ -40,6 +40,24 @@ export function ToolCluster(): JSX.Element {
     const ideas = useIdeasStatus()
     const ideasNew = !!ideas?.unreadReportId
     const ideasLabel = ideas?.running ? "Ideas — generating" : ideasNew ? "Ideas — new report" : "Ideas"
+
+    // Esc closes an open deck popover. Capture phase, like the Activity drawer,
+    // so a focused terminal does not swallow it - and the drawer's own Esc
+    // stands down while a popover is open, so one Esc closes one layer.
+    const popoverOpen = scriptsOpen || contextOpen
+    useEffect(() => {
+        if (!popoverOpen) return
+        const onKey = (e: KeyboardEvent): void => {
+            if (e.key !== "Escape") return
+            if (document.querySelector('[role="dialog"], .modal-backdrop, .switcher-backdrop')) return
+            e.preventDefault()
+            e.stopPropagation()
+            setScriptsOpen(false)
+            setContextOpen(false)
+        }
+        window.addEventListener("keydown", onKey, true)
+        return () => window.removeEventListener("keydown", onKey, true)
+    }, [popoverOpen])
 
     const overflow = (e: React.MouseEvent): void => {
         const s = useStore.getState()
