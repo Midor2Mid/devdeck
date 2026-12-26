@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest"
-import { detectRun, pickStartupProject } from "../src/renderer/src/runProject"
+import { detectRun, pickStartupProject, scanProject, npmScriptOf, commandFitsProject } from "../src/renderer/src/runProject"
 
 /** Stub the slice of window.api that detectRun reads. */
 function stubFs(files: Record<string, string>): void {
@@ -86,5 +86,88 @@ describe("detectRun", () => {
     it("returns null when nothing is runnable", async () => {
         stubFs({ "README.md": "# hi" })
         expect(await detectRun("/p")).toBeNull()
+    })
+})
+
+// The launch cards and the topbar's Run button read this one scan, so a card can
+// no longer offer `npm run build` beside a Run button that found nothing to run.
+describe("scanProject + commandFitsProject", () => {
+    afterEach(() => {
+        delete (globalThis as unknown as { window?: unknown }).window
+    })
+
+    it("no manifest: no Run, and no npm-script card", async () => {
+        stubFs({ "notes.txt": "hi" })
+        const scan = await scanProject("/p")
+        expect(scan).toEqual({ run: null, scripts: "absent" })
+        expect(commandFitsProject("npm run dev", scan)).toBe(false)
+        expect(commandFitsProject("npm run build", scan)).toBe(false)
+        expect(commandFitsProject("npm test", scan)).toBe(false)
+        // Not an npm script: DevDeck has no evidence about it, so it shows.
+        expect(commandFitsProject("claude", scan)).toBe(true)
+    })
+
+    it("package.json with dev + test only: those two, not build", async () => {
+        stubFs({ "package.json": JSON.stringify({ scripts: { dev: "vite", test: "vitest", lint: "" } }) })
+        const scan = await scanProject("/p")
+        expect(scan?.run).toEqual({ command: "npm run dev", type: "node" })
+        expect(scan?.scripts).toEqual(["dev", "test"])
+        expect(commandFitsProject("npm run dev", scan)).toBe(true)
+        expect(commandFitsProject("npm test", scan)).toBe(true)
+        expect(commandFitsProject("npm run build", scan)).toBe(false)
+        // An empty script body is not a script.
+        expect(commandFitsProject("npm run lint", scan)).toBe(false)
+    })
+
+    it("go.mod: Run is go run ., npm cards hidden", async () => {
+        stubFs({ "go.mod": "module x" })
+        const scan = await scanProject("/p")
+        expect(scan).toEqual({ run: { command: "go run .", type: "go" }, scripts: "absent" })
+        expect(commandFitsProject("npm run dev", scan)).toBe(false)
+        expect(commandFitsProject("go test ./...", scan)).toBe(true)
+    })
+
+    it("does not hide on missing evidence: unparsable package.json, unreadable folder", async () => {
+        stubFs({ "package.json": "{ broken" })
+        const scan = await scanProject("/p")
+        expect(scan?.scripts).toBeNull()
+        expect(commandFitsProject("npm run build", scan)).toBe(true)
+        expect(commandFitsProject("npm run build", null)).toBe(true)
+    })
+
+    it("hides script cards while the scan has not answered yet", () => {
+        expect(commandFitsProject("npm run dev", undefined)).toBe(false)
+        expect(commandFitsProject("claude", undefined)).toBe(true)
+    })
+
+    it("returns null when the folder cannot be listed", async () => {
+        ;(globalThis as unknown as { window: unknown }).window = {
+            api: { fs: { readDir: async () => { throw new Error("EACCES") } } }
+        }
+        expect(await scanProject("/p")).toBeNull()
+    })
+})
+
+describe("npmScriptOf", () => {
+    it("reads the script name from the package-manager forms", () => {
+        expect(npmScriptOf("npm run dev")).toBe("dev")
+        expect(npmScriptOf("npm run dev -- --port 4000")).toBe("dev")
+        expect(npmScriptOf("npm test")).toBe("test")
+        expect(npmScriptOf("npm t")).toBe("test")
+        expect(npmScriptOf("npm start")).toBe("start")
+        expect(npmScriptOf("pnpm run build")).toBe("build")
+        expect(npmScriptOf("pnpm build")).toBe("build")
+        expect(npmScriptOf("yarn dev")).toBe("dev")
+        expect(npmScriptOf("bun run dev")).toBe("dev")
+    })
+    it("is null for anything that is not a script run", () => {
+        expect(npmScriptOf("claude --dangerously-skip-permissions")).toBeNull()
+        expect(npmScriptOf("npm install")).toBeNull()
+        expect(npmScriptOf("npm run")).toBeNull()
+        expect(npmScriptOf("yarn add react")).toBeNull()
+        expect(npmScriptOf("pnpm dlx create-vite")).toBeNull()
+        expect(npmScriptOf("bun dev")).toBeNull()
+        expect(npmScriptOf("go run .")).toBeNull()
+        expect(npmScriptOf("")).toBeNull()
     })
 })
