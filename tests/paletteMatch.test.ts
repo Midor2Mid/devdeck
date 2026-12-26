@@ -56,7 +56,7 @@ describe("palette command titles fixture", () => {
         const src = readFileSync(join(comp, "CommandPalette.tsx"), "utf8")
         const views = readFileSync(join(comp, "ViewKeys.tsx"), "utf8")
         for (const t of COMMANDS) {
-            if (t.startsWith("Go to ") && t !== "Go to Tasks") {
+            if (t.startsWith("Go to ")) {
                 // Built as "Go to " + v.name over DECK_VIEWS: the prefix in the
                 // palette, the name as a DECK_VIEWS entry.
                 expect(src).toContain('title: "Go to " + v.name')

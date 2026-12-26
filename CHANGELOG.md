@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Hold Ctrl+Shift+K to see your recent projects.** Keep holding and tap K to
+  walk back; release Ctrl to switch, Esc to stay. A quick tap still just flips
+  to the previous project.
+- **Agents waiting in other projects show on the project button.** A dot and a
+  count beside the project name, and the same marker on that project's row in
+  Ctrl+K and the recent-projects list. It clears when you visit the project.
+- **Tasks is a view key again** - the fifth key on the deck, `Ctrl+5` - instead
+  of an entry in the More menu.
+- **Match system light / dark.** Settings > Appearance can follow Windows:
+  Washi in light mode and your chosen dark theme (Sumi or Slate) in dark mode,
+  switching as soon as Windows does. Off by default.
+- **Projects at rest on Mission.** Every project with no agent running shows
+  one line: branch, commits ahead/behind its upstream (as of the last fetch -
+  DevDeck never fetches), and the last commit with its age.
+
 ## 0.19.1 - 2026-12-26
 
 ### Interface fixes from a hands-on review

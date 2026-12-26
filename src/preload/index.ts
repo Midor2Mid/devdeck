@@ -11,6 +11,7 @@ import type { TunnelStatus } from "../shared/tunnel"
 import type { ObservedModel } from "../shared/observedModel"
 import type { IncludeReport } from "../shared/worktreeInclude"
 import type { FolderState, RelocateResult } from "../main/projects"
+import type { GitHeadlineResult } from "../shared/gitHeadline"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
 import type { PublicRemoteDevice } from "../main/devices"
@@ -47,6 +48,7 @@ export type { BindMode, PublicRemoteDevice as RemoteDevice, TunnelStatus }
 // two as one is the defect this type exists to prevent - read the type's own
 // comment in main/projects.ts before rendering any of them.
 export type { FolderState, RelocateResult }
+export type { GitHeadline, GitHeadlineResult, HeadlineUpstream } from "../shared/gitHeadline"
 // The application menu's one command shape. Type-only, so importing it from
 // main/index does not drag main into the preload bundle.
 export type { MenuCommand }
@@ -958,6 +960,8 @@ const api = {
     },
     git: {
         status: (cwd: string): Promise<GitStatus> => ipcRenderer.invoke("git:status", cwd),
+        /** Branch, upstream divergence (as of the last fetch) and last commit of a registered project. Never fetches. */
+        headline: (projectId: string): Promise<GitHeadlineResult> => ipcRenderer.invoke("git:headline", projectId),
         getIdentity: (cwd: string): Promise<GitIdentity> =>
             ipcRenderer.invoke("git:getIdentity", cwd),
         setIdentity: (cwd: string, identity: GitIdentity): Promise<GitIdentity> =>

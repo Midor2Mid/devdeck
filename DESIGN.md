@@ -102,6 +102,10 @@ encode the **default identity — Slate (cool dark) + Modern Pro** — but the s
 component definitions hold under every theme/style:
 
 - **Themes (color):** Slate (dark, default), Sumi (warm dark), Washi (light).
+  **Match system** (off by default) lets Windows pick the side: Washi while it
+  is light, the user's chosen dark theme (Sumi or Slate, Sumi until picked)
+  while it is dark, switching live. It is not a fourth theme - the effective
+  theme is still written to `appearance.theme`, so the matrix stays six skins.
 - **Styles (shape/depth/type):** Modern Pro (default), Wabi-sabi.
 
   **The matrix is 3 themes × 2 styles = 6 skins**, and `themes.ts` (`ThemeId`,
@@ -327,9 +331,8 @@ numerals so digits align in a column instead of jittering as they change.
 ## Layout
 
 A slim **topbar** (ensō · active project ▾ · view breadcrumb · Run · command
-pill) → the **main panel** (one view at a time, full width: the four deck views
-Mission / Terminal / Browser / Editor, plus Tasks, reached from More and named in
-the breadcrumb) → a bottom **Console Deck**. The deck is the live
+pill) → the **main panel** (one view at a time, full width: the five deck views
+Mission / Terminal / Browser / Editor / Tasks, `Ctrl+1..5`) → a bottom **Console Deck**. The deck is the live
 control surface: agent sessions appear as **keys** grouped into per-project
 strips (state shown as a dot, active key carries the accent stripe), with the
 view switch, a tool cluster, and the git/status region on its lower row. Project
@@ -509,7 +512,7 @@ rather than left to be discovered:
 | **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
 | **Chosen card** (Settings theme/style) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner; Modern Pro restates the ring beside its card elevation |
 | **Chosen swatch** (project identity colour) | 2px `--text` **outline ring**, offset 2px; **dashed** when the colour is the automatic one. Keyboard focus keeps the accent ring, and a focused chosen swatch adds the `--text` ring one step further out |
-| **Current view with no key of its own** (Tasks) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`) |
+| **Current view with no key of its own** (none today) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`). Derived from `DECK_VIEWS`, so it is dormant while every view has a key and returns by itself if one is demoted |
 
 A segment needs *both* the tint and the weight. The tint alone cannot carry it:
 18% accent over Washi's ground is 1.2:1, and even a 100% accent fill is only
@@ -529,7 +532,8 @@ them as precedent:
   a segment by shape but selects the main view, so the tab idiom is arguable — it
   is called out here rather than silently contradicting the table. The deck's
   **More** key (`.deck-tool.on`) takes the same underline while the current view
-  has no key of its own (Tasks), so "where you are" stays one idiom on the bar.
+  has no key of its own, so "where you are" stays one idiom on the bar. Tasks,
+  the one view that needed it, became the fifth key in the ideas round.
 
   Two exceptions that were listed here are gone: `.deck-key.active`'s second
   axis (the 14% accent tint) and the accent *fill* on `.ov-seg button.on` /
@@ -541,8 +545,9 @@ them as precedent:
   `--accent-soft` group label (a group name is a fact, not an act) and
   `.card-attn`'s bare accent `●` (2.92 on Washi's `--bg-2`, and a dot borrowing
   the status vocabulary's shape for a different meaning). The palette's project
-  row carries the same fact as `⚑ n want you`: accent on the flag glyph, the word
-  in `--text` at 600, nothing at zero — `DeckWants`' own copy table.
+  row carried the same fact as `⚑ n want you` until the ideas round; it now
+  carries the **unread marker** (below), the one per-project form shared with
+  the topbar and the MRU overlay.
 - On/off **toggles** (`.icon-action.on`, `.net-toggle.on`, …) are marked by border
   or text color only. The table has no axis for toggles; that's a gap in both.
 - Menu/keyboard-cursor highlights (`.mention-item.active`) intentionally share
@@ -802,8 +807,8 @@ on a new attention transition.
 The same axis governs **counts**, and a count now excludes two different things
 for two different reasons: a session with no process (nothing is there) and a
 session you have already looked at (acknowledged, still unanswered). Only the
-first changes the dot. The palette project row's per-project attention marker
-(`projectSessionCounts`, `deck.ts`) applies both; its `terms` / `agents` numbers
+first changes the dot. The per-project unread marker (`unreadByProject`, over
+`wantKinds`) applies both, and a third axis of its own - the visit; its `terms` / `agents` numbers
 apply neither, because those count what *exists* and claim nothing about it.
 
 ### The blocked-on-you word
@@ -850,7 +855,7 @@ the flat bar plus the pane's own Start gate is the whole of that story.
 ### The deck bar, and its wants-you control
 
 **The bar reads left to right in the order the questions arrive:** where am I
-(the four view keys, `Ctrl+1..4`) → what needs me (`.deck-wants`) → facts about
+(the five view keys, `Ctrl+1..5`) → what needs me (`.deck-wants`) → facts about
 the repo (`.deck-status`: branch, pull, changes, identity, remote) → tools
 (`.deck-tools`: Scripts, Settings, More). It used to put the tools between the
 keys and the facts and the wants-you count at the far right end, so the eye had
@@ -890,13 +895,65 @@ session; this says how many want you across every project, off the same
 - **Nothing here moves.** The deck's nag is the key edge; a second breathing
   thing on the same bar would be the additive mistake.
 
-**No responsive collapse.** At four keys the bar cannot overflow the window's
-own 900px minimum (keys ~350 + wants ~110 + three tools 88 + 20 padding + 36 of
-gaps ≈ 604, against a status region needing 139), so the `max-width: 959px`
+**No responsive collapse.** At five keys the bar cannot overflow the window's
+own 900px minimum (keys ~440 + wants ~110 + three tools 88 + 20 padding + 40 of
+gaps ≈ 698, against a status region needing 139 - 837 in all), so the `max-width: 959px`
 rule that used to drop the verify keys' labels was **deleted** rather than left
 as a branch that can never fire. A rule nobody can trigger is a rule nobody can
 trust. The `.deck-view.group-start` hairline went for the neighbouring reason:
 with four keys the supervise-then-verify order is carried by the order itself.
+
+### Unread marker (other projects)
+
+The deck's keys show the active project only, so an agent blocked in another
+project used to be visible only on Mission or the Live board. The **unread
+marker** says so where you choose a project: a **6px filled `--accent` dot and
+the count** in `--text`/600 (`UnreadMark`, `.proj-unread`). One component on
+three surfaces, so they cannot disagree:
+
+> **Why `--accent` and not an attention colour:** the brief asked for "the
+> existing attention token", and there is none - attention is shown in form
+> (dot, pill, stripe), never in a colour of its own, so one accent survives all
+> six skins. The dot is the accent because it is actionable (it leads to a
+> project that wants you); the fact, the count, stays in `--text`. Keep it so
+> unless an attention token is ever added to `themes.ts`.
+
+| Surface | Count |
+| --- | --- |
+| Topbar project button | the sum over every project but the active one |
+| `Ctrl+K` palette project row | that project's count; never on the current row |
+| MRU overlay row | the same, per row |
+
+- **What counts** is `wantKinds` (the deck wants-you control's own set) in a
+  project other than the active one, that started wanting you **after your last
+  visit** there. A visit is a timestamp the store writes on both ends of a
+  switch (`projectVisitedAt`); it changes this count and nothing else - never
+  what a session IS. A want with an unknown start counts only in a project you
+  have not visited this run.
+- **Form:** the dot has **no halo**, which separates it from a single session's
+  `attention` dot; the count beside it is what survives Washi (`--accent` as a
+  mark on `--bg-2` is 2.92). It is not a filled count badge - there still is
+  none - and nothing renders at zero.
+- It replaced the palette row's `⚑ n want you`, which counted attention only and
+  ignored visits, and so would have shown a different number from the topbar's
+  for the same project.
+
+### MRU overlay (Ctrl+Shift+K held)
+
+The Alt+Tab idiom. Holding Ctrl+Shift+K for **150ms** paints a centred list of
+projects in MRU order (`MruOverlay`); each K advances the selection, releasing
+**Ctrl** switches, **Esc** (or the window losing focus) stays put. A tap shorter
+than the delay commits without painting anything, so the one-tap flip never
+flashes. Nothing moves behind the overlay until release - the walk no longer
+moves `activeId` per tap.
+
+- **No scrim**, `pointer-events: none`: it is a readout of a held chord, not a
+  modal.
+- **Row:** identity chip, name (`--text`/600), parent folder (`--muted`, the
+  part that tells same-named projects apart), `current` as a muted word, and
+  the unread marker. The selected row is a list row's active idiom: **2px
+  `--accent` inset left stripe plus `--bg-3`**.
+- Fades in over `--dur-fast`; no animation under `prefers-reduced-motion`.
 
 ### Badge tiers
 
@@ -1078,6 +1135,24 @@ A **removable value chip** (`.model-item`, Settings → Agents → Models you us
 1px `--border` box on `--bg-2` with the value in `<code>` and a `.row-remove` ×.
 Form (the box) carries "this is one item you can remove"; no fill, no accent -
 the list is a set of equals, none selected.
+
+### Mission's at-rest git line
+
+Each project with no live agent gets **one line** in Mission's "Projects at rest"
+section (`.mission-git-row`): name · branch (branch glyph, mono) · `↑n ↓m` ·
+last commit subject · age. It is the quietest row in Mission on purpose - no
+surface, no border box, no button, only a `--border-soft` hairline between rows -
+because it is a fact to glance at, not a queue to work (the review rows above it
+carry the box and the actions). No accent anywhere on it. Ink follows the
+facts-use-text rule: name and branch `--text`, counts and subject `--muted`, age
+`--faint`; values (branch, counts) are mono with tabular numerals, so the counts
+column holds still down the list. Every row is its own grid on the same fixed
+tracks, which aligns the columns without a table.
+
+Honesty: ahead/behind is read locally and **DevDeck never fetches**, so the tip
+says "as of the last fetch". "No upstream", "upstream gone", "not a git
+repository" and "couldn't read git" are words, never a zero or a blank branch -
+and a detached HEAD or an empty repo makes no ahead/behind claim at all.
 
 ### Overflow and the scroll affordance
 

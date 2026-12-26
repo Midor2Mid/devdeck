@@ -145,11 +145,11 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
     }
 }
 
-// The real deck, since D1: four keys, and the Ctrl+1…N row is derived from the
-// length. Passed in as a fixture rather than imported so this file stays free of
+// The real deck: five keys since Tasks came back from More (ideas round), and
+// the Ctrl+1…N row is derived from the length. Passed in as a fixture rather than imported so this file stays free of
 // React (`DECK_VIEWS` lives in a component module) - which is also why it has to
 // be kept honest by hand. tests/shortcuts.test.ts imports the real array.
-const DECK = ["Mission", "Terminal", "Browser", "Editor"]
+const DECK = ["Mission", "Terminal", "Browser", "Editor", "Tasks"]
 const documented = shortcutGroups(DECK).flatMap((g) => g.items.map(([keys]) => keys))
 
 describe("the shortcut reference against the handlers", () => {
