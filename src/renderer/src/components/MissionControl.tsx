@@ -910,7 +910,7 @@ export function MissionControl(): JSX.Element {
                                 </span>
                             ))}
                             {devPorts.map((p) => (
-                                <span key={"p" + p.port} className="mission-chip" data-tip={`pid ${p.pid}`}>
+                                <span key={"p" + p.port} className="mission-chip" data-tip={p.name ? `${p.name} · pid ${p.pid}` : `pid ${p.pid}`}>
                                     :{p.port}
                                 </span>
                             ))}

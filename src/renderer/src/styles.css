@@ -620,7 +620,10 @@ button .ic,
     width: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 16px 20px 24px;
+    /* A measure: past ~1400px the sides grow instead of the rows, so at 1920
+       a row's "11m ago" no longer sits 1800px from the project it belongs to.
+       Padding rather than max-width, so the scrollbar stays at the window edge. */
+    padding: 16px max(20px, calc((100% - 1400px) / 2)) 24px;
     display: flex;
     flex-direction: column;
     gap: 20px;
@@ -7007,7 +7010,7 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 .topbar-proj-btn {
     display: flex;
     align-items: center;
-    gap: 2px;
+    gap: var(--sp-xs);
     background: transparent;
     border: none;
     color: var(--text);
@@ -7549,8 +7552,12 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     letter-spacing: 0.02em;
     user-select: none;
 }
+/* min-width, not width: a wide monogram ("MW") ran past an 18px box into the
+   name beside it. The chip now grows by its padding instead. */
 .project-chip-sm {
-    width: 18px;
+    min-width: 18px;
+    padding: 0 3px;
+    box-sizing: border-box;
     height: 18px;
     font-size: var(--fs-micro);
     border-radius: var(--radius, 6px);

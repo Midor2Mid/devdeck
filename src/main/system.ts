@@ -28,6 +28,31 @@ export function parseNetstat(stdout: string): ListenPort[] {
     return out
 }
 
+/**
+ * Parse `tasklist /FO CSV /NH` into pid -> image name. Only well-formed rows
+ * count; anything else is skipped rather than guessed at.
+ */
+export function parseTasklist(stdout: string): Map<number, string> {
+    const out = new Map<number, string>()
+    for (const raw of stdout.split("\n")) {
+        const m = /^"([^"]+)","(\d+)"/.exec(raw.trim())
+        if (m) out.set(Number(m[2]), m[1])
+    }
+    return out
+}
+
+/** pid -> process name, or `null` when tasklist could not run. */
+function processNames(): Promise<Map<number, string> | null> {
+    return new Promise((resolve) => {
+        execFile(
+            "tasklist",
+            ["/FO", "CSV", "/NH"],
+            { timeout: 4000, windowsHide: true, maxBuffer: 4_000_000 },
+            (err, stdout) => resolve(err ? null : parseTasklist(stdout || ""))
+        )
+    })
+}
+
 function dockerInfo(): Promise<{ dockerAvailable: boolean; docker: DockerContainer[] }> {
     return new Promise((resolve) => {
         execFile(
@@ -61,6 +86,8 @@ function portsInfo(): Promise<ListenPort[]> {
 
 /** Ambient system state for the Mission Control strip: Docker + listening ports. */
 export async function info(): Promise<SystemInfo> {
-    const [docker, ports] = await Promise.all([dockerInfo(), portsInfo()])
-    return { ...docker, ports }
+    const [docker, ports, names] = await Promise.all([dockerInfo(), portsInfo(), processNames()])
+    // A port chip's tip said only "pid 8020", which nobody can act on. The name
+    // is attached only when tasklist answered for that pid - never guessed.
+    return { ...docker, ports: ports.map((p) => (names?.has(p.pid) ? { ...p, name: names.get(p.pid) } : p)) }
 }

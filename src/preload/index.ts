@@ -150,6 +150,8 @@ export interface DockerContainer {
 export interface ListenPort {
     port: number
     pid: number
+    /** Process image name; absent when it could not be looked up. */
+    name?: string
 }
 export interface SystemInfo {
     dockerAvailable: boolean
