@@ -96,7 +96,7 @@ export function ToolCluster(): JSX.Element {
                     <>
                         <div className="menu-backdrop" onClick={() => setScriptsOpen(false)} />
                         <DeckPopover>
-                            <TaskRunner />
+                            <TaskRunner onRan={() => setScriptsOpen(false)} />
                         </DeckPopover>
                     </>
                 )}

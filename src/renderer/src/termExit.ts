@@ -58,12 +58,17 @@ export function clearExit(id: string): void {
     neverStarted.delete(id)
 }
 
-/** Sessions main reported as never spawned (missing shell or folder). */
-const neverStarted = new Set<string>()
+/** Sessions main reported as never spawned, and what was missing when it said. */
+const neverStarted = new Map<string, "shell" | "cwd" | undefined>()
 
 /** Record that nothing was ever spawned at this id (pty exit `started: false`). */
-export function recordNeverStarted(id: string): void {
-    neverStarted.add(id)
+export function recordNeverStarted(id: string, reason?: "shell" | "cwd"): void {
+    neverStarted.set(id, reason)
+}
+
+/** What was missing for a never-started session: undefined when not known. */
+export function neverStartedReason(id: string): "shell" | "cwd" | undefined {
+    return neverStarted.get(id)
 }
 
 /** Whether this session's process never started at all. */
@@ -81,9 +86,23 @@ export function neverStartedOf(id: string): boolean {
 export function deadBarCopy(args: {
     exitCode: number | undefined
     neverStarted: boolean
+    /** What was missing, when main said (pty exit `reason`). */
+    missing?: "shell" | "cwd"
     isWindows: boolean
 }): { text: string; offerSettings: boolean } {
     const { exitCode, neverStarted: never, isWindows } = args
+    if (never && args.missing === "cwd") {
+        return {
+            text: "This terminal never started: its folder isn't there. Use Locate… to point DevDeck at it, then Restart.",
+            offerSettings: false
+        }
+    }
+    if (never && args.missing === "shell") {
+        return {
+            text: "This terminal never started: its shell couldn't be started. Check the details above, then fix the shell in Terminal settings.",
+            offerSettings: true
+        }
+    }
     if (never) {
         return {
             text: "This terminal never started: its shell or folder couldn't be found. Check the details above, then fix the shell in Terminal settings.",

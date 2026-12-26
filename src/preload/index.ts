@@ -493,11 +493,13 @@ const api = {
                 stale?: boolean
                 /** False only when no process was ever spawned at this id. */
                 started?: boolean
+                /** With `started: false`: what was missing. */
+                reason?: "shell" | "cwd"
             }) => void
         ): (() => void) => {
             const handler = (
                 _e: unknown,
-                p: { id: string; exitCode: number; stale?: boolean; started?: boolean }
+                p: { id: string; exitCode: number; stale?: boolean; started?: boolean; reason?: "shell" | "cwd" }
             ): void => cb(p)
             ipcRenderer.on("pty:exit", handler)
             return () => ipcRenderer.removeListener("pty:exit", handler)

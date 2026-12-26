@@ -2655,7 +2655,7 @@ export const useStore = create<AppState>((set, get) => {
                 // App-global, not per-pane: TerminalPane's own onExit only fires while a
                 // pane is mounted, and Mission has to know about a process that died in a
                 // tab you were not looking at.
-                window.api.pty.onExit(({ id, exitCode, stale, started }) => {
+                window.api.pty.onExit(({ id, exitCode, stale, started, reason }) => {
                     recordExit(id, exitCode)
                     // `started === false` means main never spawned anything at
                     // this id. Guarded on the explicit false so an older main
@@ -2663,7 +2663,7 @@ export const useStore = create<AppState>((set, get) => {
                     // which is the safe direction: it keeps the tab.
                     if (started === false) {
                         neverStarted.add(id)
-                        recordNeverStarted(id)
+                        recordNeverStarted(id, reason)
                         // writeNow, not the debounced persist: the whole point of
                         // this branch is a session that failed to start, and the
                         // failures worth guarding against are the ones where the

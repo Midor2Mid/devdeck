@@ -155,3 +155,18 @@ describe("restart carry", () => {
         expect(carryText("", 0)).toBe("")
     })
 })
+
+// audit2 TERMINAL-20: a missing folder is fixed with Locate, not in Terminal settings.
+describe("the dead bar names what was missing", () => {
+    it("sends a missing folder to Locate, without the settings button", () => {
+        const c = deadBarCopy({ exitCode: 1, neverStarted: true, missing: "cwd", isWindows: true })
+        expect(c.text).toMatch(/folder/)
+        expect(c.text).toMatch(/Locate/)
+        expect(c.offerSettings).toBe(false)
+    })
+    it("sends a missing shell to Terminal settings", () => {
+        const c = deadBarCopy({ exitCode: 1, neverStarted: true, missing: "shell", isWindows: true })
+        expect(c.text).toMatch(/shell/)
+        expect(c.offerSettings).toBe(true)
+    })
+})

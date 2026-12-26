@@ -33,6 +33,10 @@ import { Icon } from "./Icon"
 import { useProjectScan, commandFitsProject } from "../runProject"
 import { presetIcon } from "../launchIcon"
 import { paneName } from "../paneName"
+import { useProbe } from "../useProbe"
+import { cardMark } from "../probeView"
+import { gitBashAvailability, FONT_SIZE_MAX, FONT_SIZE_MIN } from "../termSettings"
+import { findStatusText, stripWheelDelta } from "../termFind"
 
 // Shell choices offered in the "new terminal" menu (overrides the global default
 // for that one terminal). "custom" is configured in Settings → Terminal.
@@ -103,6 +107,25 @@ function splitWithPrimaryAgent(repeat: boolean): void {
     launchFromChord(agent.id, repeat, (id) => requestSplit("row", id))
 }
 
+const NO_PRESETS: never[] = []
+
+/** Ctrl+= / Ctrl+- / Ctrl+0 (step 0 = back to the default size). */
+function zoomTerminalFont(step: number): void {
+    const s = useSettings.getState()
+    const next = step === 0 ? 13 : Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, s.terminal.fontSize + step))
+    if (next !== s.terminal.fontSize) s.setTerminal({ fontSize: next })
+}
+
+/** Clear the focused pane's screen and scrollback (xterm only). */
+function clearActiveTerminal(): void {
+    const s = useStore.getState()
+    const pane = s.activeId ? s.activePane(s.activeId) : undefined
+    const h = pane ? paneRegistry.get(pane) : undefined
+    if (!h) return
+    h.term.clear()
+    h.term.focus()
+}
+
 export function TerminalView(): JSX.Element {
     const projects = useStore((s) => s.projects)
     const activeId = useStore((s) => s.activeId)
@@ -140,15 +163,26 @@ export function TerminalView(): JSX.Element {
     const agents = useSettings((s) => s.agents)
     const sshProfiles = useSettings((s) => s.sshProfiles)
     const pipelines = useSettings((s) => s.pipelines)
+    const gitBashPath = useSettings((s) => s.terminal.gitBashPath)
+    const detectedGitBash = useSettings((s) => s.detectedGitBash)
+    const customShellPath = useSettings((s) => s.terminal.customShellPath)
     const runPipeline = useStore((s) => s.runPipeline)
 
     const [editingId, setEditingId] = useState<string | null>(null)
     const [draft, setDraft] = useState("")
     const [findOpen, setFindOpen] = useState(false)
     const [query, setQuery] = useState("")
+    // What the last search found: undefined before one ran, else the count and
+    // which match is current (-1 when xterm did not say). "No matches" is a
+    // result, so it renders; it used to be silence.
+    const [findResult, setFindResult] = useState<{ index: number; count: number } | undefined>(undefined)
+    const tabsRef = useRef<HTMLDivElement>(null)
     const [menuOpen, setMenuOpen] = useState(false)
     const agentMenuRef = useRef<HTMLDivElement>(null)
     const agentMenuKeys = useMenuKeys(menuOpen, agentMenuRef, () => setMenuOpen(false))
+    // Probed only while the menu is open: the probe starts a shell.
+    const probeAgents = useSettings((s) => s.agents)
+    const probe = useProbe(menuOpen ? probeAgents : NO_PRESETS)
     const [overTabId, setOverTabId] = useState<string | null>(null)
     const reorderTabs = useStore((s) => s.reorderTabs)
     const setDraggingTabId = useStore((s) => s.setDraggingTabId)
@@ -228,8 +262,29 @@ export function TerminalView(): JSX.Element {
         const paneId = s.activePane(activeId) ?? (activeTab ? firstLeaf(activeTab.root) : undefined)
         if (!paneId || !query) return
         const handle = paneRegistry.get(paneId)
-        if (forward) handle?.search.findNext(query)
-        else handle?.search.findPrevious(query)
+        if (!handle) return
+        // Decorations are what make xterm report "n of m" (onDidChangeResults
+        // fires only with them) and draw every match, not just a selection.
+        // Colours come from the live tokens, so all six skins get theirs.
+        const css = getComputedStyle(document.documentElement)
+        const accent = css.getPropertyValue("--accent").trim() || undefined
+        const decorations = accent
+            ? {
+                  matchBorder: accent,
+                  matchOverviewRuler: accent,
+                  activeMatchBackground: accent,
+                  activeMatchColorOverviewRuler: accent
+              }
+            : undefined
+        if (!handle.findSub) {
+            handle.findSub = handle.search.onDidChangeResults((r) =>
+                setFindResult({ index: r.resultIndex, count: r.resultCount })
+            )
+        }
+        const found = forward
+            ? handle.search.findNext(query, { decorations })
+            : handle.search.findPrevious(query, { decorations })
+        if (!found) setFindResult({ index: -1, count: 0 })
     }
 
     useEffect(() => {
@@ -238,6 +293,14 @@ export function TerminalView(): JSX.Element {
             if (s.view !== "terminal" || !s.activeId) return
             if (findOpen && e.key === "Escape") {
                 setFindOpen(false)
+                return
+            }
+            // Terminal font zoom: Ctrl+= / Ctrl+- / Ctrl+0, the browser and
+            // Windows Terminal chords. Clamped to the Settings bounds.
+            if (e.ctrlKey && !e.shiftKey && !e.altKey && ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract"].includes(e.code)) {
+                e.preventDefault()
+                e.stopImmediatePropagation()
+                zoomTerminalFont(e.code === "Digit0" ? 0 : e.code === "Equal" || e.code === "NumpadAdd" ? 1 : -1)
                 return
             }
             // Matched on the physical key: with Ctrl+Alt held, `e.key` is
@@ -282,7 +345,20 @@ export function TerminalView(): JSX.Element {
 
     useEffect(() => {
         if (findOpen) findInputRef.current?.focus()
+        // Closing find clears its highlights in every pane, and the count.
+        if (!findOpen) {
+            setFindResult(undefined)
+            for (const h of paneRegistry.values()) h.search.clearDecorations()
+        }
     }, [findOpen])
+
+    // Keep the active tab on screen: Ctrl+Shift+T nine times used to leave the
+    // new tab 750px past the strip's edge with scrollLeft still 0 (TERMINAL-8).
+    const activeTabKey = activeId ? activeTabByProject[activeId] : undefined
+    useEffect(() => {
+        const el = tabsRef.current?.querySelector<HTMLElement>(".term-tab.active")
+        el?.scrollIntoView({ block: "nearest", inline: "nearest" })
+    }, [activeTabKey, tabsByProject, activeId])
 
     // Alt down/up only - blur clears it too, or the numbers would stay up after
     // an Alt+Tab away from the window.
@@ -384,7 +460,17 @@ export function TerminalView(): JSX.Element {
     return (
         <div className={"terminal-view" + (termLayout === "overview" ? " overview-mode" : "")}>
             <div className="term-tabbar">
-                <div className="term-tabs" role="tablist">
+                <div
+                    className="term-tabs"
+                    role="tablist"
+                    ref={tabsRef}
+                    // A vertical wheel scrolls the strip sideways; it has no
+                    // vertical scroll of its own to lose.
+                    onWheel={(e) => {
+                        const dx = stripWheelDelta(e.deltaX, e.deltaY)
+                        if (dx) e.currentTarget.scrollLeft += dx
+                    }}
+                >
                     {tabs.map((tab) => {
                         const isActive = tab.id === activeTab?.id
                         // Where this tab's first pane sits in the Alt+N order. A
@@ -405,6 +491,14 @@ export function TerminalView(): JSX.Element {
                         )
                         // null = no agent panes in this tab, i.e. a shell tab.
                         const tabStatus = tabDotStatus(paneStatuses)
+                        // A shell tab whose every pane has no process (exited,
+                        // or refused to start) takes the same flat "not
+                        // running" form as an agent's - never the live dot.
+                        const shellDead =
+                            !tabStatus &&
+                            collectLeaves(tab.root).every(
+                                (id) => keyStatusOf({ termId: id, status: "idle" }) === "not-running"
+                            )
                         return (
                             <div
                                 key={tab.id}
@@ -490,13 +584,17 @@ export function TerminalView(): JSX.Element {
                                 <span
                                     className={
                                         "tab-dot " +
-                                        (tabStatus ? "claude status-" + tabStatus : "shell")
+                                        (tabStatus
+                                            ? "claude status-" + tabStatus
+                                            : "shell" + (shellDead ? " status-not-running" : ""))
                                     }
                                 />
                                 {editingId === tab.id ? (
                                     <input
                                         className="tab-rename"
                                         autoFocus
+                                        // The old name selected, so typing replaces it.
+                                        onFocus={(e) => e.currentTarget.select()}
                                         value={draft}
                                         onChange={(e) => setDraft(e.target.value)}
                                         onBlur={commitRename}
@@ -639,14 +737,18 @@ export function TerminalView(): JSX.Element {
                         </span>
                     )}
                     <div className="agent-menu-wrap">
+                        {/* A terminal glyph beside its caret, so it does not read
+                            as a second copy of the launch-options caret next to
+                            it; and named for what it mostly holds. */}
                         <button
-                            className="icon-action"
+                            className="icon-action term-shell-menu"
                             onClick={() => setMenuOpen((v) => !v)}
-                            aria-label="More agents & SSH hosts"
+                            aria-label="New terminal with a shell, agent or SSH host"
                             aria-haspopup="menu"
-                            data-tip="More agents & SSH hosts"
+                            data-tip="Shells, agents & SSH hosts"
                         >
-                            <Icon name="chevronDown" />
+                            <Icon name="terminal" size={13} />
+                            <Icon name="chevronDown" size={11} />
                         </button>
                         {menuOpen && (
                             <>
@@ -663,6 +765,10 @@ export function TerminalView(): JSX.Element {
                                         .map((a) => {
                                         const normal = a.runMode === "normal"
                                         const icon = normal ? presetIcon(a.icon, a.runMode) : null
+                                        // The launcher cards' own probe mark, so the
+                                        // menu cannot offer as ready what a card says
+                                        // is missing (TERMINAL-17).
+                                        const offPath = cardMark(a, probe.report) === "not-on-path"
                                         return (
                                         <div
                                             key={a.id}
@@ -700,6 +806,9 @@ export function TerminalView(): JSX.Element {
                                                     <span className="agent-badge">{a.badge}</span>
                                                 )}
                                                 {a.name}
+                                                {offPath && (
+                                                    <span className="probe-tag qualified">NOT ON PATH</span>
+                                                )}
                                             </button>
                                             {!normal && a.resumeArgs && (
                                                 <button
@@ -745,15 +854,34 @@ export function TerminalView(): JSX.Element {
                                         </div>
                                     ))}
                                     <div className="agent-menu-divider">SHELLS</div>
-                                    {SHELL_OPTIONS.map((opt) => (
+                                    {SHELL_OPTIONS.map((opt) => {
+                                        // A shell that cannot start here is shown,
+                                        // off, with why - not offered and left to
+                                        // fail in the pane (TERMINAL-3/17).
+                                        const why =
+                                            opt.kind === "gitbash"
+                                                ? (() => {
+                                                      const a = gitBashAvailability(gitBashPath, detectedGitBash)
+                                                      return a.ok ? null : a.why
+                                                  })()
+                                                : opt.kind === "custom" && !customShellPath.trim()
+                                                  ? "No custom shell path set - add one in Settings → Terminal"
+                                                  : null
+                                        return (
                                         <div key={opt.kind} className="agent-menu-row" role="none">
                                             <button
                                                 type="button"
                                                 role="menuitem"
                                                 className="agent-menu-name"
+                                                aria-disabled={why ? true : undefined}
+                                                data-tip={why ?? undefined}
                                                 onClick={() => {
-                                                    newTab(SHELL, undefined, opt.label, undefined, opt.kind)
                                                     setMenuOpen(false)
+                                                    if (why) {
+                                                        useSettings.getState().openSettings("terminal")
+                                                        return
+                                                    }
+                                                    newTab(SHELL, undefined, opt.label, undefined, opt.kind)
                                                 }}
                                             >
                                                 {/* No badge: five identical "SH" pills under a
@@ -762,7 +890,8 @@ export function TerminalView(): JSX.Element {
                                                 {opt.label}
                                             </button>
                                         </div>
-                                    ))}
+                                        )
+                                    })}
                                     {pipelines.some(isRunnable) && (
                                         <div className="agent-menu-divider">PIPELINES</div>
                                     )}
@@ -900,6 +1029,14 @@ export function TerminalView(): JSX.Element {
                         onClick={(e) => {
                             const r = e.currentTarget.getBoundingClientRect()
                             useContextMenu.getState().show(r.left, r.bottom + 4, [
+                                {
+                                    // Clears the active pane's screen and
+                                    // scrollback in xterm only; the shell is
+                                    // not sent anything (TERMINAL-20).
+                                    label: "Clear terminal",
+                                    onClick: () => clearActiveTerminal()
+                                },
+                                { separator: true },
                                 { label: "Worktrees", onClick: () => setWorktreesOpen(true) },
                                 {
                                     label: "Diff",
@@ -914,19 +1051,37 @@ export function TerminalView(): JSX.Element {
                 </div>
             </div>
 
-            <div className="term-stage">
+            <div
+                className="term-stage"
+                // Ctrl+wheel zooms terminal text. Capture phase: xterm's own
+                // wheel handling would otherwise scroll and stop it.
+                onWheelCapture={(e) => {
+                    if (e.ctrlKey && e.deltaY) zoomTerminalFont(e.deltaY < 0 ? 1 : -1)
+                }}
+            >
                 {findOpen && (
                     <div className="find-bar">
                         <input
                             ref={findInputRef}
                             placeholder="Find in terminal…"
                             value={query}
-                            onChange={(e) => setQuery(e.target.value)}
+                            onChange={(e) => {
+                                setQuery(e.target.value)
+                                setFindResult(undefined)
+                            }}
                             onKeyDown={(e) => {
                                 if (e.key === "Enter") runFind(!e.shiftKey)
                                 if (e.key === "Escape") setFindOpen(false)
                             }}
                         />
+                        {findResult && (
+                            <span
+                                className={"find-count" + (findResult.count === 0 ? " none" : "")}
+                                role="status"
+                            >
+                                {findStatusText(findResult)}
+                            </span>
+                        )}
                         <button onClick={() => runFind(false)} data-tip="Previous">
                             ↑
                         </button>

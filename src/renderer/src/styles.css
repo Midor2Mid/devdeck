@@ -8459,3 +8459,53 @@ button.swatch {
         animation: none;
     }
 }
+
+/* audit2: term */
+/* A shell tab with no process behind it (exited, or refused to start) takes
+   the flat "not running" bar agents already use, not the live --moss dot.
+   Scoped past `.tab-dot.shell`, which would otherwise win the colour. */
+.tab-dot.shell.status-not-running {
+    background: var(--muted);
+}
+/* The strip scrolls by wheel and keeps the active tab in view, so its 4px
+   scrollbar was only a hazard: appearing, it pushed the terminal down ~9px. */
+.term-tabs {
+    scrollbar-width: none;
+}
+.term-tabs::-webkit-scrollbar {
+    display: none;
+}
+/* The shell menu's glyph + caret, so it is not a twin of the launch caret. */
+.term-shell-menu {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+.agent-menu-name .probe-tag {
+    margin-left: auto;
+}
+.agent-menu-name[aria-disabled="true"] {
+    color: var(--faint);
+}
+/* Find's result: "3 of 12", or "No matches" - a result, not silence. */
+.find-count {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    white-space: nowrap;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+}
+.find-count.none {
+    color: var(--text);
+    font-style: italic;
+}
+/* xterm's scrollbar shows while the pointer is over the pane, not always: a
+   full-height grey bar beside every pane with history read as content. */
+.term-mount .xterm .scrollbar.vertical {
+    opacity: 0;
+    transition: opacity 0.15s ease;
+}
+.term-mount:hover .xterm .scrollbar.vertical,
+.term-mount .xterm .scrollbar.vertical.active {
+    opacity: 1;
+}

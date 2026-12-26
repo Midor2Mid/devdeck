@@ -132,6 +132,8 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
         // layout's AltGr level, not a backslash.
         case "Ctrl + Alt + \\":
             return { file: TERMINAL, needle: `e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash"` }
+        case "Ctrl + = / -":
+            return { file: TERMINAL, needle: `["Equal", "Minus", "Digit0"` }
         case "Ctrl + L":
             return { file: BROWSER, needle: `!e.shiftKey && e.code === "KeyL"` }
         case "Ctrl + S":

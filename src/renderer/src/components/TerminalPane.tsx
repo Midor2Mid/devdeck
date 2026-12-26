@@ -15,6 +15,9 @@ import { THEMES } from "../themes"
 import {
     exitCodeOf,
     neverStartedOf,
+    neverStartedReason,
+    recordExit,
+    recordNeverStarted,
     deadBarCopy,
     restartBoundaryLine,
     scrollPast,
@@ -202,7 +205,8 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const termRef = useRef<Terminal | null>(null)
     const fitRef = useRef<FitAddon | null>(null)
     // Holds the pty-spawn closure so the resume prompt can launch it after mount.
-    const spawnRef = useRef<((cmd?: string) => void) | null>(null)
+    // Returns false when the spawn was refused (no shell resolvable).
+    const spawnRef = useRef<((cmd?: string) => boolean) | null>(null)
     const fontFamily = useSettings((s) => s.terminal.fontFamily)
     const fontSize = useSettings((s) => s.terminal.fontSize)
     const scrollback = useSettings((s) => s.terminal.scrollback)
@@ -216,6 +220,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const deadCopy = deadBarCopy({
         exitCode: exitCodeOf(termId),
         neverStarted: neverStartedOf(termId),
+        missing: neverStartedReason(termId),
         isWindows: IS_WINDOWS
     })
     const releaseHold = useStore((s) => s.releaseHold)
@@ -400,7 +405,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             const barRows = rowPx > 0 ? Math.ceil((deadBarRef.current?.offsetHeight ?? 0) / rowPx) + 1 : 0
             term.write(restartBoundaryLine(exitCode) + scrollPast(term.rows + barRows))
         }
-        spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
+        // A refused spawn re-held the pane; releasing it here would drop the
+        // dead bar over a pane that still has no process.
+        if (!spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)) return
         releaseHold(termId)
         termRef.current?.focus()
     }
@@ -431,7 +438,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const cmd = preset ? resumeByIdCommand(preset, sessionId) : undefined
         if (!cmd) return
         useStore.getState().noteResumed(termId, sessionId)
-        spawn(cmd)
+        if (!spawn(cmd)) return
         releaseHold(termId)
         termRef.current?.focus()
     }
@@ -444,7 +451,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
      * keeps its card until it answers - a slow disk must not produce a pane that
      * is blank and doing nothing.
      */
-    const autoResume = async (spawn: (cmd?: string) => void): Promise<void> => {
+    const autoResume = async (spawn: (cmd?: string) => boolean): Promise<void> => {
         const agentId0 = useStore.getState().agentOf(termId)
         // After every await: the user may have clicked Start fresh, the pane may
         // have unmounted, or its agent may have changed. Any of those means this
@@ -489,7 +496,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             return
         }
         useStore.getState().noteResumed(termId, decided.sessionId)
-        spawn(cmd)
+        if (!spawn(cmd)) return
         if (decided.kind === "sole-claimant") {
             inferredRef.current = true
             setInferred(true)
@@ -803,7 +810,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // A per-terminal cwd override (e.g. a git worktree) wins over the project dir.
             // For agent terminals, inject the configured model (env) + API key (main
             // decrypts it from agentId + keyEnv); plain shells get neither.
-            const spawn = (cmd?: string): void => {
+            const spawn = (cmd?: string): boolean => {
                 const agentId = useStore.getState().agentOf(termId)
                 const preset = useSettings.getState().agentById(agentId)
                 // `null` means the shell setting cannot be honoured — today only a
@@ -829,7 +836,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 })
                 if (!opts) {
                     term.write(noShellMessage(shellKind, useSettings.getState().detectedGitBash))
-                    return
+                    // A refused spawn is a pane with no process, and says so in
+                    // the same form an exited one does: the dead bar, and the
+                    // tab's flat "not running" mark - not a live green dot
+                    // (audit2 TERMINAL-12).
+                    recordExit(termId, 1)
+                    recordNeverStarted(termId, "shell")
+                    useStore.setState((s) => ({ paneHold: { ...s.paneHold, [termId]: "restart" as const } }))
+                    return false
                 }
                 // The first process after last run's block starts ConPTY at the
                 // cursor instead of clearing over it. Once per pane per run (the
@@ -856,6 +870,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // touches setState functions and refs, all stable for the
                 // pane's lifetime.
                 beginStarting(startingLabel(agentId === SHELL ? "" : agentId, preset, shellKind))
+                return true
             }
             spawnRef.current = spawn
             // Resume all (resumeAll.ts) starts a mounted pane through here, so

@@ -73,6 +73,7 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Ctrl + Shift + [", "Previous tab"],
                 ["Ctrl + Shift + F", "Find in terminal"],
                 ["Ctrl + Shift + Z", "Zoom the focused pane, and back"],
+                ["Ctrl + = / -", "Bigger / smaller terminal text (Ctrl + 0 resets, Ctrl + wheel too)"],
                 ["Alt + 1 … 9", "Jump to a session in this project (9 = the last)"],
                 // Windows Terminal's own pane chord; Alt+B / Alt+F still move by
                 // word in readline shells.

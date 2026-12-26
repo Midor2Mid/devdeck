@@ -360,7 +360,7 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
  * two copies of this drift, and the half that drifts is the half a pane silently
  * stops replaying.
  */
-function reportDead(id: string, notice: string): void {
+function reportDead(id: string, notice: string, reason: "shell" | "cwd"): void {
     sessions.set(id, { kind: "dead", buffer: notice, exitCode: 1, diedAt: Date.now() })
     // The corpse's buffer is the notice text, not whatever a prior process left
     // behind at this id — the tail must match, or getTail would show a dead
@@ -376,7 +376,9 @@ function reportDead(id: string, notice: string): void {
     // indistinguishable from this in the renderer otherwise - both arrive as
     // one data event and one exit - and the renderer needs the difference to
     // decide whether the tab is worth restoring next launch.
-    ptyEvents.emit("exit", { id, exitCode: 1, stale: false, started: false })
+    // `reason` decides the pane's way out: a missing folder is fixed with
+    // Locate, not in Terminal settings (audit2 TERMINAL-20).
+    ptyEvents.emit("exit", { id, exitCode: 1, stale: false, started: false, reason })
 }
 
 /**
@@ -447,7 +449,7 @@ export function createPty(opts: CreateOpts): void {
         // shell, which in this case is fine — sending the user to Settings ->
         // Terminal to repair a working shell is a wrong diagnosis, and the
         // missing-shell branch's copy does exactly that.
-        reportDead(id, cwdNotice(cwd, cwdState))
+        reportDead(id, cwdNotice(cwd, cwdState), "cwd")
         return
     }
 
@@ -479,7 +481,7 @@ export function createPty(opts: CreateOpts): void {
             "Pick a different shell in Settings -> Terminal, or fix the path there.",
             ""
         ].join("\r\n")
-        reportDead(id, notice)
+        reportDead(id, notice, "shell")
         return
     }
     const input = createWriteQueue({
