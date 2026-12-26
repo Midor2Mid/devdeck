@@ -24,6 +24,7 @@ import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
 import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
+import { viewOnOpenFromMission } from "../projectSwitcher"
 
 
 // Whether the ports wall is open, persisted across view switches + restarts
@@ -340,6 +341,16 @@ export function MissionControl(): JSX.Element {
     // `undefined` (not polled yet) is still excluded: that is a gap of one
     // interval on mount, not an answer.
     const reviewRows = projects.filter((p) => p.id in changes && changes[p.id] !== 0)
+
+    // A project row's name opens that project. The rows looked like a project
+    // list and did nothing (audit2 NEWUSER-4).
+    const openProject = (projectId: string): void => {
+        void setActiveProject(projectId).then(() => {
+            const st = useStore.getState()
+            const next = viewOnOpenFromMission(st.view)
+            if (next !== st.view) st.setView(next)
+        })
+    }
 
     const openReviewFor = (projectId: string): void => {
         setActiveProject(projectId)
@@ -743,7 +754,13 @@ export function MissionControl(): JSX.Element {
                     <div className="mission-review">
                         {reviewRows.map((p) => (
                             <div key={p.id} className="mission-review-row">
-                                <span className="mission-review-proj">{p.name}</span>
+                                <button
+                                    className="mission-review-proj mission-proj-open"
+                                    onClick={() => openProject(p.id)}
+                                    data-tip={`Open ${p.name}`}
+                                >
+                                    {p.name}
+                                </button>
                                 <span className="muted small">
                                     {changes[p.id] === null
                                         ? "couldn't check for changes"
@@ -764,14 +781,20 @@ export function MissionControl(): JSX.Element {
                 <div className="mission-section">
                     <div className="mission-head">
                         <span className="section-label">Projects at rest</span>
-                        <span className="muted small">no session running · local git, never fetched</span>
+                        <span className="muted small">no agent running · git as of your last fetch</span>
                     </div>
                     <div className="mission-git">
                         {atRest.map((p) => {
                             const v = gitRowView(heads[p.id], now)
                             return (
                                 <div key={p.id} className="mission-git-row">
-                                    <span className="mission-git-proj">{p.name}</span>
+                                    <button
+                                        className="mission-git-proj mission-proj-open"
+                                        onClick={() => openProject(p.id)}
+                                        data-tip={`Open ${p.name}`}
+                                    >
+                                        {p.name}
+                                    </button>
                                     {v.note ? (
                                         <span className="mission-git-note">{v.note}</span>
                                     ) : (

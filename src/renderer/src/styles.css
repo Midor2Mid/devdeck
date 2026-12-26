@@ -298,7 +298,7 @@ select:focus {
     background: none;
     border: 0;
     padding: 0;
-    font: inherit;
+    font-family: inherit;
     color: inherit;
     cursor: pointer;
 }
@@ -701,7 +701,7 @@ button .ic,
     border: none;
     margin: 0;
     padding: 0;
-    font: inherit;
+    font-family: inherit;
     text-align: left;
     color: inherit;
     cursor: pointer;
@@ -6843,7 +6843,7 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     background: none;
     border: 0;
     padding: 0;
-    font: inherit;
+    font-family: inherit;
     font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text);
@@ -7128,7 +7128,7 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     border: 1px solid var(--border);
     border-radius: var(--radius, 6px);
     padding: 6px 8px;
-    font: inherit;
+    font-family: inherit;
 }
 .board-add-foot {
     display: flex;
@@ -7820,7 +7820,7 @@ button.term-tab-hit,
 button.tab-close,
 button.swatch {
     border: none;
-    font: inherit;
+    font-family: inherit;
     text-transform: none;
     letter-spacing: normal;
     text-align: left;
@@ -8458,4 +8458,31 @@ button.swatch {
     .mru-box {
         animation: none;
     }
+}
+
+/* audit2: misc */
+/* A Mission project name is a way into that project. It keeps the row's type
+   (the review/git rules above still set size, weight, ellipsis and track) and
+   drops the button chrome; the act shows in FORM - pointer and underline on
+   hover/focus - not as a new box on a row that is meant to stay quiet. */
+.mission-section .mission-proj-open {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    border-radius: 0;
+    background: none;
+    text-align: left;
+    color: var(--text);
+    font-family: inherit;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mission-section .mission-proj-open:hover,
+.mission-section .mission-proj-open:focus-visible {
+    color: var(--accent-soft);
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
