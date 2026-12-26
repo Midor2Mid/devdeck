@@ -35,6 +35,24 @@ export const LENSES: Lens[] = [
 
 export const DEFAULT_LENSES = ["correctness", "security"]
 
+/** File types a .NET reviewer has something to say about. */
+const DOTNET_FILE = /\.(cs|csx|fs|fsx|vb|csproj|fsproj|vbproj|sln|props|targets|razor|cshtml|xaml)$/i
+
+/**
+ * The lenses worth offering for these changes.
+ *
+ * The panel offered ".NET idioms" on a JavaScript repo (audit2 NEWUSER-5): a
+ * paid reviewer pointed at a language that is not there. The .NET lens now
+ * needs a .NET file among the changes. When the file list could not be read
+ * (`null`) every lens stays: hiding one on the strength of a failed read would
+ * be the app deciding on evidence it does not have.
+ */
+export function lensesFor(changedPaths: string[] | null): Lens[] {
+    if (changedPaths === null) return LENSES
+    const dotnet = changedPaths.some((p) => DOTNET_FILE.test(p))
+    return LENSES.filter((l) => l.id !== "dotnet" || dotnet)
+}
+
 /**
  * Build the prompt for one review lens. The agent reads the repo's uncommitted
  * changes itself (no huge diff piped in) and reports concrete, located findings.

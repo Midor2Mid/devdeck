@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useStore } from "../store"
-import { LENSES, DEFAULT_LENSES } from "../reviewLenses"
+import { DEFAULT_LENSES, lensesFor } from "../reviewLenses"
 
 /**
  * Fan the active project's uncommitted changes out to a panel of agent reviewers,
@@ -22,6 +22,9 @@ export function ReviewPanel(): JSX.Element {
     // the moment before the first read resolves - which is the same conflation
     // this whole change exists to remove, reintroduced one line lower down.
     const [loading, setLoading] = useState(true)
+    // Which files changed, to offer only the lenses that apply. `undefined`
+    // while reading, `null` when the read failed (every lens is then offered).
+    const [paths, setPaths] = useState<string[] | null | undefined>(undefined)
 
     useEffect(() => {
         if (activeProject) {
@@ -33,6 +36,10 @@ export function ReviewPanel(): JSX.Element {
                 .then((g) => setChanges(g.changes))
                 .catch(() => setChanges(null))
                 .finally(() => setLoading(false))
+            window.api.git
+                .changes(activeProject.path)
+                .then((files) => setPaths(files.map((f) => f.path)))
+                .catch(() => setPaths(null))
         } else {
             setChanges(null)
             setLoading(false)
@@ -52,13 +59,16 @@ export function ReviewPanel(): JSX.Element {
             return next
         })
 
+    // A lens hidden for this change set must not start a session it no longer shows.
+    const offered = lensesFor(paths ?? null).map((l) => l.id)
+    const picked = offered.filter((id) => selected.has(id)).length
     const unknown = !!activeProject && !loading && changes === null
     const hasChanges = changes !== null && changes > 0
     // An unknown count must NOT disable the button. Acting is precisely what the
     // user should still be allowed to do when the app does not know — the
     // reviewers read the tree themselves, and refusing to start on the strength
     // of a failed `git status` is the app blocking work on evidence it lacks.
-    const canStart = !!activeProject && (hasChanges || unknown) && selected.size > 0
+    const canStart = !!activeProject && (hasChanges || unknown) && picked > 0
 
     return (
         <div className="switcher-backdrop" onMouseDown={() => close(false)}>
@@ -70,7 +80,7 @@ export function ReviewPanel(): JSX.Element {
                 <div className="review-body">
                     {!activeProject ? (
                         <div className="muted switcher-empty">No project selected.</div>
-                    ) : loading ? (
+                    ) : loading || paths === undefined ? (
                         <div className="muted switcher-empty">Reading the working tree…</div>
                     ) : !hasChanges && !unknown ? (
                         <div className="muted switcher-empty">No uncommitted changes to review.</div>
@@ -81,7 +91,7 @@ export function ReviewPanel(): JSX.Element {
                                     ? "Couldn't check for uncommitted changes · the reviewers will read the tree themselves"
                                     : `${changes} changed file${changes === 1 ? "" : "s"} · one agent session per lens`}
                             </div>
-                            {LENSES.map((l) => (
+                            {lensesFor(paths ?? null).map((l) => (
                                 <label key={l.id} className="review-lens">
                                     <input
                                         type="checkbox"
@@ -97,13 +107,13 @@ export function ReviewPanel(): JSX.Element {
                 </div>
                 <div className="review-foot">
                     <span className="muted small">
-                        Spawns {selected.size} reviewer{selected.size === 1 ? "" : "s"} · read each in the grid
+                        Starts {picked} agent session{picked === 1 ? "" : "s"} on your plan · read each in the grid
                     </span>
                     <div className="review-actions">
                         <button onClick={() => close(false)}>Cancel</button>
                         <button
                             className="accent"
-                            onClick={() => startReview([...selected])}
+                            onClick={() => startReview(offered.filter((id) => selected.has(id)))}
                             disabled={!canStart}
                         >
                             Start review ▸
