@@ -7,23 +7,23 @@ description: >-
   describe the default identity (Slate theme + Modern Pro style); the app ships
   three swappable themes and two styles that re-bind these same tokens.
 colors:
-  bg: "#0c0e13"
-  surface: "#13161d"
-  surfaceDeep: "#0a0c11"
-  border: "#252a35"
-  borderSoft: "#1d212a"
-  text: "#e7eaf1"
-  muted: "#99a1b2"
-  faint: "#6f7686"
-  accent: "#eba65c"
+  bg: "#12151c"
+  surface: "#191d26"
+  surfaceDeep: "#0c0f14"
+  border: "#2c3240"
+  borderSoft: "#232834"
+  text: "#eef1f7"
+  muted: "#a8b0c1"
+  faint: "#878fa0"
+  accent: "#ffa94d"
   # Derived from `accent` at runtime by deriveAccentVars() in themes.ts, which
   # is the only place allowed to state them. Slate's values shown; no theme
   # declares its own, and no ratio may be measured against anything else.
-  accentSoft: "#efb679"
-  accentLift: "#efb679"
+  accentSoft: "#ffb86d"
+  accentLift: "#ffb86d"
   onAccent: "#14110d"
-  ok: "#5fce8f"
-  danger: "#e9786b"
+  ok: "#4fdc95"
+  danger: "#ff7b6b"
 typography:
   heading:
     fontFamily: '"Inter Variable", "Segoe UI", system-ui, sans-serif'
@@ -130,21 +130,65 @@ The brand mark is an **ensō** — a single quietly-imperfect brush ring.
 
 One accent carries the eye; semantic colors are separate from it.
 
-- **bg (#0c0e13):** the cool slate ground.
-- **surface (#13161d):** lifted panels, modals, menus.
-- **surfaceDeep (#0a0c11):** terminals and inputs — the deepest layer.
+- **bg (#12151c):** the cool slate ground — dark, but lifted off black so the
+  terminal well below it is a visible step (1.05:1, was 1.01:1).
+- **surface (#191d26):** lifted panels, modals, menus.
+- **surfaceDeep (#0c0f14):** terminals and inputs — the deepest layer.
 - **border / borderSoft:** a visible divider and a quiet one.
 - **text / muted / faint:** primary copy, secondary metadata, decorative hints
   (muted/faint are tuned to clear WCAG-AA contrast on the ground).
-- **accent (#eba65c):** the single warm amber that drives interaction — active
+- **accent (#ffa94d):** the single warm amber that drives interaction — active
   states, focus, the primary CTA. Spent in **three tiers**, below.
 - **accentSoft / accentLift / onAccent:** the accent's three **derived**
   values — accent ink under the cursor, the accent fill under the cursor, and
   the ink a fill carries. A user can pick their own accent, so no theme states
   these; `deriveAccentVars()` computes them from whichever accent resolves.
   Details and figures under the accent budget.
-- **ok (#5fce8f) / danger (#e9786b):** semantic only — success and destructive.
+- **ok (#4fdc95) / danger (#ff7b6b):** semantic only — success and destructive.
   They never stand in for the accent.
+
+### The contrast floors (every theme, every accent preset)
+
+The palettes are the audit-2 "brighter" set: dark grounds lifted 3-4 OKLCH L
+points, inks 2-6, accents and state hues 20-40% more chroma. What is held, by
+`tests/themeContrast.test.ts`, for all three themes and for the theme's default
+accent plus every swatch in `ACCENT_PRESETS[mode]`:
+
+- every **text** token (`--text`, `--muted`, `--faint`, the `-ink`s, the accent
+  itself as tier-3 ink, `--accent-soft`) is **≥ 4.5:1 on both `--bg` and
+  `--bg-2`**. Both, because rows sit on `--bg-2`: measuring on `--bg` alone is
+  how Washi shipped a `--border-strong` documented at 3.05 that painted 2.79;
+- every **mark** (`--ok`, `--moss`, `--clay`, `--danger`, `--border-strong`) is
+  **≥ 3:1 on both**;
+- `--on-accent` on the accent and on `--accent-lift`, and `--on-danger` on
+  `--danger`, are ≥ 4.5:1;
+- the accent is **ΔE ≥ 6** (OKLab ×100) from `--ok`, `--clay` and `--danger`:
+  "the one accent" must never read as success, agent or destructive. Contrast
+  ratio is hue-blind, so this is measured separately — Sumi's old accent and
+  clay were ΔE 2.2, the same colour to most eyes;
+- `--bg`→`--bg-2` and `--bg`→`--bg-3` step at least 1.05:1;
+- every ANSI ink is ≥ 4.5:1 on the terminal ground, `brightBlack` ≥ 3:1, and a
+  bright is never fainter than its normal (Washi's used to be);
+- a terminal selection — which is also how a find hit shows — is ≥ 1.5:1 from
+  the ground with its text ≥ 7:1 on it.
+
+**Accent presets are per mode.** One list cannot serve both: a swatch that is a
+mark on a dark ground is a smudge on paper, and the single old list failed on
+Washi for every entry (two of them were also *exactly* Sumi's `--ok` and
+`--clay`). Dark: amber, gold, sky, violet, pink, teal. Light: copper, ochre,
+blue, violet, berry, teal — index-aligned, so when Match system flips the theme
+a preset follows to its partner instead of landing a dark-ground swatch on
+paper. A theme's retired default accent (pre-audit-2) in a saved profile moves
+to the new default on load; any other saved accent is a choice and is kept.
+
+**Washi's plane order.** `--bg-2` (content, modals) is the *brightest* plane
+and `--bg` (topbar, deck) the toned one — paper on a desk. It used to be the
+other way round, which made the main surface the dimmest thing on screen. The
+cost: `--bg-3` (terminals, inputs) against `--bg-2` is 1.04:1, so on the
+content plane an input is drawn by its border, which it always has. Washi's
+accent is a deep copper (`#9c5520`) that carries the **light** ink: a
+light-theme accent cannot be both a 3:1 mark on paper and a fill under dark ink
+without sitting in the ink crossover band.
 
 ### The accent budget
 
@@ -176,8 +220,11 @@ Three things fall out of that, and all three were live defects:
   (3.20:1 on `--bg`).
   As *ink*, the accent is barely a colour at all in two of three themes. As a
   filled block it stops being a hue comparison and becomes a shape, and its
-  label clears the text floor everywhere (`--on-accent` on `--accent`: 9.09 /
-  6.07 / 5.13, and on `--accent-lift` under the cursor: 10.43 / 7.65 / 6.73).
+  label clears the text floor everywhere (`--on-accent` on `--accent`: 9.89 /
+  7.34 / 5.20, and on `--accent-lift` under the cursor: 11.05 / 8.84 / 6.91).
+  Since audit 2 the accent also clears 4.5:1 as ink on both grounds in every
+  theme (Washi 4.90 / 5.34), and is ΔE ≥ 9 from clay — but ink is still not
+  what the tiers rest on.
   This is why spending the accent widely costs the one place it works.
 - **A segment never takes the fill.** `--seg-tint` + weight 600, per the
   active-state grammar. `.ov-seg button.on` and `.usage-windows .btn-min.on`
@@ -203,7 +250,7 @@ own cursor. Nothing else.
 `✓ Approve` is the reason the Tier-1 ceiling is written per *blocked session*
 rather than per window: two agents both asking a question is two acts, and the
 honest answer is two fills. What the ceiling forbids is a fill that is not an
-act. `✕ Deny` stays a ghost with `--danger` text (6.35 / 4.12 / 3.94 on
+act. `✕ Deny` stays a ghost with `--danger-ink` text (6.66 / 5.01 / 5.81 on
 `--bg-2`) — only one of two answers may be the fill, and destroying work is not
 the one to make easiest to hit.
 
@@ -235,24 +282,28 @@ is what "lifted" means here.
 
 | Theme | label, rest | label, hover | fill vs `--bg`, rest | fill vs `--bg`, hover | boundary, both |
 | --- | --- | --- | --- | --- | --- |
-| Slate | 9.09 | **10.43** | 9.32 | 10.70 | 9.32 |
-| Sumi | 6.07 | **7.65** | 5.61 | 7.07 | 5.61 |
-| Washi | 5.13 | **6.73** | 3.20 | 2.44 | 3.20 |
+| Slate | 9.89 | **11.05** | 9.60 | 10.72 | 9.60 |
+| Sumi | 7.34 | **8.84** | 6.26 | 7.54 | 6.26 |
+| Washi | 5.20 | **6.91** | 4.90 | 6.51 | 4.90 |
 
 *Label* is `--on-accent` on the fill; *fill* is the fill against `--bg`;
-*boundary* is the 1px border (`--accent`) against `--bg`. Washi is the only
-theme whose fill separates less from the paper when lifted, which is why the
-border is the token that holds the shape there.
+*boundary* is the 1px border (`--accent`) against `--bg`. Until audit 2,
+Washi's fill separated *less* from the paper when lifted (3.20 → 2.44), which
+is why the border is the token that holds the shape. With the copper accent the
+light ink is chosen, lift and soft both step darker, and the lifted fill
+separates more (4.90 → 6.51).
 
 **And the surface the control actually sits on.** The table above is measured
 against `--bg`, which is what it says - but four of the five reachable accent
 fills are not on `--bg`. `button.accent` (the resume card's *Start*) and
 `.ov-approve-yes` (Mission's *Approve*, the frame's one fill) both sit on
-`--bg-2` `#ece5d6`, where Washi's figures are **2.92 at rest and 2.23 lifted**,
-boundary 2.92. Only `-> Agent` sits on `--bg`. So the number to disclose for the
-hover trade is **2.23**, not 2.44.
+`--bg-2`, where Washi's figures were **2.92 at rest and 2.23 lifted** (on the
+old `#ece5d6`), boundary 2.92. Only `-> Agent` sits on `--bg`. So the number to
+disclose for the hover trade was **2.23**, not 2.44. On the audit-2 palette
+(`--bg-2` `#fbf9f3`) they are **5.34 at rest and 7.10 lifted**, boundary 5.34 -
+there is no longer a trade to disclose.
 
-Verified in the app 2026-09-10: the trade stands. Judged on the real hover
+Verified in the app 2026-09-10 (old palette): the trade stood. Judged on the real hover
 pairs, the label gets crisper - unlike `:disabled`, which fades opacity - the
 1px rim reads as an ordinary edge, and the shape is better defined lifted than
 at rest. The fill does read washed out. A CTA whose label is hard to read under
@@ -633,10 +684,11 @@ filled circle and a filled diamond are not reliably told apart at a glance.
 That pair is legible by text, not by form, and should not be read as a second
 instance of the dash trick above.
 
-Washi is the theme this file's own contrast math already flags (above: a
-100% accent fill over Washi's ground is 2.9:1): `tone-attention` and
-`tone-warn` chip text measure 2.9:1 and 3.4:1 against `--bg-2` there, under
-the 4.5:1 text floor. Consistent with why actives are told not to lean on
+Washi was the theme this file's own contrast math flagged (a 100% accent
+fill over Washi's ground was 2.9:1): `tone-attention` and `tone-warn` chip
+text measured 2.9:1 and 3.4:1 against `--bg-2` there, under the 4.5:1 text
+floor. Since audit 2 both clear it (`--accent` 5.34, `--clay-ink` 5.68), and
+the test holds every accent preset to 4.5 as ink. Consistent with why actives are told not to lean on
 tint alone in Washi — the chip is small set text, so it carries more of that
 shortfall than a fill would, and does so by word and by the warn tone's dash
 rather than by clearing the ratio.
@@ -673,7 +725,8 @@ Two other things fall out of that, and both were defects:
   per-theme accent value could have fixed it, because **the accent is a user
   choice**; whatever ships, someone can pick a cream. `--text` is by definition
   the ink a theme paints its ground *against*, so the ring clears the floor in
-  every theme for every accent: **15.0:1 Slate · 12.2:1 Sumi · 9.8:1 Washi**.
+  every theme for every accent: **14.9:1 Slate · 12.1:1 Sumi · 14.3:1 Washi**
+  (on `--bg-2`, audit-2 palette).
   A badly-chosen accent can now cost you the *nag* (the deck key's breathing
   edge), never the classification.
 - **Motion.** The mark is **static**; the halo went with the breathing. So
@@ -686,9 +739,12 @@ Two other things fall out of that, and both were defects:
 The pair this most had to survive — `waiting` against `working` — comes out
 *better* separated by ink, not worse. `--accent` vs `--clay` measured 1.32:1
 (Slate), 1.01:1 (Sumi), 1.15:1 (Washi): hue was contributing nothing, and
-hollow-vs-filled was already doing the entire job. `--text` vs `--clay` is
-**2.27:1 · 2.27:1 · 2.93:1**. The form still carries the distinction and is
-still what the grammar rests on; the ink no longer has to pretend it is helping.
+hollow-vs-filled was already doing the entire job. `--text` vs `--clay` was
+**2.27:1 · 2.27:1 · 2.93:1**; on the audit-2 palette it is **2.24 · 1.57 ·
+4.04** — Sumi's clay became a pale terracotta to separate it from the accent
+(ΔE 2.2 → 9.1), which brings it closer to `--text` in luminance. The form
+carries the distinction and is what the grammar rests on; the ink was never
+asked to.
 
 The one pair that stays ink-identical is a **seen** `waiting` mark (`--muted`)
 against a `working` disc (`--clay`) — 1.05:1, 1.02:1, 1.33:1 — and it is told
@@ -710,8 +766,8 @@ bar) and a static `rotate(45deg)` do. That costs no token and nothing under
 the mark's painted extent to 8.49px inside a 6px slot, which is deliberate and
 precedented on this same element: `attention`'s 3px halo has always painted
 12px of extent in the same containers, the tightest of which is the deck key's
-6px gap. Contrast is unchanged by rotation — still **15.03:1 Slate · 12.17:1
-Sumi · 9.82:1 Washi** on `--bg-2`.
+6px gap. Contrast is unchanged by rotation — **14.91:1 Slate · 12.06:1
+Sumi · 14.25:1 Washi** on `--bg-2`.
 
 `not-running` is **derived, never stored**: `deckKeyStatus` (`deck.ts`) reads
 `hasProcess` — the same predicate behind Mission's "N running" count and its
