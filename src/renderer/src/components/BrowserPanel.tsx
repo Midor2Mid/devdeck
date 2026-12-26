@@ -216,7 +216,7 @@ export function BrowserPanel(): JSX.Element {
                 />
                 {/* The blank start page says what to do instead of showing white.
                     pageUrl is "" until the first commit, so the start target stands in. */}
-                {!overlay && isBlankPage(pageUrl || web.initialSrc) && (
+                {!overlay && !loading && isBlankPage(pageUrl || web.initialSrc) && (
                     <div className="browser-overlay">
                         <div className="browser-wait">
                             <p className="browser-wait-title">No page open</p>
