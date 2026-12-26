@@ -402,7 +402,9 @@ export function App(): JSX.Element {
                 if (mod && e.code === "KeyK") {
                     e.preventDefault()
                     e.stopPropagation()
-                    useStore.getState().cycleProject()
+                    // OS key-repeat is not a tap: a held K would spin the walk
+                    // round the list and Ctrl-release would land anywhere.
+                    if (!e.repeat) useStore.getState().cycleProject()
                     return
                 }
             }
@@ -466,7 +468,7 @@ export function App(): JSX.Element {
             if (mod && e.shiftKey && e.code === "KeyK") {
                 e.preventDefault()
                 e.stopPropagation()
-                useStore.getState().cycleProject()
+                if (!e.repeat) useStore.getState().cycleProject()
                 return
             }
             // Ctrl+Shift+J — jump to the agent that has been waiting on you

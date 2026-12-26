@@ -2944,7 +2944,9 @@ export const useStore = create<AppState>((set, get) => {
             const order = cur.order.filter((id) => ids.includes(id))
             if (order.length < 2) return
             const index = (cur.index + 1) % order.length
-            set({ projectCycle: { order, index } })
+            // Starting a walk closes the palette: left open, it would sit over
+            // the project the walk lands on, listing the one you left.
+            set(st.projectCycle ? { projectCycle: { order, index } } : { projectCycle: { order, index }, paletteOpen: false })
         },
 
         cancelProjectCycle: () => {
@@ -3007,7 +3009,7 @@ export const useStore = create<AppState>((set, get) => {
         activeProject: () => get().projects.find((p) => p.id === get().activeId),
 
         setView: (view) => {
-            // Any view change leaves the Live board - a deck key, Ctrl+1-4, a
+            // Any view change leaves the Live board - a deck key, Ctrl+1-5, a
             // jump to a session - and gives Terminal back its own layout, so
             // the Terminal key can never land on the cross-project board.
             if (get().termLayout === "overview") set({ termLayout: layoutBeforeLiveBoard })

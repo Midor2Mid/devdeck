@@ -48,6 +48,12 @@ describe("project cycling", () => {
         })
     })
 
+    it("starting a walk closes the Ctrl+K palette", () => {
+        useStore.setState({ paletteOpen: true })
+        walk(1)
+        expect(useStore.getState().paletteOpen).toBe(false)
+    })
+
     it("lands on the previous project on a single tap", () => {
         expect(walk(1)).toEqual(["b"])
     })
