@@ -1225,8 +1225,25 @@ button .ic,
     flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
+    /* Two runs (pathEllipsis.ts), so the ellipsis lands in the middle. */
+    display: flex;
+}
+/* ux-round: shell */
+/* The head gives up its characters before the tail loses one: a shrink share is
+   factor x basis, so 1000 against 1 empties the head first. The tail keeps an
+   ellipsis of its own for a pathological leaf name. */
+.palette-path-head {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.palette-path-tail {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 /* `⚑ n want you` - DeckWants' own copy table and its own spend: the accent on
    the FLAG, the word in --text at 600. A project row aggregates, so it borrows
