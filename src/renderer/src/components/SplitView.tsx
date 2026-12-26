@@ -5,6 +5,9 @@ import { TerminalPane } from "./TerminalPane"
 import { useStore } from "../store"
 
 /** Stable React key for a subtree: its terminal ids in order. */
+/** Last sash sizes per split, for the session (memory only). */
+const splitSizes = new Map<string, number[]>()
+
 function nodeKey(node: LayoutNode): string {
     return node.kind === "leaf" ? node.termId : "s:" + collectLeaves(node).join(",")
 }
@@ -97,8 +100,20 @@ export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit }: 
         )
     }
 
+    // The sash position outlives the Allotment: switching to Grid unmounts it,
+    // and it came back at 50/50 (audit2 TERMINAL-20). Keyed by the split's
+    // own panes, so a different split never inherits another's sizes.
+    const sizeKey = node.dir + ":" + nodeKey(node)
+    const remembered = splitSizes.get(sizeKey)
     return (
-        <Allotment vertical={node.dir === "col"} proportionalLayout>
+        <Allotment
+            vertical={node.dir === "col"}
+            proportionalLayout
+            defaultSizes={remembered && remembered.length === node.children.length ? remembered : undefined}
+            onChange={(sizes) => {
+                if (sizes.length === node.children.length && sizes.every((n) => n > 0)) splitSizes.set(sizeKey, sizes)
+            }}
+        >
             {node.children.map((child) => (
                 <Allotment.Pane key={nodeKey(child)} minSize={120}>
                     <SplitView
