@@ -13,8 +13,13 @@ describe("gitBin", () => {
         expect(seen.every((f) => f.startsWith("C:\\Git"))).toBe(true)
     })
 
-    it("falls back to bare git when PATH has none", () => {
-        expect(gitBin({ PATH: "C:\\nothing" }, "win32", () => false)).toBe("git")
+    it("returns null, never a bare name, when PATH has no git", () => {
+        expect(gitBin({ PATH: "C:\\nothing" }, "win32", () => false)).toBeNull()
+    })
+
+    it("accepts a quoted PATH entry", () => {
+        const p = gitBin({ PATH: '"C:\\Program Files\\Git\\cmd"' }, "win32", () => true)
+        expect(p).toBe("C:\\Program Files\\Git\\cmd\\git.exe")
     })
 })
 

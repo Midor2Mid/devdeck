@@ -41,8 +41,13 @@ function git(cwd: string, args: string[]): Promise<Run> {
         // gitBin(): an absolute git from PATH, never one planted in the repo.
         // readOnlyGitEnv / READ_ONLY_GIT_CONFIG: no lazy fetch, no transport,
         // no fsmonitor or signature-verification program from repo config.
+        const bin = gitBin()
+        if (!bin) {
+            resolve({ ok: false, stdout: "", stderr: "git not found on PATH" })
+            return
+        }
         const env = readOnlyGitEnv()
-        execFile(gitBin(), [...READ_ONLY_GIT_CONFIG, ...args], { cwd, env, ...OPTS }, (err, stdout, stderr) => {
+        execFile(bin, [...READ_ONLY_GIT_CONFIG, ...args], { cwd, env, ...OPTS }, (err, stdout, stderr) => {
             const code = err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : undefined
             resolve({ ok: !err, code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
         })

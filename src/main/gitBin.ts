@@ -9,23 +9,25 @@ let cached: string | null | undefined
  * Spawning bare `"git"` with `cwd` set to a project lets Windows (and libuv's
  * own search) pick up a `git.exe` / `git.cmd` planted in that project's folder
  * before the real one. Resolving once, from absolute PATH entries only, closes
- * that: a repository can never choose which binary runs. Falls back to "git"
- * only when PATH has none, in which case the spawn fails anyway.
+ * that: a repository can never choose which binary runs. Returns null when
+ * PATH has no git - callers must not fall back to a bare name.
  */
 export function gitBin(
     env: NodeJS.ProcessEnv = process.env,
     platform: NodeJS.Platform = process.platform,
     exists: (p: string) => boolean = existsSync
-): string {
-    if (cached !== undefined && env === process.env) return cached ?? "git"
+): string | null {
+    if (cached !== undefined && env === process.env) return cached
     const names = platform === "win32" ? ["git.exe"] : ["git"]
     const pathVar = env.PATH ?? env.Path ?? ""
     let found: string | null = null
     for (const dir of pathVar.split(delimiter)) {
         // Relative or empty entries resolve against the cwd - exactly the hole.
-        if (!dir || !isAbsolute(dir)) continue
+        // Windows PATH entries may be quoted; strip before judging them.
+        const d = dir.replace(/^"|"$/g, "")
+        if (!d || !isAbsolute(d)) continue
         for (const n of names) {
-            const p = join(dir, n)
+            const p = join(d, n)
             if (exists(p)) {
                 found = p
                 break
@@ -34,7 +36,7 @@ export function gitBin(
         if (found) break
     }
     if (env === process.env) cached = found
-    return found ?? "git"
+    return found
 }
 
 /**
