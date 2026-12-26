@@ -55,7 +55,8 @@ import "monaco-editor/esm/vs/basic-languages/ini/ini.contribution"
 import "monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution"
 
 import { loader } from "@monaco-editor/react"
-import { THEMES, deriveAccentVars } from "./themes"
+import { THEMES } from "./themes"
+import { monacoRules } from "./monacoTheme"
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker"
 import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker"
 import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker"
@@ -87,42 +88,15 @@ globalSelf.MonacoEnvironment = {
 }
 
 // Define a Monaco theme per app theme, derived from its palette + xterm colors.
-const hex = (c: string): string => c.replace("#", "")
+// Each theme needs its own `monacoId`: one id shared by two themes means the
+// later definition silently replaces the earlier (Slate's palette under Sumi).
 for (const t of Object.values(THEMES)) {
     const v = t.vars
     const x = t.xterm
-    // `--accent-soft` is derived, not declared - the palette used to carry a
-    // literal that applyTheme overwrote, and reading it here painted Monaco a
-    // colour the app itself never showed. Derived from the theme's OWN accent:
-    // Monaco themes are defined once at import, so a user-picked accent does
-    // not reach them (the keyword token has always had the same limitation).
-    const accentSoft = deriveAccentVars(t.accent, v["--bg"])["--accent-soft"]
     monaco.editor.defineTheme(t.monacoId, {
         base: t.mode === "light" ? "vs" : "vs-dark",
         inherit: true,
-        rules: [
-            { token: "", foreground: hex(v["--text"]), background: hex(x.background) },
-            { token: "comment", foreground: hex(v["--faint"]), fontStyle: "italic" },
-            { token: "string", foreground: hex(x.green) },
-            { token: "keyword", foreground: hex(v["--accent"]) },
-            { token: "number", foreground: hex(x.yellow) },
-            { token: "type", foreground: hex(x.cyan) },
-            { token: "type.identifier", foreground: hex(x.cyan) },
-            { token: "delimiter", foreground: hex(v["--muted"]) },
-            { token: "operator", foreground: hex(v["--accent"]) },
-            { token: "variable", foreground: hex(v["--text"]) },
-            { token: "function", foreground: hex(accentSoft) },
-            { token: "tag", foreground: hex(v["--accent"]) },
-            { token: "attribute.name", foreground: hex(x.yellow) },
-            // CSS values and JSON keys/values were falling through to vs/vs-dark's
-            // own literals (#ce9178 and friends) once these grammars loaded: a
-            // colour from no DevDeck theme. Map them onto the same palette.
-            { token: "attribute.value", foreground: hex(x.green) },
-            { token: "attribute.value.number", foreground: hex(x.yellow) },
-            { token: "attribute.value.unit", foreground: hex(x.yellow) },
-            { token: "string.key.json", foreground: hex(x.cyan) },
-            { token: "string.value.json", foreground: hex(x.green) }
-        ],
+        rules: monacoRules(t),
         colors: {
             "editor.background": x.background,
             "editor.foreground": v["--text"],

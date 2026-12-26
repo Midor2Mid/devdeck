@@ -234,7 +234,7 @@ export const THEMES: Record<ThemeId, Theme> = {
         mode: "dark",
         accent: "#ffa94d",
         vars: { ...SLATE_VARS, ...COMPACT },
-        monacoId: "devdeck-sumi",
+        monacoId: "devdeck-slate",
         termLineHeight: 1.1,
         xterm: {
             background: "#0c0f14",
