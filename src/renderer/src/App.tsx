@@ -634,7 +634,7 @@ export function App(): JSX.Element {
                             <div className="panel" style={{ display: "flex" }}>
                                 <RegionBoundary
                                     title="The welcome panel hit an error"
-                                    description="Add a project folder from the deck at the bottom, or reload when you get a chance."
+                                    description="Open a project folder with Ctrl+O, or reload when you get a chance."
                                     resetKey={view}
                                 >
                                     <NoProjects />

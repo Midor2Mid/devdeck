@@ -31,24 +31,15 @@ export function Deck(): JSX.Element {
         <div className="deck">
             <div className="deck-strips">
                 {strips.length === 0 ? (
-                    // No strip means no active project, which has two causes and
-                    // needs two different controls. The label used to say "Add or
-                    // open a project" and did neither: it opened the project
-                    // picker (the palette, since the 2026-09-14 merge), putting
-                    // the folder dialog three hops away, and on a first run that
-                    // picker has no projects in it. With nothing to choose between,
-                    // this goes straight to the dialog; with projects on file but
-                    // none active, choosing is the act and the dialog would be
-                    // the wrong one. Dashed, never accent-filled - the accent CTA
-                    // already lives on the panel above and there is one per frame.
-                    projects.length === 0 ? (
-                        <button
-                            className="deck-empty"
-                            onClick={() => void useStore.getState().addProject()}
-                        >
-                            Open folder…
-                        </button>
-                    ) : (
+                    // No strip means no active project, which has two causes.
+                    // With projects on file but none active, choosing is the
+                    // act, so this opens the palette. With no projects at all
+                    // the first-run panel's centre CTA is the act; this used to
+                    // offer a second, dashed "Open folder…" beside it, and two
+                    // buttons for one act made a stranger ask which was real -
+                    // so the deck says nothing until there is a choice to make.
+                    // Dashed, never accent-filled: one accent per frame.
+                    projects.length === 0 ? null : (
                         <button
                             className="deck-empty"
                             onClick={() => useStore.getState().setPaletteOpen(true)}

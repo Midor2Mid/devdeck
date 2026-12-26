@@ -1861,6 +1861,20 @@ button .ic,
 .empty-state > * {
     position: relative;
 }
+/* ux-round: shell */
+/* First contact carries more than one line of copy and a CTA, and the centred
+   ring sat directly behind both - the button and the PATH sentence were on its
+   stroke. Here the mark leaves the absolute layer and takes a slot in the
+   column above the heading, so it can never overlap the copy at any window
+   height. Same colour, opacity and mask: only its place changes. */
+.empty-state.first-contact::before {
+    position: static;
+    transform: none;
+    flex: none;
+    width: 96px;
+    height: 96px;
+    margin-bottom: var(--sp-md);
+}
 
 /* ---------- Terminal view ---------- */
 .terminal-view {
@@ -6728,6 +6742,14 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 }
 .topbar-proj-btn:hover {
     color: var(--accent);
+}
+/* ux-round: shell */
+/* No project: the slot holds an act, not an identity, so it is muted body text
+   rather than the 600-weight name. Hover still answers with the accent - it is
+   a control. */
+.topbar-proj-none {
+    color: var(--muted);
+    font-weight: 400;
 }
 /* The caret icon is already a down-chevron (chevronDown) — no rotation. */
 .topbar-proj-caret {

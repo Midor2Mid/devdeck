@@ -25,7 +25,7 @@ export function NoProjects(): JSX.Element {
     const { report } = useProbe(agents)
 
     return (
-        <div className="empty-state">
+        <div className="empty-state first-contact">
             <div className="first-run">
                 <h1>DevDeck</h1>
                 <p className="first-run-lede">
@@ -40,7 +40,8 @@ export function NoProjects(): JSX.Element {
                     <code>codex</code>, <code>gemini</code>.
                 </p>
                 <p className="first-run-probe">{probeSentence(probeLine(agents, report))}</p>
-                <p className="first-run-chord">Ctrl+K reopens this list later.</p>
+                {/* Was "Ctrl+K reopens this list later" - on a screen with no list. */}
+                <p className="first-run-chord">Ctrl+K lists your projects once you&rsquo;ve added some.</p>
             </div>
         </div>
     )
