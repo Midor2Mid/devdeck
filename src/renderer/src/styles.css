@@ -8493,8 +8493,11 @@ button.swatch {
 /* audit2: misc */
 /* A Mission project name is a way into that project. It keeps the row's type
    (the review/git rules above still set size, weight, ellipsis and track) and
-   drops the button chrome; the act shows in FORM - pointer and underline on
-   hover/focus - not as a new box on a row that is meant to stay quiet. */
+   drops the button chrome; the act shows as the pointer and the accent-soft
+   ink on hover, and the shared focus ring for the keyboard - not as a new box
+   on a row that is meant to stay quiet. No underline: DESIGN.md reserves it
+   for document tabs and view keys ("where you are"), and a project name is
+   not a place you are. */
 .mission-section .mission-proj-open {
     display: block;
     min-width: 0;
@@ -8506,6 +8509,7 @@ button.swatch {
     color: var(--text);
     font-family: inherit;
     font-weight: 600;
+    cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -8513,8 +8517,6 @@ button.swatch {
 .mission-section .mission-proj-open:hover,
 .mission-section .mission-proj-open:focus-visible {
     color: var(--accent-soft);
-    text-decoration: underline;
-    text-underline-offset: 3px;
 }
 /* The glossary: a word, then its one line. Single column - each line is a
    sentence, and two columns of sentences read worse than one. */
