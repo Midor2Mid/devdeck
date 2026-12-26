@@ -372,6 +372,33 @@ floating surface a tactile top edge. Each theme tunes its own shadow color and
 opacity (a soft warm set for light Washi, a darker set for the dark themes);
 styles still dial overall intensity on top.
 
+### Floating layers: tooltips, popovers, menus
+
+**Tooltips are the top-most layer, and only for a control you can see.** The
+tip is portalled to `<body>` above every modal, drawer, menu and popover, and
+placed by `placeFloating` (`floating.ts`): preferred side, flipped when there is
+no room, clamped 8px inside the window on all four edges, laid out at its
+natural width so an edge never squeezes it into a one-word column. It shows only
+when its control is the top-most element at the pointer (or, for keyboard focus,
+at its centre), and is withdrawn the moment the control is covered, moves or
+unmounts, when any layer opens or closes, and on scroll, any key, a press or
+window blur. Focus shows a tip only when a navigation key (Tab, arrows) moved
+it: programmatic focus - autofocus, focus returning after Escape - never does.
+
+**Every popover and menu dismisses the same way** (`usePopover`): it is a layer
+on the overlay stack (`overlayStack.ts`), so only the top layer answers; Escape
+closes it even from a focused terminal; a press outside closes it **and still
+reaches what it landed on** - there is no invisible backdrop to eat the click -
+except a press on a bare scrim, which closes one layer, not two; focus moves
+into it as soon as it is visible and back to its trigger on close (unless the
+user already put focus elsewhere); the window losing focus closes it. A
+destructive confirmation is the in-app `confirm()` dialog, never
+`window.confirm`, which freezes the whole renderer while it is up.
+
+A modal opened with the mouse focuses the dialog itself, not its first button,
+so no focus ring appears where nobody acted; Tab enters the controls. A text
+field still takes focus on open.
+
 ## Motion
 
 A shared motion vocabulary: `--ease` (standard) and `--ease-spring` (playful
