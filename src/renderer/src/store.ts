@@ -85,6 +85,7 @@ import {
     type BoardPrefs
 } from "./board"
 import { confirm } from "./confirm"
+import { canCheckBusy, okToClose } from "./closeGuard"
 import { trackIfAllowed } from "./track"
 import { cleanLine } from "../../shared/safeText"
 import { withInitialPrompt, launchShellOf, cardLaunchPrompt } from "../../shared/launchPrompt"
@@ -800,6 +801,12 @@ interface AppState extends Persisted {
      * undo that quietly restored one of three panes would lie.
      */
     closePaneSilent: (termId: string) => void
+    /**
+     * `closePane`, but asks first when the pane's shell is still running a
+     * process (closeGuard.ts): Undo reopens the shell, not the dev server.
+     * What every user-facing close button and Ctrl+W call.
+     */
+    requestClosePane: (termId: string) => Promise<void>
     closeActivePane: () => void
     /** The pane blown up to fill the stage, if any. Advisory: validZoom decides if it applies. */
     zoomedPane: string | undefined
@@ -4724,7 +4731,28 @@ export const useStore = create<AppState>((set, get) => {
             const projectId = s.activeId
             if (!projectId) return
             const pane = s.activePane(projectId)
-            if (pane) s.closePane(pane)
+            if (pane) void s.requestClosePane(pane)
+        },
+
+        requestClosePane: async (termId) => {
+            // Synchronous when there is nothing to check: an agent pane (its
+            // Undo resumes the conversation) or no busy check to ask. Only a
+            // shell pays the round trip.
+            if (isAgentId(get().agentOf(termId)) || !canCheckBusy()) {
+                get().closePane(termId)
+                return
+            }
+            const labelOf = (id: string): string => {
+                const s = get()
+                const tabs = Object.values(s.tabsByProject)
+                    .flat()
+                    .map((t) => ({ name: t.name, leaves: collectLeaves(t.root) }))
+                return closedPaneLabel(id, s.termNames, tabs)
+            }
+            if (!(await okToClose([termId], labelOf))) return
+            // The pane may have gone while the question was open.
+            const still = Object.values(get().tabsByProject).some((tabs) => tabs.some((t) => hasLeaf(t.root, termId)))
+            if (still) get().closePane(termId)
         },
 
         closePane: (termId) => {

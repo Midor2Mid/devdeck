@@ -17,6 +17,8 @@ import { useKeyStatus } from "../keyStatus"
 import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
 import { confirm } from "../confirm"
+import { busyPanes, runningSentence } from "../closeGuard"
+import { closedPaneLabel } from "../tabStrip"
 import { contextMenu, useContextMenu } from "../contextmenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
@@ -209,7 +211,8 @@ export function TerminalView(): JSX.Element {
     const activePaneId = useStore((s) => (s.activeId ? s.activePaneByProject[s.activeId] : undefined))
     const zoomedPane = useStore((s) => s.zoomedPane)
     const toggleZoomPane = useStore((s) => s.toggleZoomPane)
-    const closePane = useStore((s) => s.closePane)
+    const requestClosePane = useStore((s) => s.requestClosePane)
+    const termNames = useStore((s) => s.termNames)
     // Holding Alt reveals each tab's jump number, so Alt+N teaches itself
     // instead of living only in the shortcuts sheet.
     const [altHeld, setAltHeld] = useState(false)
@@ -424,15 +427,20 @@ export function TerminalView(): JSX.Element {
     // is a better answer than a dialog: nothing to read, and it survives the
     // mis-click. Several panes still ask first, because undo restores ONE
     // session and an Undo that quietly brought back one of three would lie.
+    //
+    // Either way, a shell still running something (a dev server, a build) is
+    // named first: Undo brings back the shell, never the process.
     const closeTab = async (tab: Tab): Promise<void> => {
         const panes = [...new Set(collectLeaves(tab.root))]
         if (panes.length === 1) {
-            closePane(panes[0])
+            await requestClosePane(panes[0])
             return
         }
+        const labelOf = (id: string): string => closedPaneLabel(id, termNames, [{ name: tab.name, leaves: panes }])
+        const running = runningSentence(await busyPanes(panes), labelOf)
         const ok = await confirm({
             title: "Close tab",
-            message: `Close "${tab.name}" and its ${panes.length} panes?`,
+            message: `Close "${tab.name}" and its ${panes.length} panes?${running ? ` ${running}` : ""}`,
             confirmLabel: "Close",
             danger: true
         })
@@ -1162,7 +1170,7 @@ export function TerminalView(): JSX.Element {
                                             <span
                                                 className="tab-close"
                                                 data-tip="Close"
-                                                onClick={() => closePane(termId)}
+                                                onClick={() => void requestClosePane(termId)}
                                             >
                                                 ×
                                             </span>

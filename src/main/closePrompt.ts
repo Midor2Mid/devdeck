@@ -59,6 +59,16 @@ function fileLine(n: number): string {
     return n === 1 ? "1 file has unsaved changes" : `${n} files have unsaved changes`
 }
 
+function shellLine(n: number): string {
+    return n === 1 ? "1 terminal is still running a process" : `${n} terminals are still running processes`
+}
+
+/** "a", "a and b", "a, b and c"; empty parts are skipped. */
+function joinAnd(parts: string[]): string {
+    const p = parts.filter((x) => x !== "")
+    return p.length <= 1 ? (p[0] ?? "") : `${p.slice(0, -1).join(", ")} and ${p[p.length - 1]}`
+}
+
 /** Both facts in one headline: "2 agents are still running and 1 file has unsaved changes". */
 function bothLine(agents: number, files: number): string {
     return `${countLine(agents)} and ${fileLine(files)}`
@@ -103,43 +113,52 @@ function nameList(agents: string[]): string {
 /**
  * `null` when nothing is running and the close should just proceed.
  *
- * Deliberately counts *agents*, not terminals. A plain shell sitting at a
- * prompt is not work in progress, and prompting for one would train the user
- * to dismiss the dialog without reading it — at which point the veto protects
- * nothing.
+ * Counts agents, and shells that are running a process (`shells`: one entry
+ * per busy shell, holding the names of what it runs; see shellBusy.ts), never
+ * a terminal as such. A plain shell sitting at its prompt is not work in
+ * progress, and prompting for one would train the user to dismiss the dialog
+ * without reading it — at which point the veto protects nothing.
  *
  * "Keep running (minimize)" is a minimize, not a background mode: there is no
  * tray and no process that outlives the window. The detail says so in plain
  * words, because the tempting misreading ("my agents are safe now") is false
  * for the restarts that actually happen — an update, a crash, a reboot.
  */
-export function closePrompt(agents: string[], unsaved: string[] = []): ClosePrompt | null {
+export function closePrompt(agents: string[], unsaved: string[] = [], shells: string[][] = []): ClosePrompt | null {
     const n = agents.length
     const f = unsaved.length
-    if (n === 0 && f === 0) return null
+    const k = shells.length
+    if (n === 0 && f === 0 && k === 0) return null
     // Unsaved files alone: no minimize. Minimizing protects a running process;
     // it does nothing for a buffer, and Cancel is how you get back to save it.
-    if (n === 0)
+    if (n === 0 && k === 0)
         return {
             message: fileLine(f),
             detail: `Closing DevDeck discards your edits to ${fileList(unsaved)}.\n\nCancel, then save ${f === 1 ? "it" : "them"} in the Editor.`,
             buttons: ["Cancel", "Discard edits and close"],
             actions: ["cancel", "close"]
         }
-    const it = n === 1 ? "it" : "them"
-    const agentsDetail =
-        `Closing DevDeck stops ${it} immediately: ${nameList(agents)}.\n\n` +
-        `Keep running minimizes the window instead. ${n === 1 ? "The agent keeps" : "Agents keep"} running only while DevDeck is open: an update, a crash or a reboot still stops ${it}.`
+    const headline = joinAnd([n > 0 ? countLine(n) : "", k > 0 ? shellLine(k) : "", f > 0 ? fileLine(f) : ""])
+    const stops: string[] = []
+    if (n > 0) stops.push(`Closing DevDeck stops ${n === 1 ? "it" : "them"} immediately: ${nameList(agents)}.`)
+    if (k > 0)
+        stops.push(
+            `${n > 0 ? "It also stops" : "Closing DevDeck stops"} what ${k === 1 ? "a terminal is" : "your terminals are"} running: ${nameList(shells.flat())}.`
+        )
+    const who = n > 0 && k === 0 ? (n === 1 ? "The agent keeps" : "Agents keep") : "Everything keeps"
+    const workDetail =
+        `${stops.join(" ")}\n\n` +
+        `Keep running minimizes the window instead. ${who} running only while DevDeck is open: an update, a crash or a reboot still stops ${n + k === 1 ? "it" : "them"}.`
     if (f === 0)
         return {
-            message: countLine(n),
-            detail: agentsDetail,
+            message: headline,
+            detail: workDetail,
             buttons: ["Cancel", "Keep running (minimize)", "Close anyway"],
             actions: ["cancel", "minimize", "close"]
         }
     return {
-        message: bothLine(n, f),
-        detail: `${agentsDetail}\n\nClosing also discards your edits to ${fileList(unsaved)}. Keep running does not save them.`,
+        message: headline,
+        detail: `${workDetail}\n\nClosing also discards your edits to ${fileList(unsaved)}. Keep running does not save them.`,
         buttons: ["Cancel", "Keep running (minimize)", "Close and discard edits"],
         actions: ["cancel", "minimize", "close"]
     }

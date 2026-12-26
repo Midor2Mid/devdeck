@@ -199,7 +199,7 @@ export function OverviewView(): JSX.Element {
     void tabsByProject
     void termAgents
     void termNames
-    const closePane = useStore((s) => s.closePane)
+    const closePane = useStore((s) => s.requestClosePane)
 
     const [mode, setMode] = useState<"focus" | "grid">("focus")
     const [focusId, setFocusId] = useState<string | null>(null)

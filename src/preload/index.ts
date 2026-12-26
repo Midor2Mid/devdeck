@@ -463,6 +463,8 @@ const api = {
         resize: (id: string, cols: number, rows: number): void =>
             ipcRenderer.send("pty:resize", { id, cols, rows }),
         kill: (id: string): void => ipcRenderer.send("pty:kill", { id }),
+        /** For each pane whose shell is running a process, the names of what runs. */
+        busy: (ids: string[]): Promise<Record<string, string[]>> => ipcRenderer.invoke("pty:busy", ids),
         buffer: (id: string): Promise<{ buffer: string; exitCode: number | undefined }> =>
             ipcRenderer.invoke("pty:buffer", id),
         onData: (

@@ -44,7 +44,7 @@ export function parseTasklist(stdout: string): Map<number, string> {
 }
 
 /** pid -> process name, or `null` when tasklist could not run. */
-function processNames(): Promise<Map<number, string> | null> {
+export function processNames(): Promise<Map<number, string> | null> {
     return new Promise((resolve) => {
         const tasklist = system32Exe("tasklist")
         if (!tasklist) {

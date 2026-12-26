@@ -672,6 +672,26 @@ export function isShellSession(id: string): boolean {
 }
 
 /**
+ * The process id of a running plain-shell session, for the "still running
+ * something" check (shellBusy.ts). Undefined for an agent, an exited pane, an
+ * unknown id, and the first moment after spawn while node-pty's pid is 0.
+ */
+export function shellPidOf(id: string): number | undefined {
+    const e = sessions.get(id)
+    if (e?.kind !== "live" || e.agentId) return undefined
+    return e.proc.pid > 0 ? e.proc.pid : undefined
+}
+
+/** The ids of every running plain-shell session. */
+export function liveShellIds(): string[] {
+    const out: string[] = []
+    for (const [id, e] of sessions.entries()) {
+        if (e.kind === "live" && !e.agentId) out.push(id)
+    }
+    return out
+}
+
+/**
  * The agent ids of every session still running, one entry per live pty.
  *
  * Duplicates are kept: two panes running the same agent are two pieces of work

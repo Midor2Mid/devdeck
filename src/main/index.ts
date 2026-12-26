@@ -75,6 +75,7 @@ import * as ideas from "./ideas"
 import * as crashSink from "./crashSink"
 import { redact, sanitizeLine } from "./redact"
 import { actionAt, cleanUnsaved, closePrompt } from "./closePrompt"
+import { busyShells } from "./shellBusy"
 import { onRendererLoss, type RendererLoss } from "./rendererLoss"
 import { createInstallGate } from "./installGate"
 import { createInstallFlow } from "./installFlow"
@@ -532,13 +533,42 @@ function createWindow(): void {
     mainWindow.webContents.on("render-process-gone", () => lost("gone"))
     mainWindow.on("unresponsive", () => lost("unresponsive"))
 
+    // The window-close shell check's answer, consumed by the close it was for.
+    let shellCheck: { busy: Record<string, string[]> } | null = null
+    let shellChecking = false
     mainWindow.on("close", (e) => {
         // Main is the only process that can refuse a close, and until now it was
         // the only one that did not know whether anything was running. `Ctrl+W`
         // on a pane the user thought was a tab took the whole window, and every
         // agent in it, with no way back.
         if (!quitDecided) {
-            const prompt = closePrompt(ptyMgr.liveAgents(), unsavedFiles)
+            // Which shells are running something takes a child process to
+            // find out (shellBusy.ts), and this handler must decide now. So
+            // the first close is refused, the check runs, and the window is
+            // closed again with the answer in hand. A close arriving while the
+            // check runs is absorbed by the same check.
+            if (!shellCheck) {
+                const ids = ptyMgr.liveShellIds()
+                if (ids.length > 0) {
+                    e.preventDefault()
+                    if (!shellChecking) {
+                        shellChecking = true
+                        void busyShells(ids, { shellPid: ptyMgr.shellPidOf })
+                            .catch(() => ({}) as Record<string, string[]>)
+                            .then((busy) => {
+                                shellChecking = false
+                                shellCheck = { busy }
+                                if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
+                                else shellCheck = null
+                            })
+                    }
+                    return
+                }
+            }
+            // One answer per close: the next close checks again.
+            const busyNow = shellCheck ? Object.values(shellCheck.busy) : []
+            shellCheck = null
+            const prompt = closePrompt(ptyMgr.liveAgents(), unsavedFiles, busyNow)
             // `showMessageBoxSync` blocks, so a second close cannot arrive
             // mid-question; and a confirmed close latches `quitDecided`, so the
             // app can never be made unquittable by this handler.
@@ -889,6 +919,12 @@ function registerIpc(): void {
 
     ipcMain.on("pty:input", (_e, payload: unknown) => ptyMgr.onPtyInput(payload))
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
+    // Which of these panes' shells are running something (shellBusy.ts), so
+    // closing one can ask first. Unknown ids, agents and idle shells are absent.
+    ipcMain.handle("pty:busy", (_e, ids: unknown) => {
+        const list = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === "string").slice(0, 200) : []
+        return busyShells(list, { shellPid: ptyMgr.shellPidOf }).catch(() => ({}))
+    })
     ipcMain.on("pty:kill", (_e, { id }) => {
         ptyMgr.killPty(id)
         // The renderer kills a pty only when its pane is closed for good (a
