@@ -6876,6 +6876,29 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 .board-pref input {
     accent-color: var(--accent);
 }
+/* ux-round: panels - each switch carries a visible line of help under its
+   label; the checkbox aligns with the label's first line, not the pair. */
+.board-controls { align-items: flex-start; }
+.board-pref { align-items: flex-start; }
+.board-pref input { margin-top: 2px; }
+.board-pref-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 44ch;
+}
+.board-pref-help {
+    font-size: var(--fs-micro);
+    color: var(--faint);
+}
+/* Disabled Add is an empty outline, not a washed-out accent fill: the fill
+   arrives with the first character, which is when there is something to add. */
+.board-add-foot button.accent:disabled {
+    background: transparent;
+    color: var(--muted);
+    border-color: var(--border);
+    opacity: 1;
+}
 .board-cards {
     display: flex;
     flex-direction: column;
