@@ -95,8 +95,35 @@ export function deadBarCopy(args: {
             offerSettings: true
         }
     }
-    if (exitCode === undefined || exitCode === 0) {
+    // The code even when it is 0: "exited" alone does not say whether it
+    // failed, and the bar is now the only place the exit is stated while it
+    // is up (TerminalPane writes the in-terminal line on restart instead).
+    if (exitCode === undefined) {
         return { text: "This process exited. Its output is above.", offerSettings: false }
     }
-    return { text: `This process exited with code ${exitCode}. Its output is above.`, offerSettings: false }
+    return { text: `This process exited with code ${codeLabel(exitCode)}. Its output is above.`, offerSettings: false }
+}
+
+/**
+ * An exit code as a person reads it: decimal, plus hex when it is a Windows
+ * status (outside 0-255), since that is the form you search for (0xC0000409).
+ */
+function codeLabel(exitCode: number): string {
+    if (exitCode >= 0 && exitCode <= 255) return String(exitCode)
+    return `${exitCode} (0x${(exitCode >>> 0).toString(16).toUpperCase()})`
+}
+
+/**
+ * The dim line written into a dead pane's scrollback when it is restarted,
+ * marking where the old process's output ends and the new one's begins.
+ *
+ * Written on restart rather than on exit: while the pane is dead the dead bar
+ * states the exit, and the terminal saying "[process exited]" under a bar that
+ * says "This process exited" stated one fact twice. The marker still has a job
+ * once the bar is gone - without it, two processes' output runs together.
+ * One line: the antivirus hint in `exitNotice` was for the bar-less pane, and
+ * the bar has said it by now.
+ */
+export function restartBoundary(exitCode: number): string {
+    return `[process exited with code ${codeLabel(exitCode)}]`
 }

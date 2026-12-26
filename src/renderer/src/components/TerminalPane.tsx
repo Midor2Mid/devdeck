@@ -9,7 +9,8 @@ import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resum
 import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
-import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit"
+import { exitCodeOf, neverStartedOf, deadBarCopy, restartBoundary } from "../termExit"
+import { pasteMoreLines } from "../pasteView"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { Icon } from "./Icon"
@@ -54,6 +55,8 @@ interface PendingPaste {
     question: string
     /** The first line, so the question can be answered without guessing. */
     preview: string
+    /** Lines after the preview's, so the preview is not mistaken for the paste. */
+    more: number
 }
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -76,12 +79,11 @@ const START_SETTLE_MS = 250
 const START_SLOW_MS = 5000
 
 /**
- * The exit notice, ANSI-dimmed the same way on both call sites: the live
- * `pty:exit` handler below, and the corpse replay for a pane that mounted
- * onto an already-dead session. One string, one place it can drift.
+ * The end-of-process marker, ANSI-dimmed, written when a dead pane is
+ * restarted (see `restartBoundary` for why not on exit).
  */
-function writeExitNotice(term: Terminal, exitCode: number): void {
-    term.write("\r\n\x1b[90m" + exitNotice(exitCode, IS_WINDOWS) + "\x1b[0m\r\n")
+function writeRestartBoundary(term: Terminal, exitCode: number): void {
+    term.write("\r\n\x1b[90m" + restartBoundary(exitCode) + "\x1b[0m\r\n")
 }
 
 /** "4m ago" / "3h ago" / "2d ago" - enough to tell two conversations apart. */
@@ -351,6 +353,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // a dead pane with no way back; now the buttons stay up.
         const spawn = spawnRef.current
         if (!spawn) return
+        // Read before the spawn: the new process's first output clears it.
+        const exitCode = exitCodeOf(termId)
+        if (hold === "restart" && exitCode !== undefined && termRef.current)
+            writeRestartBoundary(termRef.current, exitCode)
         spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
         releaseHold(termId)
         termRef.current?.focus()
@@ -500,7 +506,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             )
             if (ask) {
                 // Nothing is sent until the bar is answered.
-                const pending = { text: plan.text, ...ask }
+                const pending = { text: plan.text, ...ask, more: pasteMoreLines(plan.text) }
                 pendingPasteRef.current = pending
                 setPendingPaste(pending)
                 // The terminal answers the bar (see the JSX), so it keeps focus.
@@ -659,10 +665,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             settleStarting()
             term.write(data)
         })
-        const offExit = window.api.pty.onExit(({ id, exitCode }) => {
+        const offExit = window.api.pty.onExit(({ id }) => {
             if (id !== termId) return
             settleStarting()
-            writeExitNotice(term, exitCode)
+            // No line written here: the dead bar says it (with the code), and
+            // a restart writes the boundary into the scrollback.
             // A held paste must not land in whatever process replaces this one.
             dropPending()
         })
@@ -936,28 +943,25 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hold])
 
-    // Show what the dead process printed, then say that it is dead.
+    // Show what the dead process printed. The dead bar says that it is dead.
     //
     // Fetched, not pushed: main replays a buffer through `pty:data` on create,
     // but a held pane never calls create, and that stream's handler clears the
     // exit record on any output - a pushed replay would erase the state the tile
-    // is displaying. The notice is written AFTER the buffer because it is
-    // rendered here, not by the process, so it is not part of what main kept.
+    // is displaying.
     //
     // Gated on `bornDead`, not just `hold`: a pane that was mounted and watching
-    // when the process died already has every byte in its terminal (the live
-    // `pty:exit` handler above wrote the notice) - fetching and replaying the
-    // same corpse here would print the whole session, and the notice, twice.
+    // when the process died already has every byte in its terminal - fetching
+    // and replaying the same corpse here would print the whole session twice.
     useEffect(() => {
         if (hold !== "restart" || !bornDead.current) return
         let on = true
         void window.api.pty
             .buffer(termId)
-            .then(({ buffer, exitCode }) => {
+            .then(({ buffer }) => {
                 const term = termRef.current
                 if (!on || !term) return
                 if (buffer) term.write(buffer)
-                if (exitCode !== undefined) writeExitNotice(term, exitCode)
             })
             .catch(() => undefined) // unknown termId or a main-process throw - nothing to show
         return () => {
@@ -1029,13 +1033,21 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     }}
                 >
                     <Icon name="help" size={14} />
-                    <span className="notice-bar-text">
-                        {pendingPaste.question}
+                    {/* The question and the preview on separate lines: run
+                        together, "...will run as typed. echo one" read as one
+                        sentence. The count says the preview is not the paste. */}
+                    <span className="notice-bar-text term-paste-text">
+                        <span>{pendingPaste.question}</span>
                         {pendingPaste.preview && (
-                            <>
-                                {" "}
+                            <span className="term-paste-preview">
                                 <code>{pendingPaste.preview}</code>
-                            </>
+                                {pendingPaste.more > 0 && (
+                                    <span className="term-paste-more">
+                                        {" "}
+                                        +{pendingPaste.more} more line{pendingPaste.more === 1 ? "" : "s"}
+                                    </span>
+                                )}
+                            </span>
                         )}
                     </span>
                     <button
