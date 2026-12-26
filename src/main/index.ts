@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, session, clipboard, Menu } from "electron"
 // Separate line: tests/appMenu.test.ts pins the line above verbatim.
-import { webContents } from "electron"
+import { webContents, nativeTheme } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
@@ -11,6 +11,7 @@ import * as files from "./files"
 import { atomicWrite } from "./atomic"
 import { loadWorkspace, saveWorkspace } from "./workspace"
 import { loadSettings, saveSettings } from "./settings"
+import { windowBackground } from "../shared/windowBackground"
 import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
@@ -457,7 +458,9 @@ function createWindow(): void {
         // status region's branch readable - see the media query in styles.css.
         minWidth: 900,
         minHeight: 600,
-        backgroundColor: "#1b1a18",
+        // The theme that is about to paint, so a Washi (or Match system, OS
+        // light) launch does not flash a dark frame before the renderer's first.
+        backgroundColor: windowBackground(loadSettings(), nativeTheme.shouldUseDarkColors),
         title: "DevDeck",
         // Visible, deliberately. `true` is Electron's comfortable default and
         // it was hiding the one affordance most Windows users already know how
