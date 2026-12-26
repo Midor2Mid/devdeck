@@ -1,3 +1,4 @@
+import { useEffect } from "react"
 import { useStore, type ActivityKind } from "../store"
 
 const ICON: Record<ActivityKind, string> = {
@@ -22,6 +23,20 @@ export function ActivityPanel(): JSX.Element {
     const clear = useStore((s) => s.clearActivity)
     const jumpToTerm = useStore((s) => s.jumpToTerm)
 
+    // Esc closes it, like every modal - but only when it is the top layer. F1
+    // opens the shortcuts over the drawer, and one Esc must close that alone,
+    // so anything stacked above (a dialog, the palette or shortcuts, a menu)
+    // takes the key first.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent): void => {
+            if (e.key !== "Escape") return
+            if (document.querySelector('[role="dialog"], .switcher-backdrop, .modal-backdrop, .ctx-menu')) return
+            close(false)
+        }
+        window.addEventListener("keydown", onKey)
+        return () => window.removeEventListener("keydown", onKey)
+    }, [close])
+
     return (
         <div className="drawer-backdrop" onMouseDown={() => close(false)}>
             <div className="drawer" onMouseDown={(e) => e.stopPropagation()}>
@@ -31,7 +46,7 @@ export function ActivityPanel(): JSX.Element {
                         <button className="btn-min" onClick={clear} data-tip="Clear">
                             clear
                         </button>
-                        <button className="btn-min" onClick={() => close(false)} data-tip="Close">
+                        <button className="btn-min" onClick={() => close(false)} aria-label="Close" data-tip="Close (Esc)">
                             ×
                         </button>
                     </div>

@@ -695,6 +695,10 @@ export function App(): JSX.Element {
                         )}
                     </div>
                 </div>
+                {/* Inside .app-body, not with the overlays below: the drawer
+                    and its scrim end where the deck begins, so the deck's tool
+                    cluster (More, Settings) stays reachable while it is open. */}
+                {activityOpen && <ActivityPanel />}
             </div>
             {/* No resetKey, for the same reason as the top bar: the deck is
                 what you switch views WITH, so keying its reset on `view` made
@@ -740,7 +744,6 @@ export function App(): JSX.Element {
             {searchOpen && <SearchModal />}
             {reviewOpen && <ReviewPanel />}
             {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
-            {activityOpen && <ActivityPanel />}
             {usageOpen && <UsagePanel />}
             {ideasOpen && <IdeasModal />}
             {envEditorProject && <ProjectEnvModal />}

@@ -207,6 +207,8 @@ select:focus {
     min-height: 0;
     display: flex;
     flex-direction: row;
+    /* The Activity drawer's containing block (see .drawer-backdrop). */
+    position: relative;
 }
 /* Tabular figures so digits align and don't jitter. */
 .sb-item,
@@ -4828,11 +4830,15 @@ input.browser-url:focus-visible {
 }
 
 /* ---------- Activity drawer ---------- */
+/* Absolute inside .app-body (positioned below), so the scrim stops at the deck
+   and the deck's tools stay reachable. z-index 45: above everything inside the
+   panels (their highest is the deck popover's 40), below every modal (50) and
+   the palette/shortcuts layer (60), so F1 opens ON the drawer, not under it. */
 .drawer-backdrop {
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: var(--scrim);
-    z-index: 60;
+    z-index: 45;
     display: flex;
     justify-content: flex-end;
 }
