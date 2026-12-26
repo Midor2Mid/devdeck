@@ -5660,6 +5660,24 @@ kbd {
 .shortcut-desc {
     font-size: var(--fs-body);
 }
+/* ux-round: shell */
+/* A binding is a row of key chips joined by a --muted "+", never wrapped
+   mid-chord. */
+.shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    white-space: nowrap;
+}
+.shortcut-key {
+    display: inline-flex;
+    align-items: center;
+}
+.shortcut-plus {
+    color: var(--muted);
+    font-size: var(--fs-label);
+    padding: 0 var(--sp-xs);
+}
 .shortcuts-foot {
     margin: 16px 0 0;
 }
