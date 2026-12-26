@@ -61,24 +61,30 @@ const AIRY = {
     "--brand-spacing": "3px"
 }
 
+// The palettes below are the audit-2 "brighter" set (.superpowers/loop/audit2-visual.md).
+// Held to, and asserted by tests/themeContrast.test.ts for every theme and every
+// accent preset: each text token >= 4.5:1 and each mark (accent, ok, clay,
+// danger, --border-strong) >= 3:1 on BOTH --bg and --bg-2, the two grounds rows
+// actually sit on. Measuring on --bg alone is how Washi shipped a 2.79:1 border.
 const SUMI_VARS = {
-    "--bg": "#1b1a18",
-    "--bg-2": "#211f1c",
-    "--bg-3": "#141312",
-    "--panel": "#1f1d1a",
-    "--border": "#322e28",
-    "--border-soft": "#28241f",
-    "--text": "#e4ddcf",
-    "--muted": "#9d9486",
-    // Was #888173: 4.25:1 on --bg-2. Now 4.6:1, still a step below --muted (5.49).
-    "--faint": "#8d877a",
-    "--accent": "#b8895c",
-    "--moss": "#8c9a68",
-    "--clay": "#c4855d",
-    "--ok": "#8c9a68",
-    "--danger": "#b66b5f",
-    // The fill reads 4.25:1 as text on --bg-2; the text ink holds 4.6:1.
-    "--danger-ink": "#bb766b",
+    "--bg": "#23211e",
+    "--bg-2": "#2a2825",
+    "--bg-3": "#1b1a18",
+    "--panel": "#272522",
+    "--border": "#3d3933",
+    "--border-soft": "#322f2a",
+    "--text": "#efe8da",
+    "--muted": "#b0a797",
+    "--faint": "#9c9586",
+    // Brighter and warmer than the old #b8895c, which sat at dE 2.2 from
+    // --clay: an agent badge read as an accent spend. Clay now separates by
+    // lightness (a pale terracotta) as well as hue.
+    "--accent": "#d0965a",
+    "--moss": "#9db36e",
+    "--clay": "#e9af90",
+    "--ok": "#9db36e",
+    // Clears 4.5:1 as text on both grounds, so no separate --danger-ink.
+    "--danger": "#e07a68",
     "--on-danger": "#14110d",
     "--elev-1": "0 1px 2px rgba(0,0,0,.24), 0 1px 1px rgba(0,0,0,.16)",
     "--elev-2": "0 4px 12px -2px rgba(0,0,0,.30), 0 2px 4px rgba(0,0,0,.20)",
@@ -86,59 +92,64 @@ const SUMI_VARS = {
 }
 
 const WASHI_VARS = {
-    "--bg": "#f4efe4",
-    "--bg-2": "#ece5d6",
-    "--bg-3": "#fbf7ee",
-    "--panel": "#ece5d6",
-    "--border": "#d8cdb8",
-    "--border-soft": "#e3dac8",
+    // Plane order: the content plane (--bg-2) is the BRIGHTEST surface and
+    // the chrome (topbar, deck on --bg) is the toned one - paper on a desk.
+    // It used to be the other way round, which made the main surface the
+    // dimmest thing on screen.
+    "--bg": "#f3efe5",
+    "--bg-2": "#fbf9f3",
+    "--bg-3": "#fffefa",
+    "--panel": "#fbf9f3",
+    "--border": "#dfd6c4",
+    "--border-soft": "#e9e2d3",
     // The :root derivation (border 65% + text 35%) is asymmetric across modes:
     // mixing toward a dark text on a light ground gains far less contrast than
-    // mixing toward light text on a dark one, so Washi's derived border-strong
-    // lands at 2.51:1 where the dark themes get ~3.7:1. Washi is the only light
-    // theme, so it states its own value — 3.05:1, clear of the 3:1 floor.
-    "--border-strong": "#918879",
-    "--text": "#3a342b",
-    // Measured against --bg-2 (#ece5d6), the surface most rows sit on, not
-    // just --bg: the old #6f6757 / #756c5c read 4.46 / 4.13:1 there. Now
-    // 5.45 / 4.64:1 on --bg-2 (5.96 / 5.08 on --bg), keeping a visible step.
-    "--muted": "#615a4c",
-    "--faint": "#6d6456",
-    "--accent": "#b07a4a",
-    "--moss": "#7f8c54",
-    "--clay": "#b06a44",
-    "--ok": "#7f8c54",
-    "--danger": "#b0563f",
-    // Text inks: the fills above read 2.90 (ok), 3.36 (clay) and 3.94 (danger)
-    // as text on --bg-2. These hold 4.6:1 there and 5.0:1 on --bg.
-    "--ok-ink": "#606a3f",
-    "--clay-ink": "#915738",
-    "--danger-ink": "#9f4d39",
+    // mixing toward light text on a dark one, so Washi states its own value.
+    "--border-strong": "#8a8172",
+    "--text": "#2b261f",
+    "--muted": "#585144",
+    "--faint": "#655d50",
+    // A deep copper that carries a LIGHT label. A light-theme accent cannot be
+    // both a 3:1 mark on paper and a fill under dark ink without landing in the
+    // ink crossover band; the old #b07a4a managed neither (2.92:1 on --bg-2).
+    "--accent": "#9c5520",
+    "--moss": "#6c8733",
+    "--clay": "#a87b5d",
+    "--ok": "#6c8733",
+    "--danger": "#bc452b",
+    // Text inks for the hues whose fill is under 4.5:1 as text on paper.
+    "--ok-ink": "#55692a",
+    "--clay-ink": "#86593f",
+    "--danger-ink": "#a8402a",
     "--on-danger": "#f6f6f4",
+    // The same warm base as the --elev-* set: the :root near-black wash turned
+    // the cream window mud-brown behind every modal.
+    "--scrim": "rgba(60, 50, 35, 0.32)",
     "--elev-1": "0 1px 2px rgba(60,50,35,.10), 0 1px 1px rgba(60,50,35,.06)",
     "--elev-2": "0 4px 12px -2px rgba(60,50,35,.14), 0 2px 4px rgba(60,50,35,.10)",
     "--elev-3": "0 18px 48px -12px rgba(60,50,35,.20), 0 6px 16px rgba(60,50,35,.12)"
 }
 
-// Cool slate - modern neutral ground keeping the warm amber accent.
+// Cool slate - modern neutral ground keeping the warm amber accent. Lifted off
+// near-black (#0c0e13) so the terminal well (--bg-3) is a visible step below
+// the ground instead of 1.01:1, and the window stops reading as one slab.
 const SLATE_VARS = {
-    "--bg": "#0c0e13",
-    "--bg-2": "#13161d",
-    "--bg-3": "#0a0c11",
-    "--panel": "#13161d",
-    "--border": "#252a35",
-    "--border-soft": "#1d212a",
-    "--text": "#e7eaf1",
-    "--muted": "#99a1b2",
-    // Was #737b8b: 4.25:1 on --bg-2. Now 4.6:1, still well below --muted (6.98).
-    "--faint": "#7a8190",
-    "--accent": "#eba65c",
-    "--moss": "#5fce8f",
+    "--bg": "#12151c",
+    "--bg-2": "#191d26",
+    "--bg-3": "#0c0f14",
+    "--panel": "#191d26",
+    "--border": "#2c3240",
+    "--border-soft": "#232834",
+    "--text": "#eef1f7",
+    "--muted": "#a8b0c1",
+    "--faint": "#878fa0",
+    "--accent": "#ffa94d",
+    "--moss": "#4fdc95",
     // A desaturated clay for agent badges, distinct from the amber accent so
-    // "agent" doesn't read as a second accent instance (matches Sumi/Zen).
-    "--clay": "#c9906a",
-    "--ok": "#5fce8f",
-    "--danger": "#e9786b",
+    // "agent" doesn't read as a second accent instance.
+    "--clay": "#c9987d",
+    "--ok": "#4fdc95",
+    "--danger": "#ff7b6b",
     "--on-danger": "#14110d",
     "--elev-1": "0 1px 2px rgba(0,0,0,.24), 0 1px 1px rgba(0,0,0,.16)",
     "--elev-2": "0 4px 12px -2px rgba(0,0,0,.30), 0 2px 4px rgba(0,0,0,.20)",
@@ -150,63 +161,70 @@ export const THEMES: Record<ThemeId, Theme> = {
         id: "sumi",
         label: "Sumi (dark)",
         mode: "dark",
-        accent: "#b8895c",
+        accent: "#d0965a",
         vars: { ...SUMI_VARS, ...COMPACT },
         monacoId: "devdeck-sumi",
         termLineHeight: 1.0,
         xterm: {
-            background: "#141312",
-            foreground: "#e4ddcf",
-            cursor: "#b8895c",
-            cursorAccent: "#141312",
-            selectionBackground: "#3a352e",
-            black: "#141312",
-            brightBlack: "#5f594f",
-            red: "#b66b5f",
-            brightRed: "#c98074",
-            green: "#8c9a68",
-            brightGreen: "#a3b07f",
-            yellow: "#c4a35d",
-            brightYellow: "#d4b878",
-            blue: "#7c8ba1",
-            brightBlue: "#94a3b8",
-            magenta: "#a98ba5",
-            brightMagenta: "#bfa3bb",
-            cyan: "#7fa0a0",
-            brightCyan: "#97b5b5",
-            white: "#e4ddcf",
-            brightWhite: "#f2ece0"
+            background: "#1b1a18",
+            foreground: "#efe8da",
+            cursor: "#d0965a",
+            cursorAccent: "#1b1a18",
+            selectionBackground: "#4a443c",
+            black: "#1b1a18",
+            // brightBlack is meant to be dim, but PSReadLine paints parameters
+            // in it: 3.75:1, up from 2.68.
+            brightBlack: "#7a7468",
+            red: "#e07a68",
+            brightRed: "#ef9483",
+            green: "#9db36e",
+            brightGreen: "#b6c98a",
+            yellow: "#dcb465",
+            brightYellow: "#e9c987",
+            blue: "#82a2cf",
+            brightBlue: "#a0bbe0",
+            magenta: "#c194c4",
+            brightMagenta: "#d4afd5",
+            cyan: "#7fb8b3",
+            brightCyan: "#9fcdc8",
+            white: "#efe8da",
+            brightWhite: "#f7f2e8"
         }
     },
     washi: {
         id: "washi",
         label: "Washi (light)",
         mode: "light",
-        accent: "#b07a4a",
+        accent: "#9c5520",
         vars: { ...WASHI_VARS, ...COMPACT },
         monacoId: "devdeck-washi",
         termLineHeight: 1.0,
         xterm: {
-            background: "#fbf7ee",
-            foreground: "#3a342b",
-            cursor: "#b07a4a",
-            cursorAccent: "#fbf7ee",
-            selectionBackground: "#e3dac8",
-            black: "#3a342b",
-            brightBlack: "#857c6c",
-            red: "#a0492f",
-            brightRed: "#b0563f",
-            green: "#5f6e3a",
-            brightGreen: "#6f7e44",
-            yellow: "#9a7320",
-            brightYellow: "#a8842f",
-            blue: "#4a5f7a",
-            brightBlue: "#5a6f8a",
-            magenta: "#7a5070",
-            brightMagenta: "#8a6080",
-            cyan: "#3f6e6e",
-            brightCyan: "#4f7e7e",
-            white: "#3a342b",
+            background: "#fffefa",
+            foreground: "#2b261f",
+            cursor: "#9c5520",
+            cursorAccent: "#fffefa",
+            // A copper tint at 1.6:1 on the ground: the old #e3dac8 was ~1.3:1
+            // and a selected word (or a find hit) was hard to see.
+            selectionBackground: "#e6c6a3",
+            black: "#2b261f",
+            // On paper "bright" must mean darker or equal, never fainter: the
+            // old brights were lighter than the normals (brightYellow 3.27:1).
+            // So the normals are the lighter half of each pair, all >= 4.5:1.
+            brightBlack: "#7a7262",
+            red: "#c24a2f",
+            brightRed: "#b23d26",
+            green: "#5a7724",
+            brightGreen: "#4f6a1f",
+            yellow: "#94701a",
+            brightYellow: "#8a6410",
+            blue: "#3a69a0",
+            brightBlue: "#2f5d93",
+            magenta: "#934f88",
+            brightMagenta: "#84447a",
+            cyan: "#267a76",
+            brightCyan: "#1f6d6a",
+            white: "#2b261f",
             brightWhite: "#1f1b15"
         }
     },
@@ -214,34 +232,61 @@ export const THEMES: Record<ThemeId, Theme> = {
         id: "slate",
         label: "Slate (dark, cool)",
         mode: "dark",
-        accent: "#eba65c",
+        accent: "#ffa94d",
         vars: { ...SLATE_VARS, ...COMPACT },
         monacoId: "devdeck-sumi",
         termLineHeight: 1.1,
         xterm: {
-            background: "#0a0c11",
-            foreground: "#e7eaf1",
-            cursor: "#eba65c",
-            cursorAccent: "#0a0c11",
-            selectionBackground: "#27303f",
-            black: "#0a0c11",
-            brightBlack: "#565d6c",
-            red: "#e9786b",
-            brightRed: "#f08a7e",
-            green: "#5fce8f",
-            brightGreen: "#7ad9a3",
-            yellow: "#eba65c",
-            brightYellow: "#f2bd83",
+            background: "#0c0f14",
+            foreground: "#eef1f7",
+            cursor: "#ffa94d",
+            cursorAccent: "#0c0f14",
+            selectionBackground: "#34405a",
+            black: "#0c0f14",
+            brightBlack: "#6c7486",
+            red: "#ff7b6b",
+            brightRed: "#ff958a",
+            green: "#4fdc95",
+            brightGreen: "#7ae6ae",
+            yellow: "#ffa94d",
+            brightYellow: "#ffc283",
             blue: "#6aa6ff",
             brightBlue: "#8bbcff",
             magenta: "#b69bf0",
             brightMagenta: "#c9b4f5",
             cyan: "#5fd0c4",
             brightCyan: "#82ddd3",
-            white: "#e7eaf1",
-            brightWhite: "#f6f8fc"
+            white: "#eef1f7",
+            brightWhite: "#f8fafd"
         }
     }
+}
+
+/**
+ * Accent swatches, one set per mode. One list cannot serve both: a colour
+ * that is a 3:1 mark on a dark ground is a 2.3:1 smudge on paper, and the old
+ * single list failed on Washi for every entry - two of which were also exactly
+ * Sumi's --ok and --clay, making "the one accent" read as success or agent.
+ * The two lists are index-aligned (amber/copper, gold/ochre, sky/blue, violet,
+ * pink/berry, teal), so a preset can follow a light/dark switch - see
+ * accentAcross. tests/themeContrast.test.ts holds every one to the floors.
+ */
+export const ACCENT_PRESETS: Record<Theme["mode"], readonly string[]> = {
+    dark: ["#ffa94d", "#e9c46a", "#5fb3ff", "#a98bff", "#f283b5", "#4fd1c5"],
+    light: ["#9c5520", "#846500", "#2b63b0", "#6a4fb0", "#a83a6a", "#1d6f6b"]
+}
+
+/**
+ * Each theme's default accent before the audit-2 palette. A persisted accent
+ * equal to one of these was never picked - it is the old default the store
+ * wrote on first run - so migrateAppearance moves it to the new default rather
+ * than freezing a profile on a value that failed contrast (Washi's #b07a4a was
+ * 2.92:1 on its own content plane).
+ */
+const RETIRED_DEFAULT_ACCENTS: Record<ThemeId, readonly string[]> = {
+    sumi: ["#b8895c"],
+    washi: ["#b07a4a"],
+    slate: ["#eba65c"]
 }
 
 /** Every colour in this file is a 6-digit hex, with or without the leading `#`. */
@@ -306,8 +351,9 @@ const INK_LIGHT = "#f6f6f4"
  * white reaches (4.58:1), and spending the palette's warm near-black to buy
  * 0.4 of a point in a band no shipped accent occupies is not a trade this
  * system makes. The band is roughly L 0.16-0.21 - a mid-dark accent - and all
- * three shipped accents are outside it (0.2364 Washi, 0.2885 Sumi, 0.4571
- * Slate, measuring 5.13 / 6.07 / 9.09).
+ * three shipped accents are outside it (0.1367 Washi, below it and taking the
+ * light ink; 0.3596 Sumi; 0.5017 Slate - measuring 5.20 / 7.34 / 9.89). So are
+ * all twelve ACCENT_PRESETS (light 0.118-0.157, dark 0.341-0.578).
  */
 const INK_CROSSOVER = 0.18267
 
@@ -317,8 +363,8 @@ const HOVER_STEP = 0.18
 /**
  * The smallest contrast ratio that still reads as a change. Calibrated on the
  * smallest step this system already relies on to be seen - `--bg` to `--bg-2`,
- * the lifted-surface step, which measures 1.058 Sumi / 1.094 Washi / 1.067
- * Slate - and rounded down to the nearest hundredth rather than picked. Below
+ * the lifted-surface step, which measured 1.058 Sumi / 1.094 Washi / 1.067
+ * Slate when this was set (1.09 / 1.09 / 1.08 since audit 2) - and rounded down to the nearest hundredth rather than picked. Below
  * it the hover does not read, and `stepAway` inverts the step instead. In
  * practice only an accent within a few percent of a pole falls under it: white
  * cannot get whiter (1.00), `#fafafa` reaches 1.01, `#0a0a0a` 1.008.
@@ -515,12 +561,20 @@ export function applyStyle(id: StyleId): void {
  * correct window that the Appearance picker then shows as nothing-selected,
  * and throws the first time a terminal asks for its palette.
  *
- * The accent is deliberately not touched. It is a user choice that outlives
- * the theme it was first defaulted from, and we cannot tell a picked colour
- * from an inherited one - so we keep it rather than silently discard it.
+ * The accent is a user choice that outlives the theme it was first defaulted
+ * from, and in general we cannot tell a picked colour from an inherited one -
+ * so it is kept. The one exception is a theme's *retired* default: that value
+ * is what the store wrote, not what the user chose, so it follows the theme to
+ * its current default.
  */
-export function migrateAppearance<T extends { theme: ThemeId; style: StyleId }>(appearance: T): T {
-    return { ...appearance, theme: resolveTheme(appearance.theme).id, style: resolveStyle(appearance.style).id }
+export function migrateAppearance<T extends { theme: ThemeId; style: StyleId; accent?: string }>(appearance: T): T {
+    const theme = resolveTheme(appearance.theme)
+    const out = { ...appearance, theme: theme.id, style: resolveStyle(appearance.style).id }
+    if (typeof appearance.accent === "string") {
+        const ac = resolveAccent(appearance.accent, theme)
+        if (RETIRED_DEFAULT_ACCENTS[theme.id].includes(ac)) out.accent = theme.accent
+    }
+    return out
 }
 
 // ---------- Match system light/dark ----------
@@ -559,12 +613,21 @@ export function systemTheme(osDark: boolean, darkTheme: DarkThemeId): ThemeId {
  * A hand-picked theme resets the accent to that theme's default (setAppearance
  * always has). A switch the OS made is different: resetting there would wipe a
  * picked accent every evening. So an accent that is still the old theme's own
- * default follows to the new theme's default, and anything else is a choice and
- * stays. Compared after resolving, so `#B8895C` and `b8895c` are the same pick.
+ * default follows to the new theme's default, a preset follows to its partner
+ * in the other mode's list (a dark-ground preset is under 3:1 on paper), and
+ * anything else is a choice and stays. Compared after resolving, so `#B8895C`
+ * and `b8895c` are the same pick.
  */
 export function accentAcross(accent: string, from: ThemeId, to: ThemeId): string {
     const fromTheme = resolveTheme(from)
-    return resolveAccent(accent, fromTheme) === fromTheme.accent ? resolveTheme(to).accent : accent
+    const toTheme = resolveTheme(to)
+    const ac = resolveAccent(accent, fromTheme)
+    if (ac === fromTheme.accent) return toTheme.accent
+    if (fromTheme.mode !== toTheme.mode) {
+        const i = ACCENT_PRESETS[fromTheme.mode].indexOf(ac)
+        if (i >= 0) return ACCENT_PRESETS[toTheme.mode][i]
+    }
+    return accent
 }
 
 export interface AppearanceState {

@@ -6,9 +6,9 @@
 
 /** `--bg` per theme id. Kept equal to THEMES[id].vars["--bg"] by a test. */
 export const WINDOW_BG = {
-    sumi: "#1b1a18",
-    washi: "#f4efe4",
-    slate: "#0c0e13"
+    sumi: "#23211e",
+    washi: "#f3efe5",
+    slate: "#12151c"
 } as const
 
 type ThemeKey = keyof typeof WINDOW_BG

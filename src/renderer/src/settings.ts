@@ -7,6 +7,7 @@ import {
     migrateSystemMatch,
     nextAppearance,
     DEFAULT_DARK_THEME,
+    THEMES,
     type ThemeId,
     type StyleId,
     type DarkThemeId
@@ -565,8 +566,6 @@ function generateToken(): string {
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
 }
 
-export const DEFAULT_ACCENT = "#b8895c"
-
 export const IDLE_MIN = 300
 // No practical ceiling - this is "how long before we call an agent quiet", not a
 // claim that it finished. Bounded only so a typo cannot disable the signal.
@@ -692,7 +691,10 @@ const DEFAULTS: AppSettings = {
     appearance: {
         theme: "slate",
         style: "modern",
-        accent: "#eba65c",
+        // The theme's own default, not a copy of it: a literal here drifted
+        // once already (DEFAULT_ACCENT named Sumi's accent long after Slate
+        // became the default).
+        accent: THEMES.slate.accent,
         matchSystem: false,
         darkTheme: DEFAULT_DARK_THEME
     },

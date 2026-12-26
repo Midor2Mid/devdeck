@@ -17,7 +17,7 @@ import {
 } from "../settings"
 import { useStore } from "../store"
 import { DiagnosticsNote, useCopyDiagnostics } from "./CopyDiagnostics"
-import { THEMES, STYLES } from "../themes"
+import { THEMES, STYLES, ACCENT_PRESETS } from "../themes"
 import { shortcutGroups } from "../shortcuts"
 import { DECK_VIEWS } from "./ViewKeys"
 import type { McpServer } from "../../../preload/index"
@@ -2559,8 +2559,6 @@ function ProxySection(): JSX.Element {
     )
 }
 
-const ACCENT_PRESETS = ["#b8895c", "#8c9a68", "#7fa0a0", "#a98ba5", "#c4855d", "#9a8c98"]
-
 /**
  * The shell picker, derived from `SHELL_LABELS` so a new `ShellKind` cannot be
  * added to the union and forgotten here - this was the third hand-kept copy of
@@ -2661,8 +2659,11 @@ export function SettingsModal(): JSX.Element {
                                                     className="theme-swatch"
                                                     style={{ background: t.vars["--bg"] }}
                                                 >
-                                                    <span style={{ background: t.vars["--bg-2"] }} />
+                                                    {/* Accent, ok, text: three marks that read on
+                                                        the theme's own ground. A --bg-2 dot was 1.07:1
+                                                        on --bg, so Slate's card showed two dots. */}
                                                     <span style={{ background: t.accent }} />
+                                                    <span style={{ background: t.vars["--ok"] }} />
                                                     <span style={{ background: t.vars["--text"] }} />
                                                 </div>
                                                 <span className="theme-name">{t.label}</span>
@@ -2712,7 +2713,9 @@ export function SettingsModal(): JSX.Element {
                                         }
                                     />
                                     <div className="swatches">
-                                        {ACCENT_PRESETS.map((c) => (
+                                        {/* The painted theme's mode picks the list: a
+                                            dark-ground swatch is under 3:1 on Washi. */}
+                                        {ACCENT_PRESETS[THEMES[s.appearance.theme].mode].map((c) => (
                                             <button
                                                 type="button"
                                                 key={c}
