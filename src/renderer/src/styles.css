@@ -3418,6 +3418,28 @@ button .ic,
 .tree-children {
     padding-left: 13px;
 }
+/* ux-round: panels - git markers in the editor tree. A letter (M / N / D / R)
+   in --muted beside the name: the letter is the form, so it needs no colour,
+   and it is a fact, so it is never the accent. */
+.tree-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.tree-git {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--fs-micro);
+    font-weight: 600;
+    color: var(--muted);
+    padding-right: 2px;
+}
+.tree-git-note {
+    font-size: var(--fs-micro);
+    color: var(--muted);
+    padding: 0 4px 8px;
+}
 .editor-main {
     flex: 1;
     display: flex;
@@ -3501,11 +3523,13 @@ button .ic,
     color: var(--text);
     box-shadow: inset 0 -2px 0 var(--accent);
 }
+/* The unsaved dot is a fact about the buffer, not a control: --text ink, and
+   the dot itself is the form (the accent stays on the active tab's underline). */
 .editor-tab-state {
     display: flex;
     align-items: center;
     gap: 4px;
-    color: var(--accent);
+    color: var(--text);
     font-size: var(--fs-micro);
 }
 .editor-host {
@@ -5337,16 +5361,17 @@ input.browser-url:focus-visible {
 }
 .ch-file:hover { background: var(--bg-3); }
 .ch-file.sel { background: var(--bg-3); color: var(--text); }
+/* The status is a word (new / modified / deleted), so it reads in every skin
+   and without colour; the tint only repeats it. A fact, so not the accent. */
 .ch-stat {
     flex: none;
-    width: 22px;
-    text-align: center;
-    font-family: var(--mono, monospace);
+    width: 8ch;
     font-size: var(--fs-micro);
-    font-weight: 700;
-    color: var(--accent);
+    font-weight: 600;
+    color: var(--muted);
 }
-.ch-stat.s-untracked { color: var(--moss); }
+.ch-stat.s-untracked,
+.ch-stat.s-added { color: var(--moss); }
 .ch-stat.s-deleted { color: var(--danger-ink); }
 .ch-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-staged { color: var(--ok-ink); font-size: var(--fs-micro); flex: none; }
@@ -5379,7 +5404,17 @@ input.browser-url:focus-visible {
        `diff --git` and `--- a/` rows into one glyph in some skins. */
     font-variant-ligatures: none;
 }
-.d-line { padding: 0 12px; white-space: pre; }
+.d-line { padding: 0 12px 0 0; white-space: pre; }
+/* Old and new line numbers. Not selectable, so a copied range is just code. */
+.d-gut {
+    display: inline-block;
+    width: calc(var(--gut-ch, 2ch) + 12px);
+    padding-right: 8px;
+    text-align: right;
+    color: var(--faint);
+    user-select: none;
+}
+.d-gut + .d-gut { margin-right: 8px; }
 .d-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: color-mix(in srgb, var(--ok) 55%, var(--text)); }
 .d-del { background: color-mix(in srgb, var(--danger) 14%, transparent); color: color-mix(in srgb, var(--danger) 55%, var(--text)); }
 .d-hunk { color: var(--accent-soft); background: var(--bg-3); }
@@ -5396,6 +5431,10 @@ input.browser-url:focus-visible {
 .d-commented { box-shadow: inset 2px 0 0 var(--muted); }
 .d-sel, .d-sel:hover { box-shadow: inset 2px 0 0 var(--accent); }
 .ch-diff-hint { font-size: var(--fs-label); color: var(--faint); white-space: nowrap; }
+/* Discard is the one irreversible control here: the --danger-ink text idiom of
+   Deny and Remove project, at rest and not only on hover. */
+.ch-diff-bar .btn-min.danger { color: var(--danger-ink); }
+.ch-files:focus-visible { outline-offset: -2px; }
 .dc-compose, .dc-note {
     margin: 4px 12px 6px;
     padding: 6px 8px;

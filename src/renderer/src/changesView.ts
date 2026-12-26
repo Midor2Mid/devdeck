@@ -1,0 +1,109 @@
+// How the Changes window and the editor's file tree present git's facts, kept
+// out of the components so they are testable without a renderer.
+import type { DiffRow } from "./diffComments"
+
+/**
+ * git's file-section header: the plumbing above the first hunk that names the
+ * blobs and modes. The file is already named in the diff bar, so these rows
+ * repeat it in git's own notation. Rename/copy lines and "Binary files ...
+ * differ" are kept - they say something the bar does not.
+ */
+const HEADER = /^(diff --git |index [0-9a-f]+\.\.[0-9a-f]+|--- |\+\+\+ |new file mode |deleted file mode |old mode |new mode |similarity index )/
+
+/**
+ * True for a header row the diff view hides. Only `meta` rows qualify, so a
+ * removed line whose text starts with "--- " inside a hunk is never one.
+ * The row stays in the parsed array (comments cite rows by index); only its
+ * line is not drawn.
+ */
+export function isDiffHeader(row: DiffRow): boolean {
+    return row.kind === "meta" && HEADER.test(row.text)
+}
+
+/** Digits the line-number gutter needs: the widest number in either column, at least 2. */
+export function gutterDigits(rows: readonly DiffRow[]): number {
+    let max = 0
+    for (const r of rows) max = Math.max(max, r.oldLine ?? 0, r.newLine ?? 0)
+    return Math.max(2, String(max).length)
+}
+
+/**
+ * The word a changed file is shown with. Porcelain codes (`M`, `??`) were the
+ * only marker, and `??` means nothing to someone who has not read git's man
+ * page. Untracked and added both read "new": whether git tracks it yet is the
+ * staged dot's job, not this word's.
+ */
+export function changeWord(label: string): string {
+    switch (label) {
+        case "Untracked":
+        case "Added":
+            return "new"
+        case "Modified":
+            return "modified"
+        case "Deleted":
+            return "deleted"
+        case "Renamed":
+            return "renamed"
+        case "Copied":
+            return "copied"
+        default:
+            return "changed"
+    }
+}
+
+/** One letter for the file tree's narrow column: M, N (new), D, R, C or a dot. */
+export function changeLetter(label: string): string {
+    const w = changeWord(label)
+    return w === "changed" ? "•" : w[0].toUpperCase()
+}
+
+/**
+ * Repo-relative change paths keyed for lookup against absolute tree paths:
+ * forward slashes, lower case (Windows paths compare case-insensitively).
+ * A renamed entry's "old -> new" keeps the new side.
+ */
+export function changeKey(path: string): string {
+    const arrow = path.lastIndexOf(" -> ")
+    const p = arrow >= 0 ? path.slice(arrow + 4) : path
+    return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
+}
+
+/**
+ * The change label for a tree entry, or undefined when git reports none.
+ * `rel` is the entry's path relative to the repo root. A directory git
+ * reports whole (`?? build/`) marks everything under it.
+ */
+export function changeFor(byKey: ReadonlyMap<string, string>, rel: string): string | undefined {
+    let k = changeKey(rel)
+    const hit = byKey.get(k)
+    if (hit) return hit
+    // Walk up: an untracked directory is one porcelain row for all it holds.
+    for (let i = k.lastIndexOf("/"); i > 0; i = k.lastIndexOf("/")) {
+        k = k.slice(0, i)
+        const up = byKey.get(k)
+        if (up === "Untracked") return up
+    }
+    return undefined
+}
+
+/** Every directory (repo-relative key) that holds a changed path, for the collapsed-tree dot. */
+export function changedDirs(keys: Iterable<string>): Set<string> {
+    const out = new Set<string>()
+    for (const k of keys) {
+        for (let i = k.lastIndexOf("/"); i > 0; i = k.lastIndexOf("/", i - 1)) {
+            const d = k.slice(0, i)
+            if (out.has(d)) break
+            out.add(d)
+        }
+    }
+    return out
+}
+
+/**
+ * True when git's refusal means "this folder is not a repository" - a plain
+ * folder has no status to show, which is a different fact from a read that
+ * failed in a repo (a held index.lock, a timeout) and must not render as one.
+ */
+export function isNotARepo(message: string): boolean {
+    return /not a git repository/i.test(message)
+}
