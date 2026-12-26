@@ -66,9 +66,27 @@ describe("detectRun", () => {
         expect(await detectRun("/p")).toEqual({ command: "npm run dev", type: "node" })
     })
 
-    it("falls back to npm start when there is no dev script", async () => {
-        stubFs({ "package.json": JSON.stringify({ scripts: { build: "tsc" } }) })
+    it("falls back to npm start when there is a start script but no dev", async () => {
+        stubFs({ "package.json": JSON.stringify({ scripts: { start: "node ." } }) })
         expect(await detectRun("/p")).toEqual({ command: "npm start", type: "node" })
+    })
+
+    // npm start with no start script runs `node server.js`, so that is real.
+    it("offers npm start for npm's default server.js", async () => {
+        stubFs({ "package.json": JSON.stringify({ scripts: { build: "tsc" } }), "server.js": "" })
+        expect(await detectRun("/p")).toEqual({ command: "npm start", type: "node" })
+    })
+
+    // Neither dev nor start: there is no run target, and offering `npm start`
+    // put a command the project does not have on the Run card.
+    it("offers nothing when package.json has neither dev nor start", async () => {
+        stubFs({ "package.json": JSON.stringify({ scripts: { build: "tsc" } }) })
+        expect(await detectRun("/p")).toBeNull()
+    })
+
+    it("lets another project type win when package.json has no run script", async () => {
+        stubFs({ "package.json": JSON.stringify({ scripts: { lint: "eslint" } }), "go.mod": "" })
+        expect(await detectRun("/p")).toEqual({ command: "go run .", type: "go" })
     })
 
     // A trailing comma mid-edit used to disable Run entirely and report "no

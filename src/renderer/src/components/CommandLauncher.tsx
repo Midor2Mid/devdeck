@@ -244,7 +244,9 @@ export function CommandLauncher({
                     Not shown here: {hidden.map((a) => a.name).join(", ")} -{" "}
                     {scan && scan.scripts === "absent"
                         ? "this folder has no package.json."
-                        : "this project's package.json has no such script."}
+                        : hidden.length === 1
+                          ? "this project's package.json has no such script."
+                          : "this project's package.json doesn't define them."}
                 </p>
             )}
         </div>

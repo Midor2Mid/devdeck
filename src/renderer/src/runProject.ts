@@ -106,13 +106,15 @@ export async function scanProject(path: string): Promise<ProjectScan | null> {
     // front-end / JS tooling), so we don't offer `npm run dev` for a .NET project.
     if (hasSln) return { run: { command: await dotnetCommand(path), type: "dotnet" }, scripts }
 
-    // Node / JS — prefer a `dev` script (the usual watch/serve entry), else fall
-    // back to `npm start` (npm's conventional run target).
-    if (Array.isArray(scripts))
-        return {
-            run: { command: scripts.includes("dev") ? "npm run dev" : "npm start", type: "node" },
-            scripts
-        }
+    // Node / JS — prefer a `dev` script (the usual watch/serve entry), else
+    // `npm start`, but only when it would run something: a `start` script, or
+    // npm's own default for it (`node server.js`). Offering it on a package.json
+    // with neither put a command on the Run card that the project does not have.
+    if (Array.isArray(scripts)) {
+        if (scripts.includes("dev")) return { run: { command: "npm run dev", type: "node" }, scripts }
+        if (scripts.includes("start") || names.includes("server.js"))
+            return { run: { command: "npm start", type: "node" }, scripts }
+    }
 
     // .NET project file(s) but no solution — resolve the startup --project too.
     if (hasCsproj) return { run: { command: await dotnetCommand(path), type: "dotnet" }, scripts }
