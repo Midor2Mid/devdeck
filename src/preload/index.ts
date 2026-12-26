@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron"
+import { windowsBuildOf, type SizeMark } from "../shared/ptySizeLog"
 // Type-only imports from main: erased at bundle time (isolatedModules + no
 // runtime value pulled in), so this doesn't drag main's Electron/native-module
 // side effects into the preload bundle. Importing the canonical shapes here -
@@ -430,12 +431,20 @@ export interface ChangeFile {
 
 const api = {
     /**
+     * The Windows build ConPTY runs on, for xterm's `windowsPty` option (audit2
+     * TERMINAL-5); undefined off Windows. Read once: it cannot change while the
+     * app runs, and the sandboxed preload's `process` has it without an IPC hop.
+     */
+    windowsBuild: windowsBuildOf(process.platform, process.getSystemVersion?.()),
+    /**
      * Saved shell-pane output (main/scrollback.ts). Main refuses a save for any
      * pane that is not a live plain shell, and a read for any pane that already
      * has a session this run.
      */
     scrollback: {
-        source: (id: string): Promise<{ buffer: string; cols: number; rows: number } | null> =>
+        source: (
+            id: string
+        ): Promise<{ buffer: string; cols: number; rows: number; sizes?: SizeMark[] } | null> =>
             ipcRenderer.invoke("scrollback:source", id),
         save: (id: string, text: string): Promise<boolean> => ipcRenderer.invoke("scrollback:save", id, text),
         read: (id: string): Promise<ScrollbackRead> => ipcRenderer.invoke("scrollback:read", id),
@@ -1115,7 +1124,11 @@ const api = {
             ipcRenderer.invoke("extend:remove", { item, projectPath })
     },
     shell: {
-        open: (url: string): Promise<void> => ipcRenderer.invoke("shell:open", url)
+        open: (url: string): Promise<void> => ipcRenderer.invoke("shell:open", url),
+        /** Git for Windows' bash.exe as found on this machine, or null (none found / not Windows). */
+        gitBash: (): Promise<string | null> => ipcRenderer.invoke("shell:gitBash"),
+        /** Why a typed Git Bash path cannot be used, or null when it can. */
+        checkGitBash: (path: string): Promise<string | null> => ipcRenderer.invoke("shell:checkGitBash", path)
     },
     triggers: {
         apply: (list: PipelineTrigger[]): Promise<void> => ipcRenderer.invoke("triggers:apply", list),

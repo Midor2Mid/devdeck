@@ -4,6 +4,7 @@ import { webContents, nativeTheme } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
+import { detectGitBash, gitBashProblem } from "./gitBash"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
 import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
 import * as projects from "./projects"
@@ -878,7 +879,7 @@ function registerIpc(): void {
         if (!isScrollbackId(id) || !ptyMgr.isShellSession(id)) return null
         const size = ptyMgr.sizeOf(id)
         if (!size) return null
-        return { buffer: ptyMgr.getBuffer(id), cols: size.cols, rows: size.rows }
+        return { buffer: ptyMgr.getBuffer(id), cols: size.cols, rows: size.rows, sizes: ptyMgr.sizeLogOf(id) }
     })
     // A pane that already has a session this run is a remount or a renderer
     // reload: its own buffer replays, and last run's output would sit above
@@ -1654,6 +1655,15 @@ function registerIpc(): void {
         return pr.pushBranch(cwd, branch)
     })
     ipcMain.handle("pr:createAzure", (_e, opts) => createAzurePr(opts))
+
+    // --- Git Bash (audit2 TERMINAL-3) ---
+    // Where Git for Windows' bash.exe is, found from PATH's git and the
+    // installer's registry record, or null. The renderer greys the shell out
+    // on null rather than offering a spawn that can only fail.
+    ipcMain.handle("shell:gitBash", () => detectGitBash())
+    // Whether a path typed into Settings is a usable bash.exe: null, or why not.
+    // Read-only (one stat), and the answer is a fixed sentence, never file content.
+    ipcMain.handle("shell:checkGitBash", (_e, p: unknown) => gitBashProblem(p))
 
     // --- Open a URL in the system browser ---
     ipcMain.handle("shell:open", (_e, url: string) => {

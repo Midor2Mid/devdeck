@@ -3,6 +3,9 @@ import { forgetObservedModel } from "../observedModels"
 import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
+import { Unicode11Addon } from "@xterm/addon-unicode11"
+import { windowsPtyOption } from "../xtermCompat"
+import { noShellMessage } from "../termSettings"
 import { paneRegistry } from "../paneRegistry"
 import { useSettings, startingLabel, resumeByIdCommand, settingsLoaded } from "../settings"
 import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
@@ -202,6 +205,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const spawnRef = useRef<((cmd?: string) => void) | null>(null)
     const fontFamily = useSettings((s) => s.terminal.fontFamily)
     const fontSize = useSettings((s) => s.terminal.fontSize)
+    const scrollback = useSettings((s) => s.terminal.scrollback)
     const themeId = useSettings((s) => s.appearance.theme)
     // A held pane waits for the user before it launches: a restored session for
     // a resume/fresh choice, a dead one for a restart.
@@ -505,12 +509,23 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             cursorBlink: true,
             allowProposedApi: true,
             lineHeight: THEMES[useSettings.getState().appearance.theme].termLineHeight,
-            theme: THEMES[useSettings.getState().appearance.theme].xterm
+            theme: THEMES[useSettings.getState().appearance.theme].xterm,
+            scrollback: useSettings.getState().terminal.scrollback,
+            windowsPty: windowsPtyOption(),
+            // The bundled ConPTY (main/pty.ts) never repaints after a resize,
+            // so the prompt line is reflowed here or nowhere: xterm's default
+            // skips the cursor's line and truncates it to the new width, and a
+            // narrowed pane lost the end of its prompt for good.
+            reflowCursorLine: true
         })
         const fit = new FitAddon()
         const search = new SearchAddon()
         term.loadAddon(fit)
         term.loadAddon(search)
+        // Unicode 11 widths: without them an emoji is measured as one cell,
+        // drawn as two, and eats the space after it (audit2 TERMINAL-11).
+        term.loadAddon(new Unicode11Addon())
+        term.unicode.activeVersion = "11"
         term.open(container)
         termRef.current = term
         fitRef.current = fit
@@ -812,10 +827,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     shell: useSettings.getState().resolveShell(shellKind)
                 })
                 if (!opts) {
-                    term.write(
-                        "\r\nNo shell to start: \"Custom\" is selected in Settings → Terminal " +
-                            "with no path set.\r\nSet a path, or pick another shell.\r\n"
-                    )
+                    term.write(noShellMessage(shellKind, useSettings.getState().detectedGitBash))
                     return
                 }
                 // The first process after last run's block starts ConPTY at the
@@ -942,6 +954,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         refit()
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fontFamily, fontSize, termId])
+
+    // Scrollback applies to open panes too; shrinking it drops the oldest lines.
+    useEffect(() => {
+        const term = termRef.current
+        if (term) term.options.scrollback = scrollback
+    }, [scrollback])
 
     // Reserve the dead bar's height out of the terminal's usable rows BEFORE
     // fit() runs. FitAddon sizes rows to `.term-mount`'s box, so the row count

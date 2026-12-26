@@ -9,6 +9,13 @@ export interface ClosedSession {
     projectId: string
     tabId: string
     tabName: string
+    /**
+     * Where its tab sat: its index, and the tab to its left (null when it was
+     * first), so a reopen in a new tab goes back beside its old neighbour even
+     * after other tabs closed - not to the end of the strip.
+     */
+    tabIndex?: number
+    tabLeftOf?: string | null
     name: string
     agentId: string
     isAgent: boolean

@@ -21,6 +21,7 @@ import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
 import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
+import { moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "./tabStrip"
 import { setPasting, isPasting } from "./pasting"
 import { WaitingNotices, waitingText } from "./waitingNotice"
 import { toggleZoom } from "./paneNav"
@@ -740,7 +741,13 @@ interface AppState extends Persisted {
         cwd?: string,
         shellKind?: ShellKind,
         /** `model`: this launch's model choice, overriding the preset's default. */
-        opts?: { background?: boolean; projectId?: string; model?: string }
+        opts?: {
+            background?: boolean
+            projectId?: string
+            model?: string
+            /** Use `label` as the whole name (a reopened tab keeps its own), with no number added. */
+            exactName?: boolean
+        }
     ) => string | undefined
     /** Make `url` the project's current page and its newest recent (search pages excepted). */
     setBrowserUrl: (projectId: string, url: string) => void
@@ -796,7 +803,12 @@ interface AppState extends Persisted {
     /** Sessions closed this run, newest first, for undo. Not persisted: the ptys are gone. */
     closedSessions: ClosedSession[]
     /** Reopen the most recently closed session, resuming it where the agent supports it. */
-    reopenLastClosed: () => void
+    /**
+     * Reopen a closed session: the one closed as `termId` when given (each
+     * Undo toast names its own), else the newest. A `termId` that has left the
+     * ring reopens nothing - never a different session than the toast named.
+     */
+    reopenLastClosed: (termId?: string) => void
     renameTab: (projectId: string, tabId: string, name: string) => void
     setActiveTab: (projectId: string, tabId: string) => void
 
@@ -4309,7 +4321,6 @@ export const useStore = create<AppState>((set, get) => {
             if (!projectId) return undefined
             const termId = newId()
             const tabId = newId()
-            const count = (get().tabsByProject[projectId] ?? []).length + 1
             const preset = isAgentId(agentId) ? useSettings.getState().agentById(agentId) : undefined
             const baseLabel = tabBaseLabel({
                 label,
@@ -4328,7 +4339,15 @@ export const useStore = create<AppState>((set, get) => {
                 preset?.command,
                 agentId
             )
-            const tab: Tab = { id: tabId, name: `${baseLabel} ${count}`, root: leaf(termId) }
+            // Numbered per label (tabStrip.nextTabName), not by tab count.
+            const tab: Tab = {
+                id: tabId,
+                name:
+                    opts?.exactName && label?.trim()
+                        ? label
+                        : nextTabName(baseLabel, (get().tabsByProject[projectId] ?? []).map((t) => t.name)),
+                root: leaf(termId)
+            }
             set((s) => ({
                 termAgents: { ...s.termAgents, [termId]: agentId },
                 termInit: init ? { ...s.termInit, [termId]: init } : s.termInit,
@@ -4562,10 +4581,12 @@ export const useStore = create<AppState>((set, get) => {
             const init = agentInitCommand(isAgentId(agentId), undefined, preset?.command, agentId)
             // A split agent gets a name of its own ("claude 1 (2)"), else the deck,
             // notifications and the phone would show two keys with the tab's name.
+            // A split shell too: two panes both called "shell 1" on the Live
+            // board and in "Closed …" toasts could not be told apart.
             const splitName = `${tab.name} (${collectLeaves(root).length})`
             set({
                 termAgents: { ...s.termAgents, [newTermId]: agentId },
-                termNames: isAgentId(agentId) ? { ...s.termNames, [newTermId]: splitName } : s.termNames,
+                termNames: { ...s.termNames, [newTermId]: splitName },
                 termInit: init ? { ...s.termInit, [newTermId]: init } : s.termInit,
                 agentStatus: isAgentId(agentId)
                     ? { ...s.agentStatus, [newTermId]: LAUNCH_STATUS }
@@ -4614,6 +4635,11 @@ export const useStore = create<AppState>((set, get) => {
                         projectId: ownerProject,
                         tabId: ownerTab.id,
                         tabName: ownerTab.name,
+                        ...((): { tabIndex: number; tabLeftOf: string | null } => {
+                            const strip = s.tabsByProject[ownerProject!] ?? []
+                            const i = strip.findIndex((t) => t.id === ownerTab!.id)
+                            return { tabIndex: i, tabLeftOf: i > 0 ? strip[i - 1].id : null }
+                        })(),
                         name: s.termNames[termId] ?? ownerTab.name,
                         agentId: closingAgent,
                         isAgent: isAgentId(closingAgent),
@@ -4657,12 +4683,12 @@ export const useStore = create<AppState>((set, get) => {
             const activePaneByProject = { ...s.activePaneByProject }
 
             if (newRoot === null) {
-                const remaining = (tabsByProject[ownerProject] ?? []).filter(
-                    (t) => t.id !== ownerTab!.id
-                )
+                const before = tabsByProject[ownerProject] ?? []
+                const closedIndex = before.findIndex((t) => t.id === ownerTab!.id)
+                const remaining = before.filter((t) => t.id !== ownerTab!.id)
                 tabsByProject[ownerProject] = remaining
                 if (activeTabByProject[ownerProject] === ownerTab.id) {
-                    const next = remaining[0]
+                    const next = neighbourAfterClose(remaining, closedIndex)
                     activeTabByProject[ownerProject] = next?.id
                     activePaneByProject[ownerProject] = next ? firstLeaf(next.root) : undefined
                 }
@@ -4694,7 +4720,8 @@ export const useStore = create<AppState>((set, get) => {
             const s = get()
             const label = s.termNames[termId] ?? s.activeTab(s.activeId ?? "")?.name ?? "session"
             s.closePaneSilent(termId)
-            undoToast(`Closed ${label}`, () => get().reopenLastClosed())
+            // This toast's Undo reopens THIS pane, whatever was closed since.
+            undoToast(`Closed ${label}`, () => get().reopenLastClosed(termId))
         },
 
         toggleZoomPane: (paneId) => {
@@ -4704,11 +4731,16 @@ export const useStore = create<AppState>((set, get) => {
             set({ zoomedPane: toggleZoom(s.zoomedPane, target) })
         },
 
-        reopenLastClosed: () => {
+        reopenLastClosed: (closedTermId) => {
             const s = get()
-            const entry = s.closedSessions[0]
-            if (!entry) return
-            const rest = s.closedSessions.slice(1)
+            const entry = closedTermId
+                ? s.closedSessions.find((c) => c.termId === closedTermId)
+                : s.closedSessions[0]
+            if (!entry) {
+                if (closedTermId) toast("That session is too far back to reopen")
+                return
+            }
+            const rest = s.closedSessions.filter((c) => c !== entry)
             const tabs = s.tabsByProject[entry.projectId] ?? []
             const preset = entry.isAgent
                 ? useSettings.getState().agentById(entry.agentId)
@@ -4732,8 +4764,26 @@ export const useStore = create<AppState>((set, get) => {
                 // newTab spawns into the ACTIVE project, so point that at the
                 // entry's project first - undo can be pressed after a switch.
                 set({ activeId: entry.projectId, closedSessions: rest })
-                const reopened = get().newTab(entry.agentId, command, entry.name, entry.cwd, entry.shellKind)
-                if (reopened) noteReopen(reopened)
+                // Its own name back ("shell 6", not "shell 6 5"), in its old place.
+                const reopened = get().newTab(entry.agentId, command, entry.tabName, entry.cwd, entry.shellKind, {
+                    exactName: true
+                })
+                if (reopened) {
+                    noteReopen(reopened)
+                    const tabs = get().tabsByProject[entry.projectId] ?? []
+                    const mine = tabs.find((t) => hasLeaf(t.root, reopened))
+                    const others = tabs.filter((t) => t !== mine)
+                    const at = reopenIndex(others, entry.tabLeftOf, entry.tabIndex)
+                    if (mine && at !== undefined) {
+                        set((cur) => ({
+                            tabsByProject: {
+                                ...cur.tabsByProject,
+                                [entry.projectId]: moveTabTo(tabs, mine.id, at)
+                            }
+                        }))
+                        persist()
+                    }
+                }
                 return
             }
 
