@@ -35,8 +35,8 @@ export function BoardControls({
                 <span className="board-pref-text">
                     Start agents when moved to Doing
                     <span id="board-pref-auto-help" className="board-pref-help">
-                        A card that never ran is dispatched, with Dispatch's confirmations. Uses agent sessions
-                        on your own plan.
+                        A card that never ran is dispatched, with Dispatch's confirmations; one that already ran
+                        only moves. Uses agent sessions on your own plan.
                     </span>
                 </span>
             </label>
@@ -57,7 +57,7 @@ export function BoardControls({
                 <span className="board-pref-text">
                     Give the agent its own worktree
                     <span id="board-pref-wt-help" className="board-pref-help">
-                        Each dispatch makes a git worktree in a sibling folder, so agents don't share your checkout.
+                        Each dispatch makes a git worktree in a sibling folder, so agents don't share your checkout. Both switches are saved per project.
                     </span>
                 </span>
             </label>

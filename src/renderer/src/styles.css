@@ -1739,7 +1739,7 @@ button .ic,
     font-size: 20px;
     line-height: 1;
     color: var(--muted);
-    transition: color 0.12s;
+    transition: color var(--dur-fast) var(--ease);
 }
 .launch-card:hover .launch-card-icon {
     color: var(--accent);
@@ -1756,6 +1756,9 @@ button .ic,
     white-space: nowrap;
     font-family: var(--font-mono);
     font-size: var(--fs-micro);
+    /* The literal string that will run: a ligature that draws `--` as one
+       glyph hid the space before it ("claude--dangerously-"). */
+    font-variant-ligatures: none;
     color: var(--faint);
 }
 /* The PATH notice, at the top of the launcher panel: spans the panel rather
@@ -2893,6 +2896,14 @@ button .ic,
        and ~1 row larger than it shows - the extra clipped at the pane's edge.
        content-box makes the computed size the usable size. */
     box-sizing: content-box;
+    /* Modern Pro tightens the whole app with an inherited -0.011em. xterm
+       measures its glyphs in a hidden box inside this one, so that box
+       inherited it and measured every glyph ~0.18px narrow, while the cell
+       width came from a canvas measure that ignores CSS. The DOM renderer
+       pads each glyph up to the cell by the difference, so every cell drew
+       ~0.18px wide and an 86-column row ran ~15px past its box: the last two
+       columns were cut off in any terminal opened under Modern Pro. */
+    letter-spacing: normal;
 }
 /* FitAddon sizes xterm's rows to THIS box, so the dead bar's space has to
    come out of it before fit() runs - layering the bar on top only hides
@@ -2900,6 +2911,10 @@ button .ic,
    changes, after this class has landed. */
 .term-mount.with-dead-bar {
     bottom: var(--dead-bar-h);
+}
+/* The paste question's rows, measured into --paste-bar-h by TerminalPane. */
+.term-mount.with-paste-bar {
+    top: var(--paste-bar-h, 0px);
 }
 /* A pane that has asked for a process and heard nothing back yet. No scrim and
    no card: there is nothing underneath to dim and nothing to decide, so it is
@@ -3124,9 +3139,10 @@ button .ic,
     gap: 6px;
 }
 /* The multi-line paste confirm (TerminalPane, round-9 C6): a `.notice-bar`
-   laid over the pane's TOP edge, so it covers old scrollback rather than the
-   prompt the paste is about to land on. Transient, so it reserves no rows (the
-   dead bar does; this would reflow the grid twice for a one-keypress answer).
+   on the pane's TOP edge. It reserves its rows, like the dead bar: laid over
+   the grid it covered the first two rows, which in a fresh pane ARE the
+   prompt the paste is about to land on. The grid reflows twice for a
+   one-keypress answer; that is the price of not hiding the prompt.
    Under the resume overlay and the find bar. No new token. */
 .term-paste-bar {
     position: absolute;
@@ -4951,7 +4967,7 @@ input.browser-url:focus-visible {
 /* ---------- Activity drawer ---------- */
 /* Absolute inside .app-body (positioned below), so the scrim stops at the deck
    and the deck's tools stay reachable. z-index 45: above everything inside the
-   panels (their highest is the deck popover's 40), below every modal (50) and
+   panels, under the deck popovers (46/47) it must not hide, below every modal (50) and
    the palette/shortcuts layer (60), so F1 opens ON the drawer, not under it. */
 .drawer-backdrop {
     position: absolute;
@@ -5675,13 +5691,13 @@ input.browser-url:focus-visible {
 .style-name { font-weight: 600; font-size: var(--fs-body); }
 .style-desc { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; }
 /* ux-round: panels - the selected theme/style card in form, not a thin border:
-   a 2px ring (border + 1px inset) and a check in the corner. Three classes
-   deep so Modern Pro's card elevation (same selector weight, later in the
-   file) can't replace the ring on the one card that is selected. */
+   a 2px ring (border + 1px inset) and a check in the corner. Modern Pro's card
+   elevation is a later box-shadow at the same weight, so that skin restates
+   the ring alongside its elevation (in its own block, below). */
 .theme-card,
 .style-card { position: relative; }
-.settings-content .theme-card.on,
-.settings-content .style-card.on {
+.theme-card.on,
+.style-card.on {
     border-color: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent);
 }
@@ -5726,6 +5742,11 @@ input.browser-url:focus-visible {
 [data-style="modern"] .term-pane {
     border-radius: 10px;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 16px -10px rgba(0, 0, 0, 0.4);
+}
+/* The selected card keeps the skin's elevation AND the 2px ring. */
+[data-style="modern"] .theme-card.on,
+[data-style="modern"] .style-card.on {
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 16px -10px rgba(0, 0, 0, 0.4), inset 0 0 0 1px var(--accent);
 }
 [data-style="modern"] .modal,
 [data-style="modern"] .palette,
@@ -6837,7 +6858,15 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     border: 1px solid var(--border);
     border-radius: var(--radius, 8px);
     box-shadow: var(--elev-2);
-    z-index: 40;
+    /* Above the Activity drawer's scrim (45) and below modals (50): the drawer
+       stops at the deck so its tools stay reachable, and a popover they open
+       has to paint over the scrim it reaches up into. */
+    z-index: 47;
+}
+/* The click-away layer for a deck popover sits between the scrim and the
+   popover, so a click outside closes the popover rather than the drawer. */
+.deck-tasks-wrap > .menu-backdrop {
+    z-index: 46;
 }
 /* Anchored to a tool at the RIGHT end of the bar, where `left: 0` would run the
    popover off the window edge. */
@@ -7073,9 +7102,12 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     gap: 2px;
     max-width: 44ch;
 }
+/* --muted, not --faint: this line discloses the cost ("agent sessions on
+   your own plan"), and --faint is for decorative hints - it falls under the
+   text floor on --bg-2. */
 .board-pref-help {
     font-size: var(--fs-micro);
-    color: var(--faint);
+    color: var(--muted);
 }
 /* Disabled Add is an empty outline, not a washed-out accent fill: the fill
    arrives with the first character, which is when there is something to add. */
@@ -7531,6 +7563,15 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 .identity-swatch:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+}
+/* ...but a focused swatch that is also the chosen (or automatic) one keeps its
+   --text ring one step further out, or tabbing across the row hid which one
+   the chip is using. */
+.identity-swatch.sel:focus-visible {
+    box-shadow: 0 0 0 4px var(--bg-2), 0 0 0 6px var(--text);
+}
+.identity-swatch.auto:focus-visible {
+    box-shadow: 0 0 0 4px var(--bg-2), 0 0 0 6px color-mix(in srgb, var(--text) 60%, transparent);
 }
 .identity-reset {
     margin-top: 8px;
