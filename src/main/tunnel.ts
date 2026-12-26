@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "child_process"
+import { system32Exe } from "./sysExe"
 import { existsSync, readFileSync, writeFileSync } from "fs"
 import { join } from "path"
 import { app } from "electron"
@@ -226,12 +227,14 @@ function killOrphan(): void {
     const pid = saved?.hostPid
     if (!pid || !Number.isInteger(pid) || pid === hostProc?.pid) return
     updateSaved((s) => ({ ...s, hostPid: undefined }))
-    if (process.platform !== "win32") return
-    execFile("tasklist", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true }, (err, out) => {
+    const tasklist = system32Exe("tasklist")
+    const taskkill = system32Exe("taskkill")
+    if (!tasklist || !taskkill) return
+    execFile(tasklist, ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"], { windowsHide: true }, (err, out) => {
         if (err || !isDevtunnelTask(String(out ?? ""))) return
         // An 'error' with no listener (taskkill blocked by AV) would be an
         // uncaughtException, which main treats as fatal - and this runs at launch.
-        spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
+        spawn(taskkill, ["/pid", String(pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
     })
 }
 
@@ -457,7 +460,8 @@ export function stop(): void {
     if (p && p.pid) {
         try {
             // The host can leave children; take the whole tree.
-            if (process.platform === "win32") spawn("taskkill", ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
+            const taskkill = system32Exe("taskkill")
+            if (taskkill) spawn(taskkill, ["/pid", String(p.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
             else p.kill()
         } catch {
             /* already gone */

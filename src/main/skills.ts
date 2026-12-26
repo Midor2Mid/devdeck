@@ -1,4 +1,4 @@
-import { execFile } from "child_process"
+import { execGit } from "./gitExec"
 import {
     mkdtempSync,
     rmSync,
@@ -50,7 +50,7 @@ function clone(repo: string, ref: string | undefined, dest: string): Promise<voi
     if (ref) args.push("--branch", ref)
     args.push(repoUrl(repo), dest)
     return new Promise((resolve, reject) => {
-        execFile("git", args, { windowsHide: true, timeout: CLONE_TIMEOUT }, (err) => {
+        execGit(args, { windowsHide: true, timeout: CLONE_TIMEOUT }, (err) => {
             if (err) reject(new Error("git clone failed: " + err.message))
             else resolve()
         })

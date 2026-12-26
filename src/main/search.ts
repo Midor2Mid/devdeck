@@ -1,4 +1,4 @@
-import { execFile } from "child_process"
+import { execGit } from "./gitExec"
 import { join } from "path"
 import { listProjects } from "./projects"
 import type { SearchHit } from "../preload/index"
@@ -41,8 +41,7 @@ const GREP_FLAGS = ["-n", "-I", "-F", "-i", "--no-color"]
 function runGrep(cwd: string, args: string[]): Promise<{ code: number; stdout: string }> {
     return new Promise((resolve) => {
         // Arg array → the query is never shell-interpreted (injection-safe).
-        execFile(
-            "git",
+        execGit(
             args,
             { cwd, timeout: 5000, windowsHide: true, maxBuffer: 4_000_000 },
             (err, stdout) => {

@@ -2,6 +2,7 @@ import * as nodePty from "@lydell/node-pty"
 import { EventEmitter } from "events"
 import { statSync } from "fs"
 import { spawnSync } from "child_process"
+import { system32Exe } from "./sysExe"
 import { createHash } from "crypto"
 import { cleanTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
 import { isUsableGrid } from "../shared/ptyGrid"
@@ -724,8 +725,10 @@ function reapTree(proc: nodePty.IPty): void {
     if (process.platform !== "win32") return
     const pid = proc.pid
     if (!pid || pid < 1) return
+    const taskkill = system32Exe("taskkill")
+    if (!taskkill) return
     try {
-        spawnSync("taskkill", ["/T", "/F", "/PID", String(pid)], {
+        spawnSync(taskkill, ["/T", "/F", "/PID", String(pid)], {
             stdio: "ignore",
             windowsHide: true,
             timeout: 5000

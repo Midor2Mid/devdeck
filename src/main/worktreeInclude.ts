@@ -1,4 +1,4 @@
-import { spawn } from "child_process"
+import { spawnGit } from "./gitExec"
 import { constants as FS, promises as fsp } from "fs"
 import { dirname, isAbsolute, join, relative } from "path"
 import {
@@ -74,7 +74,7 @@ function runGit(cwd: string, args: string[], input?: string): Promise<RunResult>
     return new Promise((resolve) => {
         let child
         try {
-            child = spawn("git", args, { cwd, windowsHide: true })
+            child = spawnGit(args, { cwd, windowsHide: true })
         } catch (err) {
             resolve({ code: null, stdout: Buffer.alloc(0), stderr: String(err) })
             return

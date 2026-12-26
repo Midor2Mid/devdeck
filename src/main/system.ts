@@ -1,4 +1,6 @@
 import { execFile } from "child_process"
+import { findOnPath } from "./gitBin"
+import { system32Exe } from "./sysExe"
 import type { DockerContainer, ListenPort, SystemInfo } from "../preload/index"
 
 /** Parse `docker ps --format "{{.Names}}\t{{.Status}}\t{{.Ports}}"`. */
@@ -44,8 +46,13 @@ export function parseTasklist(stdout: string): Map<number, string> {
 /** pid -> process name, or `null` when tasklist could not run. */
 function processNames(): Promise<Map<number, string> | null> {
     return new Promise((resolve) => {
+        const tasklist = system32Exe("tasklist")
+        if (!tasklist) {
+            resolve(null)
+            return
+        }
         execFile(
-            "tasklist",
+            tasklist,
             ["/FO", "CSV", "/NH"],
             { timeout: 4000, windowsHide: true, maxBuffer: 4_000_000 },
             (err, stdout) => resolve(err ? null : parseTasklist(stdout || ""))
@@ -55,8 +62,15 @@ function processNames(): Promise<Map<number, string> | null> {
 
 function dockerInfo(): Promise<{ dockerAvailable: boolean; docker: DockerContainer[] }> {
     return new Promise((resolve) => {
+        // docker lives wherever its installer put it, so PATH - but only the
+        // absolute entries, never main's cwd (findOnPath).
+        const docker = findOnPath("docker")
+        if (!docker) {
+            resolve({ dockerAvailable: false, docker: [] })
+            return
+        }
         execFile(
-            "docker",
+            docker,
             ["ps", "--format", "{{.Names}}\t{{.Status}}\t{{.Ports}}"],
             { timeout: 4000, windowsHide: true },
             (err, stdout) => {
@@ -72,8 +86,13 @@ function dockerInfo(): Promise<{ dockerAvailable: boolean; docker: DockerContain
 
 function portsInfo(): Promise<ListenPort[]> {
     return new Promise((resolve) => {
+        const netstat = system32Exe("netstat")
+        if (!netstat) {
+            resolve([])
+            return
+        }
         execFile(
-            "netstat",
+            netstat,
             ["-ano", "-p", "TCP"],
             { timeout: 4000, windowsHide: true, maxBuffer: 4_000_000 },
             (_err, stdout) => {

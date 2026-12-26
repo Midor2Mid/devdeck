@@ -1,4 +1,4 @@
-import { execFile } from "child_process"
+import { execGit } from "./gitExec"
 import { basename, dirname, join, resolve } from "path"
 import type { IncludeReport } from "../shared/worktreeInclude"
 import { applyWorktreeInclude } from "./worktreeInclude"
@@ -96,7 +96,7 @@ export function parseWorktreeList(porcelain: string): Worktree[] {
 /** Run git in `cwd`, never throwing: a failure is `ok: false`. */
 export function git(cwd: string, args: string[]): Promise<GitResult> {
     return new Promise((resolve) => {
-        execFile("git", args, { cwd, ...OPTS }, (err, stdout, stderr) => {
+        execGit(args, { cwd, ...OPTS }, (err, stdout, stderr) => {
             resolve({ ok: !err, stdout: stdout ?? "", stderr: stderr ?? "" })
         })
     })

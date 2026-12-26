@@ -16,7 +16,14 @@ vi.mock("child_process", () => ({
         _opts: unknown,
         cb: (e: Error | null, stdout: string) => void
     ): void => {
+        // gitExec prefixes `-c key=value` hardening; the mock answers by subcommand.
+        while (args[0] === "-c") args = args.slice(2)
         h.lastArgs.push(args)
+        if (args[0] === "config") {
+            // The filter-driver query: none defined is git's exit 1.
+            cb(Object.assign(new Error("exit 1"), { code: 1 }), "")
+            return
+        }
         if (args[0] === "rev-parse") {
             cb(null, "main\n")
             return

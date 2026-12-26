@@ -70,7 +70,8 @@ vi.mock("child_process", async (orig) => {
             const child = new EE() as EventEmitter & { stdout: EventEmitter }
             child.stdout = new EE()
             // `git config --global <key>`: answer from h.git, else exit 1 (unset).
-            const val = h.git[args[2]]
+            // gitExec prefixes `-c key=value` hardening before the subcommand.
+            const val = h.git[args.slice(args.lastIndexOf("-c") + 2)[2]]
             setTimeout(() => {
                 if (val) child.stdout.emit("data", Buffer.from(val + "\n"))
                 child.emit("close", val ? 0 : 1)
@@ -548,7 +549,7 @@ describe("startRun (real wiring)", () => {
         expect(t["review"]).toBe(240_000)
         expect(t["direct"]).toBe(180_000)
         // git config was read without a shell.
-        expect(h.gitSpawns.filter((g) => g.cmd === "git").every((g) => g.opts.shell === false)).toBe(true)
+        expect(h.gitSpawns.filter((g) => /git(\.exe)?$/i.test(g.cmd)).every((g) => g.opts.shell === false)).toBe(true)
         // The manual start was recorded; the lock is released.
         expect(readUsage().lines.some((l) => l.e === "ideas.generate")).toBe(true)
         expect(existsSync(join(h.dir, "ideas", "run.lock"))).toBe(false)

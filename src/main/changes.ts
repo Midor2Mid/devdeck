@@ -1,4 +1,4 @@
-import { execFile } from "child_process"
+import { execGit } from "./gitExec"
 import { join } from "path"
 import { rm } from "fs/promises"
 
@@ -21,7 +21,7 @@ export interface ChangeFile {
 
 function git(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
-        execFile("git", args, { cwd, ...OPTS }, (err, stdout, stderr) => {
+        execGit(args, { cwd, ...OPTS }, (err, stdout, stderr) => {
             resolve({ ok: !err, stdout: stdout ?? "", stderr: stderr ?? "" })
         })
     })

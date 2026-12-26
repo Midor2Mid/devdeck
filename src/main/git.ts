@@ -1,4 +1,4 @@
-import { execFile, spawn } from "child_process"
+import { execGit, spawnGit } from "./gitExec"
 import { request as httpsRequest } from "https"
 import { stat } from "fs/promises"
 
@@ -45,7 +45,7 @@ export interface GitIdentity {
 
 function getConfig(cwd: string, key: string): Promise<string> {
     return new Promise((resolve) => {
-        execFile("git", ["config", "--local", "--get", key], { cwd, ...OPTS }, (err, out) => {
+        execGit(["config", "--local", "--get", key], { cwd, ...OPTS }, (err, out) => {
             resolve(err ? "" : out.trim())
         })
     })
@@ -56,7 +56,7 @@ function setConfig(cwd: string, key: string, value: string): Promise<void> {
         const args = value
             ? ["config", "--local", key, value]
             : ["config", "--local", "--unset", key]
-        execFile("git", args, { cwd, ...OPTS }, () => resolve())
+        execGit(args, { cwd, ...OPTS }, () => resolve())
     })
 }
 
@@ -96,7 +96,14 @@ export function cacheCredential(
         }
         const h = (host || "github.com").trim()
         const user = (username || "x-access-token").trim()
-        const child = spawn("git", ["credential", "approve"], { windowsHide: true })
+        let child: ReturnType<typeof spawnGit>
+        try {
+            child = spawnGit(["credential", "approve"], { windowsHide: true })
+        } catch (e) {
+            // Git not on PATH: refuse with the reason, never spawn a bare name.
+            resolve({ ok: false, error: (e as Error).message })
+            return
+        }
         let err = ""
         child.stderr.on("data", (d) => (err += d))
         child.on("error", (e) => resolve({ ok: false, error: e.message }))
@@ -200,7 +207,7 @@ async function cwdResolves(cwd: string): Promise<boolean> {
 /** Branch + uncommitted-change count for a directory (empty if not a git repo). */
 export function gitStatus(cwd: string): Promise<GitStatus> {
     return new Promise((resolve) => {
-        execFile("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd, ...OPTS }, (err, stdout) => {
+        execGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd, ...OPTS }, (err, stdout) => {
             if (err) {
                 // Two very different failures land here and `execFile` cannot
                 // tell them apart: a folder that simply is not a git repo (the
@@ -227,7 +234,7 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
             // `-uall` because git's default `-unormal` collapses a wholly untracked
             // directory into ONE entry: an agent that scaffolded forty new files
             // contributed `1` to the number the whole review queue is sorted by.
-            execFile("git", ["status", "--porcelain", "-b", "-uall"], { cwd, ...OPTS }, (e2, out2) => {
+            execGit(["status", "--porcelain", "-b", "-uall"], { cwd, ...OPTS }, (e2, out2) => {
                 if (e2) {
                     // The count is unknown, and unknown is not zero. This path had
                     // no discriminator at all: a held index.lock and a clean tree
@@ -252,7 +259,7 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
  */
 export function pullLatest(cwd: string): Promise<PullResult> {
     return new Promise((resolve) => {
-        execFile("git", ["pull", "--ff-only"], { cwd, ...NET_OPTS }, (err, stdout, stderr) => {
+        execGit(["pull", "--ff-only"], { cwd, ...NET_OPTS }, (err, stdout, stderr) => {
             const out = (stdout ?? "").trim()
             const errOut = (stderr ?? "").trim()
             if (!err) {

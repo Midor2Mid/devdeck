@@ -1,4 +1,4 @@
-import { execFile } from "child_process"
+import { execGit } from "./gitExec"
 
 /**
  * Pull-request helpers - push the current branch and either create the PR via
@@ -75,7 +75,7 @@ export function parseRemote(remoteUrl: string, branch: string, target: string): 
 
 function git(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
-        execFile("git", args, { cwd, ...OPTS }, (err, stdout, stderr) => {
+        execGit(args, { cwd, ...OPTS }, (err, stdout, stderr) => {
             resolve({ ok: !err, stdout: stdout ?? "", stderr: stderr ?? "" })
         })
     })
