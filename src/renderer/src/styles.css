@@ -8486,3 +8486,29 @@ button.swatch {
     text-decoration: underline;
     text-underline-offset: 3px;
 }
+/* The glossary: a word, then its one line. Single column - each line is a
+   sentence, and two columns of sentences read worse than one. */
+.glossary-list {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+}
+.glossary-row {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: var(--sp-md);
+    padding: var(--sp-sm) 0;
+    border-bottom: 1px solid var(--border-soft);
+}
+.glossary-row:last-child {
+    border-bottom: none;
+}
+.glossary-row dt {
+    font-size: var(--fs-body);
+    font-weight: 600;
+}
+.glossary-row dd {
+    margin: 0;
+    font-size: var(--fs-body);
+    color: var(--muted);
+}

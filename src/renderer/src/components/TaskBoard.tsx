@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { glossaryTip } from "../glossary"
 import { createPortal } from "react-dom"
 import { useStore, actedAfter } from "../store"
 import { useSettings, aiModeAgents, type AgentPreset } from "../settings"
@@ -127,8 +128,8 @@ function CardDispatch({
                     noAiAgents
                         ? "No AI agent preset is configured — add one in Settings to dispatch"
                         : rule
-                          ? describeRule(rule, projectName)
-                          : undefined
+                          ? `${describeRule(rule, projectName)} · ${glossaryTip("dispatch")}`
+                          : glossaryTip("dispatch")
                 }
                 disabled={noAiAgents}
                 onClick={() => void dispatchBoardTask(task.id, { worktree })}

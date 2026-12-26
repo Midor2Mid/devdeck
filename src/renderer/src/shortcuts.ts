@@ -55,7 +55,8 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Ctrl + Shift + I", "Prompt composer (switches to Terminal)"],
                 ["Ctrl + Shift + F", "Search across projects (outside the Terminal view)"],
                 ["Ctrl + Shift + R", "Review with agents (outside the Browser view)"],
-                ["F1", "This shortcuts list"]
+                ["F1", "This shortcuts list"],
+                ["Shift + F1", "What DevDeck's words mean (glossary)"]
             ]
         },
         {

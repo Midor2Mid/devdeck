@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { glossaryTip } from "../glossary"
 import { useStore, SHELL } from "../store"
 import { useProbe } from "../useProbe"
 import { missionStart } from "../probeView"
@@ -768,7 +769,11 @@ export function MissionControl(): JSX.Element {
                                 </span>
                                 <div className="mission-review-actions">
                                     <button onClick={() => openChanges(p.path, p.name)}>Diff</button>
-                                    <button onClick={() => openReviewFor(p.id)}>Lenses</button>
+                                    {/* Named for what it does. It was "Lenses", which
+                                        opened a panel called "Review with agents". */}
+                                    <button onClick={() => openReviewFor(p.id)} data-tip={glossaryTip("lenses")}>
+                                        Review with agents…
+                                    </button>
                                 </div>
                             </div>
                         ))}
@@ -780,7 +785,9 @@ export function MissionControl(): JSX.Element {
             {atRest.length > 0 && (
                 <div className="mission-section">
                     <div className="mission-head">
-                        <span className="section-label">Projects at rest</span>
+                        <span className="section-label" data-tip={glossaryTip("atrest")}>
+                            Projects at rest
+                        </span>
                         <span className="muted small">no agent running · git as of your last fetch</span>
                     </div>
                     <div className="mission-git">
