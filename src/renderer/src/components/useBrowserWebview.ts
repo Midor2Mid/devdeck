@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import {
-    START_URL,
+    startUrl,
     classifyLoadFailure,
     errorLabel,
     retryOnShow,
@@ -74,7 +74,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
     const wvRef = useRef<WebviewEl>(null)
     const consoleRef = useRef<{ level: number; message: string }[]>([])
     // The src attribute is read once: changing it later would navigate.
-    const [initialSrc] = useState(() => useStore.getState().browserState[projectId]?.url ?? START_URL)
+    const [initialSrc] = useState(() => startUrl(useStore.getState().browserState[projectId]))
 
     const [pageUrl, setPageUrl] = useState("")
     const [title, setTitle] = useState("")
@@ -333,7 +333,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         shownFor.current = projectId
         closeOverlay()
         setPageBlocked(false)
-        freshLoad(useStore.getState().browserState[projectId]?.url ?? START_URL)
+        freshLoad(startUrl(useStore.getState().browserState[projectId]))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [projectId])
 
