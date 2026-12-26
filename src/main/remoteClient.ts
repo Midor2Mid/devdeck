@@ -10,7 +10,7 @@ export const CLIENT_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-<meta name="theme-color" content="#211f1c" />
+<meta name="theme-color" content="#2a2825" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" href="/icon.svg" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -20,7 +20,7 @@ export const CLIENT_HTML = `<!doctype html>
 <title>DevDeck Remote</title>
 <link rel="stylesheet" href="/xterm.css" />
 <style>
-  :root{--bg:#1b1a18;--bg2:#211f1c;--bg3:#141312;--bd:#322e28;--tx:#e4ddcf;--mu:#8f8678;--ac:#b8895c;--moss:#8c9a68;--clay:#c4855d;}
+  :root{--bg:#23211e;--bg2:#2a2825;--bg3:#1b1a18;--bd:#3d3933;--tx:#efe8da;--mu:#b0a797;--ac:#d0965a;--moss:#9db36e;--clay:#e9af90;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;font-size:15px}
   /* dvh, not vh: opening the phone keyboard does not shrink the layout
@@ -39,9 +39,9 @@ export const CLIENT_HTML = `<!doctype html>
   .sess{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--bd);border-radius:10px;margin-bottom:8px;background:var(--bg2)}
   .dot{width:9px;height:9px;border-radius:50%;flex:none}
   .dot.shell{background:var(--moss)} .dot.agent{background:var(--clay)}
-  .dot.attention{background:var(--ac);box-shadow:0 0 0 3px rgba(184,137,92,.25)}
+  .dot.attention{background:var(--ac);box-shadow:0 0 0 3px rgba(208,150,90,.25)}
   .dot.waiting{background:var(--ac);animation:b 2s ease-in-out infinite}
-  @keyframes b{0%,100%{box-shadow:0 0 0 0 rgba(184,137,92,.30)}50%{box-shadow:0 0 0 4px rgba(184,137,92,.06)}}
+  @keyframes b{0%,100%{box-shadow:0 0 0 0 rgba(208,150,90,.30)}50%{box-shadow:0 0 0 4px rgba(208,150,90,.06)}}
   .dot.idle{opacity:.4} .dot.working{animation:p 1.2s infinite}
   /* Nothing running behind it: a hollow ring, in form as well as colour, after
      the kind colour so it wins. A dead pane must not wear idle's filled dot -
@@ -551,7 +551,7 @@ export const CLIENT_HTML = `<!doctype html>
     document.getElementById('term').innerHTML='';
     hostSize=null; setMods(false,false);
     term = new Terminal({fontFamily:'monospace',fontSize:zoom||13,cursorBlink:true,scrollback:5000,
-      theme:{background:'#141312',foreground:'#e4ddcf',cursor:'#b8895c'}});
+      theme:{background:'#1b1a18',foreground:'#efe8da',cursor:'#d0965a'}});
     term.open(document.getElementById('term'));
     // Keys typed before the process exists would be dropped by the PC.
     term.onData(function(d){ if(starting){ statusEl.textContent='still starting…'; return; } sendMsg({t:'input',id:id,data:applyMods(d)}); });
@@ -641,10 +641,10 @@ export const MANIFEST = JSON.stringify({
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#1b1a18",
-    theme_color: "#211f1c",
+    background_color: "#23211e",
+    theme_color: "#2a2825",
     icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }]
 })
 
 /** The launcher icon: a prompt glyph on the page's own colours. */
-export const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#211f1c"/><path d="M128 176l96 80-96 80" fill="none" stroke="#b8895c" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/><path d="M256 352h128" stroke="#e4ddcf" stroke-width="40" stroke-linecap="round"/></svg>`
+export const ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#2a2825"/><path d="M128 176l96 80-96 80" fill="none" stroke="#d0965a" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/><path d="M256 352h128" stroke="#efe8da" stroke-width="40" stroke-linecap="round"/></svg>`

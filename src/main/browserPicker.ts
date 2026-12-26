@@ -47,13 +47,18 @@ export const PICK_WORLD_ID = 1001
  * typeof "function" (review N1). `Object.prototype.hasOwnProperty` here is the
  * isolated world's own built-in, which the page cannot replace. It is removed
  * with delete, not set to undefined, so it never lingers as an own property.
+ *
+ * The hover outline is a fixed amber (Slate's default accent), not the user's
+ * accent: it paints on a third-party page, not on a DevDeck ground, and
+ * threading a settings value into code injected into that page is not worth
+ * a tint.
  */
 export const PICKER_CODE = `(function(){
   if (Object.prototype.hasOwnProperty.call(window, "__ddPickCancel") && typeof window.__ddPickCancel === "function") window.__ddPickCancel();
   return new Promise(function(resolve){
     var done = false;
     var hl = document.createElement("div");
-    hl.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #b8895c;background:rgba(184,137,92,.12);display:none;border-radius:3px";
+    hl.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #ffa94d;background:rgba(255,169,77,.12);display:none;border-radius:3px";
     document.documentElement.appendChild(hl);
     function sel(el){
       if (el.id) return "#" + el.id;

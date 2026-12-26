@@ -5,16 +5,18 @@
  * Calm, quiet, minimal chrome — simplicity over decoration.
  */
 :root {
-    --bg: #1b1a18; /* sumi ground */
-    --bg-2: #211f1c; /* lifted surface */
-    --bg-3: #141312; /* deepest: terminal / inputs */
-    --panel: #1f1d1a;
-    --border: #322e28; /* visible divider */
-    --border-soft: #28241f; /* quiet divider */
-    --text: #e4ddcf; /* kinari */
-    --muted: #8f8678; /* taupe */
-    --faint: #888173; /* AA on --bg (4.50:1), below --muted (4.84:1) */
-    --accent: #b8895c; /* clay / amber — the one accent */
+    /* Sumi's palette (themes.ts SUMI_VARS), for the frame before applyTheme
+       runs. themes.ts is the source of truth; keep these equal to it. */
+    --bg: #23211e; /* sumi ground */
+    --bg-2: #2a2825; /* lifted surface */
+    --bg-3: #1b1a18; /* deepest: terminal / inputs */
+    --panel: #272522;
+    --border: #3d3933; /* visible divider */
+    --border-soft: #322f2a; /* quiet divider */
+    --text: #efe8da; /* kinari */
+    --muted: #b0a797; /* taupe */
+    --faint: #9c9586; /* AA on --bg-2 (4.94:1), below --muted (6.17:1) */
+    --accent: #d0965a; /* amber — the one accent */
     /* The accent's three dependents are DERIVED, not declared: applyTheme()
        computes them from the accent that actually resolves (a user can pick
        their own) via deriveAccentVars() in themes.ts, which is the only place
@@ -22,13 +24,13 @@
        repeated here for the frame before applyTheme runs, and for nothing else
        — any contrast figure must be measured against deriveAccentVars' output,
        never against a literal here or in a theme's palette. */
-    --accent-soft: #c59e79; /* accent INK under the cursor — away from the ground */
-    --accent-lift: #c59e79; /* the accent FILL under the cursor — away from its label */
+    --accent-soft: #d8a978; /* accent INK under the cursor — away from the ground */
+    --accent-lift: #d8a978; /* the accent FILL under the cursor — away from its label */
     --on-accent: #14110d; /* the ink a filled accent block carries */
-    --moss: #8c9a68; /* shell */
-    --clay: #c4855d; /* claude */
-    --ok: #8c9a68;
-    --danger: #b66b5f;
+    --moss: #9db36e; /* shell */
+    --clay: #e9af90; /* claude */
+    --ok: #9db36e;
+    --danger: #e07a68;
     /* Text inks for the status hues. A hue tuned as a FILL can fall short as
        text on a light ground (Washi --ok was 2.90:1 on --bg-2), so text uses
        these; a theme overrides them only where its fill fails 4.5:1. */
@@ -63,8 +65,8 @@
     --edge-hi: inset 0 1px 0 color-mix(in srgb, var(--text) 5%, transparent);
     --border-strong: color-mix(in srgb, var(--border) 65%, var(--text));
     /* Active-segment tint. A tint can never carry a segment on its own — 18% of
-       Washi's accent over its ground is 1.2:1, and even a 100% fill is 2.9:1, so
-       it never clears the 3:1 floor on a light theme. Active segments therefore
+       an accent over its ground is a ~1.2-1.4:1 step in every skin, far under
+       the 3:1 floor for a mark. Active segments therefore
        pair this with font-weight 600 (the .ov-seg idiom); the tint is the hue
        cue, the weight is the form. */
     --seg-tint: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -135,14 +137,14 @@ button.accent {
     border-color: var(--accent);
 }
 /* Hover LIFTS: --accent-lift is the accent stepped one hover away from
-   --on-accent, so the label can only get crisper — 6.07 -> 7.65 Sumi,
-   5.13 -> 6.73 Washi, 9.09 -> 10.43 Slate. It used to be --accent-soft, which
+   --on-accent, so the label can only get crisper — 7.34 -> 8.84 Sumi,
+   5.20 -> 6.91 Washi, 9.89 -> 11.05 Slate. It used to be --accent-soft, which
    is the accent stepped away from the GROUND: right for accent ink on a page,
    and on the one light theme the exact opposite of what a fill needs — it
    darkened the fill under near-black ink to 3.65:1 and the hover read as
    pressed. The border deliberately stays --accent so the button's boundary
-   against the page is the same figure at rest and on hover (9.32 / 5.61 /
-   3.20); only the surface moves, which is what "lifted" means here. */
+   against the page is the same figure at rest and on hover (9.60 / 6.26 /
+   4.90 on --bg); only the surface moves, which is what "lifted" means here. */
 button.accent:hover {
     background: var(--accent-lift);
     border-color: var(--accent);
@@ -255,10 +257,10 @@ select:focus {
    already changed is a FACT. The leading dot glyph is the form that says there
    is something here; --text is the ink for a fact the app can vouch for. The
    accent arrives only under the cursor, where it means "this chip is a door".
-   --text on --bg: 16.03 Slate / 12.87 Sumi / 10.73 Washi (it was --accent-soft
-   at 10.70 / 7.07 / 4.49, i.e. the accent's weakest reading was on the one
-   light theme). Hover is --accent-soft, not --accent: the same 10.70 / 7.07 /
-   4.49 against --accent's 9.32 / 5.61 / 3.20, because a chip must not get
+   --text on --bg: 16.14 Slate / 13.17 Sumi / 13.07 Washi (it was --accent-soft,
+   then 10.70 / 7.07 / 4.49, i.e. the accent's weakest reading was on the one
+   light theme). Hover is --accent-soft, not --accent: 10.72 / 7.54 / 6.51
+   against --accent's 9.60 / 6.26 / 4.90, because a chip must not get
    HARDER to read when you point at it — which is what --accent-soft is for,
    and why the accent FILL hovers to --accent-lift instead.
    Every figure here is --accent-soft as deriveAccentVars() computes it. The
@@ -332,7 +334,7 @@ select:focus {
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 6px;
-    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--elev-2);
 }
 
 /* Git accounts editor */
@@ -2868,13 +2870,13 @@ button .ic,
    measured --accent against --clay at 1.32 / 1.01 / 1.15, so as INK the accent
    is barely a colour signal at all in Sumi or Washi. As a filled block it stops
    being a hue comparison and becomes a shape, and its label clears the text
-   floor on the fill in every theme: --on-accent on --accent is 9.09 Slate /
-   6.07 Sumi / 5.13 Washi.
+   floor on the fill in every theme: --on-accent on --accent is 9.89 Slate /
+   7.34 Sumi / 5.20 Washi.
    The Tier-1 ceiling is per BLOCKED SESSION, not per window: two agents both
    asking is two acts, and the honest answer is two fills. What the ceiling
    forbids is a fill that is not an act.
-   `Deny` deliberately stays a ghost with --danger text (6.35 / 4.12 / 3.94 on
-   --bg-2): only one of the two answers may be the fill, and destroying work is
+   `Deny` deliberately stays a ghost with --danger-ink text (6.66 / 5.01 / 5.81
+   on --bg-2): only one of the two answers may be the fill, and destroying work is
    not the one to make easiest to hit. */
 .ov-approve-yes {
     background: var(--accent);
@@ -4210,7 +4212,8 @@ button .ic,
     height: 20px;
     border-radius: 50%;
     cursor: pointer;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    /* A fill-edge that reads on paper too; a white hairline vanished on Washi. */
+    border: 1px solid var(--border-strong);
 }
 .swatch:hover {
     transform: scale(1.12);
@@ -5040,7 +5043,7 @@ input.browser-url:focus-visible {
     border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    box-shadow: -12px 0 40px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--elev-3);
 }
 .drawer-head {
     display: flex;
@@ -5796,12 +5799,12 @@ input.browser-url:focus-visible {
 [data-style="modern"] .find-bar,
 [data-style="modern"] .term-pane {
     border-radius: 10px;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 16px -10px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--elev-1);
 }
 /* The selected card keeps the skin's elevation AND the 2px ring. */
 [data-style="modern"] .theme-card.on,
 [data-style="modern"] .style-card.on {
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 16px -10px rgba(0, 0, 0, 0.4), inset 0 0 0 1px var(--accent);
+    box-shadow: var(--elev-1), inset 0 0 0 1px var(--accent);
 }
 [data-style="modern"] .modal,
 [data-style="modern"] .palette,
@@ -5810,7 +5813,7 @@ input.browser-url:focus-visible {
 [data-style="modern"] .worktrees-modal,
 [data-style="modern"] .settings-modal {
     border-radius: 12px;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 18px 50px -16px rgba(0, 0, 0, 0.6);
+    box-shadow: var(--edge-hi), var(--elev-3);
 }
 [data-style="modern"] .agent-menu,
 [data-style="modern"] .group-menu,
@@ -5818,7 +5821,7 @@ input.browser-url:focus-visible {
 [data-style="modern"] .pipeline-bar,
 [data-style="modern"] .toast {
     border-radius: 10px;
-    box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.45);
+    box-shadow: var(--elev-2);
 }
 [data-style="modern"] input:focus,
 [data-style="modern"] select:focus,
@@ -6142,7 +6145,7 @@ kbd {
     border: 1px solid var(--border);
     border-radius: var(--radius, 10px);
     padding: 5px;
-    box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.55);
+    box-shadow: var(--elev-2);
 }
 .ctx-item {
     padding: 7px 10px;
@@ -6958,8 +6961,8 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 /* The ensō is the brand, and the brand is not an act - nothing happens when you
    click it. It was the first accent the eye met on every screen, which is the
    whole "the accent points at nothing" defect in one glyph. --muted on --bg is
-   7.44 Slate / 5.81 Sumi / 4.88 Washi; the mark it replaces measured 9.32 /
-   5.61 / 3.20, so the light theme's ensō gets MORE legible, not less. */
+   8.39 Slate / 6.74 Sumi / 6.84 Washi (audit-2 palette; the decision was made
+   when the accent mark measured 3.20 on Washi's --bg). */
 .topbar-brand {
     display: grid;
     place-items: center;
@@ -7259,7 +7262,7 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 }
 .board-btn.accent {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--on-accent);
     border-color: transparent;
 }
 .board-del {
@@ -7856,7 +7859,7 @@ button.tab-close {
 button.swatch {
     padding: 0;
     /* re-assert over any [data-style] button border-color */
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1px solid var(--border-strong);
 }
 /* Selected-accent ring. :not(:focus-visible) lets the accent-colored
    keyboard focus ring (styles.css base rule) win while focused. */
@@ -8360,7 +8363,8 @@ button.swatch {
    the count in --text/600. One component on the topbar project button, a
    palette project row and an MRU overlay row. No halo, which is what keeps it
    apart from a single session's `attention` dot; the count is the part that
-   survives Washi, where --accent as a mark on --bg-2 measures 2.92. Nothing
+   survived Washi when --accent as a mark on --bg-2 measured 2.92 (5.34 since
+   the audit-2 palette; the count stays, it is the form). Nothing
    renders at zero, so there is no `0` to learn to ignore. */
 .proj-unread {
     display: inline-flex;

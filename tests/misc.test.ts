@@ -14,7 +14,7 @@ describe("design styles", () => {
     it("includes the Slate modern color theme", () => {
         expect(THEMES.slate).toBeTruthy()
         expect(THEMES.slate.mode).toBe("dark")
-        expect(THEMES.slate.vars["--bg"]).toBe("#0c0e13")
+        expect(THEMES.slate.vars["--bg"]).toBe("#12151c")
     })
 
     it("includes the Sumi and Washi themes", () => {

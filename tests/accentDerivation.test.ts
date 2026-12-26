@@ -44,9 +44,9 @@ describe("the shipped skins", () => {
     // Exact values, so a change to the derivation shows up as a diff in the
     // numbers rather than as a quiet shift in three skins.
     const EXPECTED = {
-        sumi: { soft: "#c59e79", lift: "#c59e79", ink: INK_DARK },
-        washi: { soft: "#90643d", lift: "#be926b", ink: INK_DARK },
-        slate: { soft: "#efb679", lift: "#efb679", ink: INK_DARK }
+        sumi: { soft: "#d8a978", lift: "#d8a978", ink: INK_DARK },
+        washi: { soft: "#80461a", lift: "#80461a", ink: INK_LIGHT },
+        slate: { soft: "#ffb86d", lift: "#ffb86d", ink: INK_DARK }
     } as const
 
     for (const [id, want] of Object.entries(EXPECTED)) {
@@ -62,9 +62,9 @@ describe("the shipped skins", () => {
     // The figures DESIGN.md and styles.css quote. Measured against
     // deriveAccentVars' output - the only value the app paints.
     const FIGURES = {
-        sumi: { labelRest: 6.07, labelHover: 7.65, fillRest: 5.61, fillHover: 7.07, ink: 7.07 },
-        washi: { labelRest: 5.13, labelHover: 6.73, fillRest: 3.2, fillHover: 2.44, ink: 4.49 },
-        slate: { labelRest: 9.09, labelHover: 10.43, fillRest: 9.32, fillHover: 10.7, ink: 10.7 }
+        sumi: { labelRest: 7.34, labelHover: 8.84, fillRest: 6.26, fillHover: 7.54, ink: 7.54 },
+        washi: { labelRest: 5.2, labelHover: 6.91, fillRest: 4.9, fillHover: 6.51, ink: 6.51 },
+        slate: { labelRest: 9.89, labelHover: 11.05, fillRest: 9.6, fillHover: 10.72, ink: 10.72 }
     } as const
 
     for (const [id, want] of Object.entries(FIGURES)) {
@@ -84,11 +84,17 @@ describe("the shipped skins", () => {
     it("Washi's hover no longer drops the label under the text floor", () => {
         // The defect: the fill used to hover to --accent-soft (#90643d), where
         // the near-black label measured 3.65:1 and the button read as pressed.
+        // Pinned to that accent (#b07a4a, Washi's default before audit 2) - a
+        // user can still pick it - because the shipped copper takes the light
+        // ink, where soft and lift both step darker and the split never shows.
         const washi = THEMES.washi
         expect(r2(contrast(INK_DARK, "#90643d"))).toBe(3.65)
-        const v = deriveAccentVars(washi.accent, washi.vars["--bg"])
+        const v = deriveAccentVars("#b07a4a", washi.vars["--bg"])
+        expect(v["--on-accent"]).toBe(INK_DARK)
         expect(v["--accent-lift"]).not.toBe(v["--accent-soft"])
         expect(contrast(v["--on-accent"], v["--accent-lift"])).toBeGreaterThan(TEXT_FLOOR)
+        const now = deriveAccentVars(washi.accent, washi.vars["--bg"])
+        expect(contrast(now["--on-accent"], now["--accent-lift"])).toBeGreaterThan(TEXT_FLOOR)
     })
 
     it("only the light theme needs the two tokens to differ", () => {
@@ -194,7 +200,7 @@ describe("the extremes, stated so nobody rediscovers them", () => {
         // Illegible at rest and illegible on hover - the derivation cannot fix
         // an accent choice, only refuse to make it worse.
         expect(r2(contrast("#fafafa", bg))).toBe(1.1)
-        expect(r2(contrast(v["--accent-soft"], bg))).toBe(1.39)
+        expect(r2(contrast(v["--accent-soft"], bg))).toBe(1.38)
         // The fill still works, because the label follows the accent's luminance.
         expect(v["--on-accent"]).toBe(INK_DARK)
         expect(contrast(v["--on-accent"], v["--accent-lift"])).toBeGreaterThan(TEXT_FLOOR)
@@ -206,8 +212,8 @@ describe("the extremes, stated so nobody rediscovers them", () => {
         const v = derive("slate", "#0a0a0a")
         const bg = THEMES.slate.vars["--bg"]
         expect(v["--on-accent"]).toBe(INK_LIGHT)
-        expect(r2(contrast("#0a0a0a", bg))).toBe(1.03)
-        expect(r2(contrast(v["--accent-soft"], bg))).toBe(1.6)
+        expect(r2(contrast("#0a0a0a", bg))).toBe(1.08)
+        expect(r2(contrast(v["--accent-soft"], bg))).toBe(1.51)
         expect(contrast(v["--accent-lift"], "#0a0a0a")).toBeGreaterThanOrEqual(MIN_STEP)
         expect(contrast(v["--on-accent"], v["--accent-lift"])).toBeGreaterThan(TEXT_FLOOR)
     })
