@@ -524,7 +524,9 @@ them as precedent:
 
 - `.deck-view.on` (the main view switcher) uses the *document-tab* underline. It's
   a segment by shape but selects the main view, so the tab idiom is arguable — it
-  is called out here rather than silently contradicting the table.
+  is called out here rather than silently contradicting the table. The deck's
+  **More** key (`.deck-tool.on`) takes the same underline while the current view
+  has no key of its own (Tasks), so "where you are" stays one idiom on the bar.
 
   Two exceptions that were listed here are gone: `.deck-key.active`'s second
   axis (the 14% accent tint) and the accent *fill* on `.ov-seg button.on` /
