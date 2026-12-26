@@ -626,8 +626,8 @@ const api = {
      * main has set it, so it can no longer tell Match system anything.
      */
     theme: {
-        setTitleBar: (mode: "dark" | "light", followOs: boolean): void =>
-            ipcRenderer.send("theme:titleBar", { mode, followOs }),
+        setTitleBar: (mode: "dark" | "light", followOs: boolean, theme?: string): void =>
+            ipcRenderer.send("theme:titleBar", { mode, followOs, theme }),
         osDark: (): Promise<boolean> => ipcRenderer.invoke("theme:osScheme"),
         onOsScheme: (cb: (osDark: boolean) => void): (() => void) => {
             const handler = (_e: unknown, dark: unknown): void => {

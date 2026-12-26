@@ -585,7 +585,9 @@ function watchSystemScheme(onChange: () => void): void {
 function paintTheme(a: { theme: ThemeId; accent: string; matchSystem: boolean }): void {
     applyTheme(a.theme, a.accent)
     try {
-        window.api?.theme?.setTitleBar(resolveTheme(a.theme).mode, a.matchSystem)
+        const painted = resolveTheme(a.theme)
+        // The id too, so main repaints the window background behind the page.
+        window.api?.theme?.setTitleBar(painted.mode, a.matchSystem, painted.id)
     } catch {
         /* no bridge (a test): there is no title bar either */
     }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { WINDOW_BG, windowBackground, windowMode } from "../src/shared/windowBackground"
+import { WINDOW_BG, backgroundForTheme, windowBackground, windowMode } from "../src/shared/windowBackground"
 import { THEMES, DEFAULT_THEME_ID, type ThemeId } from "../src/renderer/src/themes"
 
 describe("windowBackground", () => {
@@ -48,5 +48,14 @@ describe("windowMode (the title bar at launch)", () => {
         for (const id of Object.keys(THEMES) as ThemeId[]) {
             expect(windowMode({ appearance: { theme: id } }, false)).toBe(THEMES[id].mode)
         }
+    })
+})
+
+describe("backgroundForTheme", () => {
+    it("gives each painted theme its own --bg", () => {
+        for (const id of Object.keys(THEMES)) expect(backgroundForTheme(id)).toBe(THEMES[id as ThemeId].vars["--bg"])
+    })
+    it("refuses anything that is not a theme id", () => {
+        for (const bad of [undefined, null, "", "bauhaus", "__proto__", "toString", 3, {}]) expect(backgroundForTheme(bad)).toBeNull()
     })
 })

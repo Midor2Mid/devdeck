@@ -12,7 +12,7 @@ import * as files from "./files"
 import { atomicWrite } from "./atomic"
 import { loadWorkspace, saveWorkspace } from "./workspace"
 import { loadSettings, saveSettings } from "./settings"
-import { windowBackground, windowMode } from "../shared/windowBackground"
+import { backgroundForTheme, windowBackground, windowMode } from "../shared/windowBackground"
 import { createOsSchemeWatch, parseTitleBarRequest, readOsDark, readOsDarkSync, setTitleBarMode } from "./osScheme"
 import * as server from "./server"
 import * as tunnel from "./tunnel"
@@ -1002,6 +1002,11 @@ function registerIpc(): void {
         if (!req) return
         setTitleBarMode(req.mode)
         osScheme?.setActive(req.followOs)
+        // What shows before the renderer repaints after a resize or maximise.
+        // Validated separately so an older payload without it still sets the
+        // title bar.
+        const bg = backgroundForTheme((payload as { theme?: unknown }).theme)
+        if (bg) mainWindow.setBackgroundColor(bg)
     })
     // The OS scheme, read now, for the renderer's load(): it cannot ask
     // `prefers-color-scheme`, which reports themeSource once that is set.

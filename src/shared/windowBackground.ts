@@ -43,6 +43,16 @@ export function windowTheme(settings: unknown, osDark: boolean): ThemeKey {
     return dark(a.darkTheme) ? a.darkTheme : dark(theme) ? theme : DEFAULT_DARK
 }
 
+/**
+ * The window background for a theme the renderer has just painted, or null
+ * for anything that is not one of ours (the id arrives over IPC). Used at
+ * runtime: launch picked the colour from settings.json, and without this a
+ * switch to Washi kept the dark launch colour behind every resize.
+ */
+export function backgroundForTheme(id: unknown): string | null {
+    return known(id) ? WINDOW_BG[id] : null
+}
+
 /** The window background for that theme. */
 export function windowBackground(settings: unknown, osDark: boolean): string {
     return WINDOW_BG[windowTheme(settings, osDark)]
