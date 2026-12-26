@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { detectGitBash, gitBashProblem, gitRootCandidates, parseRegInstallPath } from "../src/main/gitBash"
+import { detectGitBash, gitBashProblem, gitRootCandidates, isLocalDrivePath, parseRegInstallPath, regExePath } from "../src/main/gitBash"
 
 // audit2 TERMINAL-3: Git installed at D:\Working Tools\Git was invisible to a
 // hard-coded C:\Program Files\Git\bin\bash.exe.
@@ -67,5 +67,52 @@ describe("a Git Bash path typed into Settings", () => {
         expect(gitBashProblem("C:\\Windows\\System32\\bash.exe", yes)).toMatch(/WSL/)
         expect(gitBashProblem("C:/Windows/System32/bash.exe", yes)).toMatch(/WSL/)
         expect(gitBashProblem("C:\\Git\\bin\\bash.exe", () => false)).toMatch(/No file/)
+    })
+})
+
+// Security review: untrusted search path and UNC/NTLM leak.
+describe("Git Bash discovery never touches a network path or a bare reg", () => {
+    it("refuses UNC and device paths before any filesystem access", () => {
+        const touched: string[] = []
+        const spy = (p: string): boolean => {
+            touched.push(p)
+            return true
+        }
+        for (const p of ["\\\\server\\share\\bin\\bash.exe", "//server/share/bash.exe", "\\\\?\\C:\\Git\\bin\\bash.exe", "\\\\.\\C:\\bash.exe"]) {
+            expect(gitBashProblem(p, spy)).toMatch(/Network and device paths/)
+        }
+        expect(touched).toEqual([])
+        expect(isLocalDrivePath("C:\\Git")).toBe(true)
+        expect(isLocalDrivePath("\\\\host\\Git")).toBe(false)
+    })
+
+    it("drops UNC roots from every source, the registry and PATH included", () => {
+        const roots = gitRootCandidates({ gitExe: "\\\\evil\\Git\\cmd\\git.exe", registryRoots: ["\\\\evil\\Git", "E:\\Git"], env: {} })
+        expect(roots).toEqual(["E:\\Git"])
+    })
+
+    it("runs reg.exe by absolute path under the Windows directory, from System32", () => {
+        expect(regExePath({ SystemRoot: "C:\\Windows" })).toEqual({
+            exe: "C:\\Windows\\System32\\reg.exe",
+            cwd: "C:\\Windows\\System32"
+        })
+        expect(regExePath({ windir: "D:\\WIN" })?.exe).toBe("D:\\WIN\\System32\\reg.exe")
+        expect(regExePath({ SystemRoot: "\\\\host\\Windows" })).toBeNull()
+    })
+
+    it("does not ask the registry when PATH's git already answered", () => {
+        let asked = 0
+        const found = detectGitBash({
+            platform: "win32",
+            gitExe: "D:\\Git\\cmd\\git.exe",
+            registryRoots: () => {
+                asked++
+                return []
+            },
+            env: {},
+            exists: (p) => p === "D:\\Git\\bin\\bash.exe"
+        })
+        expect(found).toBe("D:\\Git\\bin\\bash.exe")
+        expect(asked).toBe(0)
     })
 })

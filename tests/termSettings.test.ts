@@ -42,6 +42,8 @@ describe("Git Bash resolution (audit2 TERMINAL-3)", () => {
     it("prefers the path set in Settings, else the detected one", () => {
         expect(gitBashFile(" D:\\Git\\bin\\bash.exe ", "C:\\x\\bash.exe")).toBe("D:\\Git\\bin\\bash.exe")
         expect(gitBashFile("", "C:\\x\\bash.exe")).toBe("C:\\x\\bash.exe")
+        // A network path is never launched, even when typed.
+        expect(gitBashFile("\\\\host\\share\\bash.exe", "C:\\x\\bash.exe")).toBeNull()
     })
 
     it("keeps not-asked-yet and not-found apart, and launches neither", () => {

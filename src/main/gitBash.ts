@@ -41,7 +41,7 @@ export function gitRootCandidates(opts: {
     const seen = new Set<string>()
     return roots.filter((r) => {
         const k = r.toLowerCase().replace(/[\\/]+$/, "")
-        if (!r || seen.has(k)) return false
+        if (!r || !isLocalDrivePath(r) || seen.has(k)) return false
         seen.add(k)
         return true
     })
@@ -57,7 +57,33 @@ export function parseRegInstallPath(stdout: string): string[] {
     return out
 }
 
+/**
+ * True only for a local drive-letter path (`C:\...`, `C:/...`). UNC
+ * (`\\server\share`), device (`\\?\`, `\\.\`) and relative paths are refused
+ * BEFORE anything touches the filesystem: a stat of a UNC path makes Windows
+ * authenticate to that host, which hands it the user's NTLM credentials.
+ */
+export function isLocalDrivePath(p: string): boolean {
+    if (/^[\\/]{2}/.test(p)) return false
+    return /^[a-z]:[\\/]/i.test(p)
+}
+
+/**
+ * reg.exe by absolute path under the Windows directory, never a bare "reg":
+ * a bare name is searched for in the cwd and on PATH, where something else
+ * called reg.exe could be run instead. Null when the Windows directory itself
+ * is not a local drive path - then the registry is simply not consulted.
+ */
+export function regExePath(env: NodeJS.ProcessEnv = process.env): { exe: string; cwd: string } | null {
+    const root = env.SystemRoot || env.windir || "C:\\Windows"
+    if (!isLocalDrivePath(root)) return null
+    const cwd = win32.join(root, "System32")
+    return { exe: win32.join(cwd, "reg.exe"), cwd }
+}
+
 function registryRoots(): string[] {
+    const reg = regExePath()
+    if (!reg) return []
     const keys = [
         "HKLM\\SOFTWARE\\GitForWindows",
         "HKCU\\SOFTWARE\\GitForWindows",
@@ -68,12 +94,13 @@ function registryRoots(): string[] {
         try {
             // reg.exe, not PowerShell: the AV on the author's machine kills
             // powershell.exe children, and this runs at startup.
-            const r = spawnSync("reg", ["query", key, "/v", "InstallPath"], {
+            const r = spawnSync(reg.exe, ["query", key, "/v", "InstallPath"], {
+                cwd: reg.cwd,
                 encoding: "utf8",
                 windowsHide: true,
                 timeout: 3000
             })
-            if (r.status === 0 && r.stdout) out.push(...parseRegInstallPath(r.stdout))
+            if (r.status === 0 && r.stdout) out.push(...parseRegInstallPath(r.stdout).filter(isLocalDrivePath))
         } catch {
             /* no reg.exe, or the key is absent - the other sources still count */
         }
@@ -97,8 +124,11 @@ const isFile = (p: string): boolean => {
 export function gitBashProblem(p: unknown, exists: (p: string) => boolean = isFile): string | null {
     if (typeof p !== "string" || !p.trim()) return "No path set."
     const path = p.trim()
-    // A drive or UNC path: a relative one resolves against whatever the cwd is.
-    if (!/^([a-z]:[\\/]|\\\\)/i.test(path)) return "Use a full path, like C:\\Program Files\\Git\\bin\\bash.exe."
+    // Checked before any fs access (see isLocalDrivePath): a network or device
+    // path is refused with a fixed sentence and never stat'ed.
+    if (/^[\\/]{2}/.test(path)) return "Network and device paths aren't allowed. Use a path on a local drive."
+    // A relative path resolves against whatever the cwd is.
+    if (!isLocalDrivePath(path)) return "Use a full path, like C:\\Program Files\\Git\\bin\\bash.exe."
     if (win32.basename(path).toLowerCase() !== "bash.exe") return "That isn't bash.exe."
     const dir = win32.dirname(path).toLowerCase().replace(/\//g, "\\")
     if (/\\windows\\(system32|sysnative)$/.test(dir)) return "That is WSL's bash, not Git Bash."
@@ -122,20 +152,20 @@ export function detectGitBash(
     if (!injected && cached !== undefined) return cached
     const platform = deps.platform ?? process.platform
     if (platform !== "win32") return null
-    const roots = gitRootCandidates({
-        gitExe: deps.gitExe !== undefined ? deps.gitExe : gitBin(),
-        registryRoots: (deps.registryRoots ?? registryRoots)(),
-        env: deps.env ?? process.env
-    })
     const exists = deps.exists ?? isFile
-    let found: string | null = null
-    for (const root of roots) {
-        const p = win32.join(root, "bin", "bash.exe")
-        if (gitBashProblem(p, exists) === null) {
-            found = p
-            break
+    const gitExe = deps.gitExe !== undefined ? deps.gitExe : gitBin()
+    const env = deps.env ?? process.env
+    const firstUsable = (roots: string[]): string | null => {
+        for (const root of roots) {
+            const p = win32.join(root, "bin", "bash.exe")
+            if (gitBashProblem(p, exists) === null) return p
         }
+        return null
     }
+    // PATH's git first; the registry is only asked (a child process) when
+    // PATH did not answer.
+    let found = firstUsable(gitRootCandidates({ gitExe, registryRoots: [], env }).slice(0, gitExe ? 1 : 0))
+    if (!found) found = firstUsable(gitRootCandidates({ gitExe, registryRoots: (deps.registryRoots ?? registryRoots)(), env }))
     if (!injected) cached = found
     return found
 }

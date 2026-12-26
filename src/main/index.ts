@@ -1660,10 +1660,17 @@ function registerIpc(): void {
     // Where Git for Windows' bash.exe is, found from PATH's git and the
     // installer's registry record, or null. The renderer greys the shell out
     // on null rather than offering a spawn that can only fail.
-    ipcMain.handle("shell:gitBash", () => detectGitBash())
+    ipcMain.handle("shell:gitBash", (e) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return null
+        return detectGitBash()
+    })
     // Whether a path typed into Settings is a usable bash.exe: null, or why not.
-    // Read-only (one stat), and the answer is a fixed sentence, never file content.
-    ipcMain.handle("shell:checkGitBash", (_e, p: unknown) => gitBashProblem(p))
+    // Read-only (one stat of a local drive path - never a UNC one), and the
+    // answer is a fixed sentence, never file content. Main window only.
+    ipcMain.handle("shell:checkGitBash", (e, p: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return "DevDeck couldn't check that path."
+        return gitBashProblem(p)
+    })
 
     // --- Open a URL in the system browser ---
     ipcMain.handle("shell:open", (_e, url: string) => {

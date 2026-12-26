@@ -68,7 +68,9 @@ export function normalizeEditorNumbers<T extends { fontSize: number; tabSize: nu
  */
 export function gitBashFile(override: string, detected: string | null | undefined): string | null {
     const typed = override.trim()
-    if (typed) return typed
+    // A typed path launches only if it is on a local drive: spawning from a
+    // UNC path would authenticate to that host (same rule as main/gitBash.ts).
+    if (typed) return /^[a-z]:[\\/]/i.test(typed) ? typed : null
     return detected ?? null
 }
 
