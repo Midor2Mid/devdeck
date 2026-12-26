@@ -6015,10 +6015,12 @@ kbd {
     align-items: baseline;
     justify-content: space-between;
 }
+/* The biggest figure on the panel, but a fact, not something to act on:
+   --text, never the accent (DESIGN.md: one accent, and it means "act here"). */
 .usage-cost-total {
     font-size: 20px;
     font-weight: 600;
-    color: var(--accent);
+    color: var(--text);
 }
 .usage-tok-rows {
     display: flex;

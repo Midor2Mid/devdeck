@@ -19,3 +19,18 @@ export function bucketCost(b: UsageBucket): { text: string | null; tip?: string 
         tip: `Leaves out ${unpriced.toLocaleString("en-US")} tokens from a model DevDeck has no price for.`
     }
 }
+
+/**
+ * Agent time for the Usage panel. Nothing measured is "0m", not "<1m": with
+ * zero sessions, "<1m" claimed some time had been spent. "<1m" is kept for a
+ * real span under a minute.
+ */
+export function fmtDuration(ms: number): string {
+    if (!(ms > 0)) return "0m"
+    const m = Math.floor(ms / 60000)
+    if (m < 1) return "<1m"
+    if (m < 60) return m + "m"
+    const h = Math.floor(m / 60)
+    const rem = m % 60
+    return rem ? `${h}h ${rem}m` : `${h}h`
+}
