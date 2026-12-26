@@ -257,6 +257,9 @@ export function CommandPalette(): JSX.Element {
             title: "Glossary - what DevDeck's words mean (Shift+F1)",
             run: () => useGlossary.getState().setOpen(true)
         })
+        // Help -> About lives in the native menu, which is hidden until Alt;
+        // this is the same facts' home inside the app.
+        cmds.push({ id: "act:about", section: "Help", title: "About DevDeck - version and diagnostics", run: () => openSettings("about") })
         return cmds
     }, [agents, sshProfiles, pipelines, store, setAppearance, openSettings])
 

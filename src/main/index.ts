@@ -12,7 +12,8 @@ import * as files from "./files"
 import { atomicWrite } from "./atomic"
 import { loadWorkspace, saveWorkspace } from "./workspace"
 import { loadSettings, saveSettings } from "./settings"
-import { windowBackground } from "../shared/windowBackground"
+import { windowBackground, windowMode } from "../shared/windowBackground"
+import { createOsSchemeWatch, parseTitleBarRequest, readOsDark, readOsDarkSync, setTitleBarMode } from "./osScheme"
 import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
@@ -440,8 +441,31 @@ function applyWebviewSchemeGuard(contents: Electron.WebContents): void {
     })
 }
 
+/**
+ * Follows the OS light/dark setting for Match system (osScheme.ts). Seeded on
+ * the first createWindow, which reads the registry before the window exists.
+ */
+let osScheme: ReturnType<typeof createOsSchemeWatch> | null = null
+
 function createWindow(): void {
     const saved = loadWindowState()
+    // The OS scheme from the registry, not `nativeTheme.shouldUseDarkColors`:
+    // once themeSource is set below, that reports our own choice back.
+    const settings = loadSettings()
+    const osDark = osScheme ? osScheme.current() : readOsDarkSync()
+    if (!osScheme) {
+        osScheme = createOsSchemeWatch(osDark, {
+            read: () => readOsDark(),
+            onChange: (dark) => {
+                if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("theme:osScheme", dark)
+            }
+        })
+    }
+    // The title bar is native and paints with the window, so its mode has to
+    // be decided before the BrowserWindow exists - set afterwards, the first
+    // frame shows a light title bar over a dark theme. The renderer takes over
+    // from here through `theme:titleBar`.
+    setTitleBarMode(windowMode(settings, osDark))
     mainWindow = new BrowserWindow({
         width: saved.width ?? 1400,
         height: saved.height ?? 900,
@@ -461,14 +485,16 @@ function createWindow(): void {
         minHeight: 600,
         // The theme that is about to paint, so a Washi (or Match system, OS
         // light) launch does not flash a dark frame before the renderer's first.
-        backgroundColor: windowBackground(loadSettings(), nativeTheme.shouldUseDarkColors),
+        backgroundColor: windowBackground(settings, osDark),
         title: "DevDeck",
-        // Visible, deliberately. `true` is Electron's comfortable default and
-        // it was hiding the one affordance most Windows users already know how
-        // to look for: a menu bar you can see without first guessing that Alt
-        // does something. ~20px of chrome, decided by the user, in exchange for
-        // Ctrl+O and F1 having somewhere to be discovered.
-        autoHideMenuBar: false,
+        // Hidden until Alt, decided by the owner (audit2 NEWUSER-16). The bar
+        // was kept visible earlier so Ctrl+O and F1 had somewhere to be found,
+        // but a Win32 menu bar cannot be themed: it stayed light over every
+        // dark theme. Every menu act is also reachable without it - Ctrl+K
+        // finds Open folder, projects (Open Recent), Keyboard shortcuts,
+        // Glossary and About; Exit is the window's close button - and the
+        // shortcuts list (F1) says that Alt shows the menu.
+        autoHideMenuBar: true,
         webPreferences: {
             preload: join(__dirname, "../preload/index.js"),
             contextIsolation: true,
@@ -479,6 +505,10 @@ function createWindow(): void {
     })
 
     if (saved.maximized) mainWindow.maximize()
+    // Coming back from the Settings app is when a scheme change is most likely
+    // to have happened; the poll (inactive unless Match system is on) covers
+    // the rest. `poke` is a no-op while the watch is off.
+    mainWindow.on("focus", () => void osScheme?.poke())
 
     // electron-vite injects ELECTRON_RENDERER_URL in dev (vite dev server).
     if (process.env["ELECTRON_RENDERER_URL"]) {
@@ -960,6 +990,22 @@ function registerIpc(): void {
         recentProjects = next
         buildAppMenu()
     })
+    // --- Title bar follows the theme (osScheme.ts) ---
+    // One validated payload: the mode the renderer just painted, and whether
+    // Match system wants OS changes reported. A shape check, not a security
+    // boundary - the worst a bad value could do is pick the title bar's colour
+    // - so anything that is not exactly that is ignored, and only the main
+    // window's own page may set it (webviews share ipcMain).
+    ipcMain.on("theme:titleBar", (e, payload: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return
+        const req = parseTitleBarRequest(payload)
+        if (!req) return
+        setTitleBarMode(req.mode)
+        osScheme?.setActive(req.followOs)
+    })
+    // The OS scheme, read now, for the renderer's load(): it cannot ask
+    // `prefers-color-scheme`, which reports themeSource once that is set.
+    ipcMain.handle("theme:osScheme", () => readOsDark())
     ipcMain.handle("projects:relocate", (_e, id: string) =>
         projects.relocateProject(id, mainWindow!)
     )
@@ -1925,6 +1971,9 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(() => {
+    // Off Windows this is the OS scheme itself (themeSource stays "system");
+    // on Windows it is at worst an extra prompt to re-read the registry.
+    nativeTheme.on("updated", () => void osScheme?.poke())
     // Before any window or notification exists: Windows attributes a toast to
     // an installed shortcut carrying this id, so it has to be set for a
     // notification to be shown at all (notify.ts).

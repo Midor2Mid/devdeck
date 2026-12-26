@@ -12,10 +12,11 @@ import { fileURLToPath } from "node:url"
  * file's executable text and pin the decision - and both decisions here fail
  * silently, which is exactly the case that pattern exists for:
  *
- *   - `autoHideMenuBar` back to `true` hides the menu until Alt is pressed,
- *     which is the state the menu was added to fix. Nothing on screen would say
- *     so; the menu would simply not be there. This one is also the user's
- *     explicit decision, made against the plan's own hesitation.
+ *   - `autoHideMenuBar` is `true`: the menu is hidden until Alt. The owner
+ *     reversed the earlier visible-bar decision (audit2 NEWUSER-16) because a
+ *     Win32 menu bar cannot be themed. The decision is pinned so it is not
+ *     flipped back by accident, and the shortcuts list must keep saying that
+ *     Alt shows the menu - otherwise nothing on screen would.
  *   - a `sendChord` item that forgets `registerAccelerator: false` lets Electron
  *     register the chord as well as the renderer, so Ctrl+O fires the menu item
  *     AND App.tsx's handler - two folder dialogs, one keystroke. A double-fire
@@ -75,9 +76,11 @@ describe("the application menu", () => {
         expect(code).toContain("buildAppMenu()")
     })
 
-    it("keeps the menu bar visible", () => {
-        expect(code).toContain("autoHideMenuBar: false")
-        expect(code).not.toContain("autoHideMenuBar: true")
+    it("hides the menu bar until Alt, and says so where a new user looks", () => {
+        expect(code).toContain("autoHideMenuBar: true")
+        expect(code).not.toContain("autoHideMenuBar: false")
+        const shortcuts = readFileSync(fileURLToPath(new URL("../src/renderer/src/shortcuts.ts", import.meta.url)), "utf8")
+        expect(shortcuts).toMatch(/\["Alt", "Show the menu bar/)
     })
 
     it("never lets Electron register a chord the renderer owns", () => {

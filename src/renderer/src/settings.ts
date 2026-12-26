@@ -2,6 +2,7 @@ import { create } from "zustand"
 import { toast } from "./toast"
 import {
     applyTheme,
+    resolveTheme,
     applyStyle,
     migrateAppearance,
     migrateSystemMatch,
@@ -535,11 +536,19 @@ export interface AppSettings {
  * already answered it, whenever a restored pane mounts before settings load.
  */
 /**
- * Whether the OS is in dark mode. Electron answers `prefers-color-scheme` from
- * nativeTheme, and main never sets `themeSource`, so this is the Windows
- * "app mode" setting. No window (a test) reads as light.
+ * Whether the OS is in dark mode, as main last reported it.
+ *
+ * Not `prefers-color-scheme`: main sets `nativeTheme.themeSource` so the native
+ * title bar follows the painted theme, and from then on Chromium answers that
+ * query with OUR choice - Match system would read back its own output and never
+ * flip again. Main reads the real setting (the registry on Windows, see
+ * main/osScheme.ts) and pushes changes while Match system is on. Until main has
+ * answered (and in a test, with no bridge) this is the media query, which is
+ * still the OS's answer before main has set anything.
  */
+let osDarkKnown: boolean | null = null
 function osPrefersDark(): boolean {
+    if (osDarkKnown !== null) return osDarkKnown
     try {
         return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches
     } catch {
@@ -547,12 +556,39 @@ function osPrefersDark(): boolean {
     }
 }
 
+/** Ask main for the OS scheme once, before load() derives the first paint. */
+async function fetchOsScheme(): Promise<void> {
+    try {
+        const v = await window.api?.theme?.osDark()
+        if (typeof v === "boolean") osDarkKnown = v
+    } catch {
+        /* keep the media-query fallback */
+    }
+}
+
 let schemeWatched = false
-/** Listen for OS light/dark changes, once per renderer - load() can run again. */
+/** Listen for OS light/dark changes from main, once per renderer - load() can run again. */
 function watchSystemScheme(onChange: () => void): void {
-    if (schemeWatched || typeof window === "undefined" || !window.matchMedia) return
+    if (schemeWatched || typeof window === "undefined" || !window.api?.theme) return
     schemeWatched = true
-    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", onChange)
+    window.api.theme.onOsScheme((dark) => {
+        osDarkKnown = dark
+        onChange()
+    })
+}
+
+/**
+ * Paint a theme, and tell main which way the native title bar should go and
+ * whether to keep reporting the OS scheme (only Match system needs it, so the
+ * registry is not polled for anyone else).
+ */
+function paintTheme(a: { theme: ThemeId; accent: string; matchSystem: boolean }): void {
+    applyTheme(a.theme, a.accent)
+    try {
+        window.api?.theme?.setTitleBar(resolveTheme(a.theme).mode, a.matchSystem)
+    } catch {
+        /* no bridge (a test): there is no title bar either */
+    }
 }
 
 let settingsApplied = false
@@ -1156,11 +1192,14 @@ export const useSettings = create<SettingsState>((set, get) => {
             }
             // The OS may have switched scheme while DevDeck was closed; re-derive
             // before the first paint rather than flashing yesterday's theme.
+            // Asked even with Match system off, so turning it on later starts
+            // from the OS's answer and not the media query's (see osPrefersDark).
+            await fetchOsScheme()
             if (get().appearance.matchSystem) {
                 set((s) => ({ appearance: nextAppearance(s.appearance, {}, osPrefersDark()) }))
             }
             watchSystemScheme(() => get().syncSystemScheme())
-            applyTheme(get().appearance.theme, get().appearance.accent)
+            paintTheme(get().appearance)
             applyStyle(get().appearance.style)
             applyServer()
             applyMcpServer()
@@ -1220,7 +1259,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             // accent, a dark pick is remembered for Match system, and with
             // Match system on the OS decides light vs dark.
             set((s) => ({ appearance: nextAppearance(s.appearance, patch, osPrefersDark()) }))
-            applyTheme(get().appearance.theme, get().appearance.accent)
+            paintTheme(get().appearance)
             applyStyle(get().appearance.style)
             persist()
         },
@@ -1232,7 +1271,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             // flip back before we ran) must not write settings.json.
             if (next.theme === prev.theme && next.accent === prev.accent) return
             set({ appearance: next })
-            applyTheme(next.theme, next.accent)
+            paintTheme(next)
             persist()
         },
         setRemote: (patch) => {
@@ -1350,7 +1389,7 @@ export const useSettings = create<SettingsState>((set, get) => {
             // silently did.
             retained = {}
             set({ ...DEFAULTS })
-            applyTheme(DEFAULTS.appearance.theme, DEFAULTS.appearance.accent)
+            paintTheme(DEFAULTS.appearance)
             applyStyle(DEFAULTS.appearance.style)
             applyServer()
             applyTriggers()

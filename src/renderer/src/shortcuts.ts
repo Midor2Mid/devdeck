@@ -55,7 +55,10 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Ctrl + Shift + F", "Search across projects (outside the Terminal view)"],
                 ["Ctrl + Shift + R", "Review with agents (outside the Browser view)"],
                 ["F1", "This shortcuts list"],
-                ["Shift + F1", "What DevDeck's words mean (glossary)"]
+                ["Shift + F1", "What DevDeck's words mean (glossary)"],
+                // The native menu bar is hidden until Alt (autoHideMenuBar in
+                // main/index.ts). This row is where a new user learns that.
+                ["Alt", "Show the menu bar (File, Help)"]
             ]
         },
         {

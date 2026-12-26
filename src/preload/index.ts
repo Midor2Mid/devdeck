@@ -620,6 +620,23 @@ const api = {
             return () => ipcRenderer.removeListener("menu:command", handler)
         }
     },
+    /**
+     * The native title bar follows the painted theme, and the OS scheme comes
+     * from main - `prefers-color-scheme` reports the title bar's mode once
+     * main has set it, so it can no longer tell Match system anything.
+     */
+    theme: {
+        setTitleBar: (mode: "dark" | "light", followOs: boolean): void =>
+            ipcRenderer.send("theme:titleBar", { mode, followOs }),
+        osDark: (): Promise<boolean> => ipcRenderer.invoke("theme:osScheme"),
+        onOsScheme: (cb: (osDark: boolean) => void): (() => void) => {
+            const handler = (_e: unknown, dark: unknown): void => {
+                if (typeof dark === "boolean") cb(dark)
+            }
+            ipcRenderer.on("theme:osScheme", handler)
+            return () => ipcRenderer.removeListener("theme:osScheme", handler)
+        }
+    },
     workspace: {
         load: (): Promise<Loaded<unknown>> => ipcRenderer.invoke("workspace:load"),
         save: (data: unknown): void => ipcRenderer.send("workspace:save", data)

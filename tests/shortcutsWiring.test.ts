@@ -33,6 +33,7 @@ const APP = src("../src/renderer/src/App.tsx")
 const TERMINAL = src("../src/renderer/src/components/TerminalView.tsx")
 const EDITOR = src("../src/renderer/src/components/EditorPanel.tsx")
 const BROWSER = src("../src/renderer/src/components/BrowserPanel.tsx")
+const MAIN = src("../src/main/index.ts")
 
 /**
  * A file's executable text: line and block comments blanked, newlines kept.
@@ -138,6 +139,10 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
             return { file: TERMINAL, needle: `["Equal", "Minus", "Digit0"` }
         case "Ctrl + L":
             return { file: BROWSER, needle: `!e.shiftKey && e.code === "KeyL"` }
+        // Not a renderer handler: Windows shows an auto-hidden menu bar on Alt,
+        // and that is the window option main sets.
+        case "Alt":
+            return { file: MAIN, needle: `autoHideMenuBar: true` }
         case "Ctrl + S":
             return { file: EDITOR, needle: `monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS` }
         default:
