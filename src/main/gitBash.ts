@@ -1,5 +1,5 @@
 import { spawnSync } from "child_process"
-import { statSync } from "fs"
+import { realpathSync, statSync } from "fs"
 import { win32 } from "path"
 import { gitBin } from "./gitBin"
 
@@ -121,7 +121,11 @@ const isFile = (p: string): boolean => {
  * a detected path and for one the user typed into Settings, so the two cannot
  * disagree about what counts.
  */
-export function gitBashProblem(p: unknown, exists: (p: string) => boolean = isFile): string | null {
+export function gitBashProblem(
+    p: unknown,
+    exists: (p: string) => boolean = isFile,
+    realpath: (p: string) => string | null = realpathOrNull
+): string | null {
     if (typeof p !== "string" || !p.trim()) return "No path set."
     const path = p.trim()
     // Checked before any fs access (see isLocalDrivePath): a network or device
@@ -130,10 +134,39 @@ export function gitBashProblem(p: unknown, exists: (p: string) => boolean = isFi
     // A relative path resolves against whatever the cwd is.
     if (!isLocalDrivePath(path)) return "Use a full path, like C:\\Program Files\\Git\\bin\\bash.exe."
     if (win32.basename(path).toLowerCase() !== "bash.exe") return "That isn't bash.exe."
-    const dir = win32.dirname(path).toLowerCase().replace(/\//g, "\\")
-    if (/\\windows\\(system32|sysnative)$/.test(dir)) return "That is WSL's bash, not Git Bash."
+    // Judged on the canonical path, not the text typed (audit2 security
+    // finding 3): `System32\..\System32`, `System32.` (Windows drops trailing
+    // dots) and an 8.3 or symlinked spelling all name WSL's launcher.
+    const real = realpath(path)
+    if (isWslBash(path) || (real !== null && isWslBash(real))) return "That is WSL's bash, not Git Bash."
+    // An 8.3 segment realpath could not expand cannot be judged above.
+    if (real === null && canonical(path).split("\\").some((seg) => /~\d+$/.test(seg)))
+        return "Use the full path, not a short (8.3) name."
     if (!exists(path)) return "No file there."
     return null
+}
+
+/** Resolved, separators unified, trailing dots/spaces dropped per segment (as Win32 does), lower-cased. */
+function canonical(p: string): string {
+    return win32
+        .resolve(p)
+        .split("\\")
+        .map((seg, i) => (i === 0 ? seg : seg.replace(/[. ]+$/, "")))
+        .join("\\")
+        .toLowerCase()
+}
+
+function isWslBash(p: string): boolean {
+    return /\\windows\\(system32|sysnative)$/.test(win32.dirname(canonical(p)))
+}
+
+/** The file's real long-name path (expands 8.3 names and links), or null when it cannot be read. */
+function realpathOrNull(p: string): string | null {
+    try {
+        return realpathSync.native(p)
+    } catch {
+        return null
+    }
 }
 
 let cached: string | null | undefined

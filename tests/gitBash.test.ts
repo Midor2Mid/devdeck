@@ -66,6 +66,23 @@ describe("a Git Bash path typed into Settings", () => {
         expect(gitBashProblem("C:\\Git\\bin\\sh.exe", yes)).toMatch(/isn't bash.exe/)
         expect(gitBashProblem("C:\\Windows\\System32\\bash.exe", yes)).toMatch(/WSL/)
         expect(gitBashProblem("C:/Windows/System32/bash.exe", yes)).toMatch(/WSL/)
+    })
+
+    // audit2 security finding 3: judged on the canonical path, not the text.
+    it("refuses WSL's bash however the System32 dir is spelled", () => {
+        for (const p of [
+            "C:\\Windows\\System32\\..\\System32\\bash.exe",
+            "C:\\Windows\\System32\\.\\bash.exe",
+            "C:\\WINDOWS~1\\System32\\bash.exe",
+            "C:\\Windows\\System32\\\\bash.exe",
+            "C:\\Windows\\System32.\\bash.exe",
+            "C:\\Windows\\SysNative \\bash.exe"
+        ])
+            expect(gitBashProblem(p, yes), p).not.toBeNull()
+        // A link or 8.3 name realpath expands to System32 is refused too.
+        expect(gitBashProblem("D:\\link\\bash.exe", yes, () => "C:\\Windows\\System32\\bash.exe")).toMatch(/WSL/)
+        // ...and a real Git Bash is still accepted after canonicalising.
+        expect(gitBashProblem("D:\\Git\\bin\\..\\bin\\bash.exe", yes, () => null)).toBeNull()
         expect(gitBashProblem("C:\\Git\\bin\\bash.exe", () => false)).toMatch(/No file/)
     })
 })
