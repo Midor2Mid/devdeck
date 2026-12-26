@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { parseRemote } from "../src/main/pr"
+import { parseRemote, originState } from "../src/main/pr"
 import { diffPrompt } from "../src/renderer/src/diffai"
 
 describe("parseRemote - Azure DevOps", () => {
@@ -52,5 +52,19 @@ describe("diffPrompt", () => {
     })
     it("asks for markdown sections for a PR description", () => {
         expect(diffPrompt("pr", "x")).toContain("## Summary")
+    })
+})
+
+describe("originState", () => {
+    it("is false when git listed remotes and none is origin", () => {
+        expect(originState({ ok: true, stdout: "" })).toBe(false)
+        expect(originState({ ok: true, stdout: "upstream\n" })).toBe(false)
+    })
+    it("is true when origin is listed", () => {
+        expect(originState({ ok: true, stdout: "origin\n" })).toBe(true)
+        expect(originState({ ok: true, stdout: "upstream\r\norigin\r\n" })).toBe(true)
+    })
+    it("is null when the listing failed - that says nothing about the remote", () => {
+        expect(originState({ ok: false, stdout: "" })).toBeNull()
     })
 })

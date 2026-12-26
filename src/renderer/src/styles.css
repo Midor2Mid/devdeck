@@ -8512,3 +8512,19 @@ button.swatch {
     font-size: var(--fs-body);
     color: var(--muted);
 }
+/* PR dialog: the status line is a block under the buttons and wraps there, so
+   a long git error cannot squeeze the action row. The no-remote notice is plain
+   body text - it is the reason the primary button is off, not an alarm. */
+.pr-body p.pr-msg {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+.pr-noremote {
+    margin: 0;
+    font-size: var(--fs-sm);
+    color: var(--text);
+}
+.pr-actions > button {
+    flex: none;
+    white-space: nowrap;
+}

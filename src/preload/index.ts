@@ -411,6 +411,8 @@ export interface RemoteInfo {
     repo?: string
     owner?: string
     webCreateUrl?: string
+    /** `origin` exists (true), does not (false), or git could not list remotes (null). */
+    hasOrigin?: boolean | null
 }
 export interface WorktreeAddResult {
     ok: boolean
