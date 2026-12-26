@@ -7637,8 +7637,13 @@ button.swatch {
 .ideas-modal {
     width: 640px;
     max-width: 92vw;
-    /* A fixed height, so switching reports doesn't resize the window under the
-       picker you just used; short states top-align. 88vh is `.modal`'s cap. */
+    /* Sized to content: the first-run and error states are a few lines, and a
+       fixed 680px left them in an empty card. 88vh is `.modal`'s cap. */
+    max-height: min(680px, 88vh);
+}
+/* A report keeps the fixed height, so switching reports doesn't resize the
+   window under the picker you just used. */
+.ideas-modal:has(.ideas-cards) {
     height: min(680px, 88vh);
 }
 /* The dialog takes initial focus (its controls load asynchronously); it is a
@@ -7768,6 +7773,22 @@ button.swatch {
     margin: 0;
     font-size: var(--fs-sm);
     color: var(--muted);
+}
+/* ux-round: panels - an inline link inside a sentence: --text, underlined,
+   no box. Two classes deep so no [data-style] button layer can re-box it. */
+.ideas-first-body .ideas-link {
+    border: none;
+    background: none;
+    padding: 0;
+    font-size: inherit;
+    color: var(--text);
+    text-decoration: underline;
+    text-decoration-color: var(--border-strong);
+    text-underline-offset: 2px;
+}
+.ideas-first-body .ideas-link:hover {
+    color: var(--text);
+    text-decoration-color: currentColor;
 }
 
 .ideas-cards {
