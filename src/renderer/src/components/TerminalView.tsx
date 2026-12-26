@@ -30,6 +30,9 @@ import { OverviewView } from "./OverviewView"
 import { CommandLauncher } from "./CommandLauncher"
 import { LaunchOptions } from "./LaunchOptions"
 import { Icon } from "./Icon"
+import { useProjectScan, commandFitsProject } from "../runProject"
+import { presetIcon } from "../launchIcon"
+import { paneName } from "../paneName"
 
 // Shell choices offered in the "new terminal" menu (overrides the global default
 // for that one terminal). "custom" is configured in Settings → Terminal.
@@ -171,6 +174,15 @@ export function TerminalView(): JSX.Element {
     const findInputRef = useRef<HTMLInputElement>(null)
 
     const activeProject = projects.find((p) => p.id === activeId)
+    // The same scan the topbar's Run button reads: a normal-mode command whose
+    // npm script this project does not have is left out of the launch menu
+    // (and the empty state's cards), instead of offered beside a Run button
+    // that says there is nothing to run.
+    const scan = useProjectScan(activeProject?.path)
+    // Stable store maps; the per-pane name is derived outside the selectors.
+    const termInit = useStore((s) => s.termInit)
+    const termCwd = useStore((s) => s.termCwd)
+    const termShells = useStore((s) => s.termShells)
     const tabs = activeId ? tabsByProject[activeId] ?? [] : []
     const activeTabId = activeId ? activeTabByProject[activeId] : undefined
     const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0]
@@ -344,9 +356,30 @@ export function TerminalView(): JSX.Element {
     const zoomReason = zoomBlockedReason(termLayout, activeTab ? collectLeaves(activeTab.root).length : 0)
 
     // All terminals across the project's tabs - used by the Grid layout.
-    const allPanes = tabs.flatMap((tab) =>
-        collectLeaves(tab.root).map((termId) => ({ termId, tabName: tab.name, tabId: tab.id }))
-    )
+    // Named per pane, not per tab: a split tab's panes are separate cards here,
+    // and they used to share one header ("shell 1" twice).
+    const allPanes = tabs.flatMap((tab) => {
+        const leaves = collectLeaves(tab.root)
+        return leaves.map((termId, index) => {
+            const agentId = agentOf(termId)
+            const shellKind = termShells[termId]
+            const name = activeProject
+                ? paneName({
+                      tabName: tab.name,
+                      index,
+                      count: leaves.length,
+                      agentName:
+                          agentId !== SHELL ? agents.find((a) => a.id === agentId)?.name ?? agentId : undefined,
+                      // An agent's init line is its own command; the agent name says more.
+                      command: agentId === SHELL ? termInit[termId] : undefined,
+                      cwd: termCwd[termId],
+                      projectPath: activeProject.path,
+                      shellLabel: shellKind ? SHELL_LABELS[shellKind] : undefined
+                  })
+                : tab.name
+            return { termId, tabName: name, tabId: tab.id }
+        })
+    })
 
     return (
         <div className={"terminal-view" + (termLayout === "overview" ? " overview-mode" : "")}>
@@ -510,8 +543,12 @@ export function TerminalView(): JSX.Element {
                             if (shouldLaunch(SHELL)) newTab(SHELL)
                         }}
                         data-tip="New terminal (Ctrl+Shift+T)"
+                        aria-label="New terminal"
                     >
-                        New terminal
+                        {/* The label folds to the icon when the tab bar is
+                            narrow (.term-act-label), so the tabs keep room. */}
+                        <Icon name="plus" size={12} className="term-act-icon" />
+                        <span className="term-act-label">New terminal</span>
                     </button>
                     {primaryAgent && (
                         <span className="term-launch">
@@ -569,6 +606,7 @@ export function TerminalView(): JSX.Element {
                                 <button
                                     onClick={() => void runResumeAll()}
                                     aria-disabled={resumingAll ? true : undefined}
+                                    aria-label="Resume all"
                                     data-tip={
                                         resumingAll
                                             ? "Resuming…"
@@ -576,7 +614,8 @@ export function TerminalView(): JSX.Element {
                                               "can't match to one conversation keeps its card so you can pick."
                                     }
                                 >
-                                    <Icon name="restart" size={12} /> Resume all
+                                    <Icon name="restart" size={12} />{" "}
+                                    <span className="term-act-label">Resume all</span>
                                 </button>
                             )}
                             {/* Hidden while Resume all is offered: two Resume
@@ -590,9 +629,11 @@ export function TerminalView(): JSX.Element {
                                             `${primaryAgent.command} ${primaryAgent.resumeArgs}`
                                         )
                                     }
+                                    aria-label={`Resume ${primaryAgent.name}`}
                                     data-tip={`Resume ${primaryAgent.name} — continues your last session (${primaryAgent.command} ${primaryAgent.resumeArgs})`}
                                 >
-                                    <Icon name="restart" size={12} /> Resume
+                                    <Icon name="restart" size={12} />{" "}
+                                    <span className="term-act-label">Resume</span>
                                 </button>
                             )}
                         </span>
@@ -601,6 +642,7 @@ export function TerminalView(): JSX.Element {
                         <button
                             className="icon-action"
                             onClick={() => setMenuOpen((v) => !v)}
+                            aria-label="More agents & SSH hosts"
                             data-tip="More agents & SSH hosts"
                         >
                             <Icon name="chevronDown" />
@@ -615,8 +657,11 @@ export function TerminalView(): JSX.Element {
                                     ref={agentMenuRef}
                                     onKeyDown={agentMenuKeys}
                                 >
-                                    {agents.map((a) => {
+                                    {agents
+                                        .filter((a) => a.runMode !== "normal" || commandFitsProject(a.command, scan))
+                                        .map((a) => {
                                         const normal = a.runMode === "normal"
+                                        const icon = normal ? presetIcon(a.icon, a.runMode) : null
                                         return (
                                         <div
                                             key={a.id}
@@ -647,8 +692,8 @@ export function TerminalView(): JSX.Element {
                                                 }}
                                             >
                                                 {normal ? (
-                                                    <span className="agent-badge cmd-badge">
-                                                        {a.icon || "❯"}
+                                                    <span className="agent-menu-icon" aria-hidden="true">
+                                                        {icon ? <Icon name={icon} size={13} /> : a.icon}
                                                     </span>
                                                 ) : (
                                                     <span className="agent-badge">{a.badge}</span>
@@ -710,7 +755,9 @@ export function TerminalView(): JSX.Element {
                                                     setMenuOpen(false)
                                                 }}
                                             >
-                                                <span className="agent-badge">SH</span>
+                                                {/* No badge: five identical "SH" pills under a
+                                                    SHELLS divider said nothing the divider had
+                                                    not. The name is the information. */}
                                                 {opt.label}
                                             </button>
                                         </div>
@@ -748,8 +795,10 @@ export function TerminalView(): JSX.Element {
                                 aria-pressed={termLayout === l.id}
                                 onClick={() => setTermLayout(l.id)}
                                 data-tip={l.tip}
+                                aria-label={l.label}
                             >
-                                <Icon name={l.icon} size={13} /> {l.label}
+                                <Icon name={l.icon} size={13} />{" "}
+                                <span className="term-act-label">{l.label}</span>
                             </button>
                         ))}
                     </div>
@@ -834,6 +883,7 @@ export function TerminalView(): JSX.Element {
                     <button
                         className="icon-action"
                         onClick={() => setFindOpen((v) => !v)}
+                        aria-label="Find in terminal"
                         data-tip="Find in terminal (Ctrl+Shift+F)"
                     >
                         <Icon name="search" />
@@ -891,7 +941,7 @@ export function TerminalView(): JSX.Element {
                     {termLayout === "overview" ? (
                         <OverviewView />
                     ) : tabs.length === 0 || !activeTab ? (
-                        <CommandLauncher projectName={activeProject.name} />
+                        <CommandLauncher projectName={activeProject.name} scan={scan} />
                     ) : termLayout === "grid" ? (
                         <div className="term-grid">
                             {allPanes.map(({ termId, tabName, tabId }) => {

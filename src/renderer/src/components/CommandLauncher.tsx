@@ -5,6 +5,8 @@ import { toast } from "../toast"
 import { useProbe } from "../useProbe"
 import { cardMark, canLaunch, launcherNotice, type CardMark } from "../probeView"
 import { Icon } from "./Icon"
+import { presetIcon } from "../launchIcon"
+import { commandFitsProject, type ProjectScan } from "../runProject"
 
 /**
  * The empty-terminal launch screen: every configured startup command surfaced as
@@ -19,9 +21,17 @@ import { Icon } from "./Icon"
  * The body carries **no accent**: a grid of cards cannot all be the one thing to
  * act on, so the screen's single filled action stays the tab bar's `+ <agent>`.
  */
-export function CommandLauncher({ projectName }: { projectName: string }): JSX.Element {
+export function CommandLauncher({
+    projectName,
+    scan
+}: {
+    projectName: string
+    /** The topbar Run button's scan of this project (runProject.ts). */
+    scan: ProjectScan | null | undefined
+}): JSX.Element {
     const agents = useSettings((s) => s.agents)
     const newTab = useStore((s) => s.newTab)
+    const runCommandTab = useStore((s) => s.runCommandTab)
     const openSettings = useSettings((s) => s.openSettings)
     const addRecommended = useSettings((s) => s.addRecommended)
     const missing = missingRecommended(agents)
@@ -39,10 +49,22 @@ export function CommandLauncher({ projectName }: { projectName: string }): JSX.E
         else newTab(a.id)
     }
 
+    // A normal-mode card whose npm script this project does not have is left
+    // out: it used to offer `npm run build` on a folder with no package.json,
+    // beside a Run button saying there was nothing to run. Agents always show.
+    const fits = (a: AgentPreset): boolean => a.runMode !== "normal" || commandFitsProject(a.command, scan)
+    const shown = agents.filter(fits)
+    const hidden = scan === undefined ? [] : agents.filter((a) => !fits(a))
+    // What the Run button would run, as a card, when no shown card already runs
+    // it - the only way a go.mod or .sln project gets a "start" card here.
+    const run = scan?.run ?? null
+    const runCard =
+        run && !shown.some((a) => a.runMode === "normal" && a.command.trim() === run.command) ? run : null
+
     // Group by category (blank falls back to a per-mode default), keeping the
     // order commands were defined in so the launcher mirrors the settings list.
     const groups: { name: string; items: AgentPreset[] }[] = []
-    for (const a of agents) {
+    for (const a of shown) {
         const cat = a.category.trim() || (a.runMode === "normal" ? "Commands" : "Agents")
         let g = groups.find((x) => x.name === cat)
         if (!g) {
@@ -129,6 +151,27 @@ export function CommandLauncher({ projectName }: { projectName: string }): JSX.E
                 )}
                 <button onClick={() => openSettings()}>Settings</button>
             </div>
+            {runCard && (
+                <div className="launcher-group">
+                    <div className="launcher-group-title">This project</div>
+                    <div className="launcher-grid">
+                        <button
+                            className="launch-card"
+                            onClick={() => {
+                                if (shouldLaunch("run:" + runCard.command))
+                                    runCommandTab(runCard.command, runCard.command)
+                            }}
+                            data-tip={`Run: ${runCard.command} - the same command as the topbar's Run`}
+                        >
+                            <span className="launch-card-icon">
+                                <Icon name="play" size={20} />
+                            </span>
+                            <span className="launch-card-name">Run project</span>
+                            <span className="launch-card-cmd">{runCard.command}</span>
+                        </button>
+                    </div>
+                </div>
+            )}
             {groups.map((g) => (
                 <div key={g.name} className="launcher-group">
                     <div className="launcher-group-title">{g.name}</div>
@@ -157,7 +200,7 @@ export function CommandLauncher({ projectName }: { projectName: string }): JSX.E
                                     data-tip={cardTip(a, mark)}
                                 >
                                     <span className="launch-card-icon">
-                                        {a.icon || (a.runMode === "normal" ? "❯" : "✳")}
+                                        <PresetGlyph icon={a.icon} runMode={a.runMode} />
                                     </span>
                                     <span className="launch-card-name">{a.name}</span>
                                     {mark === "no-command" ? (
@@ -194,8 +237,24 @@ export function CommandLauncher({ projectName }: { projectName: string }): JSX.E
                     </div>
                 </div>
             ))}
+            {hidden.length > 0 && (
+                // Said, not silently dropped: a command you configured that is
+                // missing from this screen would otherwise read as a bug.
+                <p className="muted launcher-hidden">
+                    Not shown here: {hidden.map((a) => a.name).join(", ")} -{" "}
+                    {scan && scan.scripts === "absent"
+                        ? "this folder has no package.json."
+                        : "this project's package.json has no such script."}
+                </p>
+            )}
         </div>
     )
+}
+
+/** A preset's icon from the 24-grid set; a glyph DevDeck never shipped is the user's own and prints as text. */
+function PresetGlyph({ icon, runMode }: { icon: string; runMode: AgentPreset["runMode"] }): JSX.Element {
+    const name = presetIcon(icon, runMode)
+    return name ? <Icon name={name} size={20} /> : <>{icon}</>
 }
 
 function cardTip(a: AgentPreset, mark: CardMark): string {
