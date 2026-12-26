@@ -8570,6 +8570,7 @@ button.swatch {
 .row-inline > input {
     flex: 1;
     min-width: 0;
+}
 /* audit2: term */
 /* A shell tab with no process behind it (exited, or refused to start) takes
    the flat "not running" bar agents already use, not the live --moss dot.
