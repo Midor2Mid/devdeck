@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.2 - 2026-12-27
 
 - **Typing in Windows PowerShell after a resize no longer overwrites the
   prompt.** PSReadLine 2.0, which ships with Windows PowerShell 5.1, kept a
