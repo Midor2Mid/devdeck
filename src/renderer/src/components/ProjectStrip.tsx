@@ -53,6 +53,9 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
                     <button
                         ref={addRef}
                         className="deck-add"
+                        // A tip is a hover-only visual; the accessible name has
+                        // to be permanent (DESIGN.md), so it is stated too.
+                        aria-label="Start an agent session here…"
                         data-tip="Start an agent session here…"
                         data-tip-pos="top"
                         onClick={() => setPickOpen((v) => !v)}

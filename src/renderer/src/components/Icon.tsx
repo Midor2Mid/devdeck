@@ -34,6 +34,7 @@ export type IconName =
     | "code"
     | "appWindow"
     | "more"
+    | "kebab"
     | "chart"
     | "bookOpen"
     | "pause"
@@ -234,6 +235,15 @@ const P: Record<IconName, JSX.Element> = {
             <circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" />
             <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
             <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
+        </>
+    ),
+    // The vertical "more": a per-object options menu (the project menu), kept
+    // apart from `more`, which is the deck's overflow of app-level places.
+    kebab: (
+        <>
+            <circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none" />
+            <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+            <circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none" />
         </>
     ),
     chart: (

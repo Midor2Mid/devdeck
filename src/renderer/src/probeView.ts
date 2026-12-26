@@ -85,6 +85,24 @@ export function canLaunch(preset: ProbeSubject, mark: CardMark): boolean {
     return mark !== "no-command" || preset.runMode !== "agent"
 }
 
+/**
+ * What Mission's one accent control offers on a project with no sessions.
+ *
+ * Only a `missing` answer demotes the agent to a plain terminal. No report yet
+ * and `unknown` both mean we do not know, and not knowing is no reason to take
+ * the act away - the same rule as `cardMark`. A blank command has nothing to
+ * run, so the honest control is the place to configure one.
+ */
+export type MissionStart = "agent" | "terminal" | "setup"
+
+export function missionStart(primary: ProbeSubject | undefined, report: ProbeReport | null): MissionStart {
+    if (!primary) return "setup"
+    const mark = cardMark(primary, report)
+    if (mark === "no-command") return "setup"
+    if (mark === "not-on-path") return "terminal"
+    return "agent"
+}
+
 /** The right-aligned mark on a Settings → Agents row. `null` = no mark at all. */
 export interface RowMark {
     text: "on PATH" | "not on PATH" | "unchecked"

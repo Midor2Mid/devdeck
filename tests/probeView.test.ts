@@ -9,6 +9,7 @@ import {
     pathUnreadable,
     probeRequests,
     paletteEmpty,
+    missionStart,
     type ProbeSubject
 } from "../src/renderer/src/probeView"
 
@@ -312,5 +313,36 @@ describe("the copy rule", () => {
     it("says not on PATH, never missing", () => {
         const m = rowMark(agent("claude"), report([res("claude", "missing")]))
         expect(m?.text).toBe("not on PATH")
+    })
+})
+
+describe("missionStart", () => {
+    it("offers setup when there is no agent preset at all", () => {
+        expect(missionStart(undefined, null)).toBe("setup")
+    })
+
+    it("offers setup for a blank agent command - there is nothing to run", () => {
+        expect(missionStart(agent("claude", "  "), null)).toBe("setup")
+    })
+
+    it("keeps the agent before the first report - not knowing is not missing", () => {
+        expect(missionStart(agent("claude"), null)).toBe("agent")
+    })
+
+    it("keeps the agent when the PATH could not be read", () => {
+        expect(missionStart(agent("claude"), report([res("claude", "unknown")], false))).toBe("agent")
+    })
+
+    it("keeps the agent when it was found", () => {
+        expect(missionStart(agent("claude"), report([res("claude", "found")]))).toBe("agent")
+    })
+
+    it("offers a plain terminal only when the command was looked for and not found", () => {
+        expect(missionStart(agent("claude"), report([res("claude", "missing")]))).toBe("terminal")
+    })
+
+    it("ignores a stale answer about a command edited since the walk", () => {
+        const r = report([res("claude", "missing", "claude")])
+        expect(missionStart(agent("claude", "claude --model opus"), r)).toBe("agent")
     })
 })

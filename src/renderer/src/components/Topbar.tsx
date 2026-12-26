@@ -12,6 +12,8 @@ export function Topbar(): JSX.Element {
     const view = useStore((s) => s.view)
     const project = useStore((s) => s.activeProject())
     const setPaletteOpen = useStore((s) => s.setPaletteOpen)
+    const projects = useStore((s) => s.projects)
+    const addProject = useStore((s) => s.addProject)
     const runCommandTab = useStore((s) => s.runCommandTab)
     const run = useRunConfig(project?.path)
     const folder = useFolderStates((s) => (project ? s.states[project.id] : undefined))
@@ -63,27 +65,45 @@ export function Topbar(): JSX.Element {
                 >
                     <Icon name="play" size={12} />
                 </button>
-                <button
-                    className="topbar-proj-btn"
-                    onClick={() => setPaletteOpen(true)}
-                    // With a project open this used to show only its path, so the
-                    // two fast paths were invisible exactly when you wanted them.
-                    // One line, ` · `-separated: `.tip` is `white-space: normal`,
-                    // so a newline here would collapse to a space anyway.
-                    data-tip={
-                        project
-                            ? `${project.path} · Ctrl+K find · Ctrl+Shift+K recent (hold to cycle)`
-                            : "Choose a project (Ctrl+K)"
-                    }
-                    data-tip-pos="bottom"
-                >
-                    {project && <ProjectChip project={project} size="sm" />}
-                    <span className="topbar-proj-name">{project ? project.name : "No project"}</span>
-                </button>
+                {/* With no project there is nothing to place you in, so the
+                    crumb is not drawn: "No project / Mission" named a view the
+                    deck had switched off. What stands in its place is the act,
+                    muted - the first-run panel already spends the accent. With
+                    no projects at all the act is the folder dialog (the palette
+                    would be empty); with projects on file, choosing is. */}
+                {project ? (
+                    <button
+                        className="topbar-proj-btn"
+                        onClick={() => setPaletteOpen(true)}
+                        // With a project open this used to show only its path, so the
+                        // two fast paths were invisible exactly when you wanted them.
+                        // One line, ` · `-separated: `.tip` is `white-space: normal`,
+                        // so a newline here would collapse to a space anyway.
+                        data-tip={`${project.path} · Ctrl+K find · Ctrl+Shift+K recent (hold to cycle)`}
+                        data-tip-pos="bottom"
+                    >
+                        <ProjectChip project={project} size="sm" />
+                        <span className="topbar-proj-name">{project.name}</span>
+                    </button>
+                ) : (
+                    <button
+                        className="topbar-proj-btn topbar-proj-none"
+                        onClick={() => (projects.length === 0 ? void addProject() : setPaletteOpen(true))}
+                        data-tip={projects.length === 0 ? "Open a folder as a project (Ctrl+O)" : "Choose a project (Ctrl+K)"}
+                        data-tip-pos="bottom"
+                    >
+                        <span className="topbar-proj-name">
+                            {projects.length === 0 ? "Open a project" : "Choose a project"}
+                        </span>
+                    </button>
+                )}
                 {/* The caret used to sit inside the palette button, promising a
-                    project menu that did not exist. It is now its own control
+                    project menu that did not exist. It became its own control
                     and opens the one project menu (settings, rename, pin, presets,
-                    remove) - the same menu as the deck strip label. */}
+                    remove) - the same menu as the deck strip label. It is a
+                    kebab, not a chevron: a chevron beside a name conventionally
+                    means "switch", and switching is the name chip's job. One
+                    glyph per affordance. */}
                 {project && (
                     <button
                         className="topbar-proj-menu"
@@ -96,11 +116,15 @@ export function Topbar(): JSX.Element {
                             useContextMenu.getState().show(r.left, r.bottom + 4, projectContextMenu(project.id))
                         }}
                     >
-                        <Icon name="chevronDown" size={14} className="topbar-proj-caret" />
+                        <Icon name="kebab" size={14} className="topbar-proj-caret" />
                     </button>
                 )}
-                <span className="crumb-sep">/</span>
-                <span className="crumb-view">{viewLabel}</span>
+                {project && (
+                    <>
+                        <span className="crumb-sep">/</span>
+                        <span className="crumb-view">{viewLabel}</span>
+                    </>
+                )}
             </div>
             <button
                 className="cmd-pill"

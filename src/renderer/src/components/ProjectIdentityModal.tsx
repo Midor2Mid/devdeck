@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { useStore } from "../store"
-import { PALETTE, PALETTE_KEYS } from "../projectIdentity"
+import { PALETTE, PALETTE_KEYS, swatchState } from "../projectIdentity"
 import { ProjectChip } from "./ProjectChip"
 import { Modal, ModalBoundary } from "./Modal"
 
@@ -49,16 +49,26 @@ function ProjectIdentityBody(): JSX.Element | null {
             <div className="identity-row">
                 <span>Color</span>
                 <div className="identity-swatches">
-                    {PALETTE_KEYS.map((k) => (
-                        <button
-                            key={k}
-                            className={"identity-swatch" + (project.color === k ? " sel" : "")}
-                            style={{ background: PALETTE[k].bg }}
-                            data-tip={k}
-                            aria-label={k}
-                            onClick={() => setMeta(project.id, { color: k })}
-                        />
-                    ))}
+                    {PALETTE_KEYS.map((k) => {
+                        // Chosen = a solid --text ring; picked automatically =
+                        // the same ring dashed, the house "qualified" idiom. The
+                        // auto colour is real (it is the chip above), but it was
+                        // not a choice, and a solid ring would claim one.
+                        const st = swatchState(project, k)
+                        const name = k[0].toUpperCase() + k.slice(1)
+                        const label = st === "chosen" ? `${name} (chosen)` : st === "auto" ? `${name} (automatic)` : name
+                        return (
+                            <button
+                                key={k}
+                                className={"identity-swatch" + (st === "chosen" ? " sel" : st === "auto" ? " auto" : "")}
+                                style={{ background: PALETTE[k].bg }}
+                                data-tip={label}
+                                aria-label={label}
+                                aria-pressed={st === "chosen"}
+                                onClick={() => setMeta(project.id, { color: k })}
+                            />
+                        )
+                    })}
                 </div>
             </div>
             <button

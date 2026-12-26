@@ -207,6 +207,8 @@ select:focus {
     min-height: 0;
     display: flex;
     flex-direction: row;
+    /* The Activity drawer's containing block (see .drawer-backdrop). */
+    position: relative;
 }
 /* Tabular figures so digits align and don't jitter. */
 .sb-item,
@@ -1225,8 +1227,25 @@ button .ic,
     flex: 1 1 0;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
+    /* Two runs (pathEllipsis.ts), so the ellipsis lands in the middle. */
+    display: flex;
+}
+/* ux-round: shell */
+/* The head gives up its characters before the tail loses one: a shrink share is
+   factor x basis, so 1000 against 1 empties the head first. The tail keeps an
+   ellipsis of its own for a pathological leaf name. */
+.palette-path-head {
+    flex: 0 1000 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.palette-path-tail {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 /* `⚑ n want you` - DeckWants' own copy table and its own spend: the accent on
    the FLAG, the word in --text at 600. A project row aggregates, so it borrows
@@ -1868,6 +1887,20 @@ button .ic,
 }
 .empty-state > * {
     position: relative;
+}
+/* ux-round: shell */
+/* First contact carries more than one line of copy and a CTA, and the centred
+   ring sat directly behind both - the button and the PATH sentence were on its
+   stroke. Here the mark leaves the absolute layer and takes a slot in the
+   column above the heading, so it can never overlap the copy at any window
+   height. Same colour, opacity and mask: only its place changes. */
+.empty-state.first-contact::before {
+    position: static;
+    transform: none;
+    flex: none;
+    width: 96px;
+    height: 96px;
+    margin-bottom: var(--sp-md);
 }
 
 /* ---------- Terminal view ---------- */
@@ -4916,11 +4949,15 @@ input.browser-url:focus-visible {
 }
 
 /* ---------- Activity drawer ---------- */
+/* Absolute inside .app-body (positioned below), so the scrim stops at the deck
+   and the deck's tools stay reachable. z-index 45: above everything inside the
+   panels (their highest is the deck popover's 40), below every modal (50) and
+   the palette/shortcuts layer (60), so F1 opens ON the drawer, not under it. */
 .drawer-backdrop {
-    position: fixed;
+    position: absolute;
     inset: 0;
     background: var(--scrim);
-    z-index: 60;
+    z-index: 45;
     display: flex;
     justify-content: flex-end;
 }
@@ -5773,6 +5810,24 @@ kbd {
 }
 .shortcut-desc {
     font-size: var(--fs-body);
+}
+/* ux-round: shell */
+/* A binding is a row of key chips joined by a --muted "+", never wrapped
+   mid-chord. */
+.shortcut-keys {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    white-space: nowrap;
+}
+.shortcut-key {
+    display: inline-flex;
+    align-items: center;
+}
+.shortcut-plus {
+    color: var(--muted);
+    font-size: var(--fs-label);
+    padding: 0 var(--sp-xs);
 }
 .shortcuts-foot {
     margin: 16px 0 0;
@@ -6758,6 +6813,15 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     color: var(--text);
     background: var(--bg-2);
 }
+/* ux-round: shell */
+/* The view keys' active form (.deck-view.on), on the More key while the view
+   you are in lives under it (Tasks). Same underline, same square bottom, so the
+   deck reads "you are here" in one idiom whichever key holds it. */
+.deck-tool.on {
+    color: var(--text);
+    box-shadow: inset 0 -2px 0 var(--accent);
+    border-radius: 0;
+}
 .deck-tasks-wrap {
     position: relative;
 }
@@ -6881,6 +6945,14 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 }
 .topbar-proj-btn:hover {
     color: var(--accent);
+}
+/* ux-round: shell */
+/* No project: the slot holds an act, not an identity, so it is muted body text
+   rather than the 600-weight name. Hover still answers with the accent - it is
+   a control. */
+.topbar-proj-none {
+    color: var(--muted);
+    font-weight: 400;
 }
 /* The caret icon is already a down-chevron (chevronDown) — no rotation. */
 .topbar-proj-caret {
@@ -7442,8 +7514,23 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     border: 2px solid transparent;
     cursor: pointer;
 }
-.identity-swatch.sel {
-    border-color: var(--text);
+/* A ring outside the swatch, not a border on it: a border drawn over the
+   colour was a thin --text line on a mid-tone fill and did not read. The
+   --bg-2 gap is the modal's own ground, so the ring stands off the colour in
+   every theme. Dashed for the automatic colour - the "qualified" idiom. */
+.identity-swatch.sel,
+.identity-swatch.auto {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+}
+.identity-swatch.auto {
+    outline-style: dashed;
+}
+/* The ring above is an outline, so it would out-rank the app's focus ring
+   here; keyboard focus keeps the accent ring, as everywhere else. */
+.identity-swatch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 .identity-reset {
     margin-top: 8px;

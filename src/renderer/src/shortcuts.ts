@@ -93,3 +93,17 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
         }
     ]
 }
+
+/**
+ * One binding's keys, one chip each: `"Ctrl + Shift + K"` -> `["Ctrl", "Shift", "K"]`.
+ *
+ * The F1 reference used to set the whole string in one `<kbd>`, so the `+`
+ * separators were set as key text and read as part of a key. Split on the
+ * spaced ` + ` only, so a bare `+` or `-` that IS a key survives as a key.
+ */
+export function keyParts(keys: string): string[] {
+    return keys
+        .split(" + ")
+        .map((k) => k.trim())
+        .filter((k) => k !== "")
+}
