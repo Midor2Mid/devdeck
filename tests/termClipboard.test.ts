@@ -5,6 +5,7 @@ import {
     formatPastedPaths,
     cleanCopy,
     classifyKey,
+    shellOwnsChord,
     needsMultilineConfirm,
     pasteLineCount,
     planPaste,
@@ -279,7 +280,6 @@ describe("classifyKey", () => {
     })
     it("app chords stay out of the pty", () => {
         const app = [
-            key({ code: "KeyK", key: "k", ctrlKey: true }),
             key({ code: "Tab", key: "Tab", ctrlKey: true }),
             key({ code: "Tab", key: "Tab", ctrlKey: true, shiftKey: true }),
             key({ code: "Digit1", key: "1", ctrlKey: true }),
@@ -291,6 +291,16 @@ describe("classifyKey", () => {
             key({ code: "KeyF", key: "F", ctrlKey: true, shiftKey: true })
         ]
         for (const k of app) expect(classifyKey(k, noSel), JSON.stringify(k)).toBe("app")
+    })
+    // audit2 TERMINAL-7: kill-line and operate-and-get-next are the shell's.
+    it("Ctrl+K and Ctrl+O reach the shell; Ctrl+Shift+K stays the app's", () => {
+        expect(classifyKey(key({ code: "KeyK", key: "k", ctrlKey: true }), noSel)).toBe("pass")
+        expect(classifyKey(key({ code: "KeyO", key: "o", ctrlKey: true }), noSel)).toBe("pass")
+        expect(classifyKey(key({ code: "KeyK", key: "K", ctrlKey: true, shiftKey: true }), noSel)).toBe("app")
+        expect(shellOwnsChord(key({ code: "KeyK", key: "k", ctrlKey: true }))).toBe(true)
+        expect(shellOwnsChord(key({ code: "KeyO", key: "o", ctrlKey: true }))).toBe(true)
+        expect(shellOwnsChord(key({ code: "KeyK", key: "K", ctrlKey: true, shiftKey: true }))).toBe(false)
+        expect(shellOwnsChord(key({ code: "KeyK", key: "k" }))).toBe(false)
     })
     it("matches C/V by layout: Latin key first, physical key for non-Latin layouts", () => {
         // Cyrillic layout: key is a Cyrillic letter, code is still KeyC/KeyV.

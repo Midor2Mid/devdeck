@@ -632,11 +632,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             })
         }
         // App-reserved chords must not reach the pty. App.tsx preventDefaults them
-        // at window capture, but that doesn't stop xterm from *encoding* them —
-        // plain Ctrl+K writes \x0b, so opening the switcher left a stray ^K on the
-        // command line. Returning false means "xterm ignores this key"; the DOM
-        // event still propagates, so the app handler (and find-in-terminal) run.
-        // Keep `isAppChord` in termClipboard.ts in sync with App.tsx.
+        // at window capture, but that doesn't stop xterm from *encoding* them -
+        // Ctrl+1 would type a stray byte under the view switch. Returning false
+        // means "xterm ignores this key"; the DOM event still propagates, so the
+        // app handler (and find-in-terminal) run. Ctrl+K and Ctrl+O are NOT
+        // app chords here: in a focused terminal they are the shell's
+        // (termClipboard.shellOwnsChord). Keep `isAppChord` in sync with App.tsx.
         term.attachCustomKeyEventHandler((e) => {
             // The multi-line confirm answers from the terminal too, so focus
             // being back in the pane can never send the Enter on to the shell.

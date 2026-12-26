@@ -290,14 +290,28 @@ function letterOf(e: KeyLike): string {
     return m ? m[1].toLowerCase() : k
 }
 
+/**
+ * Chords a shell uses that the app also binds, and which the SHELL gets while
+ * a terminal has focus (audit2 TERMINAL-7): Ctrl+K is readline/PSReadLine
+ * "kill to end of line", Ctrl+O is bash's operate-and-get-next. Outside a
+ * terminal they keep their app meaning (find anything, open folder); inside,
+ * Ctrl+Shift+P opens find-anything instead - the chord Windows Terminal and
+ * VS Code use for their palettes, so it is the one a terminal user tries.
+ * Unshifted only: Ctrl+Shift+K is the app's in every context.
+ */
+export function shellOwnsChord(e: KeyLike): boolean {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return false
+    const k = letterOf(e)
+    return k === "k" || k === "o"
+}
+
 /** True for a chord the app owns (see the shortcut block in App.tsx); Ctrl/Meta is already held. */
 function isAppChord(e: KeyLike): boolean {
     if (e.code === "Tab") return true // Ctrl+Tab / Ctrl+Shift+Tab - cycle sessions
     if (e.shiftKey) {
-        // Ctrl+Shift+ P palette · F search/find · R review · J jump · K prev project
+        // Ctrl+Shift+ P find anything · F search/find · R review · J jump · K prev project
         return ["KeyP", "KeyF", "KeyR", "KeyJ", "KeyK"].includes(e.code)
     }
-    if (e.code === "KeyK") return true // Ctrl+K - project switcher
     return /^Digit[1-9]$/.test(e.code) // Ctrl+1..9 - switch view
 }
 
