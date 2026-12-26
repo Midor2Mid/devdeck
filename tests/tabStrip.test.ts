@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "../src/renderer/src/tabStrip"
+import { closedPaneLabel, moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "../src/renderer/src/tabStrip"
 import { useStore, SHELL } from "../src/renderer/src/store"
 import { leaf } from "../src/renderer/src/layout"
 import { useToasts } from "../src/renderer/src/toast"
@@ -87,6 +87,13 @@ describe("closing and undoing tabs in the store", () => {
         expect(useStore.getState().activeTabByProject[P.id]).toBe("t2")
     })
 
+    // audit2 QA bug B: closing an inactive tab's x named the ACTIVE tab.
+    it("closing an inactive tab names that tab in the toast, not the active one", () => {
+        useStore.getState().closePane("P1") // t3 / shell 3 is active
+        const toasts = (useToasts.getState() as unknown as { toasts: { text: string }[] }).toasts
+        expect(toasts.map((t) => t.text)).toEqual(["Closed shell 1"])
+    })
+
     it("each Undo reopens the session its toast named, with its own name, in its own place", () => {
         useStore.getState().closePane("P3") // "Closed shell 3"
         useStore.getState().closePane("P1") // "Closed shell 1"
@@ -98,5 +105,22 @@ describe("closing and undoing tabs in the store", () => {
         expect(names).toEqual(["shell 2", "shell 3", "shell 4"])
         // The newer close is still undoable, and still means shell 1.
         expect(useStore.getState().closedSessions.map((c) => c.termId)).toEqual(["P1"])
+    })
+})
+
+describe("closedPaneLabel", () => {
+    const tabs = [
+        { name: "shell 1", leaves: ["A"] },
+        { name: "split", leaves: ["B", "C"] }
+    ]
+    it("prefers the pane's own name", () => {
+        expect(closedPaneLabel("B", { B: "dev server" }, tabs)).toBe("dev server")
+    })
+    it("else names the tab that holds the pane, wherever the active tab is", () => {
+        expect(closedPaneLabel("C", {}, tabs)).toBe("split")
+        expect(closedPaneLabel("A", {}, tabs)).toBe("shell 1")
+    })
+    it("else says session", () => {
+        expect(closedPaneLabel("Z", {}, tabs)).toBe("session")
     })
 })

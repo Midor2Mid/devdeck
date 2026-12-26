@@ -21,7 +21,7 @@ import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
 import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
-import { moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "./tabStrip"
+import { closedPaneLabel, moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "./tabStrip"
 import { setPasting, isPasting } from "./pasting"
 import { WaitingNotices, waitingText } from "./waitingNotice"
 import { toggleZoom } from "./paneNav"
@@ -4733,7 +4733,10 @@ export const useStore = create<AppState>((set, get) => {
             // must NOT offer undo - a finished pipeline step, the multi-pane tab
             // close - says so by calling `closePaneSilent`.
             const s = get()
-            const label = s.termNames[termId] ?? s.activeTab(s.activeId ?? "")?.name ?? "session"
+            const tabs = Object.values(s.tabsByProject)
+                .flat()
+                .map((t) => ({ name: t.name, leaves: collectLeaves(t.root) }))
+            const label = closedPaneLabel(termId, s.termNames, tabs)
             s.closePaneSilent(termId)
             // This toast's Undo reopens THIS pane, whatever was closed since.
             undoToast(`Closed ${label}`, () => get().reopenLastClosed(termId))

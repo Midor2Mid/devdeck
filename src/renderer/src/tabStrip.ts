@@ -62,3 +62,18 @@ export function reopenIndex(
     }
     return oldIndex !== undefined && oldIndex >= 0 ? oldIndex : undefined
 }
+
+/**
+ * What a close toast calls the pane it closed: the pane's own name, else the
+ * name of the tab that HOLDS it, else "session". It used to fall back to the
+ * active tab, so closing an inactive tab with its x said "Closed shell 11"
+ * while Undo brought back shell 5 (audit2 QA bug B) - and with toasts stacked
+ * the label is the only way to tell which Undo restores what.
+ */
+export function closedPaneLabel(
+    termId: string,
+    termNames: Readonly<Record<string, string>>,
+    tabs: readonly { name: string; leaves: readonly string[] }[]
+): string {
+    return termNames[termId] ?? tabs.find((t) => t.leaves.includes(termId))?.name ?? "session"
+}
