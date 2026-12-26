@@ -1,5 +1,6 @@
 import { execFile } from "child_process"
 import { listProjects } from "./projects"
+import { gitBin, readOnlyGitEnv, READ_ONLY_GIT_CONFIG } from "./gitBin"
 import type { GitHeadline, GitHeadlineResult, HeadlineUpstream } from "../shared/gitHeadline"
 
 export type { GitHeadline, GitHeadlineResult, HeadlineUpstream }
@@ -37,8 +38,11 @@ function git(cwd: string, args: string[]): Promise<Run> {
         // LANGUAGE/LC_ALL pin git's messages to English: "not a git repository"
         // is matched below, and a localised git would otherwise turn every
         // plain folder into `unknown`.
-        const env = { ...process.env, LANGUAGE: "C", LC_ALL: "C" }
-        execFile("git", args, { cwd, env, ...OPTS }, (err, stdout, stderr) => {
+        // gitBin(): an absolute git from PATH, never one planted in the repo.
+        // readOnlyGitEnv / READ_ONLY_GIT_CONFIG: no lazy fetch, no transport,
+        // no fsmonitor or signature-verification program from repo config.
+        const env = readOnlyGitEnv()
+        execFile(gitBin(), [...READ_ONLY_GIT_CONFIG, ...args], { cwd, env, ...OPTS }, (err, stdout, stderr) => {
             const code = err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : undefined
             resolve({ ok: !err, code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
         })
@@ -91,7 +95,7 @@ export async function readHeadline(cwd: string): Promise<GitHeadlineResult> {
         if (NOT_A_REPO.test(sym.stderr)) return { kind: "not-repo" }
         if (sym.code !== 1) return { kind: "unknown" }
         // Detached HEAD.
-        const log = await git(cwd, ["log", "-1", "--format=%h%x00%s%x00%ct"])
+        const log = await git(cwd, ["log", "-1", "--no-show-signature", "--format=%h%x00%s%x00%ct"])
         if (!log.ok) return { kind: "unknown" }
         const [sha, subject, secs] = log.stdout.replace(/\r?\n$/, "").split("\0")
         const last = parseLast(subject, secs)

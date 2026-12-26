@@ -14,6 +14,7 @@ const h = vi.hoisted(() => {
     return {
         dir: fs.mkdtempSync(path.join(os.tmpdir(), "headline-")),
         calls: [] as { args: string[]; cwd: string; shell: unknown }[],
+        hardening: [] as { config: string[]; env?: NodeJS.ProcessEnv }[],
         // Scripted replies keyed by git subcommand.
         reply: {} as Record<string, { code?: number; stdout?: string; stderr?: string }>
     }
@@ -26,10 +27,15 @@ vi.mock("electron", () => ({
 vi.mock("child_process", () => ({
     execFile: (
         _cmd: string,
-        args: string[],
-        opts: { cwd: string; shell?: unknown },
+        rawArgs: string[],
+        opts: { cwd: string; shell?: unknown; env?: NodeJS.ProcessEnv },
         cb: (e: (Error & { code?: number }) | null, stdout: string, stderr: string) => void
     ): void => {
+        // Leading `-c key=value` hardening pairs are checked once below; the
+        // scripted replies key on the verb that follows them.
+        let args = rawArgs
+        while (args[0] === "-c") args = args.slice(2)
+        h.hardening.push({ config: rawArgs.slice(0, rawArgs.length - args.length), env: opts.env })
         h.calls.push({ args, cwd: opts.cwd, shell: opts.shell })
         const r = h.reply[args[0]] ?? {}
         if (r.code) {
@@ -57,6 +63,7 @@ const refLine = (branch: string, up: string, track: string, subject: string, sec
 
 beforeEach(() => {
     h.calls = []
+    h.hardening = []
     h.reply = {}
 })
 
@@ -203,5 +210,18 @@ describe("parsers", () => {
         const long = cleanSubject("y".repeat(500))
         expect(long.length).toBe(MAX_SUBJECT)
         expect(long.endsWith("…")).toBe(true)
+    })
+})
+
+describe("git:headline - hardening", () => {
+    it("every git call disables fsmonitor, signature programs, lazy fetch and transports", async () => {
+        h.hardening = []
+        await readHeadline("D:/p")
+        expect(h.hardening.length).toBeGreaterThan(0)
+        for (const c of h.hardening) {
+            expect(c.config).toEqual(expect.arrayContaining(["core.fsmonitor=false", "log.showSignature=false"]))
+            expect(c.env?.GIT_NO_LAZY_FETCH).toBe("1")
+            expect(c.env?.GIT_ALLOW_PROTOCOL).toBe("")
+        }
     })
 })

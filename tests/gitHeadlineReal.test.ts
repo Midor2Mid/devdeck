@@ -25,7 +25,7 @@ const run = (cwd: string, ...args: string[]): string =>
 function repo(): string {
     const d = mkdtempSync(join(tmpdir(), "headline-real-"))
     run(d, "init", "-q", "-b", "main")
-    run(d, "config", "user.email", "t@example.invalid")
+    run(d, "config", "user.email", "t@example.com")
     run(d, "config", "user.name", "t")
     run(d, "config", "commit.gpgsign", "false")
     return d
