@@ -22,6 +22,7 @@ import { paneAtIndex, pickInDirection, type PaneDir, type PaneRect } from "./pan
 import { DECK_VIEWS, viewKeysLive } from "./components/ViewKeys"
 import { SettingsModal } from "./components/SettingsModal"
 import { CommandPalette } from "./components/CommandPalette"
+import { MruOverlay } from "./components/MruOverlay"
 import { ExtendAgentModal } from "./components/ExtendAgentModal"
 import { SearchModal } from "./components/SearchModal"
 import { ReviewPanel } from "./components/ReviewPanel"
@@ -386,6 +387,25 @@ export function App(): JSX.Element {
     useEffect(() => {
         const handler = (e: KeyboardEvent): void => {
             const mod = e.ctrlKey || e.metaKey
+            // While the Ctrl+Shift+K walk is open (MruOverlay), two keys belong
+            // to it before anything else: Esc drops the walk and stays put, and
+            // K with Ctrl still down advances - with or without Shift, because
+            // letting go of Shift first is a natural way to hold a chord, and
+            // Ctrl+K opening the palette over a live walk would strand it.
+            if (useStore.getState().projectCycle) {
+                if (e.key === "Escape") {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    useStore.getState().cancelProjectCycle()
+                    return
+                }
+                if (mod && e.code === "KeyK") {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    useStore.getState().cycleProject()
+                    return
+                }
+            }
             // `e.key` as well as `e.code`: the Help menu replays this chord
             // through `sendInputEvent`, which is reliable about `key`.
             if (e.code === "F1" || e.key === "F1") {
@@ -566,15 +586,18 @@ export function App(): JSX.Element {
                 return
             }
         }
-        // Releasing either modifier lands a project cycle. Blur commits too: if
-        // the window loses focus mid-walk the keyup never arrives, and an open
-        // cycle would leave activeId moved with nothing persisted.
+        // Releasing Ctrl lands a project cycle - the held modifier of the
+        // Alt+Tab idiom; Shift may come up first without ending the walk. Blur
+        // CANCELS: if the window loses focus mid-walk the keyup never arrives,
+        // and the walk would sit open with its overlay up. It used to commit,
+        // when the walk moved activeId as it went; now nothing has moved until
+        // Ctrl comes up, and a walk you never finished is not a choice.
         const release = (e: KeyboardEvent): void => {
-            if (e.key === "Control" || e.key === "Meta" || e.key === "Shift") {
+            if (e.key === "Control" || e.key === "Meta") {
                 useStore.getState().commitProjectCycle()
             }
         }
-        const blur = (): void => useStore.getState().commitProjectCycle()
+        const blur = (): void => useStore.getState().cancelProjectCycle()
         window.addEventListener("keydown", handler, true)
         window.addEventListener("keyup", release, true)
         window.addEventListener("blur", blur)
@@ -752,6 +775,7 @@ export function App(): JSX.Element {
             {worktreesOpen && <WorktreesModal />}
             {changesTarget && <ChangesModal />}
             {prTarget && <PrModal />}
+            <MruOverlay />
             <PipelineBar />
             <Toasts />
             <ConfirmDialog />

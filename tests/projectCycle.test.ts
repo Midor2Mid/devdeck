@@ -28,7 +28,8 @@ function walk(n: number): string[] {
     const seen: string[] = []
     for (let i = 0; i < n; i++) {
         useStore.getState().cycleProject()
-        seen.push(useStore.getState().activeId as string)
+        const cyc = useStore.getState().projectCycle
+        seen.push(cyc ? cyc.order[cyc.index] : (useStore.getState().activeId as string))
     }
     return seen
 }
@@ -64,7 +65,25 @@ describe("project cycling", () => {
     it("does not record MRU until the cycle commits", () => {
         walk(3)
         expect(useStore.getState().projectMru).toEqual(["a", "b", "c", "d"])
+        // The Alt+Tab idiom: the overlay previews, the stage does not move.
+        expect(useStore.getState().activeId).toBe("a")
+    })
+
+    it("lands on the selection only when the cycle commits", () => {
+        walk(3)
+        useStore.getState().commitProjectCycle()
         expect(useStore.getState().activeId).toBe("d")
+    })
+
+    it("Esc cancels the walk and stays where you were", () => {
+        walk(2)
+        useStore.getState().cancelProjectCycle()
+        expect(useStore.getState().projectCycle).toBeNull()
+        expect(useStore.getState().activeId).toBe("a")
+        expect(useStore.getState().projectMru).toEqual(["a", "b", "c", "d"])
+        // A release after the cancel commits nothing.
+        useStore.getState().commitProjectCycle()
+        expect(useStore.getState().activeId).toBe("a")
     })
 
     it("records where you landed when the modifier is released", () => {
@@ -104,12 +123,37 @@ describe("project cycling", () => {
     })
 
     it("does not commit onto a project that was removed while cycling", () => {
-        walk(1)
-        expect(useStore.getState().activeId).toBe("b")
+        expect(walk(1)).toEqual(["b"])
         useStore.setState({ projects: [P("a"), P("c"), P("d")] })
         useStore.getState().commitProjectCycle()
         // No MRU entry is invented for the project that no longer exists.
         expect(useStore.getState().projectMru).not.toContain("zzz")
         expect(useStore.getState().projectCycle).toBeNull()
+    })
+})
+
+describe("project visits (the unread marker's watermark)", () => {
+    beforeEach(() => {
+        stubApi()
+        useStore.setState({
+            projects: [P("a"), P("b")],
+            activeId: "a",
+            projectMru: ["a", "b"],
+            projectCycle: null,
+            projectVisitedAt: {},
+            activePaneByProject: {}
+        })
+    })
+
+    it("stamps both the project left and the project entered", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(1234)
+        await useStore.getState().setActiveProject("b")
+        expect(useStore.getState().projectVisitedAt).toEqual({ a: 1234, b: 1234 })
+        vi.restoreAllMocks()
+    })
+
+    it("does not stamp anything while a walk is only previewing", () => {
+        useStore.getState().cycleProject()
+        expect(useStore.getState().projectVisitedAt).toEqual({})
     })
 })
