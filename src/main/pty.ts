@@ -1,4 +1,5 @@
 import * as nodePty from "@lydell/node-pty"
+import { withResizeFix } from "./psResizeFix"
 import { EventEmitter } from "events"
 import { statSync } from "fs"
 import { spawnSync } from "child_process"
@@ -415,7 +416,12 @@ export function createPty(opts: CreateOpts): void {
     // deliberate restart and must go ahead.
     if (sessions.get(id)?.kind === "live") return
 
-    const { file, args } = opts.shell?.file ? opts.shell : defaultShell()
+    const chosen = opts.shell?.file ? opts.shell : defaultShell()
+    const file = chosen.file
+    // Windows PowerShell gets a startup handler that repairs PSReadLine 2.0's
+    // input position after a resize (psResizeFix.ts). Never for an agent: its
+    // preset runs a command, and its shell is not the user's prompt.
+    const args = opts.agentId ? chosen.args : withResizeFix(file, chosen.args)
 
     // node-pty's Windows agent throws for a missing cwd from inside
     // `WindowsPtyAgent._completePtyConnection` ("Cannot create process, error

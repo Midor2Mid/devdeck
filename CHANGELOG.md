@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Typing in Windows PowerShell after a resize no longer overwrites the
+  prompt.** PSReadLine 2.0, which ships with Windows PowerShell 5.1, kept a
+  stale input position when a pane got wider. DevDeck now starts Windows
+  PowerShell with a small handler that corrects that position while the
+  prompt is idle; it sends no keystrokes and does nothing for PSReadLine 2.2
+  or later. A key typed in the first ~0.3 s after a resize can still land
+  in the old place.
+
 ## 0.21.1 - 2026-12-27
 
 - **Closing a terminal that is still running something asks first.** A tab,
