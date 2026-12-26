@@ -6,7 +6,7 @@
  */
 
 import { BrowserWindow } from "electron"
-import { spawn } from "child_process"
+import { spawnGit } from "./gitExec"
 import { homedir } from "os"
 import { join } from "path"
 import { mkdirSync } from "fs"
@@ -67,7 +67,7 @@ function gitConfig(key: string): Promise<string | undefined> {
         }
         const timer = setTimeout(() => done(undefined), 5000)
         try {
-            const child = spawn("git", ["config", "--global", key], { shell: false, windowsHide: true })
+            const child = spawnGit(["config", "--global", key], { windowsHide: true })
             child.stdout?.on("data", (b: Buffer | string) => {
                 if (out.length < 1000) out += b.toString()
             })

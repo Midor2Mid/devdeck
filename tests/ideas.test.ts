@@ -548,7 +548,7 @@ describe("startRun (real wiring)", () => {
         expect(t["review"]).toBe(240_000)
         expect(t["direct"]).toBe(180_000)
         // git config was read without a shell.
-        expect(h.gitSpawns.filter((g) => g.cmd === "git").every((g) => g.opts.shell === false)).toBe(true)
+        expect(h.gitSpawns.filter((g) => /git(\.exe)?$/i.test(g.cmd)).every((g) => g.opts.shell === false)).toBe(true)
         // The manual start was recorded; the lock is released.
         expect(readUsage().lines.some((l) => l.e === "ideas.generate")).toBe(true)
         expect(existsSync(join(h.dir, "ideas", "run.lock"))).toBe(false)
