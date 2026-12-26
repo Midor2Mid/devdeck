@@ -911,6 +911,13 @@ marker** says so where you choose a project: a **6px filled `--accent` dot and
 the count** in `--text`/600 (`UnreadMark`, `.proj-unread`). One component on
 three surfaces, so they cannot disagree:
 
+> **Why `--accent` and not an attention colour:** the brief asked for "the
+> existing attention token", and there is none - attention is shown in form
+> (dot, pill, stripe), never in a colour of its own, so one accent survives all
+> six skins. The dot is the accent because it is actionable (it leads to a
+> project that wants you); the fact, the count, stays in `--text`. Keep it so
+> unless an attention token is ever added to `themes.ts`.
+
 | Surface | Count |
 | --- | --- |
 | Topbar project button | the sum over every project but the active one |
