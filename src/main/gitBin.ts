@@ -73,5 +73,8 @@ export function readOnlyGitEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Pr
 export const READ_ONLY_GIT_CONFIG = [
     "-c", "core.fsmonitor=false",
     "-c", "log.showSignature=false",
-    "-c", "core.sshCommand=false"
+    "-c", "core.sshCommand=false",
+    // diff.submodule=diff in the repo's config makes diff recurse into each
+    // submodule, where that submodule's own diff.external runs.
+    "-c", "diff.submodule=short"
 ]

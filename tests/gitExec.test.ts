@@ -56,7 +56,10 @@ describe("gitExec", () => {
 describe("hardenedArgs", () => {
     it("reads get the full read-only config; diff never runs external diff or textconv", () => {
         const a = hardenedArgs(["diff", "--", "x"])
-        expect(a.slice(-6)).toEqual(["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--", "x"])
+        expect(a.slice(-7)).toEqual([
+            "diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short", "--", "x"
+        ])
+        expect(a).toContain("diff.submodule=short")
         for (const k of ["core.fsmonitor=false", "core.sshCommand=false", "log.showSignature=false"])
             expect(a).toContain(k)
         expect(hardenedArgs(["status", "--porcelain"]).slice(-3)).toEqual(["status", "--ignore-submodules=dirty", "--porcelain"])

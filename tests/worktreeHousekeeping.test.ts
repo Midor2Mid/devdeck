@@ -33,7 +33,8 @@ function fakeGit(answers: Record<string, GitResult>) {
     const run = async (cwd: string, args: string[]): Promise<GitResult> => {
         calls.push({ cwd, args })
         const key = args[0] === "status" ? `${cwd}|status` : args.join(" ")
-        return answers[key] ?? FAIL
+        // No submodules unless a test says so: ls-files answers empty.
+        return answers[key] ?? (key === "ls-files -s -z" ? OK("") : FAIL)
     }
     return { run, calls }
 }

@@ -67,6 +67,8 @@ const RUNS_FILTERS = new Set(["status", "diff"])
  * status/diff also get `--ignore-submodules=dirty`: without it git recurses
  * into each submodule's working tree, where that submodule's own config and
  * filters apply and none of our blanking reaches (verified on 2.46).
+ * `--submodule=short` (and `-c diff.submodule=short`) stop the same recursion
+ * through `diff.submodule=diff`, where the submodule's diff.external ran.
  * Filter drivers are blanked through the environment - see filterScan().
  */
 export function hardenedArgs(args: readonly string[]): string[] {
@@ -74,7 +76,7 @@ export function hardenedArgs(args: readonly string[]): string[] {
     const [sub, ...rest] = args
     const extra =
         sub === "diff"
-            ? ["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"]
+            ? ["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short"]
             : sub === "status"
               ? ["--ignore-submodules=dirty"]
               : []
@@ -223,8 +225,49 @@ export function execGit(
             cb(refused(), "", FILTER_REFUSED)
             return
         }
-        run(runEnv)
+        if (!scan.ok || !scan.keys.length) {
+            run(runEnv)
+            return
+        }
+        configEnvSupported(bin, env, (yes) => {
+            if (yes) run(runEnv)
+            else cb(refused(), "", FILTER_REFUSED)
+        })
     })
+}
+
+const configEnvCache = new Map<string, boolean>()
+
+/**
+ * Does this git honour GIT_CONFIG_COUNT? Added in git 2.31; an older git
+ * ignores it silently, so the blanking would fail open. Asked once per binary
+ * with a sentinel key and remembered. Only a definite "yes" counts.
+ */
+export function configEnvSupported(bin: string, base: NodeJS.ProcessEnv | undefined, done: (yes: boolean) => void): void {
+    const known = configEnvCache.get(bin)
+    if (known !== undefined) {
+        process.nextTick(() => done(known))
+        return
+    }
+    const env = filterEnv([], base ?? process.env) ?? {}
+    const count = env.GIT_CONFIG_COUNT && /^\d+$/.test(env.GIT_CONFIG_COUNT) ? Number(env.GIT_CONFIG_COUNT) : 0
+    const probeEnv = {
+        ...env,
+        GIT_CONFIG_COUNT: String(count + 1),
+        [`GIT_CONFIG_KEY_${count}`]: "devdeck.configenvprobe",
+        [`GIT_CONFIG_VALUE_${count}`]: "yes"
+    }
+    execFile(
+        bin,
+        [...READ_ONLY_GIT_CONFIG, "config", "--get", "devdeck.configenvprobe"],
+        { env: probeEnv, timeout: 4000, windowsHide: true },
+        (err, stdout) => {
+            const yes = !err && String(stdout ?? "").trim() === "yes"
+            // A timeout or spawn failure is not an answer; ask again next time.
+            if (!err || (err as ExecFileException).code === 1) configEnvCache.set(bin, yes)
+            done(yes)
+        }
+    )
 }
 
 /**
