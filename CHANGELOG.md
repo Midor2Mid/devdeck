@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 - 2026-12-26
 
 - **Hold Ctrl+Shift+K to see your recent projects.** Keep holding and tap K to
   walk back; release Ctrl to switch, Esc to stay. A quick tap still just flips
