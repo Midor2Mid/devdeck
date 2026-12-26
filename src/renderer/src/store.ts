@@ -60,7 +60,7 @@ import {
     clearCheckFailed
 } from "./agentSignals"
 import { holdersOf, holdersSummary, sameDir, type CwdHolder } from "./ownership"
-import { recordExit, exitCodeOf, clearExit, recordNeverStarted } from "./termExit"
+import { recordExit, exitCodeOf, clearExit, recordNeverStarted, forgetCarry } from "./termExit"
 import { ptyCreateOpts } from "./paneSpawn"
 import { nextLayoutName, cleanLayoutName, uniqueLayoutName } from "./layoutPresets"
 import { restoreTermModels } from "./models"
@@ -2202,6 +2202,7 @@ export const useStore = create<AppState>((set, get) => {
         abortWaits(termId)
         forgetSignals(termId)
         clearExit(termId)
+        forgetCarry(termId)
         const closingAgent = get().termAgents[termId] ?? SHELL
         if (isAgentId(closingAgent)) {
             // Before logUsageEnd, which stamps the event this reads its start from.

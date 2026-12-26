@@ -2,6 +2,7 @@
 // exit *notice* — `FASTFAIL` and `exitNotice` moved to src/shared so the main
 // process can write the same notice onto the wire without importing anything out
 // of `renderer/` (see src/shared/termExit.ts for what that import cost).
+import { prepareForDisk } from "../../shared/scrollback"
 //
 // Re-exported here, rather than repointed at every call site, because the
 // renderer already imports them by this path — `components/TerminalPane.tsx`
@@ -128,32 +129,73 @@ export function restartBoundary(exitCode: number): string {
     return `[process exited with code ${codeLabel(exitCode)}]`
 }
 
-/**
- * What a dead pane writes before its restart spawns, and whether that spawn
- * should start at the cursor.
- *
- * ConPTY opens a new process by clearing the viewport, so a boundary written
- * into the visible rows - and the old output around it - was wiped the moment
- * Restart was pressed. Two ways past that:
- *
- * - `inheritCursor` (a Windows shell pane - the only kind pty.ts honours it
- *   for): ConPTY starts at the cursor instead of clearing, so the new prompt
- *   lands under the boundary.
- * - otherwise (an agent pane): scroll the screen into scrollback with one blank
- *   row per visible row, so the clear erases blanks and the old output and the
- *   boundary are still there when you scroll up.
- *
- * `exitCode` undefined (no record) still gets a boundary: it is the line that
- * keeps two processes' output apart, and it does not need the code to do that.
- */
-export function restartPreamble(args: {
-    exitCode: number | undefined
-    rows: number
-    inheritCursor: boolean
-}): string {
-    const line =
+/** The dim line between a dead process's output and its replacement's. */
+export function restartBoundaryLine(exitCode: number | undefined): string {
+    return (
         "\r\n\x1b[90m" +
-        (args.exitCode === undefined ? "[process exited]" : restartBoundary(args.exitCode)) +
+        (exitCode === undefined ? "[process exited]" : restartBoundary(exitCode)) +
         "\x1b[0m\r\n"
-    return args.inheritCursor ? line : line + "\r\n".repeat(Math.max(0, args.rows))
+    )
+}
+
+/**
+ * One blank row per visible row, then the cursor home: written after the kept
+ * output so the clear a new ConPTY process opens with erases blanks, and what
+ * was on screen is in the scrollback when you scroll up.
+ *
+ * The cursor goes home because the grid grows right after a restart (the dead
+ * bar's reserved rows come back): xterm fills new rows by pulling lines back
+ * down out of the scrollback while the cursor sits on the bottom row, and the
+ * new process's clear then erased exactly the output this kept. With the
+ * cursor on the top row it adds blank rows instead.
+ *
+ * Not `inheritCursor`, although that keeps the screen too: a process started
+ * at the cursor paints at rows it assumes are already there, so replaying its
+ * buffer into a remounted pane (a split, the Grid) stacked copies of the prompt.
+ * A process that starts with a clear replays cleanly anywhere.
+ */
+export function scrollPast(rows: number): string {
+    return "\r\n".repeat(Math.max(0, rows)) + "\x1b[H"
+}
+
+/**
+ * What a restarted pane carries for a remount: its screen and scrollback as
+ * they stood when Restart was pressed (serialized, then sanitized and capped
+ * the way saved scrollback is, since it is written into a live terminal), and
+ * the boundary line under it. "" when there was nothing to keep.
+ *
+ * The whole screen, not just the dead process's bytes: it already holds any
+ * restored block and every earlier restart, so a remount writes this INSTEAD
+ * of the restored block, never as well.
+ */
+export function carryText(serialized: string, exitCode: number | undefined): string {
+    const kept = prepareForDisk(serialized)
+    return kept ? kept + "\x1b[0m" + restartBoundaryLine(exitCode) : ""
+}
+
+/**
+ * Each restarted pane's carried output (see `carryText`). A module Map like
+ * the exit codes above: a pane remounts on a split or a Grid switch, and its
+ * xterm - the only other place this text lived - goes with it.
+ */
+const carries = new Map<string, string>()
+
+/** What a remount writes back before the live process replays; "" for none. */
+export function carryOf(id: string): string {
+    return carries.get(id) ?? ""
+}
+
+/** Record what `id` carries from now on (see `carryText`); "" forgets it. */
+export function setCarry(id: string, text: string): void {
+    if (text) carries.set(id, text)
+    else carries.delete(id)
+}
+
+/**
+ * Forget a pane's carried output - on close only. Not part of `clearExit`,
+ * which also runs on the new process's first output, exactly when the carry
+ * starts to matter.
+ */
+export function forgetCarry(id: string): void {
+    carries.delete(id)
 }

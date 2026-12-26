@@ -9,7 +9,18 @@ import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resum
 import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
-import { exitCodeOf, neverStartedOf, deadBarCopy, restartPreamble } from "../termExit"
+import {
+    exitCodeOf,
+    neverStartedOf,
+    deadBarCopy,
+    restartBoundaryLine,
+    scrollPast,
+    carryText,
+    carryOf,
+    setCarry
+} from "../termExit"
+import { SerializeAddon } from "@xterm/addon-serialize"
+import { SCROLLBACK_MAX_LINES } from "../../../shared/scrollback"
 import { pasteMoreLines } from "../pasteView"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
@@ -189,8 +200,6 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const fitRef = useRef<FitAddon | null>(null)
     // Holds the pty-spawn closure so the resume prompt can launch it after mount.
     const spawnRef = useRef<((cmd?: string) => void) | null>(null)
-    // One spawn after a restart starts at the cursor (see resolveHold).
-    const inheritNextRef = useRef(false)
     const fontFamily = useSettings((s) => s.terminal.fontFamily)
     const fontSize = useSettings((s) => s.terminal.fontSize)
     const themeId = useSettings((s) => s.appearance.theme)
@@ -349,15 +358,43 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // a dead pane with no way back; now the buttons stay up.
         const spawn = spawnRef.current
         if (!spawn) return
-        // Every way out of a dead pane starts a new process over the old one's
-        // output: mark the boundary and keep that output (see restartPreamble).
-        // The code is read before the spawn: the new process's first output
-        // clears it.
+        // Restart starts a new process over the old one's output: mark the
+        // boundary, then scroll the screen into scrollback so the clear the new
+        // process opens with erases blanks (see `scrollPast`). The code is read
+        // before the spawn: the new process's first output clears it.
+        //
+        // That keeps the output in THIS xterm only, and a split or a Grid
+        // switch remounts the pane with a new one, into which main replays the
+        // live process alone. So the screen is also serialized into the pane's
+        // carry, which the remount writes back first (attach, below).
         const term = termRef.current
-        const inheritCursor = !isAgentPane && IS_WINDOWS
         if (hold === "restart" && term) {
-            term.write(restartPreamble({ exitCode: exitCodeOf(termId), rows: term.rows, inheritCursor }))
-            if (inheritCursor) inheritNextRef.current = true
+            const exitCode = exitCodeOf(termId)
+            const ser = new SerializeAddon()
+            try {
+                term.loadAddon(ser)
+                setCarry(
+                    termId,
+                    carryText(
+                        ser.serialize({ scrollback: SCROLLBACK_MAX_LINES, excludeModes: true, excludeAltBuffer: true }),
+                        exitCode
+                    )
+                )
+            } catch {
+                /* nothing carried: a remount shows only the live process, as before */
+            } finally {
+                ser.dispose()
+            }
+            // Scrolled past the rows the grid is ABOUT to have: releasing the
+            // hold gives back the dead bar's rows, and that refit lands before
+            // xterm parses this write - counted at today's height, the new
+            // process's clear caught the last few kept lines (the boundary
+            // among them) in the grown viewport.
+            const mount = containerRef.current
+            const rowPx = mount && term.rows > 0 ? mount.clientHeight / term.rows : 0
+            // +1: clientHeight includes the mount's padding, so rowPx runs a little high.
+            const barRows = rowPx > 0 ? Math.ceil((deadBarRef.current?.offsetHeight ?? 0) / rowPx) + 1 : 0
+            term.write(restartBoundaryLine(exitCode) + scrollPast(term.rows + barRows))
         }
         spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
         releaseHold(termId)
@@ -741,7 +778,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             }
             // Display only: term.write never reaches the pty, and the block is
             // sanitised so it holds nothing xterm would answer through onData.
-            if (restored) term.write(restored)
+            // A restarted pane's carry already holds its restored block (it is
+            // the whole screen as it stood at the restart), so it replaces it.
+            const carried = carryOf(termId)
+            if (carried) term.write(carried + scrollPast(term.rows))
+            else if (restored) term.write(restored)
             // Spawn (first time) or re-attach + replay (already running).
             // A per-terminal cwd override (e.g. a git worktree) wins over the project dir.
             // For agent terminals, inject the configured model (env) + API key (main
@@ -781,11 +822,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // cursor instead of clearing over it. Once per pane per run (the
                 // keeper hands it out): a remount re-writes the cached block,
                 // but a later spawn there is over this run's own screen.
-                // A restart asks for the same thing, so its boundary line and
-                // the dead process's output are not cleared away (resolveHold).
-                const inheritNext = inheritNextRef.current
-                inheritNextRef.current = false
-                if (scrollbackKeeper.takeInheritCursor(termId) || inheritNext) opts.inheritCursor = true
+                if (scrollbackKeeper.takeInheritCursor(termId)) opts.inheritCursor = true
                 // What this process is started with, for quoting pastes. Only the
                 // first record per process sticks (a remount re-attaches).
                 spawnedShells.noteSpawn(termId, {

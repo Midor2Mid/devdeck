@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary, restartPreamble } from "../src/renderer/src/termExit"
+import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary, restartBoundaryLine, scrollPast, carryText } from "../src/renderer/src/termExit"
 import {
     exitNotice as sharedNotice,
     FASTFAIL as sharedFastfail
@@ -132,21 +132,26 @@ describe("restartBoundary", () => {
     })
 })
 
-describe("restartPreamble", () => {
-    it("writes only the dim boundary when the new process starts at the cursor", () => {
-        expect(restartPreamble({ exitCode: 5, rows: 24, inheritCursor: true })).toBe(
-            "\r\n\x1b[90m[process exited with code 5]\x1b[0m\r\n"
-        )
+describe("restart carry", () => {
+    it("draws one dim boundary line, with or without a code", () => {
+        expect(restartBoundaryLine(5)).toBe("\r\n\x1b[90m[process exited with code 5]\x1b[0m\r\n")
+        expect(restartBoundaryLine(undefined)).toBe("\r\n\x1b[90m[process exited]\x1b[0m\r\n")
     })
 
-    it("scrolls the screen into scrollback when the new process will clear it", () => {
-        const out = restartPreamble({ exitCode: 0, rows: 3, inheritCursor: false })
-        expect(out).toBe("\r\n\x1b[90m[process exited with code 0]\x1b[0m\r\n" + "\r\n".repeat(3))
+    it("scrolls one blank row per visible row, then homes the cursor", () => {
+        expect(scrollPast(3)).toBe("\r\n\r\n\r\n\x1b[H")
+        expect(scrollPast(-1)).toBe("\x1b[H")
     })
 
-    it("still marks the boundary when no exit code was recorded", () => {
-        expect(restartPreamble({ exitCode: undefined, rows: 0, inheritCursor: false })).toBe(
-            "\r\n\x1b[90m[process exited]\x1b[0m\r\n"
-        )
+    it("carries the screen with the boundary under it, sanitized", () => {
+        // An OSC 52 clipboard write must not reach the live terminal on a remount.
+        const out = carryText("MARKER\r\n\x1b]52;c;aGk=\x07PS> ", 5)
+        expect(out).toContain("MARKER")
+        expect(out).not.toContain("]52;")
+        expect(out.endsWith("[process exited with code 5]\x1b[0m\r\n")).toBe(true)
+    })
+
+    it("carries nothing when the screen held nothing", () => {
+        expect(carryText("", 0)).toBe("")
     })
 })
