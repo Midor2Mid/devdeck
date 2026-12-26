@@ -127,3 +127,33 @@ function codeLabel(exitCode: number): string {
 export function restartBoundary(exitCode: number): string {
     return `[process exited with code ${codeLabel(exitCode)}]`
 }
+
+/**
+ * What a dead pane writes before its restart spawns, and whether that spawn
+ * should start at the cursor.
+ *
+ * ConPTY opens a new process by clearing the viewport, so a boundary written
+ * into the visible rows - and the old output around it - was wiped the moment
+ * Restart was pressed. Two ways past that:
+ *
+ * - `inheritCursor` (a Windows shell pane - the only kind pty.ts honours it
+ *   for): ConPTY starts at the cursor instead of clearing, so the new prompt
+ *   lands under the boundary.
+ * - otherwise (an agent pane): scroll the screen into scrollback with one blank
+ *   row per visible row, so the clear erases blanks and the old output and the
+ *   boundary are still there when you scroll up.
+ *
+ * `exitCode` undefined (no record) still gets a boundary: it is the line that
+ * keeps two processes' output apart, and it does not need the code to do that.
+ */
+export function restartPreamble(args: {
+    exitCode: number | undefined
+    rows: number
+    inheritCursor: boolean
+}): string {
+    const line =
+        "\r\n\x1b[90m" +
+        (args.exitCode === undefined ? "[process exited]" : restartBoundary(args.exitCode)) +
+        "\x1b[0m\r\n"
+    return args.inheritCursor ? line : line + "\r\n".repeat(Math.max(0, args.rows))
+}

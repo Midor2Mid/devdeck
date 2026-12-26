@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary } from "../src/renderer/src/termExit"
+import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary, restartPreamble } from "../src/renderer/src/termExit"
 import {
     exitNotice as sharedNotice,
     FASTFAIL as sharedFastfail
@@ -129,5 +129,24 @@ describe("restartBoundary", () => {
         expect(restartBoundary(2)).toBe("[process exited with code 2]")
         expect(restartBoundary(FASTFAIL)).toBe(`[process exited with code ${FASTFAIL} (0xC0000409)]`)
         expect(restartBoundary(FASTFAIL)).not.toContain("\n")
+    })
+})
+
+describe("restartPreamble", () => {
+    it("writes only the dim boundary when the new process starts at the cursor", () => {
+        expect(restartPreamble({ exitCode: 5, rows: 24, inheritCursor: true })).toBe(
+            "\r\n\x1b[90m[process exited with code 5]\x1b[0m\r\n"
+        )
+    })
+
+    it("scrolls the screen into scrollback when the new process will clear it", () => {
+        const out = restartPreamble({ exitCode: 0, rows: 3, inheritCursor: false })
+        expect(out).toBe("\r\n\x1b[90m[process exited with code 0]\x1b[0m\r\n" + "\r\n".repeat(3))
+    })
+
+    it("still marks the boundary when no exit code was recorded", () => {
+        expect(restartPreamble({ exitCode: undefined, rows: 0, inheritCursor: false })).toBe(
+            "\r\n\x1b[90m[process exited]\x1b[0m\r\n"
+        )
     })
 })

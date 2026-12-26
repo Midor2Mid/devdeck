@@ -9,7 +9,7 @@ import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resum
 import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
-import { exitCodeOf, neverStartedOf, deadBarCopy, restartBoundary } from "../termExit"
+import { exitCodeOf, neverStartedOf, deadBarCopy, restartPreamble } from "../termExit"
 import { pasteMoreLines } from "../pasteView"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
@@ -78,13 +78,6 @@ const START_SETTLE_MS = 250
  */
 const START_SLOW_MS = 5000
 
-/**
- * The end-of-process marker, ANSI-dimmed, written when a dead pane is
- * restarted (see `restartBoundary` for why not on exit).
- */
-function writeRestartBoundary(term: Terminal, exitCode: number): void {
-    term.write("\r\n\x1b[90m" + restartBoundary(exitCode) + "\x1b[0m\r\n")
-}
 
 /** "4m ago" / "3h ago" / "2d ago" - enough to tell two conversations apart. */
 function ago(ms: number): string {
@@ -190,11 +183,14 @@ interface Props {
 export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: Props): JSX.Element {
     const paneRef = useRef<HTMLDivElement>(null)
     const deadBarRef = useRef<HTMLDivElement>(null)
+    const pasteBarRef = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
     const termRef = useRef<Terminal | null>(null)
     const fitRef = useRef<FitAddon | null>(null)
     // Holds the pty-spawn closure so the resume prompt can launch it after mount.
     const spawnRef = useRef<((cmd?: string) => void) | null>(null)
+    // One spawn after a restart starts at the cursor (see resolveHold).
+    const inheritNextRef = useRef(false)
     const fontFamily = useSettings((s) => s.terminal.fontFamily)
     const fontSize = useSettings((s) => s.terminal.fontSize)
     const themeId = useSettings((s) => s.appearance.theme)
@@ -353,10 +349,16 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // a dead pane with no way back; now the buttons stay up.
         const spawn = spawnRef.current
         if (!spawn) return
-        // Read before the spawn: the new process's first output clears it.
-        const exitCode = exitCodeOf(termId)
-        if (hold === "restart" && exitCode !== undefined && termRef.current)
-            writeRestartBoundary(termRef.current, exitCode)
+        // Every way out of a dead pane starts a new process over the old one's
+        // output: mark the boundary and keep that output (see restartPreamble).
+        // The code is read before the spawn: the new process's first output
+        // clears it.
+        const term = termRef.current
+        const inheritCursor = !isAgentPane && IS_WINDOWS
+        if (hold === "restart" && term) {
+            term.write(restartPreamble({ exitCode: exitCodeOf(termId), rows: term.rows, inheritCursor }))
+            if (inheritCursor) inheritNextRef.current = true
+        }
         spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
         releaseHold(termId)
         termRef.current?.focus()
@@ -779,7 +781,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // cursor instead of clearing over it. Once per pane per run (the
                 // keeper hands it out): a remount re-writes the cached block,
                 // but a later spawn there is over this run's own screen.
-                if (scrollbackKeeper.takeInheritCursor(termId)) opts.inheritCursor = true
+                // A restart asks for the same thing, so its boundary line and
+                // the dead process's output are not cleared away (resolveHold).
+                const inheritNext = inheritNextRef.current
+                inheritNextRef.current = false
+                if (scrollbackKeeper.takeInheritCursor(termId) || inheritNext) opts.inheritCursor = true
                 // What this process is started with, for quoting pastes. Only the
                 // first record per process sticks (a remount re-attaches).
                 spawnedShells.noteSpawn(termId, {
@@ -943,6 +949,32 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hold])
 
+    // The paste question takes rows from the terminal rather than lying over
+    // them: laid on top it covered the first two rows - in a fresh pane, the
+    // very prompt the paste was about to land on. Measured like the dead bar
+    // (its height depends on the pane's width), and the rows come back when
+    // it is answered. The grid shrinks from the bottom while the cursor is
+    // near the top, and scrolls the top away when it is not, so the prompt
+    // stays in view either way.
+    const pasting = !!pendingPaste
+    useEffect(() => {
+        if (!pasting) return
+        const bar = pasteBarRef.current
+        const pane = paneRef.current
+        if (!bar || !pane) return
+        const ro = new ResizeObserver(() => {
+            pane.style.setProperty("--paste-bar-h", `${bar.offsetHeight}px`)
+            refit()
+        })
+        ro.observe(bar)
+        return () => {
+            ro.disconnect()
+            pane.style.removeProperty("--paste-bar-h")
+            refit()
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pasting])
+
     // Show what the dead process printed. The dead bar says that it is dead.
     //
     // Fetched, not pushed: main replays a buffer through `pty:data` on create,
@@ -1000,7 +1032,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         >
             <div
                 ref={containerRef}
-                className={"term-mount" + (hold === "restart" ? " with-dead-bar" : "")}
+                className={
+                    "term-mount" +
+                    (hold === "restart" ? " with-dead-bar" : "") +
+                    (pendingPaste ? " with-paste-bar" : "")
+                }
             />
             {/* No spinner: a static line carries this on its own, reads
                 identically under prefers-reduced-motion, and cannot imply
@@ -1018,6 +1054,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 moves focus out of the terminal either. */}
             {pendingPaste && (
                 <div
+                    ref={pasteBarRef}
                     className="notice-bar term-paste-bar"
                     role="alertdialog"
                     aria-label="Confirm paste"
