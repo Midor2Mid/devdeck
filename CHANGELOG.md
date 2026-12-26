@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.21.1 - 2026-12-27
 
 - **Closing a terminal that is still running something asks first.** A tab,
   pane or the window whose shell is running a dev server, a build or
   `ping -t` names what would be stopped, because Undo reopens the shell but
   not the process. An idle shell still closes at once.
+- **Security:** the Ideas agent's process cleanup runs taskkill from System32,
+  never a copy in the current folder.
 
 ## 0.21.0 - 2026-12-27
 
