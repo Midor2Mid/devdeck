@@ -46,7 +46,11 @@ function GlossaryBody({ onClose }: { onClose: () => void }): JSX.Element {
             <div className="shortcuts-modal" role="dialog" aria-label="What DevDeck's words mean" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="shortcuts-head">
                     <h3>What the words mean</h3>
-                    <button onClick={onClose}>Close</button>
+                    {/* Focus moves into the window, so Esc reaches it even when a
+                        terminal had focus (xterm keeps its keydowns to itself). */}
+                    <button onClick={onClose} autoFocus>
+                        Close
+                    </button>
                 </div>
                 <dl className="glossary-list">
                     {GLOSSARY.map((t) => (
