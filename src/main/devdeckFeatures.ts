@@ -34,7 +34,7 @@ export const FEATURE_AREAS: FeatureArea[] = [
         covers: { views: ["terminal"], palette: ["New"], settings: ["terminal", "ssh"] }
     },
     {
-        text: "Mission, an overview screen: agent sessions, uncommitted changes across projects, listening ports on the machine. The deck at the bottom switches Mission, Terminal, Browser and Editor with Ctrl+1..4.",
+        text: "Mission, an overview screen: agent sessions, uncommitted changes across projects, listening ports on the machine. The deck at the bottom switches Mission, Terminal, Browser, Editor and Tasks with Ctrl+1..5.",
         covers: { views: ["mission"] }
     },
     {
