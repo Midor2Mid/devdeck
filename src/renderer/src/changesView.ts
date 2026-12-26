@@ -1,6 +1,7 @@
 // How the Changes window and the editor's file tree present git's facts, kept
 // out of the components so they are testable without a renderer.
 import type { DiffRow } from "./diffComments"
+import { normDir } from "../../shared/paths"
 
 /**
  * git's file-section header: the plumbing above the first hunk that names the
@@ -58,14 +59,14 @@ export function changeLetter(label: string): string {
 }
 
 /**
- * Repo-relative change paths keyed for lookup against absolute tree paths:
- * forward slashes, lower case (Windows paths compare case-insensitively).
+ * A repo-relative change path keyed for lookup against the tree's own paths:
+ * normDir's spelling (forward slashes, lower case: Windows-first).
  * A renamed entry's "old -> new" keeps the new side.
  */
 export function changeKey(path: string): string {
     const arrow = path.lastIndexOf(" -> ")
     const p = arrow >= 0 ? path.slice(arrow + 4) : path
-    return p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
+    return normDir(p)
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import QRCode from "qrcode"
 import {
     useSettings,
@@ -70,22 +70,28 @@ type Section =
     | "shortcuts"
     | "about"
 
-const SECTIONS: { key: Section; label: string }[] = [
-    { key: "appearance", label: "Appearance" },
-    { key: "terminal", label: "Terminal" },
-    { key: "editor", label: "Editor" },
-    { key: "agents", label: "Agents" },
-    { key: "ideas", label: "Ideas" },
-    { key: "snippets", label: "Snippets" },
-    { key: "pipelines", label: "Pipelines" },
-    { key: "git", label: "Git" },
-    { key: "ssh", label: "SSH" },
-    { key: "mcp", label: "MCP" },
-    { key: "remote", label: "Remote (Mobile)" },
-    { key: "proxy", label: "Proxy" },
-    { key: "notifications", label: "Notifications" },
-    { key: "shortcuts", label: "Shortcuts" },
-    { key: "about", label: "About" }
+/**
+ * The nav, in groups: fifteen sections in one flat list read as a wall. Order
+ * within a group is the order a section is reached for; a group heading is
+ * drawn wherever the group changes, so the array stays the one source.
+ */
+type SectionGroup = "Workspace" | "Agents" | "Connections" | "App"
+const SECTIONS: { key: Section; label: string; group: SectionGroup }[] = [
+    { key: "appearance", label: "Appearance", group: "Workspace" },
+    { key: "terminal", label: "Terminal", group: "Workspace" },
+    { key: "editor", label: "Editor", group: "Workspace" },
+    { key: "snippets", label: "Snippets", group: "Workspace" },
+    { key: "shortcuts", label: "Shortcuts", group: "Workspace" },
+    { key: "agents", label: "Agents", group: "Agents" },
+    { key: "ideas", label: "Ideas", group: "Agents" },
+    { key: "pipelines", label: "Pipelines", group: "Agents" },
+    { key: "git", label: "Git", group: "Connections" },
+    { key: "ssh", label: "SSH", group: "Connections" },
+    { key: "mcp", label: "MCP", group: "Connections" },
+    { key: "remote", label: "Remote (Mobile)", group: "Connections" },
+    { key: "proxy", label: "Proxy", group: "Connections" },
+    { key: "notifications", label: "Notifications", group: "App" },
+    { key: "about", label: "About", group: "App" }
 ]
 
 /**
@@ -2591,15 +2597,22 @@ export function SettingsModal(): JSX.Element {
                     <div className="settings-nav-title" id="settings-modal-title">
                         Settings
                     </div>
-                    {SECTIONS.map((sec) => (
-                        <button
-                            type="button"
-                            key={sec.key}
-                            className={"settings-nav-item" + (section === sec.key ? " active" : "")}
-                            onClick={() => setSection(sec.key)}
-                        >
-                            {sec.label}
-                        </button>
+                    {SECTIONS.map((sec, i) => (
+                        <Fragment key={sec.key}>
+                            {sec.group !== SECTIONS[i - 1]?.group && (
+                                <div className="settings-nav-group">
+                                    {sec.group}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                className={"settings-nav-item" + (section === sec.key ? " active" : "")}
+                                aria-current={section === sec.key ? "page" : undefined}
+                                onClick={() => setSection(sec.key)}
+                            >
+                                {sec.label}
+                            </button>
+                        </Fragment>
                     ))}
                 </div>
 
@@ -2622,8 +2635,14 @@ export function SettingsModal(): JSX.Element {
                                                 "theme-card" +
                                                 (s.appearance.theme === t.id ? " on" : "")
                                             }
+                                            aria-pressed={s.appearance.theme === t.id}
                                             onClick={() => s.setAppearance({ theme: t.id })}
                                         >
+                                            {/* The check is the selected state's form: on a light
+                                                ground a border alone was the thinnest marker in the app. */}
+                                            {s.appearance.theme === t.id && (
+                                                <Icon name="check" size={12} className="card-check" />
+                                            )}
                                             <div
                                                 className="theme-swatch"
                                                 style={{ background: t.vars["--bg"] }}
@@ -2645,8 +2664,12 @@ export function SettingsModal(): JSX.Element {
                                             type="button"
                                             key={st.id}
                                             className={"style-card" + (s.appearance.style === st.id ? " on" : "")}
+                                            aria-pressed={s.appearance.style === st.id}
                                             onClick={() => s.setAppearance({ style: st.id })}
                                         >
+                                            {s.appearance.style === st.id && (
+                                                <Icon name="check" size={12} className="card-check" />
+                                            )}
                                             <span className="style-name">{st.label}</span>
                                             <span className="style-desc">{st.description}</span>
                                         </button>

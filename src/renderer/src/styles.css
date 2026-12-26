@@ -3888,6 +3888,20 @@ button .ic,
     color: var(--text);
     box-shadow: inset 2px 0 0 var(--accent);
 }
+/* ux-round: panels - group headings in the nav (Workspace, Agents,
+   Connections, App): the bare uppercase micro-label, which DESIGN.md gives to
+   classification. The first sits under the title, so only later ones space. */
+.settings-nav-group {
+    font-size: var(--fs-micro);
+    font-weight: 600;
+    letter-spacing: var(--ls-label);
+    text-transform: uppercase;
+    color: var(--faint);
+    padding: 0 12px var(--sp-xs);
+}
+.settings-nav-item + .settings-nav-group {
+    margin-top: var(--sp-md);
+}
 .settings-content {
     flex: 1;
     position: relative;
@@ -5542,6 +5556,23 @@ input.browser-url:focus-visible {
 .style-card.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .style-name { font-weight: 600; font-size: var(--fs-body); }
 .style-desc { font-size: var(--fs-sm); color: var(--muted); line-height: 1.4; }
+/* ux-round: panels - the selected theme/style card in form, not a thin border:
+   a 2px ring (border + 1px inset) and a check in the corner. Three classes
+   deep so Modern Pro's card elevation (same selector weight, later in the
+   file) can't replace the ring on the one card that is selected. */
+.theme-card,
+.style-card { position: relative; }
+.settings-content .theme-card.on,
+.settings-content .style-card.on {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.card-check {
+    position: absolute;
+    top: var(--sp-xs);
+    right: var(--sp-xs);
+    color: var(--accent);
+}
 
 /* ============================================================
    DESIGN STYLE: Modern Pro — contemporary product UI. Clean 8px
