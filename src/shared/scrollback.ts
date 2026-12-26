@@ -186,6 +186,38 @@ export function trimRestoreHead(s: string): string {
     return s.slice(lineStart)
 }
 
+/**
+ * Collapse every run of blank rows to one, as `cat -s` does. A restored
+ * PowerShell pane came back padded with a screenful of empty rows per run:
+ * ConPTY paints the whole screen, so a snapshot taken while the prompt sat
+ * partway down (an inherited cursor, a resize repaint) keeps every row under
+ * and above it. A run of empty rows carries nothing a restore exists to show;
+ * one is kept so output that was separated stays separated. A row is blank
+ * when it holds only spaces, tabs and CR - a row with an SGR is kept, since
+ * dropping it would drop the colour change it makes. Linear: one pass.
+ */
+export function squeezeBlankRows(s: string): string {
+    let out = ""
+    let lineStart = 0
+    let blankRun = 0
+    for (let i = 0; i <= s.length; i++) {
+        if (i < s.length && s.charCodeAt(i) !== 0x0a) continue
+        // [lineStart, i) is one row; i is its LF (or the end of the text).
+        let blank = true
+        for (let j = lineStart; j < i; j++) {
+            const c = s.charCodeAt(j)
+            if (c !== 0x20 && c !== 0x09 && c !== 0x0d) {
+                blank = false
+                break
+            }
+        }
+        blankRun = blank ? blankRun + 1 : 0
+        if (blankRun <= 1) out += s.slice(lineStart, i < s.length ? i + 1 : i)
+        lineStart = i + 1
+    }
+    return out
+}
+
 /** Index in `s` past any escape sequence that straddles `at`, so a cut never starts mid-sequence. */
 function safeCut(s: string, at: number): number {
     let cut = at
@@ -240,7 +272,7 @@ export function capScrollback(s: string, maxLines = SCROLLBACK_MAX_LINES, maxByt
 /** What the renderer sends to main: sanitised, tail-trimmed, capped. "" = nothing worth keeping. */
 export function prepareForDisk(serialized: string): string {
     // Cap before the tail trim, so no later step ever sees more than the cap.
-    return trimRestoreHead(trimRestoreTail(capScrollback(sanitizeScrollback(serialized))))
+    return trimRestoreHead(trimRestoreTail(squeezeBlankRows(capScrollback(sanitizeScrollback(serialized)))))
 }
 
 /**
@@ -294,7 +326,9 @@ export function combineRuns(previous: string, current: string): string {
  * exactly as it did before this feature.
  */
 export function restoredBlock(saved: string): string {
-    const body = trimRestoreHead(trimRestoreTail(capScrollback(sanitizeScrollback(saved))))
+    // Squeezed here as well as on the way to disk: files written before the
+    // squeeze existed still hold their blank screenfuls.
+    const body = trimRestoreHead(trimRestoreTail(squeezeBlankRows(capScrollback(sanitizeScrollback(saved)))))
     if (!body) return ""
     const heading = body.includes(`\n${SESSION_RULE}\r`) ? RESTORED_HEADING_MANY : RESTORED_HEADING
     return (

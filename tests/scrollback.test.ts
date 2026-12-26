@@ -8,6 +8,7 @@ import {
     trimRestoreHead,
     capScrollback,
     prepareForDisk,
+    squeezeBlankRows,
     enforceFaint,
     restoredBlock,
     dueForCapture,
@@ -320,5 +321,41 @@ describe("dueForCapture", () => {
     })
     it("does not wait forever on a pane that streams", () => {
         expect(dueForCapture({ first: 0, last: 14999 }, 15000, 2000, 15000)).toBe(true)
+    })
+})
+
+describe("squeezeBlankRows", () => {
+    // The shape of a real restored PowerShell file (audit2 final QA bug 2):
+    // each run a prompt, a screenful of bare CR rows, then the last prompt.
+    const PROMPT = "PS C:\\q f\\my app>"
+    const padded = `${PROMPT} echo A\r\n` + "\r\n".repeat(21) + `A\r\n${PROMPT}${ESC}[0m\r\n${SESSION_RULE}\r\n${PROMPT}\r\n` + "\r\n".repeat(20) + PROMPT
+
+    it("collapses a run of blank rows to one", () => {
+        expect(squeezeBlankRows(`a\r\n\r\n\r\n \t\r\n\r\nb`)).toBe(`a\r\n\r\nb`)
+        expect(squeezeBlankRows(`a\n\n\n\nb`)).toBe(`a\n\nb`)
+    })
+    it("keeps single blank rows and every non-blank row", () => {
+        const s = `a\r\n\r\nb\r\n  c\r\n\r\nd`
+        expect(squeezeBlankRows(s)).toBe(s)
+        expect(squeezeBlankRows("")).toBe("")
+        expect(squeezeBlankRows("no newline")).toBe("no newline")
+    })
+    it("keeps a row that carries only a colour change", () => {
+        const s = `a\r\n\r\n${ESC}[31m\r\n\r\nb`
+        expect(squeezeBlankRows(s)).toBe(s)
+    })
+    it("leaves no screenful of padding in a restored PowerShell pane", () => {
+        const out = restoredBlock(padded)
+        expect(out).not.toMatch(/\r\n[ \t\r]*\r\n[ \t\r]*\r\n/)
+        expect(out).toContain("A\r\n")
+        expect(out.split(PROMPT).length - 1).toBe(4)
+        // And the file written next run is squeezed too.
+        expect(prepareForDisk(padded).split("\n").length).toBe(8)
+    })
+    it("is linear on a long run", () => {
+        const big = "x\r\n" + "\r\n".repeat(200_000) + "y"
+        const t = performance.now()
+        expect(squeezeBlankRows(big)).toBe("x\r\n\r\ny")
+        expect(performance.now() - t).toBeLessThan(500)
     })
 })
