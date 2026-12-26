@@ -173,10 +173,19 @@ export function MissionControl(): JSX.Element {
         const iv = setInterval(fetchAll, 10000)
         const onFocus = (): void => fetchAll()
         window.addEventListener("focus", onFocus)
+        // The hidden-skip above made the first read a no-op whenever Mission
+        // mounted behind another window (Chromium marks a fully covered window
+        // hidden), and nothing asked again until the 10s tick: measured, the
+        // rows arrive 133ms after load when visible and never in 30s while
+        // covered. Becoming visible is exactly when the answer is wanted -
+        // DeckStatus already listened for it, which is why the status bar had a
+        // count while Mission still said "Checking…".
+        document.addEventListener("visibilitychange", onFocus)
         return () => {
             on = false
             clearInterval(iv)
             window.removeEventListener("focus", onFocus)
+            document.removeEventListener("visibilitychange", onFocus)
         }
     }, [view, projects])
 
@@ -225,9 +234,12 @@ export function MissionControl(): JSX.Element {
         }
         fetchSys()
         const iv = setInterval(fetchSys, 8000)
+        // Same hidden-skip, same fix as the change counts above.
+        document.addEventListener("visibilitychange", fetchSys)
         return () => {
             on = false
             clearInterval(iv)
+            document.removeEventListener("visibilitychange", fetchSys)
         }
     }, [view])
     const showSystem = !!sys && (sys.docker.length > 0 || sys.ports.length > 0)
@@ -312,9 +324,13 @@ export function MissionControl(): JSX.Element {
         }
         void fetchOwn()
         const iv = setInterval(() => void fetchOwn(), 8000)
+        // Same hidden-skip, same fix as the change counts above.
+        const onVisible = (): void => void fetchOwn()
+        document.addEventListener("visibilitychange", onVisible)
         return () => {
             on = false
             clearInterval(iv)
+            document.removeEventListener("visibilitychange", onVisible)
         }
     }, [view])
 
