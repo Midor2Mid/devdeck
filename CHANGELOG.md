@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.19.1 - 2026-12-26
+
+### Interface fixes from a hands-on review
+
+- **Launch cards only offer commands the project has.** The cards, the launch
+  menu and the Run button now share one check, so a folder without a
+  package.json no longer offers `npm run dev`, and a missing script is not
+  offered. A package.json that will not parse says so instead.
+- **Terminals fit their pane.** The last columns are no longer cut off (the
+  Modern Pro style's letter-spacing reached the terminal), grid cells fill the
+  width, and the focused pane in a split is clearly marked in every theme.
+- **Restart keeps the old output** with an "exited with code N" line, also after
+  a split or grid change. Exit notices state the exit code.
+- **Panes are named** by folder or running command instead of "shell N"; the
+  paste confirmation shows its preview on its own line, with a line count, and
+  no longer covers the prompt.
+- **Activity drawer** closes on Esc (also from a terminal) and no longer covers
+  the deck; Scripts and More stay usable above it. Popovers stay on screen.
+- **Projects:** the project menu has its own icon instead of a switch-looking
+  chevron, Ctrl+K shows the end of each path and marks the current project,
+  and "Appearance..." is now "Icon & colour...". The first-run screen lost its
+  duplicate button and misleading lines.
+- **Browser** opens to a blank page ("Enter a URL or press Ctrl+L") or the
+  project's last page, not google.com, and hides cache-busting URL parameters.
+- **Changes view** shows hunks with line numbers instead of raw git headers,
+  says "new"/"modified", and marks Discard as destructive. The editor's file
+  tree shows changed files.
+- **Settings** sections are grouped; theme names no longer imply a style.
+  The Task board explains its auto-start toggles and their cost; AI usage
+  shows "0m" at zero sessions.
+
 ## 0.19.0 - 2026-12-25
 
 ### Performance
