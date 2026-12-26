@@ -145,12 +145,21 @@ describe("scanProject + commandFitsProject", () => {
         expect(commandFitsProject("go test ./...", scan)).toBe(true)
     })
 
-    it("does not hide on missing evidence: unparsable package.json, unreadable folder", async () => {
-        stubFs({ "package.json": "{ broken" })
+    it("does not hide on missing evidence: an unreadable folder", () => {
+        expect(commandFitsProject("npm run build", null)).toBe(true)
+    })
+
+    // No script runs until the manifest parses, so none is offered; Run keeps
+    // npm start, whose error names the broken file.
+    it("offers no npm scripts when package.json won't parse", async () => {
+        stubFs({ "package.json": '{ "scripts": { "dev": "vite", "build": "tsc" }, }' })
         const scan = await scanProject("/p")
         expect(scan?.scripts).toBeNull()
-        expect(commandFitsProject("npm run build", scan)).toBe(true)
-        expect(commandFitsProject("npm run build", null)).toBe(true)
+        expect(commandFitsProject("npm run build", scan)).toBe(false)
+        expect(commandFitsProject("npm run dev", scan)).toBe(false)
+        expect(commandFitsProject("npm test", scan)).toBe(false)
+        expect(commandFitsProject("claude", scan)).toBe(true)
+        expect(scan?.run).toEqual({ command: "npm start", type: "node" })
     })
 
     it("hides script cards while the scan has not answered yet", () => {

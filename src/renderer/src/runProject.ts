@@ -174,17 +174,24 @@ const PM_BUILTINS = new Set([
  *
  * A command that is not an npm script always shows - DevDeck has no evidence
  * about it. An npm-script card shows only when the scan PROVES the script is
- * there, or when the scan could not tell (folder unreadable, package.json
- * unparsable): hiding on missing evidence would be a claim as false as the one
- * this fixes. `undefined` is "not scanned yet" and hides script cards, so a
- * project switch does not flash cards that are about to disappear.
+ * there, or when the folder could not be read at all (`null`): hiding on no
+ * evidence would be a claim as false as the one this fixes.
+ *
+ * An unparsable package.json is different: the folder WAS read, and no script
+ * in it can run until the file parses - `npm run build` would fail on the
+ * manifest whatever it says. Offering Build there named a script nobody could
+ * see was in the file. Run keeps `npm start` for that case (see scanProject),
+ * where npm's own error names the broken manifest.
+ *
+ * `undefined` is "not scanned yet" and hides script cards, so a project switch
+ * does not flash cards that are about to disappear.
  */
 export function commandFitsProject(command: string, scan: ProjectScan | null | undefined): boolean {
     const script = npmScriptOf(command)
     if (script === null) return true
     if (scan === undefined) return false
-    if (scan === null || scan.scripts === null) return true
-    if (scan.scripts === "absent") return false
+    if (scan === null) return true
+    if (scan.scripts === null || scan.scripts === "absent") return false
     return scan.scripts.includes(script)
 }
 
