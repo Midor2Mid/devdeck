@@ -90,7 +90,7 @@ export function ToolCluster(): JSX.Element {
                 {scriptsOpen && (
                     <>
                         <DeckPopover popRef={scriptsPop}>
-                            <TaskRunner onDone={() => setScriptsOpen(false)} />
+                            <TaskRunner onRan={() => setScriptsOpen(false)} />
                         </DeckPopover>
                     </>
                 )}

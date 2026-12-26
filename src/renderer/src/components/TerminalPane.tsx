@@ -3,6 +3,9 @@ import { forgetObservedModel } from "../observedModels"
 import { Terminal } from "@xterm/xterm"
 import { FitAddon } from "@xterm/addon-fit"
 import { SearchAddon } from "@xterm/addon-search"
+import { Unicode11Addon } from "@xterm/addon-unicode11"
+import { windowsPtyOption } from "../xtermCompat"
+import { noShellMessage } from "../termSettings"
 import { paneRegistry } from "../paneRegistry"
 import { useSettings, startingLabel, resumeByIdCommand, settingsLoaded } from "../settings"
 import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
@@ -12,6 +15,9 @@ import { THEMES } from "../themes"
 import {
     exitCodeOf,
     neverStartedOf,
+    neverStartedReason,
+    recordExit,
+    recordNeverStarted,
     deadBarCopy,
     restartBoundaryLine,
     scrollPast,
@@ -199,9 +205,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const termRef = useRef<Terminal | null>(null)
     const fitRef = useRef<FitAddon | null>(null)
     // Holds the pty-spawn closure so the resume prompt can launch it after mount.
-    const spawnRef = useRef<((cmd?: string) => void) | null>(null)
+    // Returns false when the spawn was refused (no shell resolvable).
+    const spawnRef = useRef<((cmd?: string) => boolean) | null>(null)
     const fontFamily = useSettings((s) => s.terminal.fontFamily)
     const fontSize = useSettings((s) => s.terminal.fontSize)
+    const scrollback = useSettings((s) => s.terminal.scrollback)
     const themeId = useSettings((s) => s.appearance.theme)
     // A held pane waits for the user before it launches: a restored session for
     // a resume/fresh choice, a dead one for a restart.
@@ -212,6 +220,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const deadCopy = deadBarCopy({
         exitCode: exitCodeOf(termId),
         neverStarted: neverStartedOf(termId),
+        missing: neverStartedReason(termId),
         isWindows: IS_WINDOWS
     })
     const releaseHold = useStore((s) => s.releaseHold)
@@ -396,7 +405,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             const barRows = rowPx > 0 ? Math.ceil((deadBarRef.current?.offsetHeight ?? 0) / rowPx) + 1 : 0
             term.write(restartBoundaryLine(exitCode) + scrollPast(term.rows + barRows))
         }
-        spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
+        // A refused spawn re-held the pane; releasing it here would drop the
+        // dead bar over a pane that still has no process.
+        if (!spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)) return
         releaseHold(termId)
         termRef.current?.focus()
     }
@@ -427,7 +438,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const cmd = preset ? resumeByIdCommand(preset, sessionId) : undefined
         if (!cmd) return
         useStore.getState().noteResumed(termId, sessionId)
-        spawn(cmd)
+        if (!spawn(cmd)) return
         releaseHold(termId)
         termRef.current?.focus()
     }
@@ -440,7 +451,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
      * keeps its card until it answers - a slow disk must not produce a pane that
      * is blank and doing nothing.
      */
-    const autoResume = async (spawn: (cmd?: string) => void): Promise<void> => {
+    const autoResume = async (spawn: (cmd?: string) => boolean): Promise<void> => {
         const agentId0 = useStore.getState().agentOf(termId)
         // After every await: the user may have clicked Start fresh, the pane may
         // have unmounted, or its agent may have changed. Any of those means this
@@ -485,7 +496,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             return
         }
         useStore.getState().noteResumed(termId, decided.sessionId)
-        spawn(cmd)
+        if (!spawn(cmd)) return
         if (decided.kind === "sole-claimant") {
             inferredRef.current = true
             setInferred(true)
@@ -505,12 +516,23 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             cursorBlink: true,
             allowProposedApi: true,
             lineHeight: THEMES[useSettings.getState().appearance.theme].termLineHeight,
-            theme: THEMES[useSettings.getState().appearance.theme].xterm
+            theme: THEMES[useSettings.getState().appearance.theme].xterm,
+            scrollback: useSettings.getState().terminal.scrollback,
+            windowsPty: windowsPtyOption(),
+            // The bundled ConPTY (main/pty.ts) never repaints after a resize,
+            // so the prompt line is reflowed here or nowhere: xterm's default
+            // skips the cursor's line and truncates it to the new width, and a
+            // narrowed pane lost the end of its prompt for good.
+            reflowCursorLine: true
         })
         const fit = new FitAddon()
         const search = new SearchAddon()
         term.loadAddon(fit)
         term.loadAddon(search)
+        // Unicode 11 widths: without them an emoji is measured as one cell,
+        // drawn as two, and eats the space after it (audit2 TERMINAL-11).
+        term.loadAddon(new Unicode11Addon())
+        term.unicode.activeVersion = "11"
         term.open(container)
         termRef.current = term
         fitRef.current = fit
@@ -617,11 +639,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             })
         }
         // App-reserved chords must not reach the pty. App.tsx preventDefaults them
-        // at window capture, but that doesn't stop xterm from *encoding* them —
-        // plain Ctrl+K writes \x0b, so opening the switcher left a stray ^K on the
-        // command line. Returning false means "xterm ignores this key"; the DOM
-        // event still propagates, so the app handler (and find-in-terminal) run.
-        // Keep `isAppChord` in termClipboard.ts in sync with App.tsx.
+        // at window capture, but that doesn't stop xterm from *encoding* them -
+        // Ctrl+1 would type a stray byte under the view switch. Returning false
+        // means "xterm ignores this key"; the DOM event still propagates, so the
+        // app handler (and find-in-terminal) run. Ctrl+K and Ctrl+O are NOT
+        // app chords here: in a focused terminal they are the shell's
+        // (termClipboard.shellOwnsChord). Keep `isAppChord` in sync with App.tsx.
         term.attachCustomKeyEventHandler((e) => {
             // The multi-line confirm answers from the terminal too, so focus
             // being back in the pane can never send the Enter on to the shell.
@@ -787,7 +810,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // A per-terminal cwd override (e.g. a git worktree) wins over the project dir.
             // For agent terminals, inject the configured model (env) + API key (main
             // decrypts it from agentId + keyEnv); plain shells get neither.
-            const spawn = (cmd?: string): void => {
+            const spawn = (cmd?: string): boolean => {
                 const agentId = useStore.getState().agentOf(termId)
                 const preset = useSettings.getState().agentById(agentId)
                 // `null` means the shell setting cannot be honoured — today only a
@@ -812,11 +835,15 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     shell: useSettings.getState().resolveShell(shellKind)
                 })
                 if (!opts) {
-                    term.write(
-                        "\r\nNo shell to start: \"Custom\" is selected in Settings → Terminal " +
-                            "with no path set.\r\nSet a path, or pick another shell.\r\n"
-                    )
-                    return
+                    term.write(noShellMessage(shellKind, useSettings.getState().detectedGitBash))
+                    // A refused spawn is a pane with no process, and says so in
+                    // the same form an exited one does: the dead bar, and the
+                    // tab's flat "not running" mark - not a live green dot
+                    // (audit2 TERMINAL-12).
+                    recordExit(termId, 1)
+                    recordNeverStarted(termId, "shell")
+                    useStore.setState((s) => ({ paneHold: { ...s.paneHold, [termId]: "restart" as const } }))
+                    return false
                 }
                 // The first process after last run's block starts ConPTY at the
                 // cursor instead of clearing over it. Once per pane per run (the
@@ -843,6 +870,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 // touches setState functions and refs, all stable for the
                 // pane's lifetime.
                 beginStarting(startingLabel(agentId === SHELL ? "" : agentId, preset, shellKind))
+                return true
             }
             spawnRef.current = spawn
             // Resume all (resumeAll.ts) starts a mounted pane through here, so
@@ -942,6 +970,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         refit()
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fontFamily, fontSize, termId])
+
+    // Scrollback applies to open panes too; shrinking it drops the oldest lines.
+    useEffect(() => {
+        const term = termRef.current
+        if (term) term.options.scrollback = scrollback
+    }, [scrollback])
 
     // Reserve the dead bar's height out of the terminal's usable rows BEFORE
     // fit() runs. FitAddon sizes rows to `.term-mount`'s box, so the row count

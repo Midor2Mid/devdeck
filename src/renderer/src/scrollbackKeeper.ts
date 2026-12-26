@@ -7,6 +7,7 @@ import {
     type DirtyMark,
     type ScrollbackRead
 } from "../../shared/scrollback"
+import type { SizeMark } from "../../shared/ptySizeLog"
 
 /**
  * When shell-pane output is snapshotted, and what a pane shows from the last
@@ -15,9 +16,9 @@ import {
  */
 export interface KeeperDeps {
     /** Turn main's kept raw buffer into serialize-addon output at the pty's size. */
-    serialize: (buffer: string, cols: number, rows: number) => Promise<string>
+    serialize: (buffer: string, cols: number, rows: number, sizes?: SizeMark[]) => Promise<string>
     api: {
-        source: (id: string) => Promise<{ buffer: string; cols: number; rows: number } | null>
+        source: (id: string) => Promise<{ buffer: string; cols: number; rows: number; sizes?: SizeMark[] } | null>
         save: (id: string, text: string) => Promise<boolean>
         read: (id: string) => Promise<ScrollbackRead>
         prune: (keep: string[]) => Promise<number>
@@ -75,7 +76,7 @@ export function createKeeper(deps: KeeperDeps): Keeper {
             const src = await deps.api.source(id)
             // null: not a live shell any more (closed, exited, or main refused).
             if (!src) return
-            const own = prepareForDisk(await deps.serialize(src.buffer, src.cols, src.rows))
+            const own = prepareForDisk(await deps.serialize(src.buffer, src.cols, src.rows, src.sizes))
             const previous = carried.get(id) ?? ""
             // A run that only printed its prompt adds nothing but another
             // rule; three restarts in a row would stack three of them.

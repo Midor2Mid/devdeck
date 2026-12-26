@@ -27,7 +27,13 @@ import {
  * its pane is closed, and is never written when the setting is off.
  */
 
-const FLUSH_MS = 20_000
+/**
+ * Short on purpose (audit2 TERMINAL-14). The renderer already waits for a
+ * pane's output to settle (CAPTURE_QUIET_MS) and sends one snapshot per
+ * settle, so this is not what bounds disk traffic; at 20 s it was what a
+ * crash lost - measured, the last 10-30 s of output never reached the file.
+ */
+export const FLUSH_MS = 2_000
 /** A file larger than this was not written by this module; refuse to read it. */
 const READ_LIMIT = SCROLLBACK_MAX_BYTES * 2
 

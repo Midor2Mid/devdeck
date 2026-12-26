@@ -194,7 +194,11 @@ describe("the first prompt into a fresh agent", () => {
         ["gitbash", "claude 'Task: say \"hi\" 100%'"]
     ])("quotes for the %s shell", async (shell, line) => {
         seed(preset("claude", "claude"), 'say "hi" 100%')
-        useSettings.setState({ terminal: { ...useSettings.getState().terminal, shell: shell as never } })
+        // Git Bash resolves only once main has found it (audit2 TERMINAL-3).
+        useSettings.setState({
+            terminal: { ...useSettings.getState().terminal, shell: shell as never },
+            detectedGitBash: "C:\\Git\\bin\\bash.exe"
+        })
         const { done, term } = await dispatch()
         await done
         expect(useStore.getState().takeLaunchCommand(term)).toBe(line)

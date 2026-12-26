@@ -49,7 +49,7 @@ export function Topbar(): JSX.Element {
     const runOff =
         folder === "missing"
             ? "This project's folder isn't there right now."
-            : "No start command found — DevDeck looks for a package.json, a .sln/.csproj, or a go.mod in this folder."
+            : "Nothing to start: no dev or start script in package.json, and no .sln/.csproj or go.mod here. Other scripts are under Scripts in the bottom bar."
 
     /** Drop the project list under the name button. */
     const openSwitcher = (e: { currentTarget: HTMLElement }): void => {

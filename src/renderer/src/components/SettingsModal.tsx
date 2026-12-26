@@ -47,6 +47,8 @@ import { Modal } from "./Modal"
 import { IdeasSettingsSection } from "./IdeasSettingsSection"
 import { Icon } from "./Icon"
 import { scrollbackKeeper } from "../scrollbackRuntime"
+import { BoundedNumber, GitBashPathRow } from "./TerminalSettingsFields"
+import { FONT_SIZE_MAX, FONT_SIZE_MIN, SCROLLBACK_MAX, SCROLLBACK_MIN } from "../termSettings"
 import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./AgentModelSettings"
 
 const THEME_LIST = Object.values(THEMES)
@@ -2764,7 +2766,7 @@ export function SettingsModal(): JSX.Element {
                                     ))}
                                 </select>
                             </div>
-                            {(s.terminal.shell === "custom" || s.terminal.shell === "gitbash") && (
+                            {s.terminal.shell === "custom" && (
                                 <div className="setting-row">
                                     <label>Shell path</label>
                                     <input
@@ -2779,6 +2781,7 @@ export function SettingsModal(): JSX.Element {
                             <p className="settings-hint">
                                 Shell changes apply to newly opened terminals.
                             </p>
+                            {window.api.windowsBuild !== undefined && <GitBashPathRow />}
                             <div className="setting-row">
                                 <label>Font family</label>
                                 <input
@@ -2790,16 +2793,28 @@ export function SettingsModal(): JSX.Element {
                             </div>
                             <div className="setting-row">
                                 <label>Font size</label>
-                                <input
-                                    type="number"
-                                    min={8}
-                                    max={28}
+                                <BoundedNumber
                                     value={s.terminal.fontSize}
-                                    onChange={(e) =>
-                                        s.setTerminal({ fontSize: Number(e.target.value) })
-                                    }
+                                    min={FONT_SIZE_MIN}
+                                    max={FONT_SIZE_MAX}
+                                    onCommit={(fontSize) => s.setTerminal({ fontSize })}
                                 />
                             </div>
+                            <div className="setting-row">
+                                <label>Scrollback lines</label>
+                                <BoundedNumber
+                                    value={s.terminal.scrollback}
+                                    min={SCROLLBACK_MIN}
+                                    max={SCROLLBACK_MAX}
+                                    step={1000}
+                                    onCommit={(scrollback) => s.setTerminal({ scrollback })}
+                                />
+                            </div>
+                            <p className="settings-hint">
+                                How far back each pane keeps output ({SCROLLBACK_MIN.toLocaleString()}–
+                                {SCROLLBACK_MAX.toLocaleString()}). Lowering it drops the oldest lines of
+                                open panes.
+                            </p>
                             <div className="setting-row">
                                 <label>Resume agent conversations on launch</label>
                                 <input
@@ -2877,26 +2892,20 @@ export function SettingsModal(): JSX.Element {
                             <h3>Editor</h3>
                             <div className="setting-row">
                                 <label>Font size</label>
-                                <input
-                                    type="number"
-                                    min={8}
-                                    max={28}
+                                <BoundedNumber
                                     value={s.editor.fontSize}
-                                    onChange={(e) =>
-                                        s.setEditor({ fontSize: Number(e.target.value) })
-                                    }
+                                    min={FONT_SIZE_MIN}
+                                    max={FONT_SIZE_MAX}
+                                    onCommit={(fontSize) => s.setEditor({ fontSize })}
                                 />
                             </div>
                             <div className="setting-row">
                                 <label>Tab size</label>
-                                <input
-                                    type="number"
+                                <BoundedNumber
+                                    value={s.editor.tabSize}
                                     min={1}
                                     max={8}
-                                    value={s.editor.tabSize}
-                                    onChange={(e) =>
-                                        s.setEditor({ tabSize: Number(e.target.value) })
-                                    }
+                                    onCommit={(tabSize) => s.setEditor({ tabSize })}
                                 />
                             </div>
                             <div className="setting-row">

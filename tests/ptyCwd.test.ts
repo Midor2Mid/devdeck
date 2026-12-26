@@ -74,7 +74,7 @@ describe("createPty with a cwd that is not there", () => {
         // happened, and the renderer needs the difference to decide whether the
         // tab is worth restoring next launch.
         expect(seen.exits).toEqual([
-            { id: "cwd-missing", exitCode: 1, stale: false, started: false }
+            { id: "cwd-missing", exitCode: 1, stale: false, started: false, reason: "cwd" }
         ])
         const notice = seen.data.join("")
         expect(notice).toContain("folder")

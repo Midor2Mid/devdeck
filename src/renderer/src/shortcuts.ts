@@ -36,14 +36,13 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 // Also File -> Open Folder... in the application menu, which is
                 // where a stranger looks first; the menu replays this chord
                 // rather than owning a second path to the same dialog.
-                ["Ctrl + O", "Open a folder as a project"],
-                ["Ctrl + K", "Find anything - a session, a project, a command"],
+                ["Ctrl + O", "Open a folder as a project (not in a terminal)"],
+                // Inside a focused terminal Ctrl+K and Ctrl+O are the shell's
+                // (kill line, operate-and-get-next), so find-anything has a
+                // second chord that works there too.
+                ["Ctrl + K", "Find anything - a session, a project, a command (not in a terminal)"],
+                ["Ctrl + Shift + P", "Find anything, from inside a terminal too"],
                 ["Ctrl + Shift + K", "Recent project - hold Ctrl and tap K to walk back, release to switch, Esc to stay"],
-                // Ctrl+Shift+P is NOT listed any more, and still works. The
-                // project switcher and the command palette merged on 2026-09-14,
-                // so two chords now open one surface; publishing both would teach
-                // a stranger a distinction the app no longer has. It stays wired
-                // for one release so nobody's hand hits a dead key, then goes.
                 ...views,
                 ["Ctrl + Tab", "Next session (shells included)"],
                 ["Ctrl + Shift + Tab", "Previous session"],
@@ -75,7 +74,10 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Ctrl + Shift + [", "Previous tab"],
                 ["Ctrl + Shift + F", "Find in terminal"],
                 ["Ctrl + Shift + Z", "Zoom the focused pane, and back"],
+                ["Ctrl + = / -", "Bigger / smaller terminal text (Ctrl + 0 resets, Ctrl + wheel too)"],
                 ["Alt + 1 … 9", "Jump to a session in this project (9 = the last)"],
+                // Windows Terminal's own pane chord; Alt+B / Alt+F still move by
+                // word in readline shells.
                 ["Alt + arrows", "Move focus to the pane in that direction"]
             ]
         },

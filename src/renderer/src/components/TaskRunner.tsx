@@ -11,13 +11,16 @@ const SAFE_SCRIPT = /^[A-Za-z0-9:._-]+$/
 // A per-project task launcher: reads the active project's package.json scripts and
 // runs the chosen one (`npm run <script>`) in a fresh terminal. Hidden when the
 // project has no package.json / scripts.
-//
-// `onDone` runs after any choice: the popover this lives in closes, so it is not
-// left standing over the terminal it just opened, and a second quick click on
-// the same chip cannot open a second tab (audit2 TERMINAL-18).
-export function TaskRunner({ onDone }: { onDone?: () => void } = {}): JSX.Element | null {
+export function TaskRunner({ onRan }: { onRan?: () => void } = {}): JSX.Element | null {
     const project = useStore((s) => s.projects.find((p) => p.id === s.activeId))
-    const newTab = useStore((s) => s.newTab)
+    // runCommandTab, not newTab: a second click on a chip goes to the tab the
+    // first one opened instead of starting a rival copy (TERMINAL-18), and the
+    // popover closes once it has done its job.
+    const runCommandTab = useStore((s) => s.runCommandTab)
+    const run = (command: string, label: string): void => {
+        runCommandTab(command, label)
+        onRan?.()
+    }
     const editCommands = useStore((s) => s.setCommandsEditorProject)
     // Select the stable map, derive the per-project list outside the selector -
     // returning a fresh `[]` from the selector trips React's getSnapshot loop.
@@ -63,7 +66,7 @@ export function TaskRunner({ onDone }: { onDone?: () => void } = {}): JSX.Elemen
                         data-tip="Add a saved command"
                         onClick={() => {
                             editCommands(project.id)
-                            onDone?.()
+                            onRan?.()
                         }}
                     >
                         +
@@ -86,10 +89,7 @@ export function TaskRunner({ onDone }: { onDone?: () => void } = {}): JSX.Elemen
                                 key={name}
                                 className="task-chip"
                                 data-tip={`Run "npm run ${name}" in a new terminal`}
-                                onClick={() => {
-                                    newTab(SHELL, `npm run ${name}`, name)
-                                    onDone?.()
-                                }}
+                                onClick={() => run(`npm run ${name}`, name)}
                             >
                                 ▸ {name}
                             </button>
@@ -104,7 +104,7 @@ export function TaskRunner({ onDone }: { onDone?: () => void } = {}): JSX.Elemen
                     data-tip="Manage saved commands"
                     onClick={() => {
                             editCommands(project.id)
-                            onDone?.()
+                            onRan?.()
                         }}
                 >
                     +
@@ -116,10 +116,7 @@ export function TaskRunner({ onDone }: { onDone?: () => void } = {}): JSX.Elemen
                         key={c.id}
                         className="task-chip"
                         data-tip={`Run "${c.command}" in a new terminal`}
-                        onClick={() => {
-                            newTab(SHELL, c.command, c.name)
-                            onDone?.()
-                        }}
+                        onClick={() => run(c.command, c.name)}
                     >
                         ▸ {c.name}
                     </button>

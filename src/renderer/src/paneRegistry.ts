@@ -1,11 +1,14 @@
 import type { Terminal } from "@xterm/xterm"
 import type { SearchAddon } from "@xterm/addon-search"
+import type { IDisposable } from "@xterm/xterm"
 
 // Lets non-pane UI (e.g. the find bar) reach a mounted pane's terminal/search.
 // Each TerminalPane registers itself by termId on mount and removes on unmount.
 export interface PaneHandle {
     term: Terminal
     search: SearchAddon
+    /** The find bar's subscription to this pane's match count, once it has searched here. */
+    findSub?: IDisposable
     /**
      * Start this pane with `cmd` through its own spawn (set once the pane can
      * spawn). Resume all uses it so a pane on screen is started by itself;

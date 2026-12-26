@@ -19,6 +19,7 @@ import type { RoutingRule } from "./routing"
 import { SESSION_ID_RE } from "../../shared/paths"
 import { IDEAS_DEFAULTS, normalizeIdeasSettings, type IdeasSettings } from "../../shared/ideas"
 import { DEFAULT_MODELS, modelsOnLoad, normalizeModels } from "./models"
+import { gitBashFile, normalizeEditorNumbers, normalizeTerminalNumbers, SCROLLBACK_DEFAULT } from "./termSettings"
 
 /**
  * How long a paired device may idle before it's dropped - 0 means never.
@@ -435,6 +436,10 @@ export interface AppSettings {
         ctrlCCopies: boolean
         /** Ask before a multi-line paste into a shell that would run each line as typed. */
         confirmMultilinePaste: boolean
+        /** Git Bash's bash.exe; "" = use the one main finds (termSettings.gitBashFile). */
+        gitBashPath: string
+        /** Lines each pane keeps above the screen (termSettings bounds). */
+        scrollback: number
     }
     editor: {
         fontSize: number
@@ -627,7 +632,9 @@ const DEFAULTS: AppSettings = {
         autoResumeAgents: true,
         persistShellOutput: true,
         ctrlCCopies: true,
-        confirmMultilinePaste: true
+        confirmMultilinePaste: true,
+        gitBashPath: "",
+        scrollback: SCROLLBACK_DEFAULT
     },
     editor: {
         fontSize: 13,
@@ -752,6 +759,11 @@ interface SettingsState extends AppSettings {
      * setting. Task 5's panel shows this string as-is, unparaphrased.
      */
     remoteBindError: string | null
+    /**
+     * Git Bash as main found it: undefined (not asked yet), null (looked, none
+     * found), or the bash.exe path. Runtime-only; the machine is the source.
+     */
+    detectedGitBash: string | null | undefined
     flush: () => void
     load: () => Promise<void>
     setTerminal: (patch: Partial<AppSettings["terminal"]>) => void
@@ -953,9 +965,18 @@ export const useSettings = create<SettingsState>((set, get) => {
         settingsOpen: false,
         settingsSection: null,
         remoteBindError: null,
+        detectedGitBash: undefined,
         flush,
 
         load: async () => {
+            // Asked once, in parallel with the settings read; a failure is
+            // "could not find out", which the menu renders as not found.
+            void Promise.resolve()
+                .then(() => window.api.shell.gitBash())
+                .then(
+                    (p) => set({ detectedGitBash: typeof p === "string" ? p : null }),
+                    () => set({ detectedGitBash: null })
+                )
             const raw = (await window.api.settings.load()) as Partial<AppSettings> | null
             if (raw) {
                 // See `retained`: hold every key on disk so the ones this build
@@ -1040,8 +1061,10 @@ export const useSettings = create<SettingsState>((set, get) => {
                     unmigratedLegacyToken = null
                 }
                 set({
-                    terminal: { ...DEFAULTS.terminal, ...raw.terminal },
-                    editor: { ...DEFAULTS.editor, ...raw.editor },
+                    // Clamped on the way in: a font size of 0 saved before the
+                    // field was bounded blanked every pane on every launch.
+                    terminal: normalizeTerminalNumbers({ ...DEFAULTS.terminal, ...raw.terminal }, DEFAULTS.terminal),
+                    editor: normalizeEditorNumbers({ ...DEFAULTS.editor, ...raw.editor }, DEFAULTS.editor),
                     agents: migrateResumeIdArgs(
                         (raw.agents?.length ? raw.agents : DEFAULTS.agents).map((a) => ({
                             ...a,
@@ -1343,11 +1366,14 @@ export const useSettings = create<SettingsState>((set, get) => {
             switch (kind ?? shell) {
                 case "cmd":
                     return { file: "cmd.exe", args: [] }
-                case "gitbash":
-                    // NOT `customShellPath || ...`. The two settings share one
-                    // field, so that launched whatever binary the user had typed
-                    // into the custom-path box with BASH's argv (`-i -l`).
-                    return { file: "C:\\Program Files\\Git\\bin\\bash.exe", args: ["-i", "-l"] }
+                case "gitbash": {
+                    // Its own field, never `customShellPath`: sharing one once
+                    // launched whatever the custom box held with BASH's argv.
+                    // Null when nothing is set and main found none - the pane
+                    // says so instead of trying a path that is not there.
+                    const file = gitBashFile(get().terminal.gitBashPath ?? "", get().detectedGitBash)
+                    return file ? { file, args: ["-i", "-l"] } : null
+                }
                 case "wsl":
                     return { file: "wsl.exe", args: [] }
                 case "custom":

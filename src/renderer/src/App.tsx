@@ -46,6 +46,12 @@ import { PromptDialog } from "./components/PromptDialog"
 import { TooltipLayer } from "./components/Tooltip"
 import { ContextMenuLayer } from "./components/ContextMenu"
 import { startScrollbackKeeper } from "./scrollbackRuntime"
+import { shellOwnsChord } from "../../shared/termClipboard"
+
+/** A key event aimed at a terminal: xterm's input textarea lives inside `.xterm`. */
+function inTerminal(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest(".xterm") !== null
+}
 
 const PANE_DIRS: Record<string, PaneDir> = {
     ArrowLeft: "left",
@@ -424,12 +430,10 @@ export function App(): JSX.Element {
                 s.setShortcutsOpen(!s.shortcutsOpen)
                 return
             }
-            // Ctrl+Shift+P - the command palette's old chord, kept as an
-            // UNPUBLISHED alias for the same surface Ctrl+K now opens. It is
-            // gone from shortcuts.ts and the F1 overlay on purpose (two chords
-            // for one surface is a distinction the app no longer has), and it
-            // stays wired for one release so a beta user's muscle memory does
-            // not hit a dead key. Delete both halves together.
+            // Ctrl+Shift+P - find anything from inside a terminal, where Ctrl+K
+            // belongs to the shell (termClipboard.shellOwnsChord). Published
+            // again for that reason (audit2 TERMINAL-7); it was an unpublished
+            // alias after the palette and switcher merged.
             if (mod && e.shiftKey && e.code === "KeyP") {
                 e.preventDefault()
                 e.stopPropagation()
@@ -527,6 +531,10 @@ export function App(): JSX.Element {
                 s.focusPane(s.activeId, target)
                 return
             }
+            // A focused terminal keeps the shell's own Ctrl+K (kill line) and
+            // Ctrl+O; the app's meaning applies everywhere else. Return without
+            // preventDefault so xterm encodes the key for the shell.
+            if (shellOwnsChord(e) && inTerminal(e.target)) return
             // Ctrl+K - find anything. It opened the project switcher until
             // 2026-09-14; the switcher was merged INTO the palette, so the chord
             // survives pointing at the one surface that now answers "where is the

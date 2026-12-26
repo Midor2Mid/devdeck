@@ -134,6 +134,8 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
         // layout's AltGr level, not a backslash.
         case "Ctrl + Alt + \\":
             return { file: TERMINAL, needle: `e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash"` }
+        case "Ctrl + = / -":
+            return { file: TERMINAL, needle: `["Equal", "Minus", "Digit0"` }
         case "Ctrl + L":
             return { file: BROWSER, needle: `!e.shiftKey && e.code === "KeyL"` }
         case "Ctrl + S":
@@ -187,7 +189,10 @@ describe("the shortcut reference against the handlers", () => {
      * still catches the app growing a keystroke the reference never learned
      * about, which is how Settings fell ten bindings behind.
      */
-    const UNPUBLISHED = ["KeyP"]
+    // Empty since audit2 TERMINAL-7: Ctrl+Shift+P was published again as the
+    // find-anything chord that works inside a terminal, where Ctrl+K is the
+    // shell's kill-line.
+    const UNPUBLISHED: string[] = []
 
     it("documents every global Ctrl+Shift chord App.tsx binds", () => {
         const bound = [...code(APP).matchAll(/e\.shiftKey && e\.code === "(\w+)"/g)].map(
@@ -211,7 +216,7 @@ describe("the shortcut reference against the handlers", () => {
         // protecting nothing; an entry that got itself documented is a chord
         // that should have left this list. And the length is pinned so the list
         // cannot quietly become the place undocumented chords go to live.
-        expect(UNPUBLISHED).toHaveLength(1)
+        expect(UNPUBLISHED).toHaveLength(0)
         const bound = [...code(APP).matchAll(/e\.shiftKey && e\.code === "(\w+)"/g)].map(
             (m) => m[1]
         )
