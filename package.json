@@ -43,6 +43,7 @@
         "vite": "^7.3.6",
         "vitest": "^4.1.11",
         "monaco-editor": "^0.52.2",
+        "postcss": "^8.5.26",
         "@monaco-editor/react": "^4.7.0",
         "@fontsource-variable/geist-mono": "^5.2.8",
         "@fontsource-variable/inter": "^5.2.8",
