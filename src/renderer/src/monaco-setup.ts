@@ -21,6 +21,20 @@ import "monaco-editor/esm/vs/language/json/monaco.contribution"
 import "monaco-editor/esm/vs/language/css/monaco.contribution"
 import "monaco-editor/esm/vs/language/html/monaco.contribution"
 
+// A service is NOT a language. Of the four, only json registers its id and a
+// tokenizer; typescript/css/html attach to ids someone else must register, and
+// their colours live in the basic-language grammars below. Without these every
+// .js/.ts/.css/.html file opened as an unknown language in one flat colour while
+// the editor still advertised syntax highlighting.
+import "monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution"
+import "monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution"
+import "monaco-editor/esm/vs/basic-languages/css/css.contribution"
+import "monaco-editor/esm/vs/basic-languages/scss/scss.contribution"
+import "monaco-editor/esm/vs/basic-languages/less/less.contribution"
+import "monaco-editor/esm/vs/basic-languages/html/html.contribution"
+import "monaco-editor/esm/vs/basic-languages/handlebars/handlebars.contribution"
+import "monaco-editor/esm/vs/basic-languages/razor/razor.contribution"
+
 // Basic languages: tokenizer and colours, no worker. cpp's contribution registers
 // plain c as well, which is why there is no separate c import.
 import "monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution"

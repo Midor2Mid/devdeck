@@ -57,17 +57,18 @@ export function langFor(name: string): string {
 }
 
 /**
- * Every language id the bundle can actually highlight, including the ones that
- * arrive as a side effect: the css service registers scss and less, the html
- * service registers handlebars and razor, the typescript service registers
- * javascript, and the cpp contribution registers plain c.
+ * Every language id the bundle can actually highlight. Each one must be
+ * REGISTERED by an imported contribution - a language service alone does not
+ * register its id or colour it (only json's does), which is how .js/.ts/.css/.html
+ * once rendered in a single colour. The cpp contribution registers plain c too.
  *
  * Adding an entry to LANG without a matching contribution import in
  * monaco-setup.ts degrades that file type to plaintext with no error anywhere,
  * which is why tests/monacoLanguages.test.ts compares the two.
  */
 export const BUNDLED_LANGUAGES: string[] = [
-    // rich services (completions, diagnostics, formatting - each has a web worker)
+    // rich services (completions, diagnostics, formatting - each has a web worker),
+    // coloured by their basic-language grammar
     "typescript",
     "javascript",
     "json",
