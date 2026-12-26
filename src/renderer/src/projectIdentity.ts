@@ -75,3 +75,24 @@ export function identity(p: { name: string; emoji?: string; color?: string }): I
     const entry = PALETTE[overridden ?? autoColorKey(p.name)]
     return { label: monogram(p.name), isEmoji: false, bg: entry.bg, fg: entry.fg }
 }
+
+/**
+ * How one swatch in the identity editor relates to the project's chip.
+ *
+ * `chosen` is an explicit override. `auto` is the colour the chip is showing
+ * because nobody chose one - a fact, but not a choice, so the editor draws it
+ * differently. An emoji chip with no override sits on the neutral tile, which
+ * is not a swatch, so nothing is `auto` then. An unknown stored key is treated
+ * as no override, exactly as `identity()` treats it.
+ */
+export type SwatchState = "chosen" | "auto" | "none"
+
+export function swatchState(
+    p: { name: string; emoji?: string; color?: string },
+    key: PaletteKey
+): SwatchState {
+    const overridden = p.color && PALETTE_KEYS.includes(p.color as PaletteKey) ? (p.color as PaletteKey) : null
+    if (overridden) return overridden === key ? "chosen" : "none"
+    if (p.emoji) return "none"
+    return autoColorKey(p.name) === key ? "auto" : "none"
+}
