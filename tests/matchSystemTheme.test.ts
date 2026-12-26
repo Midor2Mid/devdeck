@@ -19,8 +19,11 @@ const base: AppearanceState = {
 }
 
 describe("Match system: defaults and migration", () => {
-    it("an existing settings.json without the fields stays off, on Sumi as the dark choice", () => {
-        expect(migrateSystemMatch({ theme: "slate" })).toMatchObject({ matchSystem: false, darkTheme: "sumi" })
+    it("an existing settings.json without the fields stays off, seeding the dark choice from a dark theme", () => {
+        expect(migrateSystemMatch({ theme: "slate" })).toMatchObject({ matchSystem: false, darkTheme: "slate" })
+        expect(migrateSystemMatch({ theme: "washi" })).toMatchObject({ matchSystem: false, darkTheme: "sumi" })
+        // A saved choice is kept over the current theme.
+        expect(migrateSystemMatch({ theme: "slate", darkTheme: "sumi" }).darkTheme).toBe("sumi")
     })
 
     it("only a literal true turns it on, and Washi cannot be the dark theme", () => {
@@ -54,7 +57,23 @@ describe("nextAppearance", () => {
 
     it("turning it on lands on the OS's side immediately", () => {
         expect(nextAppearance(base, { matchSystem: true }, false).theme).toBe("washi")
-        expect(nextAppearance(base, { matchSystem: true }, true).theme).toBe("sumi")
+        expect(nextAppearance({ ...base, theme: "washi", accent: THEMES.washi.accent }, { matchSystem: true }, true).theme).toBe("sumi")
+    })
+
+    it("turning it on under a dark OS keeps the current dark theme and its accent (QA bug 1)", () => {
+        // base is Slate remembering Sumi - the fresh-install shape.
+        const n = nextAppearance(base, { matchSystem: true }, true)
+        expect(n.theme).toBe("slate")
+        expect(n.darkTheme).toBe("slate")
+        expect(n.accent).toBe(THEMES.slate.accent)
+        const picked = nextAppearance({ ...base, accent: "#123456" }, { matchSystem: true }, true)
+        expect(picked.accent).toBe("#123456")
+    })
+
+    it("turning it on under a light OS remembers the dark theme it left", () => {
+        const n = nextAppearance(base, { matchSystem: true }, false)
+        expect(n.darkTheme).toBe("slate")
+        expect(nextAppearance(n, {}, true).theme).toBe("slate")
     })
 
     it("an OS flip (empty patch) follows the scheme only while it is on", () => {

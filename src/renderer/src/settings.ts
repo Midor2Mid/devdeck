@@ -1061,7 +1061,12 @@ export const useSettings = create<SettingsState>((set, get) => {
                     // A settings.json written before the 84-skin cut can still name
                     // a deleted theme or style; migrateAppearance lands those on the
                     // defaults before anything else reads them.
-                    appearance: migrateSystemMatch(migrateAppearance({ ...DEFAULTS.appearance, ...raw.appearance })),
+                    // darkTheme from disk only, not DEFAULTS: when it was never
+                    // saved, migrateSystemMatch seeds it from a dark current theme.
+                    appearance: migrateSystemMatch({
+                        ...migrateAppearance({ ...DEFAULTS.appearance, ...raw.appearance }),
+                        darkTheme: raw.appearance?.darkTheme
+                    }),
                     remote: {
                         enabled: legacyRemote?.enabled ?? DEFAULTS.remote.enabled,
                         port: legacyRemote?.port ?? DEFAULTS.remote.port,

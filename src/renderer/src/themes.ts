@@ -597,6 +597,12 @@ export function nextAppearance(
     osDark: boolean
 ): AppearanceState {
     const next: AppearanceState = { ...prev, ...patch }
+    // Turning Match system on while a dark theme is painting keeps THAT dark:
+    // the remembered choice may be a stale default (a fresh install is Slate
+    // but remembers Sumi), and a toggle must not swap a Slate user to Sumi.
+    if (patch.matchSystem === true && !prev.matchSystem && patch.darkTheme === undefined && isDarkTheme(prev.theme)) {
+        next.darkTheme = prev.theme
+    }
     if (isDarkTheme(patch.theme)) next.darkTheme = patch.theme
     next.darkTheme = resolveDarkTheme(next.darkTheme)
     if (next.matchSystem) next.theme = systemTheme(osDark, next.darkTheme)
@@ -612,13 +618,16 @@ export function nextAppearance(
     return next
 }
 
-/** Coerce the two Match-system fields of a persisted appearance block. Off unless explicitly on. */
+/**
+ * Coerce the two Match-system fields of a persisted appearance block. Off unless
+ * explicitly on. With no remembered dark theme, a dark current theme seeds it.
+ */
 export function migrateSystemMatch<T extends object>(
-    appearance: T & { matchSystem?: unknown; darkTheme?: unknown }
+    appearance: T & { matchSystem?: unknown; darkTheme?: unknown; theme?: unknown }
 ): Omit<T, "matchSystem" | "darkTheme"> & { matchSystem: boolean; darkTheme: DarkThemeId } {
     return {
         ...appearance,
         matchSystem: appearance.matchSystem === true,
-        darkTheme: resolveDarkTheme(appearance.darkTheme)
+        darkTheme: resolveDarkTheme(isDarkTheme(appearance.darkTheme) ? appearance.darkTheme : appearance.theme)
     }
 }
