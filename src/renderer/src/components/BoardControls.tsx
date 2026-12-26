@@ -22,16 +22,23 @@ export function BoardControls({
 }): JSX.Element {
     return (
         <div className="board-controls">
-            <label
-                className="board-pref"
-                data-tip="Moving a card that has never run into Doing dispatches it, with the same agent and confirmations as Dispatch. A card that already ran only moves. Saved for this project."
-            >
+            {/* The two most consequential controls on the page: a drag then
+                spends sessions, or makes a folder. So each says what it does in
+                plain sight, not in a tooltip. */}
+            <label className="board-pref">
                 <input
                     type="checkbox"
                     checked={prefs.autoStart}
+                    aria-describedby="board-pref-auto-help"
                     onChange={(e) => setPref("autoStart", e.target.checked)}
                 />
-                Start agents when moved to Doing
+                <span className="board-pref-text">
+                    Start agents when moved to Doing
+                    <span id="board-pref-auto-help" className="board-pref-help">
+                        A card that never ran is dispatched, with Dispatch's confirmations; one that already ran
+                        only moves. Uses agent sessions on your own plan.
+                    </span>
+                </span>
             </label>
             {/* With the switch on and no preset a drop is refused and the card
                 does not move; this makes that predictable. */}
@@ -40,16 +47,19 @@ export function BoardControls({
                     No AI agent preset, so cards dropped in Doing stay in Todo. Add one in Settings.
                 </span>
             )}
-            <label
-                className="board-pref"
-                data-tip="Each dispatch creates a git worktree in a sibling folder and runs the agent there. Saved for this project."
-            >
+            <label className="board-pref">
                 <input
                     type="checkbox"
                     checked={prefs.worktree}
+                    aria-describedby="board-pref-wt-help"
                     onChange={(e) => setPref("worktree", e.target.checked)}
                 />
-                Give the agent its own worktree
+                <span className="board-pref-text">
+                    Give the agent its own worktree
+                    <span id="board-pref-wt-help" className="board-pref-help">
+                        Each dispatch makes a git worktree in a sibling folder, so agents don't share your checkout. Both switches are saved per project.
+                    </span>
+                </span>
             </label>
             {total && (
                 <span className="board-cost-total" data-tip={total.tip}>

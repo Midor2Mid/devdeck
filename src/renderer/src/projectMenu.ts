@@ -103,10 +103,17 @@ export function projectContextMenu(projectId: string): MenuItem[] {
     const projPresets = presets.filter((pr) => pr.projectId === project.id)
     const hasTabs = (s.tabsByProject[project.id] ?? []).length > 0
     return [
-        { label: "Open", onClick: () => s.setActiveProject(project.id) },
+        // Was "Open", which did not say what it opened (the folder? the
+        // project?). It makes this the active project - and on the active
+        // project's own menu it would do nothing, so it is not offered there.
+        ...(s.activeId === project.id
+            ? []
+            : [{ label: "Switch to this project", onClick: () => s.setActiveProject(project.id) }]),
         { label: "Environment variables…", onClick: () => s.setEnvEditorProject(project.id) },
         { label: "Saved commands…", onClick: () => s.setCommandsEditorProject(project.id) },
-        { label: "Appearance…", onClick: () => s.setIdentityEditorProject(project.id) },
+        // "Appearance" is Settings' themes-and-styles section; this one is the
+        // project's own chip, so it says so.
+        { label: "Icon & colour…", onClick: () => s.setIdentityEditorProject(project.id) },
         // Project MCP servers are edited in Settings → MCP; listed here so every
         // per-project setting is reachable from the one project menu.
         { label: "MCP servers…", onClick: () => useSettings.getState().openSettings("mcp") },

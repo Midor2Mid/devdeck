@@ -34,6 +34,7 @@ export type IconName =
     | "code"
     | "appWindow"
     | "more"
+    | "kebab"
     | "chart"
     | "bookOpen"
     | "pause"
@@ -45,6 +46,10 @@ export type IconName =
     | "reload"
     | "lock"
     | "pin"
+    | "sparkle"
+    | "zap"
+    | "diamond"
+    | "hammer"
 
 const P: Record<IconName, JSX.Element> = {
     terminal: (
@@ -232,6 +237,15 @@ const P: Record<IconName, JSX.Element> = {
             <circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" />
         </>
     ),
+    // The vertical "more": a per-object options menu (the project menu), kept
+    // apart from `more`, which is the deck's overflow of app-level places.
+    kebab: (
+        <>
+            <circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none" />
+            <circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" />
+            <circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none" />
+        </>
+    ),
     chart: (
         <>
             <path d="M3 3v18h18" />
@@ -277,6 +291,22 @@ const P: Record<IconName, JSX.Element> = {
         <>
             <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+        </>
+    ),
+    sparkle: (
+        <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+    ),
+    zap: (
+        <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />
+    ),
+    diamond: (
+        <path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z" />
+    ),
+    hammer: (
+        <>
+            <path d="m15 12-8.373 8.373a1 1 0 1 1-3-3L12 9" />
+            <path d="m18 15 4-4" />
+            <path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172V7l-2.26-1.13a6 6 0 0 0-2.68-.63H11.5l.92.82A6.18 6.18 0 0 1 14 9.66V11l2 2h.172a2 2 0 0 1 1.414.586L18.5 14.5" />
         </>
     )
 }

@@ -212,7 +212,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     },
     slate: {
         id: "slate",
-        label: "Slate (modern)",
+        label: "Slate (dark, cool)",
         mode: "dark",
         accent: "#eba65c",
         vars: { ...SLATE_VARS, ...COMPACT },
@@ -486,7 +486,7 @@ export const STYLES: Record<StyleId, DesignStyle> = {
     modern: {
         id: "modern",
         label: "Modern Pro",
-        description: "Contemporary product UI: clean 8px radii, subtle elevation, tight grotesk type, line icons. Pairs with Slate."
+        description: "Contemporary product UI: crisp radii, subtle elevation, tight grotesk type, line icons."
     }
 }
 

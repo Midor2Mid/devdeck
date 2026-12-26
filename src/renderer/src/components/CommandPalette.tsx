@@ -17,6 +17,7 @@ import { bestRowIndex, filterMatches, rankByTier } from "../paletteMatch"
 import { pointerStep, type PointerAt } from "../hoverSelect"
 import { contextMenu } from "../contextmenu"
 import { projectContextMenu } from "../projectMenu"
+import { splitPathTail } from "../pathEllipsis"
 import { ProjectChip } from "./ProjectChip"
 import { StatusFlag } from "./StatusFlag"
 import { Icon } from "./Icon"
@@ -501,6 +502,7 @@ export function CommandPalette(): JSX.Element {
                                         {r.kind === "project" && (
                                             <ProjectRow
                                                 project={r.project}
+                                                current={r.project.id === activeId}
                                                 counts={counts[r.project.id]}
                                                 marker={folderMarker(folderStates[r.project.id])}
                                             />
@@ -598,14 +600,18 @@ function SessionRow({
  */
 function ProjectRow({
     project,
+    current,
     counts,
     marker
 }: {
     project: Project
+    /** The active project - it was only the pre-highlighted first row before. */
+    current: boolean
     counts: ProjectSessionCounts | undefined
     marker: FolderMarker | null
 }): JSX.Element {
     const want = wantsYouLabel(counts?.attention ?? 0)
+    const path = splitPathTail(project.path)
     return (
         <>
             <ProjectChip project={project} size="sm" />
@@ -618,10 +624,14 @@ function ProjectRow({
                     <Icon name="pin" size={11} />
                 </span>
             )}
+            {/* Middle ellipsis: the head gives up characters first, so the
+                parent folder and the leaf - what tells siblings apart - stay. */}
             <span
                 className={"palette-path" + (marker?.state === "missing" ? " folder-missing" : "")}
+                data-tip={project.path}
             >
-                {project.path}
+                <span className="palette-path-head">{path.head}</span>
+                <span className="palette-path-tail">{path.tail}</span>
             </span>
             {marker && (
                 <span className={"probe-tag" + (marker.qualified ? " qualified" : "")}>
@@ -634,6 +644,10 @@ function ProjectRow({
                     {counts.agents ? ` · ${counts.agents} agent${counts.agents === 1 ? "" : "s"}` : ""}
                 </span>
             )}
+            {/* A word, not a dot: dots are session status on this row's
+                neighbours. --muted rather than --faint because --faint is
+                under the text floor on --bg-2 (see .palette-dim). */}
+            {current && <span className="palette-dim palette-current">current</span>}
             {want && (
                 <span className="palette-want">
                     <span className="palette-want-flag">

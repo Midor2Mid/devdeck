@@ -1,10 +1,11 @@
-import { useEffect, useState, useCallback, useMemo } from "react"
+import { useEffect, useState, useCallback, useMemo, useRef } from "react"
 import { useStore } from "../store"
 import { useSettings, aiModeAgents } from "../settings"
 import { Modal, ModalBoundary } from "./Modal"
 import { ipcMessage } from "../../../shared/ipcError"
 import type { ChangeFile } from "../../../preload/index"
 import { CommentableDiff, CommentQueueBar } from "./DiffComments"
+import { changeWord } from "../changesView"
 
 /**
  * Review a repo's pending changes (a project or a worktree): see each file's
@@ -53,6 +54,16 @@ function ChangesBody(): JSX.Element | null {
     const handoffAgent = aiAgents.some((a) => a.id === handoffTo) ? handoffTo : (aiAgents[0]?.id ?? "")
 
     const cwd = target?.cwd
+
+    // Focus starts on the file list, where review starts. The Modal's own
+    // "first control" was the head's refresh button, outlined in accent as if
+    // refreshing were the next step. A child's effect runs before its
+    // parent's, but the Modal is this component's child, so this runs after
+    // the Modal has focused itself (initialFocus="dialog").
+    const listRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+        listRef.current?.focus()
+    }, [])
 
     const refresh = useCallback(async () => {
         if (!cwd) return
@@ -144,18 +155,47 @@ function ChangesBody(): JSX.Element | null {
         }
     }
 
+    /** Up/Down walk the list, as in any listbox; Home/End jump. */
+    const onListKey = (e: React.KeyboardEvent): void => {
+        if (!fileList.length) return
+        const at = fileList.findIndex((f) => f.path === sel?.path)
+        let next = at
+        if (e.key === "ArrowDown") next = Math.min(fileList.length - 1, at + 1)
+        else if (e.key === "ArrowUp") next = Math.max(0, at - 1)
+        else if (e.key === "Home") next = 0
+        else if (e.key === "End") next = fileList.length - 1
+        else return
+        e.preventDefault()
+        setSel(fileList[next])
+        document.getElementById(`ch-file-${next}`)?.scrollIntoView({ block: "nearest" })
+    }
+    const selIndex = fileList.findIndex((f) => f.path === sel?.path)
+
     return (
-        <Modal onClose={() => close()} className="changes-modal" labelledBy="changes-modal-title">
+        <Modal
+            onClose={() => close()}
+            className="changes-modal"
+            labelledBy="changes-modal-title"
+            initialFocus="dialog"
+        >
             <div className="modal-head">
                 <span id="changes-modal-title">Diff · {target.label}</span>
                 <div>
                     <button className="btn-min" onClick={refresh}>refresh</button>
-                    <button className="btn-min" onClick={() => close()}>×</button>
+                    <button className="btn-min" aria-label="Close" onClick={() => close()}>×</button>
                 </div>
             </div>
 
             <div className="changes-body">
-                <div className="ch-files">
+                <div
+                    className="ch-files"
+                    ref={listRef}
+                    role="listbox"
+                    aria-label="Changed files"
+                    tabIndex={0}
+                    aria-activedescendant={selIndex >= 0 ? `ch-file-${selIndex}` : undefined}
+                    onKeyDown={onListKey}
+                >
                     {files === null ? (
                         <div className="muted sidebar-empty">
                             {readError
@@ -165,13 +205,19 @@ function ChangesBody(): JSX.Element | null {
                     ) : files.length === 0 ? (
                         <div className="muted sidebar-empty">Working tree clean - nothing to review.</div>
                     ) : (
-                        files.map((f) => (
+                        files.map((f, i) => (
                             <div
                                 key={f.path}
+                                id={`ch-file-${i}`}
+                                role="option"
+                                aria-selected={sel?.path === f.path}
                                 className={"ch-file" + (sel?.path === f.path ? " sel" : "")}
                                 onClick={() => setSel(f)}
                             >
-                                <span className={"ch-stat s-" + f.label.toLowerCase()}>{f.code.trim() || "??"}</span>
+                                {/* The word is the marker; the tint only repeats it. git's code stays in the tip. */}
+                                <span className={"ch-stat s-" + f.label.toLowerCase()} data-tip={`git status ${f.code.trim() || "??"}`}>
+                                    {changeWord(f.label)}
+                                </span>
                                 <span className="ch-path" data-tip={f.path}>{f.path}</span>
                                 {f.staged && <span className="ch-staged" data-tip="Staged">●</span>}
                             </div>

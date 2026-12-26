@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf } from "../src/renderer/src/termExit"
+import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary, restartBoundaryLine, scrollPast, carryText } from "../src/renderer/src/termExit"
 import {
     exitNotice as sharedNotice,
     FASTFAIL as sharedFastfail
@@ -92,11 +92,23 @@ describe("deadBarCopy", () => {
         expect(c.offerSettings).toBe(true)
     })
 
-    it("keeps a clean exit plain", () => {
+    it("states the code of a clean exit too", () => {
         expect(deadBarCopy({ exitCode: 0, neverStarted: false, isWindows: true })).toEqual({
-            text: "This process exited. Its output is above.",
+            text: "This process exited with code 0. Its output is above.",
             offerSettings: false
         })
+    })
+
+    it("only drops the code when none was recorded", () => {
+        expect(deadBarCopy({ exitCode: undefined, neverStarted: false, isWindows: true }).text).toBe(
+            "This process exited. Its output is above."
+        )
+    })
+
+    it("adds hex for a Windows status code", () => {
+        expect(deadBarCopy({ exitCode: -1073741510, neverStarted: false, isWindows: true }).text).toContain(
+            "code -1073741510 (0xC000013A)"
+        )
     })
 
     it("reports a non-zero code", () => {
@@ -108,5 +120,38 @@ describe("deadBarCopy", () => {
         expect(neverStartedOf("x")).toBe(true)
         clearExit("x")
         expect(neverStartedOf("x")).toBe(false)
+    })
+})
+
+describe("restartBoundary", () => {
+    it("is one line carrying the code, clean exit included", () => {
+        expect(restartBoundary(0)).toBe("[process exited with code 0]")
+        expect(restartBoundary(2)).toBe("[process exited with code 2]")
+        expect(restartBoundary(FASTFAIL)).toBe(`[process exited with code ${FASTFAIL} (0xC0000409)]`)
+        expect(restartBoundary(FASTFAIL)).not.toContain("\n")
+    })
+})
+
+describe("restart carry", () => {
+    it("draws one dim boundary line, with or without a code", () => {
+        expect(restartBoundaryLine(5)).toBe("\r\n\x1b[90m[process exited with code 5]\x1b[0m\r\n")
+        expect(restartBoundaryLine(undefined)).toBe("\r\n\x1b[90m[process exited]\x1b[0m\r\n")
+    })
+
+    it("scrolls one blank row per visible row, then homes the cursor", () => {
+        expect(scrollPast(3)).toBe("\r\n\r\n\r\n\x1b[H")
+        expect(scrollPast(-1)).toBe("\x1b[H")
+    })
+
+    it("carries the screen with the boundary under it, sanitized", () => {
+        // An OSC 52 clipboard write must not reach the live terminal on a remount.
+        const out = carryText("MARKER\r\n\x1b]52;c;aGk=\x07PS> ", 5)
+        expect(out).toContain("MARKER")
+        expect(out).not.toContain("]52;")
+        expect(out.endsWith("[process exited with code 5]\x1b[0m\r\n")).toBe(true)
+    })
+
+    it("carries nothing when the screen held nothing", () => {
+        expect(carryText("", 0)).toBe("")
     })
 })

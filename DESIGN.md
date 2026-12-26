@@ -505,8 +505,11 @@ rather than left to be discovered:
 | **Container** (deck key) | 2–3px accent **left stripe** (3px on the deck key, 2px on list rows) |
 | **Document tab** (terminal, editor) | 2px accent **bottom underline** |
 | **Segment** (Edit/Split/Preview, AI/normal, panel mode switchers) | `--seg-tint` fill **+ font-weight 600** |
-| **Focused pane** in a split | brighter accent **border** |
+| **Focused pane** in a split or the Grid | 2px full-strength accent **inset ring**; the other panes' terminals step back to 0.8 opacity (a second channel that does not depend on the accent's hue). A lone pane keeps the quiet 1px / 35% ring |
 | **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
+| **Chosen card** (Settings theme/style) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner; Modern Pro restates the ring beside its card elevation |
+| **Chosen swatch** (project identity colour) | 2px `--text` **outline ring**, offset 2px; **dashed** when the colour is the automatic one. Keyboard focus keeps the accent ring, and a focused chosen swatch adds the `--text` ring one step further out |
+| **Current view with no key of its own** (Tasks) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`) |
 
 A segment needs *both* the tint and the weight. The tint alone cannot carry it:
 18% accent over Washi's ground is 1.2:1, and even a 100% accent fill is only
@@ -524,7 +527,9 @@ them as precedent:
 
 - `.deck-view.on` (the main view switcher) uses the *document-tab* underline. It's
   a segment by shape but selects the main view, so the tab idiom is arguable — it
-  is called out here rather than silently contradicting the table.
+  is called out here rather than silently contradicting the table. The deck's
+  **More** key (`.deck-tool.on`) takes the same underline while the current view
+  has no key of its own (Tasks), so "where you are" stays one idiom on the bar.
 
   Two exceptions that were listed here are gone: `.deck-key.active`'s second
   axis (the 14% accent tint) and the accent *fill* on `.ov-seg button.on` /
@@ -542,6 +547,18 @@ them as precedent:
   or text color only. The table has no axis for toggles; that's a gap in both.
 - Menu/keyboard-cursor highlights (`.mention-item.active`) intentionally share
   their rule with `:hover` — a transient cursor, not a persisted selection.
+- The Changes file list is a `listbox` (arrow keys move the selection), and its
+  selected row (`.ch-file.sel`) is a `--bg-3` fill plus `--text` ink only — the
+  fill-only marker this section warns about. `aria-selected` carries it for
+  assistive tech; the visual form is a gap.
+- The Settings selected-card **`check`** is an act-of-choosing mark, not a check
+  result. The `check` reservation below covers *phase marks* only.
+
+**At rest in `--muted`, accent on hover:** launch-card icons on the terminal
+launcher are `--muted` (`--faint` when the card cannot run) and take the accent
+only on hover, where it is an act. Facts that used to borrow the accent now use
+ink: the AI-usage cost total and the editor's unsaved dot are `--text`, and the
+editor tree's git letters (M / N / D, a `•` on a collapsed folder) are `--muted`.
 
 ### Diff row stripes
 
@@ -1009,9 +1026,10 @@ new to the system and recorded here so the next surface reuses them:
   repeats the verb that starts the text. It helps scanning and never carries
   the phase alone. These marks are not status-dot forms and do not add a sixth
   one: the dot says *whether* the agent is busy, and the mark says *what kind* of
-  work. `check` and `close` are reserved for the check result (passed / failed,
-  told apart by word, then glyph, then `--ok-ink` / `--danger-ink`), so they are
-  never phase marks. A mark appears only while the derived status is
+  work. `check` and `close` are reserved among phase marks for the check result
+  (passed / failed, told apart by word, then glyph, then `--ok-ink` /
+  `--danger-ink`), so they are never phase marks. (The Settings chosen-card
+  `check` is a selection marker, outside this vocabulary.) A mark appears only while the derived status is
   `working`, because a mark means "doing this now". The strip never says
   "Thinking": a quiet transcript cannot tell a long test run from a thinking
   agent, so a quiet card shows its last action plus ` · 35s`.

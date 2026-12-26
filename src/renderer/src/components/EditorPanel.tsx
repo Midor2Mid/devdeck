@@ -21,6 +21,8 @@ function isImage(name: string): boolean {
 import type { DirEntry } from "../../../preload/index"
 import { CHANGED_ON_DISK } from "../../../shared/fsErrors"
 import { Icon } from "./Icon"
+import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
+import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
 
 interface OpenFile {
     path: string
@@ -44,11 +46,13 @@ interface OpenFile {
 function FileTree({
     dir,
     projectPath,
-    onOpen
+    onOpen,
+    changes
 }: {
     dir: string
     projectPath: string
     onOpen: (entry: DirEntry) => void
+    changes: TreeChanges
 }): JSX.Element {
     const [entries, setEntries] = useState<DirEntry[]>([])
     const [expanded, setExpanded] = useState<Set<string>>(new Set())
@@ -78,16 +82,27 @@ function FileTree({
 
     return (
         <div className="tree">
-            {entries.map((entry) =>
-                entry.isDir ? (
+            {entries.map((entry) => {
+                // Paths match git's only when the project is the repo root,
+                // which is what the Changes window assumes too.
+                const rel = relKey(projectPath, entry.path)
+                const change = changes.byKey && rel ? changeFor(changes.byKey, rel) : undefined
+                const ref = relPath(projectPath, entry.path) ?? entry.path.replace(/\\/g, "/")
+                return entry.isDir ? (
                     <div key={entry.path}>
                         <div className="tree-row dir" onClick={() => toggle(entry.path)}>
                             <span className="caret">{expanded.has(entry.path) ? "▾" : "▸"}</span>
-                            {entry.name}
+                            <span className="tree-name">{entry.name}</span>
+                            {/* Collapsed folders would hide every marker inside them. */}
+                            {(change || (rel !== undefined && changes.dirs.has(rel))) && (
+                                <span className="tree-git" data-tip="Holds uncommitted changes">
+                                    •
+                                </span>
+                            )}
                         </div>
                         {expanded.has(entry.path) && (
                             <div className="tree-children">
-                                <FileTree dir={entry.path} projectPath={projectPath} onOpen={onOpen} />
+                                <FileTree dir={entry.path} projectPath={projectPath} onOpen={onOpen} changes={changes} />
                             </div>
                         )}
                     </div>
@@ -99,10 +114,7 @@ function FileTree({
                         draggable
                         data-tip="Drag onto an agent session to insert @path"
                         onDragStart={(e) => {
-                            const rel = entry.path.startsWith(projectPath)
-                                ? entry.path.slice(projectPath.length).replace(/^[\\/]/, "")
-                                : entry.path
-                            const payload = "@" + rel.replace(/\\/g, "/") + " "
+                            const payload = "@" + ref + " "
                             setDragPayload(payload)
                             e.dataTransfer.effectAllowed = "copy"
                             e.dataTransfer.setData("text/plain", payload)
@@ -110,10 +122,15 @@ function FileTree({
                         onDragEnd={() => setDragPayload(null)}
                     >
                         <span className="caret" />
-                        {entry.name}
+                        <span className="tree-name">{entry.name}</span>
+                        {change && (
+                            <span className="tree-git" data-tip={`${changeWord(change)} - uncommitted`}>
+                                {changeLetter(change)}
+                            </span>
+                        )}
                     </div>
                 )
-            )}
+            })}
         </div>
     )
 }
@@ -161,6 +178,9 @@ export function EditorPanel(): JSX.Element {
     const [conflict, setConflict] = useState<string | null>(null)
     const [sent, setSent] = useState(false)
     const [mdMode, setMdMode] = useState<MdMode>("split")
+    // Bumped after a save, so the tree's git markers are read again.
+    const [savedTick, setSavedTick] = useState(0)
+    const treeChanges = useTreeChanges(activeProject?.path, savedTick)
 
     const active = files.find((f) => f.path === activePath) ?? null
     const md = active ? isMarkdown(active.name) : false
@@ -179,11 +199,9 @@ export function EditorPanel(): JSX.Element {
 
     const sendActiveToClaude = (): void => {
         if (!active || !activeProject) return
-        const rel = active.path.startsWith(activeProject.path)
-            ? active.path.slice(activeProject.path.length).replace(/^[\\/]/, "")
-            : active.path
         // Claude Code references files with @path (forward slashes).
-        const ok = sendToClaude("@" + rel.replace(/\\/g, "/") + " ")
+        const rel = relPath(activeProject.path, active.path) ?? active.path.replace(/\\/g, "/")
+        const ok = sendToClaude("@" + rel + " ")
         if (ok) {
             setSent(true)
             setTimeout(() => setSent(false), 1500)
@@ -305,6 +323,7 @@ export function EditorPanel(): JSX.Element {
         setFiles((prev) =>
             prev.map((f) => (f.path === path ? { ...f, dirty: false, baseMtimeMs: mtimeMs } : f))
         )
+        setSavedTick((n) => n + 1)
     }
 
     /** Discard the buffer and reopen the file as it now is on disk. */
@@ -350,7 +369,18 @@ export function EditorPanel(): JSX.Element {
         <div className="editor-panel">
             <div className="editor-tree">
                 <div className="tree-root-label">{activeProject.name}</div>
-                <FileTree dir={activeProject.path} projectPath={activeProject.path} onOpen={open} />
+                {/* A failed read says so: no markers must not read as a clean tree. */}
+                {treeChanges.byKey === null && (
+                    <div className="tree-git-note" data-tip={treeChanges.error}>
+                        Couldn't read git status - change markers are off
+                    </div>
+                )}
+                <FileTree
+                    dir={activeProject.path}
+                    projectPath={activeProject.path}
+                    onOpen={open}
+                    changes={treeChanges}
+                />
             </div>
             <div className="editor-main">
                 {error && <div className="resp-error">{error}</div>}

@@ -1,6 +1,6 @@
 import { useEffect } from "react"
 import { DECK_VIEWS } from "./ViewKeys"
-import { shortcutGroups } from "../shortcuts"
+import { shortcutGroups, keyParts } from "../shortcuts"
 import { ModalBoundary } from "./Modal"
 
 // The list itself lives in ../shortcuts.ts, shared with Settings -> Shortcuts so
@@ -43,7 +43,17 @@ function ShortcutsBody({ onClose }: { onClose: () => void }): JSX.Element {
                             {g.items.map(([keys, desc]) => (
                                 <div key={keys} className="shortcut-row">
                                     <span className="shortcut-desc">{desc}</span>
-                                    <kbd className="shortcut-keys">{keys}</kbd>
+                                    {/* One chip per key, separators outside the chips
+                                        in --muted: a reference list should not
+                                        make the eye parse punctuation as keys. */}
+                                    <span className="shortcut-keys">
+                                        {keyParts(keys).map((k, i) => (
+                                            <span key={i} className="shortcut-key">
+                                                {i > 0 && <span className="shortcut-plus" aria-hidden="true">+</span>}
+                                                <kbd>{k}</kbd>
+                                            </span>
+                                        ))}
+                                    </span>
                                 </div>
                             ))}
                         </div>

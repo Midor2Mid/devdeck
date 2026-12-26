@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react"
-import { useStore } from "../store"
+import { useStore, SHELL } from "../store"
+import { useProbe } from "../useProbe"
+import { missionStart } from "../probeView"
 import { pendingAnswer, sentLabel, sentTip } from "../answered"
 import { useSettings, isUnsafeAgent, primaryAgentPreset } from "../settings"
 import {
@@ -92,6 +94,10 @@ export function MissionControl(): JSX.Element {
     const agents = useSettings((s) => s.agents)
     const openSettings = useSettings((s) => s.openSettings)
     const primaryAgent = primaryAgentPreset(agents)
+    // The PATH probe decides whether the accent start control can keep its
+    // word; `agents` is the stable slice and the hook keys on a string.
+    const { report: probeReport } = useProbe(agents)
+    const start = missionStart(primaryAgent, probeReport)
     const activeProject = projects.find((p) => p.id === activeId)
     void tabsByProject
     void agentStatus
@@ -374,7 +380,22 @@ export function MissionControl(): JSX.Element {
      * omission it explains would otherwise look like an oversight.
      */
     let startControl: JSX.Element | null = null
-    if (activeProject && primaryAgent) {
+    if (activeProject && primaryAgent && start === "terminal") {
+        // The probe looked for the command and did not find it, so an accent
+        // "Start a Claude session" would most likely open a pane that says
+        // "not recognized". A shell is the act that will work; the agent
+        // stays one click away on the Terminal launcher, which also covers
+        // the alias case a PATH walk cannot see.
+        startControl = (
+            <button
+                className="accent"
+                onClick={() => newTab(SHELL)}
+                data-tip={`${primaryAgent.name} wasn't found on your PATH, so this opens a plain terminal in ${activeProject.name}. If it runs from an alias, start it from the Terminal view.`}
+            >
+                New terminal
+            </button>
+        )
+    } else if (activeProject && primaryAgent && start === "agent") {
         const risk = isUnsafeAgent(primaryAgent.command)
             ? ` This one skips permission prompts, so it can edit and run anything in ${activeProject.name} without asking.`
             : ""
@@ -403,6 +424,10 @@ export function MissionControl(): JSX.Element {
         <div className="mission">
             <div className="mission-section">
                 <div className="mission-head">
+                    {/* The section names itself, like "Uncommitted changes" and
+                        "Ports in use" below it - without it, Live board sat
+                        alone at the top right and read as a stray label. */}
+                    <span className="section-label">Sessions</span>
                     {/* One sentence, replacing the AGENTS label + "N running"
                         counter - see missionSentence.ts for the wording rules. */}
                     {/* Not rendered with no sessions at all: the empty state

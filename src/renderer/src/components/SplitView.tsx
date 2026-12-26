@@ -50,10 +50,12 @@ interface Props {
     tabId?: string
     /** The pane blown up over the stage, already validated by the caller. */
     zoomedPane?: string
+    /** Set for every leaf under a split: only there does focus need marking. */
+    inSplit?: boolean
 }
 
 /** Recursively renders a tab's layout tree: leaves are terminals, splits nest Allotment. */
-export function SplitView({ node, projectId, cwd, tabId, zoomedPane }: Props): JSX.Element {
+export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit }: Props): JSX.Element {
     const activePane = useStore((s) => s.activePaneByProject[projectId])
     const initialCommand = useStore((s) =>
         node.kind === "leaf" ? s.termInit[node.termId] : undefined
@@ -67,7 +69,11 @@ export function SplitView({ node, projectId, cwd, tabId, zoomedPane }: Props): J
         const showZones = !!draggingTabId && !!tabId && draggingTabId !== tabId
         const termId = node.termId
         return (
-            <div className={"pane-host" + (zoomedPane === termId ? " pane-zoomed" : "")}>
+            <div
+                className={
+                    "pane-host" + (zoomedPane === termId ? " pane-zoomed" : "") + (inSplit ? " in-split" : "")
+                }
+            >
                 {/* key={termId} is load-bearing: TerminalPane's xterm/pty attach
                     effect is mount-once, so without it React reuses the instance
                     across a project switch and the pane keeps rendering (and
@@ -101,6 +107,7 @@ export function SplitView({ node, projectId, cwd, tabId, zoomedPane }: Props): J
                         cwd={cwd}
                         tabId={tabId}
                         zoomedPane={zoomedPane}
+                        inSplit
                     />
                 </Allotment.Pane>
             ))}

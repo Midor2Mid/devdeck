@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { Icon } from "./Icon"
@@ -8,6 +8,7 @@ import { TaskRunner } from "./TaskRunner"
 import { ContextIndex } from "./ContextIndex"
 import { viewKeysLive } from "./ViewKeys"
 import { useIdeasStatus } from "../useIdeasStatus"
+import { useViewportClamp } from "./useViewportClamp"
 
 /**
  * The deck bar's tools: Scripts, Settings, More.
@@ -26,6 +27,12 @@ import { useIdeasStatus } from "../useIdeasStatus"
  */
 export function ToolCluster(): JSX.Element {
     const openSettings = useSettings((s) => s.openSettings)
+    // Tasks has no key of its own, so while it is the view the More key is
+    // where you are: it takes the view keys' underline, or nothing on the deck
+    // would say where you are. Off with no project, like the view keys.
+    const view = useStore((s) => s.view)
+    const projects = useStore((s) => s.projects)
+    const moreIsHere = view === "tasks" && viewKeysLive(projects)
     const [scriptsOpen, setScriptsOpen] = useState(false)
     const [contextOpen, setContextOpen] = useState(false)
     // A report is a fact, not an agent blocked on you: the NEW word, never the
@@ -33,6 +40,24 @@ export function ToolCluster(): JSX.Element {
     const ideas = useIdeasStatus()
     const ideasNew = !!ideas?.unreadReportId
     const ideasLabel = ideas?.running ? "Ideas — generating" : ideasNew ? "Ideas — new report" : "Ideas"
+
+    // Esc closes an open deck popover. Capture phase, like the Activity drawer,
+    // so a focused terminal does not swallow it - and the drawer's own Esc
+    // stands down while a popover is open, so one Esc closes one layer.
+    const popoverOpen = scriptsOpen || contextOpen
+    useEffect(() => {
+        if (!popoverOpen) return
+        const onKey = (e: KeyboardEvent): void => {
+            if (e.key !== "Escape") return
+            if (document.querySelector('[role="dialog"], .modal-backdrop, .switcher-backdrop')) return
+            e.preventDefault()
+            e.stopPropagation()
+            setScriptsOpen(false)
+            setContextOpen(false)
+        }
+        window.addEventListener("keydown", onKey, true)
+        return () => window.removeEventListener("keydown", onKey, true)
+    }, [popoverOpen])
 
     const overflow = (e: React.MouseEvent): void => {
         const s = useStore.getState()
@@ -75,9 +100,9 @@ export function ToolCluster(): JSX.Element {
                 {scriptsOpen && (
                     <>
                         <div className="menu-backdrop" onClick={() => setScriptsOpen(false)} />
-                        <div className="deck-popover" onClick={(e) => e.stopPropagation()}>
+                        <DeckPopover>
                             <TaskRunner />
-                        </div>
+                        </DeckPopover>
                     </>
                 )}
             </div>
@@ -98,9 +123,15 @@ export function ToolCluster(): JSX.Element {
                 {/* A plain button, not IconButton: the accessible name and the tip
                     differ while a report is new. */}
                 <button
-                    className={"deck-tool" + (ideasNew ? " has-new" : "")}
-                    aria-label={ideasNew ? "More, new Ideas report" : "More"}
-                    data-tip={ideasNew ? "More — a new Ideas report is ready" : "More"}
+                    className={"deck-tool" + (ideasNew ? " has-new" : "") + (moreIsHere ? " on" : "")}
+                    aria-label={
+                        (ideasNew ? "More, new Ideas report" : "More") + (moreIsHere ? " (Tasks is open)" : "")
+                    }
+                    aria-current={moreIsHere ? "page" : undefined}
+                    data-tip={
+                        (ideasNew ? "More — a new Ideas report is ready" : "More") +
+                        (moreIsHere ? " · you are in Tasks" : "")
+                    }
                     data-tip-pos="top"
                     onClick={overflow}
                 >
@@ -110,12 +141,32 @@ export function ToolCluster(): JSX.Element {
                 {contextOpen && (
                     <>
                         <div className="menu-backdrop" onClick={() => setContextOpen(false)} />
-                        <div className="deck-popover deck-popover-right" onClick={(e) => e.stopPropagation()}>
+                        <DeckPopover right>
                             <ContextIndex onClose={() => setContextOpen(false)} />
-                        </div>
+                        </DeckPopover>
                     </>
                 )}
             </div>
+        </div>
+    )
+}
+
+/**
+ * A deck popover, kept inside the window. The CSS anchor (`left: 0`, or
+ * `right: 0` for a tool at the bar's end) is a guess about where the button
+ * sits; the measured shift is what makes it true at every window width.
+ */
+function DeckPopover({ right = false, children }: { right?: boolean; children: React.ReactNode }): JSX.Element {
+    const ref = useRef<HTMLDivElement>(null)
+    const dx = useViewportClamp(ref)
+    return (
+        <div
+            ref={ref}
+            className={"deck-popover" + (right ? " deck-popover-right" : "")}
+            style={dx ? { transform: `translateX(${dx}px)` } : undefined}
+            onClick={(e) => e.stopPropagation()}
+        >
+            {children}
         </div>
     )
 }

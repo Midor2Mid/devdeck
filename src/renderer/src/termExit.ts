@@ -2,6 +2,7 @@
 // exit *notice* — `FASTFAIL` and `exitNotice` moved to src/shared so the main
 // process can write the same notice onto the wire without importing anything out
 // of `renderer/` (see src/shared/termExit.ts for what that import cost).
+import { prepareForDisk } from "../../shared/scrollback"
 //
 // Re-exported here, rather than repointed at every call site, because the
 // renderer already imports them by this path — `components/TerminalPane.tsx`
@@ -95,8 +96,106 @@ export function deadBarCopy(args: {
             offerSettings: true
         }
     }
-    if (exitCode === undefined || exitCode === 0) {
+    // The code even when it is 0: "exited" alone does not say whether it
+    // failed, and the bar is now the only place the exit is stated while it
+    // is up (TerminalPane writes the in-terminal line on restart instead).
+    if (exitCode === undefined) {
         return { text: "This process exited. Its output is above.", offerSettings: false }
     }
-    return { text: `This process exited with code ${exitCode}. Its output is above.`, offerSettings: false }
+    return { text: `This process exited with code ${codeLabel(exitCode)}. Its output is above.`, offerSettings: false }
+}
+
+/**
+ * An exit code as a person reads it: decimal, plus hex when it is a Windows
+ * status (outside 0-255), since that is the form you search for (0xC0000409).
+ */
+function codeLabel(exitCode: number): string {
+    if (exitCode >= 0 && exitCode <= 255) return String(exitCode)
+    return `${exitCode} (0x${(exitCode >>> 0).toString(16).toUpperCase()})`
+}
+
+/**
+ * The dim line written into a dead pane's scrollback when it is restarted,
+ * marking where the old process's output ends and the new one's begins.
+ *
+ * Written on restart rather than on exit: while the pane is dead the dead bar
+ * states the exit, and the terminal saying "[process exited]" under a bar that
+ * says "This process exited" stated one fact twice. The marker still has a job
+ * once the bar is gone - without it, two processes' output runs together.
+ * One line: the antivirus hint in `exitNotice` was for the bar-less pane, and
+ * the bar has said it by now.
+ */
+export function restartBoundary(exitCode: number): string {
+    return `[process exited with code ${codeLabel(exitCode)}]`
+}
+
+/** The dim line between a dead process's output and its replacement's. */
+export function restartBoundaryLine(exitCode: number | undefined): string {
+    return (
+        "\r\n\x1b[90m" +
+        (exitCode === undefined ? "[process exited]" : restartBoundary(exitCode)) +
+        "\x1b[0m\r\n"
+    )
+}
+
+/**
+ * One blank row per visible row, then the cursor home: written after the kept
+ * output so the clear a new ConPTY process opens with erases blanks, and what
+ * was on screen is in the scrollback when you scroll up.
+ *
+ * The cursor goes home because the grid grows right after a restart (the dead
+ * bar's reserved rows come back): xterm fills new rows by pulling lines back
+ * down out of the scrollback while the cursor sits on the bottom row, and the
+ * new process's clear then erased exactly the output this kept. With the
+ * cursor on the top row it adds blank rows instead.
+ *
+ * Not `inheritCursor`, although that keeps the screen too: a process started
+ * at the cursor paints at rows it assumes are already there, so replaying its
+ * buffer into a remounted pane (a split, the Grid) stacked copies of the prompt.
+ * A process that starts with a clear replays cleanly anywhere.
+ */
+export function scrollPast(rows: number): string {
+    return "\r\n".repeat(Math.max(0, rows)) + "\x1b[H"
+}
+
+/**
+ * What a restarted pane carries for a remount: its screen and scrollback as
+ * they stood when Restart was pressed (serialized, then sanitized and capped
+ * the way saved scrollback is, since it is written into a live terminal), and
+ * the boundary line under it. "" when there was nothing to keep.
+ *
+ * The whole screen, not just the dead process's bytes: it already holds any
+ * restored block and every earlier restart, so a remount writes this INSTEAD
+ * of the restored block, never as well.
+ */
+export function carryText(serialized: string, exitCode: number | undefined): string {
+    const kept = prepareForDisk(serialized)
+    return kept ? kept + "\x1b[0m" + restartBoundaryLine(exitCode) : ""
+}
+
+/**
+ * Each restarted pane's carried output (see `carryText`). A module Map like
+ * the exit codes above: a pane remounts on a split or a Grid switch, and its
+ * xterm - the only other place this text lived - goes with it.
+ */
+const carries = new Map<string, string>()
+
+/** What a remount writes back before the live process replays; "" for none. */
+export function carryOf(id: string): string {
+    return carries.get(id) ?? ""
+}
+
+/** Record what `id` carries from now on (see `carryText`); "" forgets it. */
+export function setCarry(id: string, text: string): void {
+    if (text) carries.set(id, text)
+    else carries.delete(id)
+}
+
+/**
+ * Forget a pane's carried output - on close only. Not part of `clearExit`,
+ * which also runs on the new process's first output, exactly when the carry
+ * starts to matter.
+ */
+export function forgetCarry(id: string): void {
+    carries.delete(id)
 }

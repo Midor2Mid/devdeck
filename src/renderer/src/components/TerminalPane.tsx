@@ -9,7 +9,19 @@ import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resum
 import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
 import { THEMES } from "../themes"
-import { exitNotice, exitCodeOf, neverStartedOf, deadBarCopy } from "../termExit"
+import {
+    exitCodeOf,
+    neverStartedOf,
+    deadBarCopy,
+    restartBoundaryLine,
+    scrollPast,
+    carryText,
+    carryOf,
+    setCarry
+} from "../termExit"
+import { SerializeAddon } from "@xterm/addon-serialize"
+import { SCROLLBACK_MAX_LINES } from "../../../shared/scrollback"
+import { pasteMoreLines } from "../pasteView"
 import { isTerminalAutoReply } from "../termReplies"
 import { toast } from "../toast"
 import { Icon } from "./Icon"
@@ -54,6 +66,8 @@ interface PendingPaste {
     question: string
     /** The first line, so the question can be answered without guessing. */
     preview: string
+    /** Lines after the preview's, so the preview is not mistaken for the paste. */
+    more: number
 }
 
 const IS_WINDOWS = typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
@@ -75,14 +89,6 @@ const START_SETTLE_MS = 250
  */
 const START_SLOW_MS = 5000
 
-/**
- * The exit notice, ANSI-dimmed the same way on both call sites: the live
- * `pty:exit` handler below, and the corpse replay for a pane that mounted
- * onto an already-dead session. One string, one place it can drift.
- */
-function writeExitNotice(term: Terminal, exitCode: number): void {
-    term.write("\r\n\x1b[90m" + exitNotice(exitCode, IS_WINDOWS) + "\x1b[0m\r\n")
-}
 
 /** "4m ago" / "3h ago" / "2d ago" - enough to tell two conversations apart. */
 function ago(ms: number): string {
@@ -188,6 +194,7 @@ interface Props {
 export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: Props): JSX.Element {
     const paneRef = useRef<HTMLDivElement>(null)
     const deadBarRef = useRef<HTMLDivElement>(null)
+    const pasteBarRef = useRef<HTMLDivElement>(null)
     const containerRef = useRef<HTMLDivElement>(null)
     const termRef = useRef<Terminal | null>(null)
     const fitRef = useRef<FitAddon | null>(null)
@@ -351,6 +358,44 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // a dead pane with no way back; now the buttons stay up.
         const spawn = spawnRef.current
         if (!spawn) return
+        // Restart starts a new process over the old one's output: mark the
+        // boundary, then scroll the screen into scrollback so the clear the new
+        // process opens with erases blanks (see `scrollPast`). The code is read
+        // before the spawn: the new process's first output clears it.
+        //
+        // That keeps the output in THIS xterm only, and a split or a Grid
+        // switch remounts the pane with a new one, into which main replays the
+        // live process alone. So the screen is also serialized into the pane's
+        // carry, which the remount writes back first (attach, below).
+        const term = termRef.current
+        if (hold === "restart" && term) {
+            const exitCode = exitCodeOf(termId)
+            const ser = new SerializeAddon()
+            try {
+                term.loadAddon(ser)
+                setCarry(
+                    termId,
+                    carryText(
+                        ser.serialize({ scrollback: SCROLLBACK_MAX_LINES, excludeModes: true, excludeAltBuffer: true }),
+                        exitCode
+                    )
+                )
+            } catch {
+                /* nothing carried: a remount shows only the live process, as before */
+            } finally {
+                ser.dispose()
+            }
+            // Scrolled past the rows the grid is ABOUT to have: releasing the
+            // hold gives back the dead bar's rows, and that refit lands before
+            // xterm parses this write - counted at today's height, the new
+            // process's clear caught the last few kept lines (the boundary
+            // among them) in the grown viewport.
+            const mount = containerRef.current
+            const rowPx = mount && term.rows > 0 ? mount.clientHeight / term.rows : 0
+            // +1: clientHeight includes the mount's padding, so rowPx runs a little high.
+            const barRows = rowPx > 0 ? Math.ceil((deadBarRef.current?.offsetHeight ?? 0) / rowPx) + 1 : 0
+            term.write(restartBoundaryLine(exitCode) + scrollPast(term.rows + barRows))
+        }
         spawn(mode === "resume" ? resumeCmd : mode === "fresh" ? coldCmd : initialCommand)
         releaseHold(termId)
         termRef.current?.focus()
@@ -500,7 +545,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             )
             if (ask) {
                 // Nothing is sent until the bar is answered.
-                const pending = { text: plan.text, ...ask }
+                const pending = { text: plan.text, ...ask, more: pasteMoreLines(plan.text) }
                 pendingPasteRef.current = pending
                 setPendingPaste(pending)
                 // The terminal answers the bar (see the JSX), so it keeps focus.
@@ -659,10 +704,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             settleStarting()
             term.write(data)
         })
-        const offExit = window.api.pty.onExit(({ id, exitCode }) => {
+        const offExit = window.api.pty.onExit(({ id }) => {
             if (id !== termId) return
             settleStarting()
-            writeExitNotice(term, exitCode)
+            // No line written here: the dead bar says it (with the code), and
+            // a restart writes the boundary into the scrollback.
             // A held paste must not land in whatever process replaces this one.
             dropPending()
         })
@@ -732,7 +778,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             }
             // Display only: term.write never reaches the pty, and the block is
             // sanitised so it holds nothing xterm would answer through onData.
-            if (restored) term.write(restored)
+            // A restarted pane's carry already holds its restored block (it is
+            // the whole screen as it stood at the restart), so it replaces it.
+            const carried = carryOf(termId)
+            if (carried) term.write(carried + scrollPast(term.rows))
+            else if (restored) term.write(restored)
             // Spawn (first time) or re-attach + replay (already running).
             // A per-terminal cwd override (e.g. a git worktree) wins over the project dir.
             // For agent terminals, inject the configured model (env) + API key (main
@@ -936,28 +986,51 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hold])
 
-    // Show what the dead process printed, then say that it is dead.
+    // The paste question takes rows from the terminal rather than lying over
+    // them: laid on top it covered the first two rows - in a fresh pane, the
+    // very prompt the paste was about to land on. Measured like the dead bar
+    // (its height depends on the pane's width), and the rows come back when
+    // it is answered. The grid shrinks from the bottom while the cursor is
+    // near the top, and scrolls the top away when it is not, so the prompt
+    // stays in view either way.
+    const pasting = !!pendingPaste
+    useEffect(() => {
+        if (!pasting) return
+        const bar = pasteBarRef.current
+        const pane = paneRef.current
+        if (!bar || !pane) return
+        const ro = new ResizeObserver(() => {
+            pane.style.setProperty("--paste-bar-h", `${bar.offsetHeight}px`)
+            refit()
+        })
+        ro.observe(bar)
+        return () => {
+            ro.disconnect()
+            pane.style.removeProperty("--paste-bar-h")
+            refit()
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pasting])
+
+    // Show what the dead process printed. The dead bar says that it is dead.
     //
     // Fetched, not pushed: main replays a buffer through `pty:data` on create,
     // but a held pane never calls create, and that stream's handler clears the
     // exit record on any output - a pushed replay would erase the state the tile
-    // is displaying. The notice is written AFTER the buffer because it is
-    // rendered here, not by the process, so it is not part of what main kept.
+    // is displaying.
     //
     // Gated on `bornDead`, not just `hold`: a pane that was mounted and watching
-    // when the process died already has every byte in its terminal (the live
-    // `pty:exit` handler above wrote the notice) - fetching and replaying the
-    // same corpse here would print the whole session, and the notice, twice.
+    // when the process died already has every byte in its terminal - fetching
+    // and replaying the same corpse here would print the whole session twice.
     useEffect(() => {
         if (hold !== "restart" || !bornDead.current) return
         let on = true
         void window.api.pty
             .buffer(termId)
-            .then(({ buffer, exitCode }) => {
+            .then(({ buffer }) => {
                 const term = termRef.current
                 if (!on || !term) return
                 if (buffer) term.write(buffer)
-                if (exitCode !== undefined) writeExitNotice(term, exitCode)
             })
             .catch(() => undefined) // unknown termId or a main-process throw - nothing to show
         return () => {
@@ -996,7 +1069,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         >
             <div
                 ref={containerRef}
-                className={"term-mount" + (hold === "restart" ? " with-dead-bar" : "")}
+                className={
+                    "term-mount" +
+                    (hold === "restart" ? " with-dead-bar" : "") +
+                    (pendingPaste ? " with-paste-bar" : "")
+                }
             />
             {/* No spinner: a static line carries this on its own, reads
                 identically under prefers-reduced-motion, and cannot imply
@@ -1014,6 +1091,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 moves focus out of the terminal either. */}
             {pendingPaste && (
                 <div
+                    ref={pasteBarRef}
                     className="notice-bar term-paste-bar"
                     role="alertdialog"
                     aria-label="Confirm paste"
@@ -1029,13 +1107,21 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     }}
                 >
                     <Icon name="help" size={14} />
-                    <span className="notice-bar-text">
-                        {pendingPaste.question}
+                    {/* The question and the preview on separate lines: run
+                        together, "...will run as typed. echo one" read as one
+                        sentence. The count says the preview is not the paste. */}
+                    <span className="notice-bar-text term-paste-text">
+                        <span>{pendingPaste.question}</span>
                         {pendingPaste.preview && (
-                            <>
-                                {" "}
+                            <span className="term-paste-preview">
                                 <code>{pendingPaste.preview}</code>
-                            </>
+                                {pendingPaste.more > 0 && (
+                                    <span className="term-paste-more">
+                                        {" "}
+                                        +{pendingPaste.more} more line{pendingPaste.more === 1 ? "" : "s"}
+                                    </span>
+                                )}
+                            </span>
                         )}
                     </span>
                     <button

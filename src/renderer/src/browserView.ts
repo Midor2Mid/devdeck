@@ -5,8 +5,59 @@
 import { isLocalHost, SEARCH_URL } from "../../shared/browserInput"
 import { MAX_DEV_COMMAND_LENGTH } from "./browserState"
 
-/** Where a project's browser starts before it has visited anything. */
-export const START_URL = "https://www.google.com"
+/**
+ * Where a project's browser starts when nothing better is known: a blank page
+ * the panel covers with "Enter a URL or press Ctrl+L". It used to be a search
+ * engine's home page, which knew nothing about the project and arrived with an
+ * interstitial in the user's locale.
+ */
+export const START_URL = "about:blank"
+
+/**
+ * The page a project's browser opens on: where it last was, else the newest
+ * local address it has loaded (the dev server, as far as DevDeck knows one),
+ * else the blank start page. No port is guessed from the dev command: a
+ * guessed :5173 that nothing answers would show a waiting screen for a server
+ * the project may not have.
+ */
+export function startUrl(entry: { url?: string; recents?: readonly string[] } | undefined): string {
+    if (entry?.url) return entry.url
+    const local = entry?.recents?.find((r) => isPreviewLocal(r))
+    return local ?? START_URL
+}
+
+/** True for the blank start page, which the panel covers with its empty state. */
+export function isBlankPage(url: string): boolean {
+    return url === "about:blank"
+}
+
+/**
+ * Query parameters that only track or bust a cache: `zx` (Google's cache
+ * buster), `utm_*` campaign tags and the ad-click ids. Dropped from what the
+ * address field shows, never from the URL the page has.
+ */
+const NOISE_PARAM = /^(zx|utm_[a-z_]+|gclid|fbclid|msclkid|_ga|mc_eid)$/i
+
+/** `url` without tracking/cache-busting parameters; other pairs keep their exact text. */
+export function withoutNoiseParams(url: string): string {
+    const q = url.indexOf("?")
+    if (q < 0) return url
+    const hashAt = url.indexOf("#", q)
+    const query = url.slice(q + 1, hashAt < 0 ? undefined : hashAt)
+    const hash = hashAt < 0 ? "" : url.slice(hashAt)
+    const pairs = query.split("&")
+    const kept = pairs.filter((pair) => {
+        let name = pair.split("=")[0]
+        try {
+            name = decodeURIComponent(name)
+        } catch {
+            /* a malformed name is kept as typed */
+        }
+        return !NOISE_PARAM.test(name)
+    })
+    if (kept.length === pairs.length) return url
+    return url.slice(0, q) + (kept.length ? "?" + kept.join("&") : "") + hash
+}
 
 /**
  * Main-frame failures that mean "nothing is answering yet" on a local address:
@@ -77,14 +128,15 @@ export function securityIndicator(url: string): Indicator {
 /**
  * The URL as the unfocused field shows it: without the scheme when the
  * indicator already states it (http beside Local or Not secure, https beside
- * the lock), and without a bare origin's trailing "/". about:blank is empty so
- * the placeholder shows.
+ * the lock), without a bare origin's trailing "/", and without tracking or
+ * cache-busting parameters (`withoutNoiseParams`). about:blank is empty so the
+ * placeholder shows.
  */
 export function displayUrl(url: string): string {
     if (!url || url === "about:blank") return ""
     const ind = securityIndicator(url)
     if (!ind) return url
-    let out = url
+    let out = withoutNoiseParams(url)
     const http = url.toLowerCase().startsWith("http://")
     if ((http && ind !== "secure") || (!http && ind === "secure")) out = out.replace(/^https?:\/\//i, "")
     return stripOriginSlash(out)

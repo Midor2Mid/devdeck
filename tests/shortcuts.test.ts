@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { shortcutGroups } from "../src/renderer/src/shortcuts"
+import { shortcutGroups, keyParts } from "../src/renderer/src/shortcuts"
 
 /**
  * The shortcut reference is shown in two places (the F1 overlay and Settings ->
@@ -60,5 +60,29 @@ describe("shortcutGroups", () => {
     it("does not promise a specific agent for Ctrl+Shift+Enter", () => {
         // It starts agents[0] from Settings -> Agents, which may be Codex or Gemini.
         expect(find("Terminal", "Ctrl + Shift + Enter")?.toLowerCase()).not.toContain("claude")
+    })
+})
+
+describe("keyParts", () => {
+    it("splits a chord into one key per chip", () => {
+        expect(keyParts("Ctrl + Shift + K")).toEqual(["Ctrl", "Shift", "K"])
+    })
+
+    it("keeps a single key whole", () => {
+        expect(keyParts("F1")).toEqual(["F1"])
+    })
+
+    it("keeps a key that is itself a symbol", () => {
+        expect(keyParts("Ctrl + Shift + -")).toEqual(["Ctrl", "Shift", "-"])
+        expect(keyParts("Ctrl + +")).toEqual(["Ctrl", "+"])
+    })
+
+    it("keeps a range as one chip", () => {
+        expect(keyParts("Ctrl + 1 … 4")).toEqual(["Ctrl", "1 … 4"])
+    })
+
+    it("splits every binding in the reference into non-empty keys", () => {
+        for (const g of shortcutGroups(["Mission", "Terminal"]))
+            for (const [keys] of g.items) expect(keyParts(keys).every((k) => k.length > 0)).toBe(true)
     })
 })

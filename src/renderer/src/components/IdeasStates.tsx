@@ -79,8 +79,8 @@ export function IdeasStateBlock({
                     ) : (
                         <p className="ideas-first-body">
                             Automatic runs are off.{" "}
-                            <button type="button" className="btn-min" onClick={onSettings}>
-                                Settings
+                            <button type="button" className="ideas-link" onClick={onSettings}>
+                                Turn on in Settings
                             </button>
                         </p>
                     )}
