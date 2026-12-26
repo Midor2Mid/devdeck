@@ -74,7 +74,7 @@ function pairTokenFrom(raw) {
 `
 
 const PAIR_STYLE = `
-  :root{--bg:#1b1a18;--bg2:#211f1c;--bg3:#141312;--bd:#322e28;--tx:#e4ddcf;--mu:#8f8678;--ac:#b8895c;}
+  :root{--bg:#23211e;--bg2:#2a2825;--bg3:#1b1a18;--bd:#3d3933;--tx:#efe8da;--mu:#b0a797;--ac:#d0965a;}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;min-height:100%;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif;font-size:15px}
   main{max-width:440px;margin:0 auto;
@@ -125,7 +125,7 @@ export const PAIR_HTML = `<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#211f1c" />
+<meta name="theme-color" content="#2a2825" />
 <meta name="referrer" content="no-referrer" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" href="/icon.svg" />

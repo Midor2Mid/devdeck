@@ -179,7 +179,7 @@ describe("the decision card's layout guarantees", () => {
 
     it("does not advertise a browser theme colour from a palette it dropped", () => {
         expect(HTML).not.toContain("#181725")
-        expect(HTML).toMatch(/name="theme-color" content="#211f1c"/)
+        expect(HTML).toMatch(/name="theme-color" content="#2a2825"/)
     })
 })
 
