@@ -1,6 +1,16 @@
 import { create } from "zustand"
 import { toast } from "./toast"
-import { applyTheme, applyStyle, migrateAppearance, THEMES, type ThemeId, type StyleId } from "./themes"
+import {
+    applyTheme,
+    applyStyle,
+    migrateAppearance,
+    migrateSystemMatch,
+    nextAppearance,
+    DEFAULT_DARK_THEME,
+    type ThemeId,
+    type StyleId,
+    type DarkThemeId
+} from "./themes"
 import type { Pipeline, PipelineTrigger } from "./pipeline"
 import type { SplitDir } from "./layout"
 import type { BindMode } from "../../preload/index"
@@ -442,6 +452,10 @@ export interface AppSettings {
         theme: ThemeId
         style: StyleId
         accent: string
+        /** Follow the OS light/dark setting (Washi when light, `darkTheme` when dark). Off by default. */
+        matchSystem: boolean
+        /** The dark theme Match system uses; also the last dark theme picked by hand. */
+        darkTheme: DarkThemeId
     }
     remote: {
         enabled: boolean
@@ -514,6 +528,27 @@ export interface AppSettings {
  * starts on: the hooks-consent question would otherwise be asked of a user who
  * already answered it, whenever a restored pane mounts before settings load.
  */
+/**
+ * Whether the OS is in dark mode. Electron answers `prefers-color-scheme` from
+ * nativeTheme, and main never sets `themeSource`, so this is the Windows
+ * "app mode" setting. No window (a test) reads as light.
+ */
+function osPrefersDark(): boolean {
+    try {
+        return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches
+    } catch {
+        return false
+    }
+}
+
+let schemeWatched = false
+/** Listen for OS light/dark changes, once per renderer - load() can run again. */
+function watchSystemScheme(onChange: () => void): void {
+    if (schemeWatched || typeof window === "undefined" || !window.matchMedia) return
+    schemeWatched = true
+    window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", onChange)
+}
+
 let settingsApplied = false
 export function settingsLoaded(): boolean {
     return settingsApplied
@@ -657,7 +692,9 @@ const DEFAULTS: AppSettings = {
     appearance: {
         theme: "slate",
         style: "modern",
-        accent: "#eba65c"
+        accent: "#eba65c",
+        matchSystem: false,
+        darkTheme: DEFAULT_DARK_THEME
     },
     remote: {
         enabled: false,
@@ -728,6 +765,8 @@ interface SettingsState extends AppSettings {
     setSshProfiles: (profiles: SshProfile[]) => void
     agentById: (id: string) => AgentPreset | undefined
     setAppearance: (patch: Partial<AppSettings["appearance"]>) => void
+    /** Re-derive the theme from the OS scheme when Match system is on. Called by the OS listener. */
+    syncSystemScheme: () => void
     setRemote: (patch: Partial<AppSettings["remote"]>) => void
     /**
      * Apply the current remote config immediately (bypassing the debounce
@@ -1022,7 +1061,7 @@ export const useSettings = create<SettingsState>((set, get) => {
                     // A settings.json written before the 84-skin cut can still name
                     // a deleted theme or style; migrateAppearance lands those on the
                     // defaults before anything else reads them.
-                    appearance: migrateAppearance({ ...DEFAULTS.appearance, ...raw.appearance }),
+                    appearance: migrateSystemMatch(migrateAppearance({ ...DEFAULTS.appearance, ...raw.appearance })),
                     remote: {
                         enabled: legacyRemote?.enabled ?? DEFAULTS.remote.enabled,
                         port: legacyRemote?.port ?? DEFAULTS.remote.port,
@@ -1085,6 +1124,12 @@ export const useSettings = create<SettingsState>((set, get) => {
                 // correct "loaded" content, so saves may proceed immediately.
                 loaded = true
             }
+            // The OS may have switched scheme while DevDeck was closed; re-derive
+            // before the first paint rather than flashing yesterday's theme.
+            if (get().appearance.matchSystem) {
+                set((s) => ({ appearance: nextAppearance(s.appearance, {}, osPrefersDark()) }))
+            }
+            watchSystemScheme(() => get().syncSystemScheme())
             applyTheme(get().appearance.theme, get().appearance.accent)
             applyStyle(get().appearance.style)
             applyServer()
@@ -1141,17 +1186,23 @@ export const useSettings = create<SettingsState>((set, get) => {
         },
         agentById: (id) => get().agents.find((a) => a.id === id),
         setAppearance: (patch) => {
-            set((s) => {
-                const appearance = { ...s.appearance, ...patch }
-                // Switching theme resets the accent to that theme's default
-                // (unless an accent was supplied in the same change).
-                if (patch.theme && patch.accent === undefined) {
-                    appearance.accent = THEMES[patch.theme].accent
-                }
-                return { appearance }
-            })
+            // nextAppearance owns the rules: a hand-picked theme resets the
+            // accent, a dark pick is remembered for Match system, and with
+            // Match system on the OS decides light vs dark.
+            set((s) => ({ appearance: nextAppearance(s.appearance, patch, osPrefersDark()) }))
             applyTheme(get().appearance.theme, get().appearance.accent)
             applyStyle(get().appearance.style)
+            persist()
+        },
+        syncSystemScheme: () => {
+            const prev = get().appearance
+            if (!prev.matchSystem) return
+            const next = nextAppearance(prev, {}, osPrefersDark())
+            // An OS event that changes nothing (a second listener, a scheme
+            // flip back before we ran) must not write settings.json.
+            if (next.theme === prev.theme && next.accent === prev.accent) return
+            set({ appearance: next })
+            applyTheme(next.theme, next.accent)
             persist()
         },
         setRemote: (patch) => {

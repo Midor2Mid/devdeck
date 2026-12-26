@@ -2625,37 +2625,60 @@ export function SettingsModal(): JSX.Element {
                         <div className="settings-section">
                             <h3>Appearance</h3>
                             <div className="setting-row">
-                                <label>Theme</label>
+                                <label htmlFor="appearance-match-system">Match system light / dark</label>
+                                <input
+                                    id="appearance-match-system"
+                                    type="checkbox"
+                                    className="checkbox"
+                                    checked={s.appearance.matchSystem}
+                                    onChange={(e) => s.setAppearance({ matchSystem: e.target.checked })}
+                                />
+                            </div>
+                            <div className="setting-row">
+                                {/* Under Match system the only choice left is which
+                                    dark - Washi is the one light theme - so the
+                                    row names that and offers only the dark cards. */}
+                                <label>{s.appearance.matchSystem ? "Dark theme" : "Theme"}</label>
                                 <div className="theme-cards">
-                                    {THEME_LIST.map((t) => (
-                                        <button
-                                            type="button"
-                                            key={t.id}
-                                            className={
-                                                "theme-card" +
-                                                (s.appearance.theme === t.id ? " on" : "")
-                                            }
-                                            aria-pressed={s.appearance.theme === t.id}
-                                            onClick={() => s.setAppearance({ theme: t.id })}
-                                        >
-                                            {/* The check is the selected state's form: on a light
-                                                ground a border alone was the thinnest marker in the app. */}
-                                            {s.appearance.theme === t.id && (
-                                                <Icon name="check" size={12} className="card-check" />
-                                            )}
-                                            <div
-                                                className="theme-swatch"
-                                                style={{ background: t.vars["--bg"] }}
+                                    {THEME_LIST.filter((t) => !s.appearance.matchSystem || t.mode === "dark").map((t) => {
+                                        const on = s.appearance.matchSystem
+                                            ? s.appearance.darkTheme === t.id
+                                            : s.appearance.theme === t.id
+                                        return (
+                                            <button
+                                                type="button"
+                                                key={t.id}
+                                                className={"theme-card" + (on ? " on" : "")}
+                                                aria-pressed={on}
+                                                onClick={() => s.setAppearance({ theme: t.id })}
                                             >
-                                                <span style={{ background: t.vars["--bg-2"] }} />
-                                                <span style={{ background: t.accent }} />
-                                                <span style={{ background: t.vars["--text"] }} />
-                                            </div>
-                                            <span className="theme-name">{t.label}</span>
-                                        </button>
-                                    ))}
+                                                {/* The check is the selected state's form: on a light
+                                                    ground a border alone was the thinnest marker in the app. */}
+                                                {on && (
+                                                    <Icon name="check" size={12} className="card-check" />
+                                                )}
+                                                <div
+                                                    className="theme-swatch"
+                                                    style={{ background: t.vars["--bg"] }}
+                                                >
+                                                    <span style={{ background: t.vars["--bg-2"] }} />
+                                                    <span style={{ background: t.accent }} />
+                                                    <span style={{ background: t.vars["--text"] }} />
+                                                </div>
+                                                <span className="theme-name">{t.label}</span>
+                                            </button>
+                                        )
+                                    })}
                                 </div>
                             </div>
+                            {/* Says which theme each side gets, so the picker
+                                shrinking to two cards is explained where it happens. */}
+                            {s.appearance.matchSystem && (
+                                <p className="settings-hint appearance-match-hint">
+                                    Washi while Windows is in light mode, the dark theme above while
+                                    it is in dark mode. Switches as soon as Windows does.
+                                </p>
+                            )}
                             <div className="setting-row">
                                 <label>Style</label>
                                 <div className="style-cards">
