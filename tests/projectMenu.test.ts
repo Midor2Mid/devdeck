@@ -26,7 +26,7 @@ describe("projectContextMenu", () => {
             tabsByProject: {}
         })
         const labelsOf = (id: string): string[] =>
-            projectContextMenu(id).map((i) => ("label" in i ? i.label : ""))
+            projectContextMenu(id).map((i) => ("label" in i ? (i.label ?? "") : ""))
         expect(labelsOf("p2")[0]).toBe("Switch to this project")
         expect(labelsOf("p1")).not.toContain("Switch to this project")
         expect(labelsOf("p1")).not.toContain("Open")
