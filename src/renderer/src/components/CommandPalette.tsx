@@ -7,7 +7,7 @@ import { useKeyStatus } from "../keyStatus"
 import { type DeckKeyStatus } from "../deck"
 import { followRank } from "../missionTail"
 import { orderProjects, previousProjectId, isPinned } from "../projectMru"
-import { projectSessionCounts, wantsYouLabel, type ProjectSessionCounts } from "../deck"
+import { projectSessionCounts, type ProjectSessionCounts } from "../deck"
 import { folderMarker, useFolderStates, type FolderMarker } from "../folderStates"
 import { declaredFor } from "../declaredSignal"
 import type { DeclaredSignal } from "../../../shared/attention"
@@ -22,6 +22,8 @@ import { ProjectChip } from "./ProjectChip"
 import { StatusFlag } from "./StatusFlag"
 import { Icon } from "./Icon"
 import { trackIfAllowed } from "../track"
+import { UnreadMark } from "./UnreadMark"
+import { useProjectUnread } from "./useProjectUnread"
 import type { Project } from "../../../preload/index"
 
 /**
@@ -60,8 +62,9 @@ import type { Project } from "../../../preload/index"
  *   - `StatusFlag` / `blockedWord` for the blocked-on-you word.
  *   - `projectSessionCounts` (deck.ts) for the per-project counts, which already
  *     excludes dead and acknowledged sessions correctly.
- *   - `wantsYouLabel` (deck.ts) for `n want you` / `1 wants you`, the deck bar's
- *     own copy table, and nothing at zero.
+ *   - `unreadByProject` (store, over `wantKinds`) for a project row's unread
+ *     marker - the same `UnreadMark` the topbar and the MRU overlay draw - and
+ *     nothing at zero.
  *   - `orderProjects` / `previousProjectId` for project ranking.
  *   - `matchTier` (paletteMatch.ts) as the single matcher. Two match functions
  *     in one ranked list is how one query returns two orderings. Within
@@ -106,6 +109,7 @@ export function CommandPalette(): JSX.Element {
     const sessionsSlice = useStore((s) => s.sessions)
     const termCwd = useStore((s) => s.termCwd)
     const seen = useStore((s) => s.seen)
+    const unread = useProjectUnread()
     const declared = useStore((s) => s.declared)
     const folderStates = useFolderStates((s) => s.states)
     const close = (): void => store.setPaletteOpen(false)
@@ -135,7 +139,7 @@ export function CommandPalette(): JSX.Element {
         const cmds: Command[] = []
         // Every deck view (derived from DECK_VIEWS so new views show up here),
         // carrying the chord the deck key itself advertises - the index IS
-        // Ctrl+1..4, so the two cannot disagree.
+        // Ctrl+1..N, so the two cannot disagree. Tasks is one of them again.
         DECK_VIEWS.forEach((v, i) =>
             cmds.push({
                 id: "view:" + v.view,
@@ -145,10 +149,6 @@ export function CommandPalette(): JSX.Element {
                 run: () => store.setView(v.view)
             })
         )
-        // Tasks is NOT in DECK_VIEWS any more (D1 demoted it out of the deck),
-        // but it is still a view and still needs a door. No `kbd`: it has no
-        // chord, and Ctrl+2 - the one it used to have - is Terminal now.
-        cmds.push({ id: "view:tasks", section: "Go to", title: "Go to Tasks", run: () => store.setView("tasks") })
 
         cmds.push({ id: "new:shell", section: "New", title: "New terminal (shell)", run: () => store.newTab(SHELL) })
         for (const a of agents) {
@@ -504,6 +504,7 @@ export function CommandPalette(): JSX.Element {
                                                 project={r.project}
                                                 current={r.project.id === activeId}
                                                 counts={counts[r.project.id]}
+                                                unread={unread[r.project.id] ?? 0}
                                                 marker={folderMarker(folderStates[r.project.id])}
                                             />
                                         )}
@@ -584,12 +585,12 @@ function SessionRow({
 /**
  * A project row, carrying exactly what the switcher card carried and no more.
  *
- * `⚑ n want you` is `DeckWants`' own copy table (`wantsYouLabel`), over
- * `projectSessionCounts`' attention number - the same number the switcher card
- * painted as a bare accent `●`, which was a 2.92:1-class mark on Washi borrowing
- * the status vocabulary's SHAPE for a different meaning. A project row
- * aggregates, so it borrows the aggregate word and never the per-session one,
- * and it renders nothing at zero.
+ * The wants marker is `UnreadMark` - agents in this project that started
+ * wanting you since your last visit - the same component the topbar project
+ * button and the MRU overlay draw, so the three cannot disagree. It replaced
+ * `⚑ n want you` here (an attention-only count that ignored visits and so said
+ * something different from the topbar's number about the same project). The
+ * current project never carries it: its sessions are on the deck. Nothing at zero.
  *
  * The path is `--muted`, not `--faint`: 4.25 / 4.25 / 4.13 on `--bg-2` is under
  * the text floor.
@@ -602,15 +603,17 @@ function ProjectRow({
     project,
     current,
     counts,
+    unread,
     marker
 }: {
     project: Project
     /** The active project - it was only the pre-highlighted first row before. */
     current: boolean
     counts: ProjectSessionCounts | undefined
+    /** Unread wants here (0 for the current project - see unreadByProject). */
+    unread: number
     marker: FolderMarker | null
 }): JSX.Element {
-    const want = wantsYouLabel(counts?.attention ?? 0)
     const path = splitPathTail(project.path)
     return (
         <>
@@ -648,14 +651,7 @@ function ProjectRow({
                 neighbours. --muted rather than --faint because --faint is
                 under the text floor on --bg-2 (see .palette-dim). */}
             {current && <span className="palette-dim palette-current">current</span>}
-            {want && (
-                <span className="palette-want">
-                    <span className="palette-want-flag">
-                        <Icon name="flag" size={11} />
-                    </span>
-                    {want}
-                </span>
-            )}
+            <UnreadMark count={current ? 0 : unread} scope="project" />
         </>
     )
 }

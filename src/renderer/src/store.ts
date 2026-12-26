@@ -68,6 +68,7 @@ import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
 import { recordMru, previousProjectId, orderByMru } from "./projectMru"
+import { unreadByProject } from "./projectUnread"
 import {
     parseChecklist,
     costWindow,
@@ -300,6 +301,20 @@ interface AppState extends Persisted {
     projectCycle: { order: string[]; index: number } | null
     cycleProject: () => void
     commitProjectCycle: () => void
+    /** Esc during the walk: drop it and stay where you were. */
+    cancelProjectCycle: () => void
+    /**
+     * When each project was last entered or left (ms epoch), this run only.
+     * Read by `unreadByProject` and nothing else: a visit changes whether a
+     * project's marker still nags, never what any session in it IS.
+     */
+    projectVisitedAt: Record<string, number>
+    /**
+     * Agents that want you, per project OTHER than the active one, counting
+     * only wants that started after your last visit there. Absent at zero.
+     * Not reactive - see `useProjectUnread` for the slices that repaint it.
+     */
+    unreadByProject: () => Record<string, number>
     init: () => Promise<void>
     /**
      * Non-null when workspace.json exists but could not be read, so nothing is
@@ -2482,6 +2497,7 @@ export const useStore = create<AppState>((set, get) => {
         activeId: null,
         projectMru: loadMru(),
         projectCycle: null,
+        projectVisitedAt: {},
         termAgents: {},
         termInit: {},
         paneHold: {},
@@ -2542,6 +2558,13 @@ export const useStore = create<AppState>((set, get) => {
         badgeState: null,
         stallEpoch: 0,
         wantsCount: () => wantKinds().size,
+        unreadByProject: () => {
+            const st = get()
+            // Built from the same `buildSessions` walk `wantKinds` uses, so
+            // every want maps to the project whose tab holds it.
+            const projectOfTerm = new Map(buildSessions(false).map((x) => [x.termId, x.projectId] as const))
+            return unreadByProject(wantKinds(), (id) => projectOfTerm.get(id), st.activeId, st.projectVisitedAt)
+        },
         syncBadge: () => {
             const count = get().wantsCount()
             const last = get().badgeState
@@ -2868,10 +2891,17 @@ export const useStore = create<AppState>((set, get) => {
         setActiveProject: async (id) => {
             const s = get()
             const mru = recordMru(s.projectMru, id)
+            // Both ends of a switch are a visit: the project you leave was on
+            // screen until now, and the one you enter is on screen from now.
+            // Anything that started wanting you before this instant in either
+            // has had its chance to be seen, so its unread marker clears.
+            const now = Date.now()
+            const visited = { ...s.projectVisitedAt, [id]: now }
+            if (s.activeId && s.activeId !== id) visited[s.activeId] = now
             // A project you have been in before restores its own view; one you
             // have never opened lands on Terminal, where the launcher can say
             // what this project can run. See resolveViewFor.
-            set({ activeId: id, projectMru: mru, view: resolveViewFor(id, s) })
+            set({ activeId: id, projectMru: mru, view: resolveViewFor(id, s), projectVisitedAt: visited })
             persist()
             try {
                 localStorage.setItem(MRU_KEY, JSON.stringify(mru))
@@ -2897,9 +2927,12 @@ export const useStore = create<AppState>((set, get) => {
          * ping-pongs between two projects — which is exactly what
          * switchToPreviousProject does on its own, by design.
          *
-         * Only `activeId` moves while cycling. The IPC write and the pane ack
-         * are deferred to commit, so a fast walk across five projects is one
-         * write rather than five, and there is no ordering race between them.
+         * NOTHING moves while cycling but the selection - not even `activeId`.
+         * The walk is the Alt+Tab idiom: the MRU overlay (MruOverlay) is the
+         * preview, and releasing the modifier commits. It used to move
+         * `activeId` on every tap, which repainted the whole stage once per
+         * project walked past and made Esc-to-cancel a restore rather than a
+         * no-op. Now a cancel is just dropping the selection.
          */
         cycleProject: () => {
             const st = get()
@@ -2911,7 +2944,11 @@ export const useStore = create<AppState>((set, get) => {
             const order = cur.order.filter((id) => ids.includes(id))
             if (order.length < 2) return
             const index = (cur.index + 1) % order.length
-            set({ projectCycle: { order, index }, activeId: order[index] })
+            set({ projectCycle: { order, index } })
+        },
+
+        cancelProjectCycle: () => {
+            if (get().projectCycle) set({ projectCycle: null })
         },
 
         /** Land the cycle: record MRU, persist, ack. No-op when not cycling. */

@@ -38,7 +38,7 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 // rather than owning a second path to the same dialog.
                 ["Ctrl + O", "Open a folder as a project"],
                 ["Ctrl + K", "Find anything - a session, a project, a command"],
-                ["Ctrl + Shift + K", "Recent project - hold and tap to walk back"],
+                ["Ctrl + Shift + K", "Recent project - hold Ctrl and tap K to walk back, release to switch, Esc to stay"],
                 // Ctrl+Shift+P is NOT listed any more, and still works. The
                 // project switcher and the command palette merged on 2026-09-14,
                 // so two chords now open one surface; publishing both would teach

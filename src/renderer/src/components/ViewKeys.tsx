@@ -4,12 +4,20 @@ import { useToasts } from "../toast"
 import { Icon, type IconName } from "./Icon"
 
 /**
- * The four keys, in reading order: where am I -> what needs me -> repo facts ->
- * tools. Ctrl+1..4 is this array's index.
+ * The five keys, in reading order: where am I -> what needs me -> repo facts ->
+ * tools, then the task board. Ctrl+1..5 is this array's index.
+ *
+ * Tasks came back as the fifth key in the ideas round. It had been demoted to
+ * the More menu with no chord, and the 0.19.0 review found it was the one
+ * first-class view whose name the breadcrumb showed while no key lit - More
+ * borrowed the underline to cover for it. It goes LAST so Ctrl+1..4 keep the
+ * meanings muscle memory already has, and five labelled keys (~440px) still
+ * clear the window's 900px minimum with the wants control, the tools and the
+ * status region beside them (DESIGN.md, the deck bar).
  *
  * D1 deleted API and Database and demoted Tasks to the More menu, which took the
  * bar from seven keys to four - and with it the `verify` grouping and its
- * hairline between key 2 and key 3. With four keys the supervise-then-verify
+ * hairline between key 2 and key 3. With four (now five) keys the supervise-then-verify
  * order is carried by the order alone, so the hairline was chrome no longer
  * earning its pixel. The `max-width: 959px` label collapse went with it for a
  * harder reason: seven fully-labelled keys measured 590px, four measure ~350,
@@ -21,7 +29,8 @@ export const DECK_VIEWS: { view: MainView; icon: IconName; name: string }[] = [
     { view: "mission", icon: "activity", name: "Mission" },
     { view: "terminal", icon: "terminal", name: "Terminal" },
     { view: "browser", icon: "appWindow", name: "Browser" },
-    { view: "editor", icon: "code", name: "Editor" }
+    { view: "editor", icon: "code", name: "Editor" },
+    { view: "tasks", icon: "kanban", name: "Tasks" }
 ]
 
 /** Why the keys are off, in the words shown on the key itself. */

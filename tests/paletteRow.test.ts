@@ -52,7 +52,7 @@ describe("what shrinks on a palette row", () => {
         for (const sel of [
             ".palette-dim",
             ".palette-branch",
-            ".palette-want",
+            ".proj-unread",
             ".palette-kbd",
             ".probe-tag"
         ]) {

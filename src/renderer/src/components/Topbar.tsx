@@ -7,6 +7,9 @@ import { Icon } from "./Icon"
 import { DECK_VIEWS } from "./ViewKeys"
 import { ProjectChip } from "./ProjectChip"
 import { useFolderStates } from "../folderStates"
+import { UnreadMark } from "./UnreadMark"
+import { useProjectUnread } from "./useProjectUnread"
+import { unreadTotal } from "../projectUnread"
 
 export function Topbar(): JSX.Element {
     const view = useStore((s) => s.view)
@@ -17,14 +20,16 @@ export function Topbar(): JSX.Element {
     const runCommandTab = useStore((s) => s.runCommandTab)
     const run = useRunConfig(project?.path)
     const folder = useFolderStates((s) => (project ? s.states[project.id] : undefined))
-    // Tasks has no deck key, so it is not in DECK_VIEWS; without this the crumb
-    // rendered a bare "/" and failed the "where am I" check.
+    // Agents in OTHER projects that started wanting you since you were last
+    // there. The deck's own keys only show the active project, so without this
+    // a blocked agent elsewhere was visible only on Mission or the Live board.
+    const unread = unreadTotal(useProjectUnread())
     const termLayout = useStore((s) => s.termLayout)
     // The Live board renders in Terminal's stage but belongs to Mission.
     const viewLabel =
         view === "terminal" && termLayout === "overview"
             ? "Mission · Live board"
-            : DECK_VIEWS.find((v) => v.view === view)?.name ?? (view === "tasks" ? "Tasks" : undefined)
+            : DECK_VIEWS.find((v) => v.view === view)?.name
 
     /**
      * Why Run is off - and never the wrong reason.
@@ -84,6 +89,9 @@ export function Topbar(): JSX.Element {
                     >
                         <ProjectChip project={project} size="sm" />
                         <span className="topbar-proj-name">{project.name}</span>
+                        {/* Inside the button on purpose: the click it invites
+                            is this one - the palette lists which projects. */}
+                        <UnreadMark count={unread} scope="others" />
                     </button>
                 ) : (
                     <button

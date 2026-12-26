@@ -6,7 +6,7 @@ import { IconButton } from "./IconButton"
 import { contextMenu } from "../contextmenu"
 import { TaskRunner } from "./TaskRunner"
 import { ContextIndex } from "./ContextIndex"
-import { viewKeysLive } from "./ViewKeys"
+import { DECK_VIEWS, viewKeysLive } from "./ViewKeys"
 import { useIdeasStatus } from "../useIdeasStatus"
 import { useViewportClamp } from "./useViewportClamp"
 
@@ -19,20 +19,23 @@ import { useViewportClamp } from "./useViewportClamp"
  * answers a question you ask while working. They keep their popovers; only the
  * trigger moved.
  *
- * Tasks is in More for a different reason: it was a deck VIEW on `Ctrl+2`, and
- * `Ctrl+2` is now Terminal. A demoted view does not keep a top-row chord, so
- * Tasks is reached from here and from the palette (`Go to Tasks`) and has no
- * keystroke at all — which is honest, rather than a chord that lands somewhere
- * else than the reference says.
+ * Tasks lived in More from D1 until the ideas round, when it became the fifth
+ * view key (`Ctrl+5`). More holds no view now, only visits - but the rule that
+ * More lights while the current view has no key of its own stays, derived from
+ * DECK_VIEWS, so a view demoted here again is covered without remembering to.
  */
 export function ToolCluster(): JSX.Element {
     const openSettings = useSettings((s) => s.openSettings)
-    // Tasks has no key of its own, so while it is the view the More key is
-    // where you are: it takes the view keys' underline, or nothing on the deck
-    // would say where you are. Off with no project, like the view keys.
+    // A view with no key of its own is reached through More, so while it is
+    // the view the More key is where you are: it takes the view keys'
+    // underline, or nothing on the deck would say where you are. Off with no
+    // project, like the view keys. Every view has a key today, so this is
+    // dormant - kept as the rule rather than a special case for one view.
     const view = useStore((s) => s.view)
     const projects = useStore((s) => s.projects)
-    const moreIsHere = view === "tasks" && viewKeysLive(projects)
+    const moreView = DECK_VIEWS.some((v) => v.view === view) ? null : view
+    const moreIsHere = moreView !== null && viewKeysLive(projects)
+    const moreName = moreView ? moreView[0].toUpperCase() + moreView.slice(1) : ""
     const [scriptsOpen, setScriptsOpen] = useState(false)
     const [contextOpen, setContextOpen] = useState(false)
     // A report is a fact, not an agent blocked on you: the NEW word, never the
@@ -62,14 +65,6 @@ export function ToolCluster(): JSX.Element {
     const overflow = (e: React.MouseEvent): void => {
         const s = useStore.getState()
         contextMenu(e, [
-            // Offered only when it can act. With no project open every view
-            // resolves to the first-run panel, so this row would change `view`
-            // and paint nothing - a menu item that answers a click with silence.
-            // The view keys solve the same problem with a toast because they are
-            // always visible; a menu can simply not offer the row.
-            ...(viewKeysLive(s.projects)
-                ? [{ label: "Tasks", onClick: (): void => s.setView("tasks") }]
-                : []),
             { label: "Agent context files", onClick: () => setContextOpen(true) },
             { label: "AI usage", onClick: () => s.setUsageOpen(true) },
             { label: ideasLabel, onClick: () => s.setIdeasOpen(true) },
@@ -125,12 +120,12 @@ export function ToolCluster(): JSX.Element {
                 <button
                     className={"deck-tool" + (ideasNew ? " has-new" : "") + (moreIsHere ? " on" : "")}
                     aria-label={
-                        (ideasNew ? "More, new Ideas report" : "More") + (moreIsHere ? " (Tasks is open)" : "")
+                        (ideasNew ? "More, new Ideas report" : "More") + (moreIsHere ? ` (${moreName} is open)` : "")
                     }
                     aria-current={moreIsHere ? "page" : undefined}
                     data-tip={
                         (ideasNew ? "More — a new Ideas report is ready" : "More") +
-                        (moreIsHere ? " · you are in Tasks" : "")
+                        (moreIsHere ? ` · you are in ${moreName}` : "")
                     }
                     data-tip-pos="top"
                     onClick={overflow}

@@ -89,8 +89,8 @@ actually run — it never guesses.
    sessions, uncommitted changes across your projects, listening ports on
    this machine).
 2. Switch to **Terminal** — the second key in the deck along the bottom of
-   the window, or `Ctrl+2`. The deck is four keys now: **Mission · Terminal ·
-   Browser · Editor**. With no terminals yet, Terminal shows **New
+   the window, or `Ctrl+2`. The deck is five keys now: **Mission · Terminal ·
+   Browser · Editor · Tasks** (`Ctrl+1` … `Ctrl+5`). With no terminals yet, Terminal shows **New
    terminal** plus one launch card per configured agent (**Claude**, **Claude
    Opus**, **Claude (no permission prompts)**, **Codex**, **Gemini** by
    default).

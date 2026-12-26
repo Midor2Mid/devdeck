@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Hold Ctrl+Shift+K to see your recent projects.** Keep holding and tap K to
+  walk back; release Ctrl to switch, Esc to stay. A quick tap still just flips
+  to the previous project.
+- **Agents waiting in other projects show on the project button.** A dot and a
+  count beside the project name, and the same marker on that project's row in
+  Ctrl+K and the recent-projects list. It clears when you visit the project.
+- **Tasks is a view key again** - the fifth key on the deck, `Ctrl+5` - instead
+  of an entry in the More menu.
+
 ## 0.19.1 - 2026-12-26
 
 ### Interface fixes from a hands-on review

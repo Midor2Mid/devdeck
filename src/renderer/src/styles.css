@@ -1247,24 +1247,6 @@ button .ic,
     overflow: hidden;
     text-overflow: ellipsis;
 }
-/* `⚑ n want you` - DeckWants' own copy table and its own spend: the accent on
-   the FLAG, the word in --text at 600. A project row aggregates, so it borrows
-   the aggregate word and never the per-session one, and renders nothing at
-   zero. --accent as ink on --bg-2 is 2.92 on Washi, which is why the glyph's
-   SHAPE carries it and the word beside it is --text. */
-.palette-want {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    flex: none;
-    font-weight: 600;
-    color: var(--text);
-    white-space: nowrap;
-}
-.palette-want-flag {
-    display: inline-flex;
-    color: var(--accent);
-}
 /* The keyboard-hint line at the base of a search overlay: three gestures,
    named once, on the surface that teaches them. Adopted from the switcher,
    which is where it was written and which no longer exists - the palette and
@@ -8298,4 +8280,109 @@ button.swatch {
     margin-top: var(--sp-lg);
     padding-top: var(--sp-md);
     border-top: 1px solid var(--border-soft);
+}
+
+/* ideas-round: shell */
+/* The other-project unread marker (UnreadMark): a 6px filled --accent dot and
+   the count in --text/600. One component on the topbar project button, a
+   palette project row and an MRU overlay row. No halo, which is what keeps it
+   apart from a single session's `attention` dot; the count is the part that
+   survives Washi, where --accent as a mark on --bg-2 measures 2.92. Nothing
+   renders at zero, so there is no `0` to learn to ignore. */
+.proj-unread {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-xs);
+    flex: none;
+    font-size: var(--fs-sm);
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.proj-unread-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+}
+.topbar-proj-btn .proj-unread {
+    margin-left: 6px;
+}
+/* The MRU overlay (Ctrl+Shift+K held): a centred list with no scrim - it is a
+   readout of a held chord, not a modal, and dimming the stage for 150ms-long
+   glances would flash the whole window. Above the deck and menus, below the
+   tooltip layer. The selected row is a list row's active idiom: a 2px accent
+   inset left stripe plus --bg-3, so it reads without hue. */
+.mru-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+.mru-box {
+    min-width: 320px;
+    max-width: min(480px, 80vw);
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 6px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 10px);
+    box-shadow: var(--elev-3);
+    animation: dd-fade-in var(--dur-fast) var(--ease-out);
+}
+.mru-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-sm);
+    padding: 6px 10px;
+    border-radius: var(--radius, 7px);
+}
+.mru-row.sel {
+    background: var(--bg-3);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.mru-row .project-chip {
+    flex: none;
+}
+.mru-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--text);
+}
+.mru-parent {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.mru-current {
+    flex: none;
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.mru-foot {
+    margin-top: var(--sp-xs);
+    padding: 6px 4px 2px;
+    border-top: 1px solid var(--border-soft);
+    text-align: center;
+    font-size: var(--fs-micro);
+    color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+    .mru-box {
+        animation: none;
+    }
 }
