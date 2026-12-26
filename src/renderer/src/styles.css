@@ -1712,9 +1712,17 @@ button .ic,
     background: var(--bg-3);
     transform: translateY(-1px);
 }
+/* --muted at rest, accent on hover: a grid of cards cannot all be the one thing
+   to act on, so the accent arrives with the pointer. The 20px font-size only
+   reaches a user's own text glyph; the shipped icons are Icon.tsx SVGs. */
 .launch-card-icon {
+    display: inline-flex;
     font-size: 20px;
     line-height: 1;
+    color: var(--muted);
+    transition: color 0.12s;
+}
+.launch-card:hover .launch-card-icon {
     color: var(--accent);
 }
 .launch-card-name {
@@ -1746,8 +1754,8 @@ button .ic,
 /* ---------- PATH probe marks on a launch card ---------- */
 /* Three channels, none of them a hue, and no new token: the icon's LIGHTNESS
    drops, a dashed rule appears under the command, and the pill says the word.
-   Every card's icon is accent-coloured, so a faint one is the odd one out in a
-   grid at a glance with no legend - and it survives all six skins and every
+   Every card's icon is --muted, so a faint, desaturated one is the odd one out
+   in a grid at a glance with no legend - and it survives all six skins and every
    colour-vision difference, which an attention colour would not (in every
    surviving theme the accent IS amber or clay, so "absent" would look like
    "selected"). Composes with .launch-card-unsafe: the danger stripe answers
@@ -2066,6 +2074,11 @@ button .ic,
 }
 .launch-card-unsafe .launch-card-cmd {
     color: color-mix(in srgb, var(--danger) 70%, var(--muted));
+    /* The whole command, wrapped: truncated, it read "claude--dangerously-ski…",
+       hiding the flag that is the reason for the stripe. Breaks at the space
+       first; `anywhere` only splits the flag on a card too narrow for it. */
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 /* Split-button caret: reads as part of the launch button beside it, not a
    second control competing with it. Both halves are now ghost - TIER 1 (a
@@ -2504,7 +2517,17 @@ button .ic,
     color: var(--muted);
     margin: 0 0 8px;
 }
-.agent-badge.cmd-badge {
+/* A normal-mode command's icon in the launch menu: muted, accent with the row's
+   hover - the same rule as the launcher cards. Fixed box so names align. */
+.agent-menu-icon {
+    display: inline-flex;
+    justify-content: center;
+    width: 16px;
+    flex: none;
+    color: var(--muted);
+}
+.agent-menu-name:hover .agent-menu-icon,
+.agent-menu-name:focus-visible .agent-menu-icon {
     color: var(--accent);
 }
 .icon-action {
@@ -2565,7 +2588,9 @@ button .ic,
     inset: 0;
     overflow-y: auto;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    /* auto-fit, not auto-fill: auto-fill kept a column for cards that do not
+       exist, so two panes sat in two ~450px cells with the right third empty. */
+    grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
     grid-auto-rows: minmax(260px, 1fr);
     gap: 10px;
     padding: 10px;
@@ -2829,6 +2854,12 @@ button .ic,
     position: absolute;
     inset: 0;
     padding: 8px 6px 6px 10px;
+    /* FitAddon sizes xterm to this box's computed width/height and does not
+       subtract ITS padding (only the xterm element's own). Under the global
+       border-box those include the padding, so every pane was fitted ~2 columns
+       and ~1 row larger than it shows - the extra clipped at the pane's edge.
+       content-box makes the computed size the usable size. */
+    box-sizing: content-box;
 }
 /* FitAddon sizes xterm's rows to THIS box, so the dead bar's space has to
    come out of it before fit() runs - layering the bar on top only hides
@@ -3085,6 +3116,7 @@ button .ic,
     box-shadow: inset 0 0 0 1px var(--accent);
     opacity: 0.35;
     pointer-events: none;
+    border-radius: inherit;
 }
 .find-bar {
     position: absolute;
@@ -3106,6 +3138,55 @@ button .ic,
 .find-bar button {
     width: 26px;
     padding: 4px 0;
+}
+
+/* ux-round: term */
+/* The focused pane, where there is more than one to choose from (a split, or
+   the Grid). The base ring above is 1px at 35% - on Washi's paper that was the
+   same weight as the divider, so the two panes differed only by a cursor glyph.
+   2px at full strength is DESIGN.md's segment-weight idiom; in a split the other
+   panes also step back a little, a second channel that does not depend on the
+   accent's hue surviving the skin. A lone pane keeps the quiet base ring. */
+.pane-host.in-split > .term-pane.focused::after,
+.grid-card .term-pane.focused::after {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    opacity: 1;
+}
+.pane-host.in-split > .term-pane:not(.focused) .term-mount {
+    opacity: 0.8;
+}
+/* Paste confirm: the question, then the preview on its own line with how much
+   it is not showing. Run together they read as one sentence. */
+.term-paste-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.term-paste-more {
+    font-size: var(--fs-micro);
+    color: var(--muted);
+    white-space: nowrap;
+}
+/* The toolbar folds its text labels to icons in a narrow window, so the tab
+   strip keeps room for more than one tab (at 700px it was left one and a stub).
+   A media query, not a container query on .term-tabbar: container-type implies
+   layout containment, which would make the tab bar the containing block of the
+   agent menu's position:fixed backdrop and trap its menus under the stage.
+   Every folded control carries an aria-label and a tip. */
+.term-act-icon {
+    display: none;
+}
+@media (max-width: 960px) {
+    .term-act-label {
+        display: none;
+    }
+    .term-act-icon {
+        display: inline-block;
+    }
+}
+.launcher-hidden {
+    text-align: center;
+    font-size: var(--fs-sm);
 }
 
 .icon-action.on {

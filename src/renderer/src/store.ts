@@ -92,6 +92,7 @@ import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal, HookFact } from "../../shared/attention"
 import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
 import { describeInclude, type IncludeReport } from "../../shared/worktreeInclude"
+import { tabBaseLabel } from "./paneName"
 import {
     restoreBrowserState,
     validDevCommand,
@@ -4270,7 +4271,13 @@ export const useStore = create<AppState>((set, get) => {
             const tabId = newId()
             const count = (get().tabsByProject[projectId] ?? []).length + 1
             const preset = isAgentId(agentId) ? useSettings.getState().agentById(agentId) : undefined
-            const baseLabel = label ?? (preset ? preset.name.toLowerCase() : "shell")
+            const baseLabel = tabBaseLabel({
+                label,
+                agentName: preset?.name,
+                command: preset ? undefined : initialCommand,
+                cwd,
+                projectPath: get().projects.find((p) => p.id === projectId)?.path
+            })
             // Agents default to their command; a shell only runs an explicit command (e.g. ssh).
             // Blank is absent here: `??` let a preset's `""` through and wrote a
             // blank line into the fresh shell, so the pane opened and nothing
