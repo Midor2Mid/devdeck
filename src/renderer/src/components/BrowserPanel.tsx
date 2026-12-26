@@ -6,7 +6,7 @@ import { BrowserAddress, selectIfFocused } from "./BrowserAddress"
 import { CommentList, CommentModal, useBrowserComments } from "./BrowserComments"
 import { useBrowserWebview } from "./useBrowserWebview"
 import { BROWSER_PARTITION } from "../../../shared/browserSession"
-import { displayUrl } from "../browserView"
+import { displayUrl, isBlankPage } from "../browserView"
 
 // The Browser panel: a dev-preview browser for the app being built (UI spec
 // 2026-12-16-browser-preview-ui.md). This file is the layout and the toolbar;
@@ -182,7 +182,13 @@ export function BrowserPanel(): JSX.Element {
                 {/* "Sent" is a confirmation, not an unavailable control: full ink, inert for its 1.5 s. */}
                 <button
                     className={agentFill ? "accent" : undefined}
-                    aria-label="Send comments to the agent"
+                    // The reason rides in the name too: a tooltip alone reaches neither the
+                    // keyboard nor a screen reader, and the dim button otherwise reads broken.
+                    aria-label={
+                        canSend || c.sent || !agentTip
+                            ? "Send comments to the agent"
+                            : `Send comments to the agent. Unavailable: ${agentTip}`
+                    }
                     aria-disabled={(!canSend && !c.sent) || undefined}
                     data-tip={agentTip}
                     onClick={() => void c.sendToAI(lastAgent)}
@@ -208,6 +214,19 @@ export function BrowserPanel(): JSX.Element {
                     partition={BROWSER_PARTITION}
                     style={{ width: "100%", height: "100%" }}
                 />
+                {/* The blank start page says what to do instead of showing white.
+                    pageUrl is "" until the first commit, so the start target stands in. */}
+                {!overlay && !loading && isBlankPage(pageUrl || web.initialSrc) && (
+                    <div className="browser-overlay">
+                        <div className="browser-wait">
+                            <p className="browser-wait-title">No page open</p>
+                            <p className="browser-wait-body">
+                                Enter a URL or press <kbd>Ctrl+L</kbd>. The last page you open here, such
+                                as your dev server, reopens with the project.
+                            </p>
+                        </div>
+                    </div>
+                )}
                 {c.commentMode && (
                     <div className="comment-hint">
                         <Icon name="pencil" size={12} />

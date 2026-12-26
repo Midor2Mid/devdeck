@@ -17,7 +17,11 @@ import {
     addressEscape,
     MAX_UP_FAILURES,
     addressView,
-    overlayFocusTarget
+    overlayFocusTarget,
+    startUrl,
+    isBlankPage,
+    withoutNoiseParams,
+    START_URL
 } from "../src/renderer/src/browserView"
 
 describe("securityIndicator", () => {
@@ -347,5 +351,36 @@ describe("addressEscape", () => {
         expect(addressEscape({ listVisible: false, blocked: "page" })).toBe("clear-blocked")
         expect(addressEscape({ listVisible: false, blocked: "input" })).toBe("clear-blocked")
         expect(addressEscape({ listVisible: false, blocked: null })).toBe("reset-draft")
+    })
+})
+
+describe("startUrl / isBlankPage", () => {
+    it("opens where the project was, else its newest local address, else the blank page", () => {
+        expect(startUrl({ url: "https://example.com/", recents: [] })).toBe("https://example.com/")
+        expect(
+            startUrl({ recents: ["https://github.com/", "http://localhost:5173/", "http://localhost:3000/"] })
+        ).toBe("http://localhost:5173/")
+        expect(startUrl({ recents: ["https://github.com/"] })).toBe(START_URL)
+        expect(startUrl(undefined)).toBe(START_URL)
+    })
+
+    it("never starts on a search engine", () => {
+        expect(START_URL).toBe("about:blank")
+        expect(isBlankPage(START_URL)).toBe(true)
+        expect(isBlankPage("http://localhost:3000/")).toBe(false)
+    })
+})
+
+describe("withoutNoiseParams", () => {
+    it("drops cache busters and tracking tags, keeping the rest verbatim", () => {
+        expect(withoutNoiseParams("https://www.google.com/?zx=1798264385806")).toBe("https://www.google.com/")
+        expect(withoutNoiseParams("https://a.com/p?q=a%20b&utm_source=x&gclid=1#top")).toBe("https://a.com/p?q=a%20b#top")
+        expect(withoutNoiseParams("http://localhost:3000/?page=2")).toBe("http://localhost:3000/?page=2")
+        expect(withoutNoiseParams("http://localhost:3000/")).toBe("http://localhost:3000/")
+    })
+
+    it("applies to the displayed address only", () => {
+        expect(displayUrl("https://www.google.com/?zx=1798264385806")).toBe("www.google.com")
+        expect(displayUrl("https://example.com/a?b=1&utm_medium=mail")).toBe("example.com/a?b=1")
     })
 })

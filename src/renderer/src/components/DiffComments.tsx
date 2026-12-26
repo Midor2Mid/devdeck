@@ -3,6 +3,7 @@ import { useStore } from "../store"
 import { useCommentQueue, queueKey, NO_COMMENTS } from "../diffCommentQueue"
 import { parseDiffRows, isCommentable, citeRows, type DiffComment, type DiffRow } from "../diffComments"
 import { cleanText } from "../../../shared/safeText"
+import { isDiffHeader, gutterDigits } from "../changesView"
 
 /**
  * The diff of one file, where a click on a line (shift-click for a range)
@@ -64,8 +65,11 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
         cancel()
     }
 
+    // The gutter's width follows the widest line number, so a 4-digit file does
+    // not push its code out of line with a 2-digit one's.
+    const gut = { "--gut-ch": `${gutterDigits(rows)}ch` } as React.CSSProperties
     return (
-        <div className="diff">
+        <div className="diff" style={gut}>
             {rows.map((r, i) => (
                 <DiffLine
                     key={i}
@@ -127,6 +131,8 @@ function DiffLine(props: {
 }): JSX.Element {
     const { row, selected, commented } = props
     const can = isCommentable(row)
+    // Hidden, not dropped: comments cite rows by index into the parsed patch.
+    if (isDiffHeader(row)) return props.after
     return (
         <>
             <div
@@ -139,6 +145,12 @@ function DiffLine(props: {
                 }
                 onClick={can ? (e) => props.onPick(e.shiftKey) : undefined}
             >
+                <span className="d-gut" aria-hidden="true">
+                    {row.oldLine ?? ""}
+                </span>
+                <span className="d-gut" aria-hidden="true">
+                    {row.newLine ?? ""}
+                </span>
                 {row.text || " "}
             </div>
             {props.after}

@@ -14,7 +14,7 @@ import {
     type RunHistory
 } from "../ledgerView"
 import type { RunExclusionReason, RunKind, RunRecord, UsageSummary } from "../../../preload/index"
-import { bucketCost } from "../usageCostView"
+import { bucketCost, fmtDuration } from "../usageCostView"
 
 function fmtTok(n: number): string {
     if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M"
@@ -110,15 +110,6 @@ function startOf(window: Window, now: number): number {
     const d = new Date(now)
     d.setHours(0, 0, 0, 0)
     return d.getTime()
-}
-
-function fmtDuration(ms: number): string {
-    const m = Math.floor(ms / 60000)
-    if (m < 1) return "<1m"
-    if (m < 60) return m + "m"
-    const h = Math.floor(m / 60)
-    const rem = m % 60
-    return rem ? `${h}h ${rem}m` : `${h}h`
 }
 
 interface Bucket {

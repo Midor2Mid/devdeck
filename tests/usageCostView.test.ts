@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { bucketCost } from "../src/renderer/src/usageCostView"
+import { bucketCost, fmtDuration } from "../src/renderer/src/usageCostView"
 import { summarize, type UsageRec } from "../src/main/usage"
 
 const rec = (model: string, output: number): UsageRec => ({
@@ -44,5 +44,16 @@ describe("Usage panel bucket cost", () => {
         expect(bucketCost(by("claude-opus-5-5"))).toEqual({ text: "$20.00" })
         // A bucket from before the field existed reads as fully priced.
         expect(bucketCost({ label: "x", input: 0, output: 0, cacheRead: 0, cacheCreate: 0, tokens: 0, cost: 0 }).text).toBe("$0.00")
+    })
+})
+
+describe("fmtDuration", () => {
+    it("says 0m when nothing was measured, <1m only for a real short span", () => {
+        expect(fmtDuration(0)).toBe("0m")
+        expect(fmtDuration(NaN)).toBe("0m")
+        expect(fmtDuration(30_000)).toBe("<1m")
+        expect(fmtDuration(5 * 60_000)).toBe("5m")
+        expect(fmtDuration(125 * 60_000)).toBe("2h 5m")
+        expect(fmtDuration(120 * 60_000)).toBe("2h")
     })
 })
