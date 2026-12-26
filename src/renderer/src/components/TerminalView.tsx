@@ -601,6 +601,8 @@ export function TerminalView(): JSX.Element {
                         <button
                             className="icon-action"
                             onClick={() => setMenuOpen((v) => !v)}
+                            aria-label="More agents & SSH hosts"
+                            aria-haspopup="menu"
                             data-tip="More agents & SSH hosts"
                         >
                             <Icon name="chevronDown" />
@@ -834,6 +836,7 @@ export function TerminalView(): JSX.Element {
                     <button
                         className="icon-action"
                         onClick={() => setFindOpen((v) => !v)}
+                        aria-label="Find in terminal (Ctrl+Shift+F)"
                         data-tip="Find in terminal (Ctrl+Shift+F)"
                     >
                         <Icon name="search" />
