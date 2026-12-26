@@ -65,7 +65,7 @@ function UrlRow({ u }: { u: EvidenceUrl }): JSX.Element {
     return (
         <div className="idea-url">
             {/* Agent-chosen page: shown as text, never fetched or previewed. */}
-            <span className="idea-url-text" title={u.url}>
+            <span className="idea-url-text" data-tip={u.url}>
                 <span className="idea-url-host">{u.host}</span>
                 <span className="idea-url-path">{u.path}</span>
             </span>

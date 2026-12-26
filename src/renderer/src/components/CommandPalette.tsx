@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useLayer } from "./usePopover"
 import { useStore, SHELL, type TermLayout, type AnySession } from "../store"
 import { useSettings, sshCommand } from "../settings"
 import { THEMES, STYLES } from "../themes"
@@ -118,6 +119,8 @@ export function CommandPalette(): JSX.Element {
     const [sel, setSel] = useState(0)
     const inputRef = useRef<HTMLInputElement>(null)
     const listRef = useRef<HTMLDivElement>(null)
+    const layerRef = useRef<HTMLDivElement>(null)
+    useLayer(true, layerRef)
     // Where the pointer last was, so hover-select can tell a mouse that moved
     // from a list that scrolled underneath one that did not. Starts empty on
     // every open, which is what makes the palette appearing under a resting
@@ -390,6 +393,7 @@ export function CommandPalette(): JSX.Element {
     return (
         <div className="switcher-backdrop" onMouseDown={close}>
             <div
+                ref={layerRef}
                 className="palette"
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {

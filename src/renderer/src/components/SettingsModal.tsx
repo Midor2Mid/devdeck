@@ -2462,7 +2462,7 @@ function RemoteSection(): JSX.Element {
                                     type="button"
                                     className="device-name"
                                     onClick={() => startRename(d)}
-                                    title="Click to rename"
+                                    data-tip="Click to rename"
                                 >
                                     {d.name}
                                 </button>
@@ -2617,7 +2617,7 @@ export function SettingsModal(): JSX.Element {
                 </div>
 
                 <div className="settings-content">
-                    <button className="settings-close" data-tip="Close" onClick={s.closeSettings}>
+                    <button className="settings-close" aria-label="Close" data-tip="Close (Esc)" onClick={s.closeSettings}>
                         ×
                     </button>
 

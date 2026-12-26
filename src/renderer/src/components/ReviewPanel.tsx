@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
+import { useLayer } from "./usePopover"
 import { useStore } from "../store"
 import { LENSES, DEFAULT_LENSES } from "../reviewLenses"
 
@@ -11,6 +12,8 @@ export function ReviewPanel(): JSX.Element {
     const close = useStore((s) => s.setReviewOpen)
     const activeProject = useStore((s) => s.projects.find((p) => p.id === s.activeId))
     const startReview = useStore((s) => s.startReview)
+    const layerRef = useRef<HTMLDivElement>(null)
+    useLayer(true, layerRef)
 
     const [selected, setSelected] = useState<Set<string>>(() => new Set(DEFAULT_LENSES))
     // `null` means "we do not know" — no project, or a read that failed. The
@@ -62,7 +65,7 @@ export function ReviewPanel(): JSX.Element {
 
     return (
         <div className="switcher-backdrop" onMouseDown={() => close(false)}>
-            <div className="review-panel" onMouseDown={(e) => e.stopPropagation()}>
+            <div ref={layerRef} className="review-panel" onMouseDown={(e) => e.stopPropagation()}>
                 <div className="review-head">
                     <span className="review-title">Review with agents</span>
                     <span className="muted small">{activeProject ? activeProject.name : "No project"}</span>

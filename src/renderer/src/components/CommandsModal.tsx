@@ -57,7 +57,7 @@ function CommandsBody(): JSX.Element {
                         {project?.name ?? ""}
                     </span>
                 </span>
-                <button className="btn-min" onClick={() => close(null)} data-tip="Close">
+                <button className="btn-min" onClick={() => close(null)} aria-label="Close" data-tip="Close (Esc)">
                     ×
                 </button>
             </div>

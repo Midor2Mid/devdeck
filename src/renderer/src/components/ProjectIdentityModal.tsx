@@ -33,7 +33,9 @@ function ProjectIdentityBody(): JSX.Element | null {
             <div className="modal-head">
                 <ProjectChip project={project} size="md" />
                 <h3 id="identity-modal-title">{project.name}</h3>
-                <button onClick={() => close(null)}>Close</button>
+                <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={() => close(null)}>
+                    ×
+                </button>
             </div>
             <label className="identity-row">
                 <span>Emoji</span>
