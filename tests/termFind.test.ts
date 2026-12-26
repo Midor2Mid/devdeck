@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { findStatusText, stripWheelDelta } from "../src/renderer/src/termFind"
+import { FIND_LIVE_DEBOUNCE_MS, findStatusText, liveFindQuery, stripWheelDelta } from "../src/renderer/src/termFind"
 
 describe("findStatusText", () => {
     it("says No matches for a search that found nothing", () => {
@@ -21,5 +21,17 @@ describe("stripWheelDelta", () => {
     })
     it("leaves a horizontal (trackpad) scroll to the browser", () => {
         expect(stripWheelDelta(30, 10)).toBe(0)
+    })
+})
+
+describe("liveFindQuery", () => {
+    it("skips only the empty box", () => {
+        expect(liveFindQuery("")).toBeNull()
+        expect(liveFindQuery(" ")).toBe(" ")
+        expect(liveFindQuery("echo")).toBe("echo")
+    })
+    it("debounces briefly enough to feel live", () => {
+        expect(FIND_LIVE_DEBOUNCE_MS).toBeGreaterThan(0)
+        expect(FIND_LIVE_DEBOUNCE_MS).toBeLessThanOrEqual(300)
     })
 })

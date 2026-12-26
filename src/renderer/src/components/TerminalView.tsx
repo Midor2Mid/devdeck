@@ -37,7 +37,7 @@ import { paneName } from "../paneName"
 import { useProbe } from "../useProbe"
 import { cardMark } from "../probeView"
 import { gitBashAvailability, FONT_SIZE_MAX, FONT_SIZE_MIN } from "../termSettings"
-import { findStatusText, stripWheelDelta } from "../termFind"
+import { FIND_LIVE_DEBOUNCE_MS, findStatusText, liveFindQuery, stripWheelDelta } from "../termFind"
 
 // Shell choices offered in the "new terminal" menu (overrides the global default
 // for that one terminal). "custom" is configured in Settings → Terminal.
@@ -264,7 +264,7 @@ export function TerminalView(): JSX.Element {
         }
     }
 
-    const runFind = (forward: boolean): void => {
+    const runFind = (forward: boolean, incremental = false): void => {
         const s = useStore.getState()
         if (!activeId) return
         const paneId = s.activePane(activeId) ?? (activeTab ? firstLeaf(activeTab.root) : undefined)
@@ -289,8 +289,10 @@ export function TerminalView(): JSX.Element {
                 setFindResult({ index: r.resultIndex, count: r.resultCount })
             )
         }
+        // Incremental keeps the current match while the query grows, so typing
+        // does not hop to the next hit on every key.
         const found = forward
-            ? handle.search.findNext(query, { decorations })
+            ? handle.search.findNext(query, { decorations, incremental })
             : handle.search.findPrevious(query, { decorations })
         if (!found) setFindResult({ index: -1, count: 0 })
     }
@@ -350,6 +352,18 @@ export function TerminalView(): JSX.Element {
         window.addEventListener("keydown", handler, true)
         return () => window.removeEventListener("keydown", handler, true)
     }, [findOpen])
+
+    // Find as you type: the count used to appear only after Enter, so the bar
+    // gave no answer while the question was being asked (audit2 bug E).
+    // Debounced so a fast typist searches once, not once per key; until it
+    // runs the count stays absent ("not asked yet") rather than stale.
+    useEffect(() => {
+        if (!findOpen || !liveFindQuery(query)) return
+        const t = setTimeout(() => runFind(true, true), FIND_LIVE_DEBOUNCE_MS)
+        return () => clearTimeout(t)
+        // runFind is this render's, which already reads this query.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [query, findOpen])
 
     useEffect(() => {
         if (findOpen) findInputRef.current?.focus()
@@ -1077,6 +1091,10 @@ export function TerminalView(): JSX.Element {
                             onChange={(e) => {
                                 setQuery(e.target.value)
                                 setFindResult(undefined)
+                                // An emptied box shows nothing found, so it
+                                // highlights nothing either.
+                                if (!liveFindQuery(e.target.value))
+                                    for (const h of paneRegistry.values()) h.search.clearDecorations()
                             }}
                             onKeyDown={(e) => {
                                 if (e.key === "Enter") runFind(!e.shiftKey)
