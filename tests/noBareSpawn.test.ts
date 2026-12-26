@@ -11,7 +11,7 @@ import { join, relative } from "path"
  * findOnPath(). A string literal as the program is the defect, whatever the
  * name, so this rejects every literal rather than a list of known names.
  */
-const SPAWN_LITERAL = /\b(?:execFile|execFileSync|spawn|spawnSync|exec|execSync|fork)\s*\(\s*(["'`])([^"'`]*)\1/g
+const SPAWN_LITERAL = /\b(?:execFile|execFileSync|spawn|spawnSync|exec|execSync|fork|spawnFn|spawnSyncFn|execFileFn|execFn)\s*\(\s*(["'`])([^"'`]*)\1/g
 
 function sources(dir: string): string[] {
     const out: string[] = []
@@ -31,7 +31,9 @@ describe("no bare program names spawned from main", () => {
             'execFile("git", ["status"])',
             "spawn(\n    'tasklist',\n    [])",
             "spawnSync(`taskkill`, [])",
-            'execFile(\n            "git",\n            args,'
+            'execFile(\n            "git",\n            args,',
+            'spawnSyncFn("taskkill", [])',
+            'spawnFn("taskkill", [])'
         ]) {
             SPAWN_LITERAL.lastIndex = 0
             expect(SPAWN_LITERAL.test(bad), bad).toBe(true)

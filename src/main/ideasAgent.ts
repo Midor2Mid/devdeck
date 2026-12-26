@@ -6,6 +6,7 @@ import { constants as osConstants, setPriority } from "os"
 import type { IdeaModel } from "../shared/ideas"
 import { probeCommand } from "./which"
 import { shellEnv } from "./shellPath"
+import { system32Exe } from "./sysExe"
 
 /**
  * One isolated, headless `claude -p` process per Ideas agent stage.
@@ -176,8 +177,11 @@ export function killAllSync(
 ): void {
     for (const pid of [...live]) {
         try {
-            if (process.platform === "win32") {
-                spawnSyncFn("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true, timeout: 5000 })
+            // By absolute System32 path, never the bare name: a bare name is
+            // looked up in the cwd first on Windows (sysExe.ts).
+            const taskkill = process.platform === "win32" ? system32Exe("taskkill") : null
+            if (taskkill) {
+                spawnSyncFn(taskkill, ["/T", "/F", "/PID", String(pid)], { stdio: "ignore", windowsHide: true, timeout: 5000 })
             } else {
                 killFn(pid, "SIGKILL")
             }
@@ -254,10 +258,11 @@ export function runAgent(
 
         const killTree = (): void => {
             try {
-                if (process.platform === "win32" && child.pid) {
+                const taskkill = process.platform === "win32" ? system32Exe("taskkill") : null
+                if (taskkill && child.pid) {
                     // The CLI can leave children; take the whole tree (tunnel.ts pattern).
                     // An unhandled 'error' (AV blocking taskkill) would be fatal in main.
-                    spawnFn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
+                    spawnFn(taskkill, ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }).on("error", () => {})
                 } else {
                     child.kill("SIGKILL")
                 }

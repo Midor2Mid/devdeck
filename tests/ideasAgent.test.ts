@@ -17,6 +17,11 @@ import {
     type AgentCall
 } from "../src/main/ideasAgent"
 import { join } from "path"
+import { system32Exe } from "../src/main/sysExe"
+
+/** taskkill is spawned by its absolute System32 path, never the bare name. */
+const TASKKILL = system32Exe("taskkill")
+const isTaskkill = (cmd: string): boolean => cmd === TASKKILL
 
 // npm's cmd-shim output, as written for a node bin (the claude-code package).
 const CMD_SHIM = [
@@ -229,7 +234,7 @@ function fakeSpawn() {
     child.stdin.on("data", (b: Buffer) => stdinChunks.push(b.toString()))
     const fn = ((cmd: string, args: string[], opts: Record<string, unknown>) => {
         calls.push({ cmd, args, opts })
-        return cmd === "taskkill" ? new EventEmitter() : child
+        return isTaskkill(cmd) ? new EventEmitter() : child
     }) as never
     return { fn, calls, child, stdinChunks }
 }
@@ -310,8 +315,8 @@ describe("runAgent", () => {
         const r = await runAgent("claude.exe", baseCall(), f.fn)
         expect(!r.ok && r.reason).toBe("timeout")
         if (process.platform === "win32") {
-            expect(f.calls.some((c) => c.cmd === "taskkill" && c.args.join(" ") === "/pid 4242 /T /F")).toBe(true)
-            expect(f.calls.find((c) => c.cmd === "taskkill")!.opts.windowsHide).toBe(true)
+            expect(f.calls.some((c) => isTaskkill(c.cmd) && c.args.join(" ") === "/pid 4242 /T /F")).toBe(true)
+            expect(f.calls.find((c) => isTaskkill(c.cmd))!.opts.windowsHide).toBe(true)
         } else {
             expect(f.child.kill).toHaveBeenCalledWith("SIGKILL")
         }
@@ -325,7 +330,7 @@ describe("runAgent", () => {
         const r = await p
         expect(!r.ok && r.reason).toBe("cancelled")
         if (process.platform === "win32") {
-            expect(f.calls.some((c) => c.cmd === "taskkill" && c.args.join(" ") === "/pid 4242 /T /F")).toBe(true)
+            expect(f.calls.some((c) => isTaskkill(c.cmd) && c.args.join(" ") === "/pid 4242 /T /F")).toBe(true)
         } else {
             expect(f.child.kill).toHaveBeenCalledWith("SIGKILL")
         }
@@ -369,7 +374,7 @@ describe("runAgent", () => {
         const r = await p
         f.child.emit("close", 0)
         expect(!r.ok && r.reason).toBe("envelope")
-        expect(f.calls.filter((c) => c.cmd === "taskkill").length + f.child.kill.mock.calls.length).toBe(1)
+        expect(f.calls.filter((c) => isTaskkill(c.cmd)).length + f.child.kill.mock.calls.length).toBe(1)
     })
 
     it("keeps a multibyte character split across stdout chunks intact", async () => {
@@ -412,7 +417,7 @@ describe("killAllSync", () => {
             (pid, sig) => kills.push([pid, sig])
         )
         if (process.platform === "win32") {
-            expect(sync).toEqual([{ cmd: "taskkill", args: ["/T", "/F", "/PID", "4242"] }])
+            expect(sync).toEqual([{ cmd: TASKKILL, args: ["/T", "/F", "/PID", "4242"] }])
         } else {
             expect(kills).toEqual([[4242, "SIGKILL"]])
         }
