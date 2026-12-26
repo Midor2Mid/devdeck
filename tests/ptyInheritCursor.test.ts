@@ -73,8 +73,16 @@ describe("inherit-cursor spawn: the opening cursor query is live, never kept", (
         expect(pty.getBuffer(ID)).toBe("\x1b[mPS> ")
     })
 
-    // audit2 TERMINAL-5: the bundled ConPTY asks after every resize, so a
-    // later query is the common case. Any kept query is answered again by
+    // audit2 fix2: the bundled conpty.dll opens every session with a DA1
+    // query (`ESC[c`) that a late-mounted pane answered into PowerShell's
+    // input as `[?1;2c`. The inbox ConPTY sends none; pin the choice.
+    it("spawns on the inbox ConPTY, never node-pty's bundled conpty.dll", () => {
+        pty.createPty({ id: ID })
+        expect(fakes[fakes.length - 1].opts?.useConptyDll).toBe(false)
+    })
+
+    // Some ConPTY builds ask again after a resize, so a
+    // later query is a real case. Any kept query is answered again by
     // whatever replays the buffer, into a process that did not ask.
     it("drops every query, not only the opening one, and still sends each one live", () => {
         pty.createPty({ id: ID, inheritCursor: true })

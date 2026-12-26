@@ -331,17 +331,16 @@ function spawnShell(file: string, args: string[], opts: CreateOpts, cwd: string)
             ? { cols: opts.cols, rows: opts.rows }
             : { cols: 80, rows: 24 }),
         env: terminalEnv(opts.env),
-        // The conpty.dll + OpenConsole.exe node-pty ships, not the inbox
-        // one (audit2 TERMINAL-5). Measured on Windows 11 22621: after a
-        // width change the inbox conhost reflows its screen but leaves its
-        // cursor one row low, so every keystroke PSReadLine echoed landed on
-        // its own line under the prompt - its own repaint says so
-        // (`ESC[7;1H`, then the typed text, with the prompt on row 6). The
-        // shipped ConPTY leaves reflow to the terminal and resyncs the
-        // cursor by asking for it (`ESC[6n`, stripped from the kept buffer
-        // below); xterm then reflows the cursor line too (TerminalPane's
-        // `reflowCursorLine`). Ignored off Windows.
-        useConptyDll: process.platform === "win32",
+        // The inbox ConPTY, NOT the conpty.dll + OpenConsole.exe node-pty
+        // ships. The bundled one was tried for audit2 TERMINAL-5 and reverted:
+        // it opens every session with a Device Attributes query (`ESC[c`,
+        // measured: `ESC[1t ESC[c ESC[?1004h ESC[?9001h`, no prompt until it
+        // is answered). A pane that is not mounted yet (a background tab, a
+        // split remount) answers it late from the replayed buffer, and the
+        // `ESC[?1;2c` reply reaches PowerShell as typed text - 5 of 5 quickly
+        // opened tabs in QA. It also did not fix the resize desync it was
+        // brought in for. Explicit, so a node-pty default change can't flip it.
+        useConptyDll: false,
         // ConPTY asks the terminal where its cursor is (DSR 6) and waits for
         // the answer; the mounted xterm that requested this replies on its own.
         ...(opts.inheritCursor === true && !opts.agentId && process.platform === "win32"
@@ -518,10 +517,8 @@ export function createPty(opts: CreateOpts): void {
     // pty that was not reading yet, and the command was simply gone.
     let sentInitial = !opts.initialCommand
     // ConPTY asks the terminal where its cursor is (`ESC[6n`): at the start
-    // of an inherit-cursor spawn, and - with the bundled conpty.dll - after
-    // every resize, because there the terminal owns reflow and ConPTY resyncs
-    // from the answer. The mounted xterm must see each query live and answer
-    // it once, but none may be KEPT: every replay of the kept buffer (a
+    // of an inherit-cursor spawn, and on some ConPTY builds after a resize.
+    // The mounted xterm must see each query live and answer it once, but none may be KEPT: every replay of the kept buffer (a
     // remount, a reload, the phone attaching) hands it to a fresh xterm,
     // which answers again, and that `ESC[r;cR` reaches the live shell as a
     // key press (cmd.exe retypes the last command on F3). `queryCarry` holds a

@@ -519,8 +519,8 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             theme: THEMES[useSettings.getState().appearance.theme].xterm,
             scrollback: useSettings.getState().terminal.scrollback,
             windowsPty: windowsPtyOption(),
-            // The bundled ConPTY (main/pty.ts) never repaints after a resize,
-            // so the prompt line is reflowed here or nowhere: xterm's default
+            // ConPTY does not always repaint the prompt line after a resize,
+            // so it is reflowed here as well: xterm's default
             // skips the cursor's line and truncates it to the new width, and a
             // narrowed pane lost the end of its prompt for good.
             reflowCursorLine: true
