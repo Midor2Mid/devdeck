@@ -10,6 +10,7 @@ import { useFolderStates } from "../folderStates"
 import { UnreadMark } from "./UnreadMark"
 import { useProjectUnread } from "./useProjectUnread"
 import { unreadTotal } from "../projectUnread"
+import { projectSwitcherItems } from "../projectSwitcher"
 
 export function Topbar(): JSX.Element {
     const view = useStore((s) => s.view)
@@ -17,6 +18,9 @@ export function Topbar(): JSX.Element {
     const setPaletteOpen = useStore((s) => s.setPaletteOpen)
     const projects = useStore((s) => s.projects)
     const addProject = useStore((s) => s.addProject)
+    const setActiveProject = useStore((s) => s.setActiveProject)
+    const activeId = useStore((s) => s.activeId)
+    const mru = useStore((s) => s.projectMru)
     const runCommandTab = useStore((s) => s.runCommandTab)
     const run = useRunConfig(project?.path)
     const folder = useFolderStates((s) => (project ? s.states[project.id] : undefined))
@@ -46,6 +50,20 @@ export function Topbar(): JSX.Element {
         folder === "missing"
             ? "This project's folder isn't there right now."
             : "No start command found — DevDeck looks for a package.json, a .sln/.csproj, or a go.mod in this folder."
+
+    /** Drop the project list under the name button. */
+    const openSwitcher = (e: { currentTarget: HTMLElement }): void => {
+        const r = e.currentTarget.getBoundingClientRect()
+        useContextMenu.getState().show(
+            r.left,
+            r.bottom + 4,
+            projectSwitcherItems(projects, activeId, mru, {
+                open: (id) => void setActiveProject(id),
+                openFolder: () => void addProject(),
+                search: () => setPaletteOpen(true)
+            })
+        )
+    }
 
     return (
         <div className="topbar">
@@ -79,12 +97,14 @@ export function Topbar(): JSX.Element {
                 {project ? (
                     <button
                         className="topbar-proj-btn"
-                        onClick={() => setPaletteOpen(true)}
-                        // With a project open this used to show only its path, so the
-                        // two fast paths were invisible exactly when you wanted them.
+                        aria-haspopup="menu"
+                        // A list of your projects, not the palette: the palette
+                        // buried them among ~50 commands, and a stranger with two
+                        // projects found no list anywhere (audit2 NEWUSER-4).
+                        onClick={openSwitcher}
                         // One line, ` · `-separated: `.tip` is `white-space: normal`,
                         // so a newline here would collapse to a space anyway.
-                        data-tip={`${project.path} · Ctrl+K find · Ctrl+Shift+K recent (hold to cycle)`}
+                        data-tip={`${project.path} · click to switch project · Ctrl+Shift+K recent (hold to cycle)`}
                         data-tip-pos="bottom"
                     >
                         <ProjectChip project={project} size="sm" />
@@ -96,8 +116,9 @@ export function Topbar(): JSX.Element {
                 ) : (
                     <button
                         className="topbar-proj-btn topbar-proj-none"
-                        onClick={() => (projects.length === 0 ? void addProject() : setPaletteOpen(true))}
-                        data-tip={projects.length === 0 ? "Open a folder as a project (Ctrl+O)" : "Choose a project (Ctrl+K)"}
+                        aria-haspopup={projects.length === 0 ? undefined : "menu"}
+                        onClick={(e) => (projects.length === 0 ? void addProject() : openSwitcher(e))}
+                        data-tip={projects.length === 0 ? "Open a folder as a project (Ctrl+O)" : "Choose a project"}
                         data-tip-pos="bottom"
                     >
                         <span className="topbar-proj-name">

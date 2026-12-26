@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { parseDockerPs, parseNetstat } from "../src/main/system"
+import { parseDockerPs, parseNetstat, parseTasklist } from "../src/main/system"
 
 describe("parseDockerPs", () => {
     it("parses name/status/ports tab-separated lines", () => {
@@ -29,5 +29,16 @@ describe("parseNetstat", () => {
             { port: 135, pid: 900 },
             { port: 5432, pid: 5678 }
         ])
+    })
+})
+
+describe("parseTasklist", () => {
+    it("maps pid to image name from CSV rows", () => {
+        const out = parseTasklist('"node.exe","8020","Console","1","45,000 K"\r\n"System","4","Services","0","100 K"\r\n')
+        expect(out.get(8020)).toBe("node.exe")
+        expect(out.get(4)).toBe("System")
+    })
+    it("skips lines that are not rows", () => {
+        expect(parseTasklist("INFO: No tasks are running.\r\n").size).toBe(0)
     })
 })

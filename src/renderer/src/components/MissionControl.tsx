@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { glossaryTip } from "../glossary"
 import { useStore, SHELL } from "../store"
 import { useProbe } from "../useProbe"
 import { missionStart } from "../probeView"
@@ -24,6 +25,7 @@ import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
 import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
+import { viewOnOpenFromMission } from "../projectSwitcher"
 
 
 // Whether the ports wall is open, persisted across view switches + restarts
@@ -173,10 +175,19 @@ export function MissionControl(): JSX.Element {
         const iv = setInterval(fetchAll, 10000)
         const onFocus = (): void => fetchAll()
         window.addEventListener("focus", onFocus)
+        // The hidden-skip above made the first read a no-op whenever Mission
+        // mounted behind another window (Chromium marks a fully covered window
+        // hidden), and nothing asked again until the 10s tick: measured, the
+        // rows arrive 133ms after load when visible and never in 30s while
+        // covered. Becoming visible is exactly when the answer is wanted -
+        // DeckStatus already listened for it, which is why the status bar had a
+        // count while Mission still said "Checking…".
+        document.addEventListener("visibilitychange", onFocus)
         return () => {
             on = false
             clearInterval(iv)
             window.removeEventListener("focus", onFocus)
+            document.removeEventListener("visibilitychange", onFocus)
         }
     }, [view, projects])
 
@@ -225,9 +236,12 @@ export function MissionControl(): JSX.Element {
         }
         fetchSys()
         const iv = setInterval(fetchSys, 8000)
+        // Same hidden-skip, same fix as the change counts above.
+        document.addEventListener("visibilitychange", fetchSys)
         return () => {
             on = false
             clearInterval(iv)
+            document.removeEventListener("visibilitychange", fetchSys)
         }
     }, [view])
     const showSystem = !!sys && (sys.docker.length > 0 || sys.ports.length > 0)
@@ -312,9 +326,13 @@ export function MissionControl(): JSX.Element {
         }
         void fetchOwn()
         const iv = setInterval(() => void fetchOwn(), 8000)
+        // Same hidden-skip, same fix as the change counts above.
+        const onVisible = (): void => void fetchOwn()
+        document.addEventListener("visibilitychange", onVisible)
         return () => {
             on = false
             clearInterval(iv)
+            document.removeEventListener("visibilitychange", onVisible)
         }
     }, [view])
 
@@ -324,6 +342,16 @@ export function MissionControl(): JSX.Element {
     // `undefined` (not polled yet) is still excluded: that is a gap of one
     // interval on mount, not an answer.
     const reviewRows = projects.filter((p) => p.id in changes && changes[p.id] !== 0)
+
+    // A project row's name opens that project. The rows looked like a project
+    // list and did nothing (audit2 NEWUSER-4).
+    const openProject = (projectId: string): void => {
+        void setActiveProject(projectId).then(() => {
+            const st = useStore.getState()
+            const next = viewOnOpenFromMission(st.view)
+            if (next !== st.view) st.setView(next)
+        })
+    }
 
     const openReviewFor = (projectId: string): void => {
         setActiveProject(projectId)
@@ -727,7 +755,13 @@ export function MissionControl(): JSX.Element {
                     <div className="mission-review">
                         {reviewRows.map((p) => (
                             <div key={p.id} className="mission-review-row">
-                                <span className="mission-review-proj">{p.name}</span>
+                                <button
+                                    className="mission-review-proj mission-proj-open"
+                                    onClick={() => openProject(p.id)}
+                                    data-tip={`Open ${p.name}`}
+                                >
+                                    {p.name}
+                                </button>
                                 <span className="muted small">
                                     {changes[p.id] === null
                                         ? "couldn't check for changes"
@@ -735,7 +769,11 @@ export function MissionControl(): JSX.Element {
                                 </span>
                                 <div className="mission-review-actions">
                                     <button onClick={() => openChanges(p.path, p.name)}>Diff</button>
-                                    <button onClick={() => openReviewFor(p.id)}>Lenses</button>
+                                    {/* Named for what it does. It was "Lenses", which
+                                        opened a panel called "Review with agents". */}
+                                    <button onClick={() => openReviewFor(p.id)} data-tip={glossaryTip("lenses")}>
+                                        Review with agents…
+                                    </button>
                                 </div>
                             </div>
                         ))}
@@ -747,15 +785,23 @@ export function MissionControl(): JSX.Element {
             {atRest.length > 0 && (
                 <div className="mission-section">
                     <div className="mission-head">
-                        <span className="section-label">Projects at rest</span>
-                        <span className="muted small">no session running · local git, never fetched</span>
+                        <span className="section-label" data-tip={glossaryTip("atrest")}>
+                            Projects at rest
+                        </span>
+                        <span className="muted small">no agent running · git as of your last fetch</span>
                     </div>
                     <div className="mission-git">
                         {atRest.map((p) => {
                             const v = gitRowView(heads[p.id], now)
                             return (
                                 <div key={p.id} className="mission-git-row">
-                                    <span className="mission-git-proj">{p.name}</span>
+                                    <button
+                                        className="mission-git-proj mission-proj-open"
+                                        onClick={() => openProject(p.id)}
+                                        data-tip={`Open ${p.name}`}
+                                    >
+                                        {p.name}
+                                    </button>
                                     {v.note ? (
                                         <span className="mission-git-note">{v.note}</span>
                                     ) : (
@@ -864,7 +910,7 @@ export function MissionControl(): JSX.Element {
                                 </span>
                             ))}
                             {devPorts.map((p) => (
-                                <span key={"p" + p.port} className="mission-chip" data-tip={`pid ${p.pid}`}>
+                                <span key={"p" + p.port} className="mission-chip" data-tip={p.name ? `${p.name} · pid ${p.pid}` : `pid ${p.pid}`}>
                                     :{p.port}
                                 </span>
                             ))}

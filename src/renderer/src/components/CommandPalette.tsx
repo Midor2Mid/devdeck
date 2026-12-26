@@ -26,6 +26,7 @@ import { trackIfAllowed } from "../track"
 import { UnreadMark } from "./UnreadMark"
 import { useProjectUnread } from "./useProjectUnread"
 import type { Project } from "../../../preload/index"
+import { useGlossary } from "./GlossaryModal"
 
 /**
  * The ONE search surface: sessions, projects and commands, behind `Ctrl+K`.
@@ -250,6 +251,12 @@ export function CommandPalette(): JSX.Element {
         })
         cmds.push({ id: "act:activity", section: "Actions", title: "Open activity feed", run: () => store.setActivityOpen(true) })
         cmds.push({ id: "act:shortcuts", section: "Help", title: "Keyboard shortcuts (F1)", run: () => store.setShortcutsOpen(true) })
+        cmds.push({
+            id: "act:glossary",
+            section: "Help",
+            title: "Glossary - what DevDeck's words mean (Shift+F1)",
+            run: () => useGlossary.getState().setOpen(true)
+        })
         return cmds
     }, [agents, sshProfiles, pipelines, store, setAppearance, openSettings])
 

@@ -10,6 +10,7 @@ import { DECK_VIEWS, viewKeysLive } from "./ViewKeys"
 import { useIdeasStatus } from "../useIdeasStatus"
 import { useViewportClamp } from "./useViewportClamp"
 import { usePopover } from "./usePopover"
+import { useGlossary } from "./GlossaryModal"
 
 /**
  * The deck bar's tools: Scripts, Settings, More.
@@ -63,7 +64,8 @@ export function ToolCluster(): JSX.Element {
             { label: ideasLabel, onClick: () => s.setIdeasOpen(true) },
             { label: "Activity", onClick: () => s.setActivityOpen(true) },
             { separator: true },
-            { label: "Keyboard shortcuts (F1)", onClick: () => s.setShortcutsOpen(true) }
+            { label: "Keyboard shortcuts (F1)", onClick: () => s.setShortcutsOpen(true) },
+            { label: "Glossary (Shift+F1)", onClick: () => useGlossary.getState().setOpen(true) }
         ])
     }
 

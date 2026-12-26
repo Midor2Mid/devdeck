@@ -40,6 +40,7 @@ import { ChangesModal } from "./components/ChangesModal"
 import { PrModal } from "./components/PrModal"
 import { Toasts } from "./components/Toasts"
 import { ShortcutsModal } from "./components/ShortcutsModal"
+import { GlossaryLayer, useGlossary } from "./components/GlossaryModal"
 import { ConfirmDialog } from "./components/ConfirmDialog"
 import { PromptDialog } from "./components/PromptDialog"
 import { TooltipLayer } from "./components/Tooltip"
@@ -410,6 +411,13 @@ export function App(): JSX.Element {
             }
             // `e.key` as well as `e.code`: the Help menu replays this chord
             // through `sendInputEvent`, which is reliable about `key`.
+            // Shift+F1 is the glossary, F1 the shortcuts: help's two halves.
+            if ((e.code === "F1" || e.key === "F1") && e.shiftKey) {
+                e.preventDefault()
+                const g = useGlossary.getState()
+                g.setOpen(!g.open)
+                return
+            }
             if (e.code === "F1" || e.key === "F1") {
                 e.preventDefault()
                 const s = useStore.getState()
@@ -769,6 +777,7 @@ export function App(): JSX.Element {
             {searchOpen && <SearchModal />}
             {reviewOpen && <ReviewPanel />}
             {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
+            <GlossaryLayer />
             {usageOpen && <UsagePanel />}
             {ideasOpen && <IdeasModal />}
             {envEditorProject && <ProjectEnvModal />}

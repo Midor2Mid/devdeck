@@ -1734,9 +1734,8 @@ function AboutSection(): JSX.Element {
                 {statusLine() && <span className="muted small">{statusLine()}</span>}
             </div>
             <p className="settings-hint">
-                Updates are fetched from GitHub releases. They require the releases to be publicly
-                readable; on a private repo the check fails and you can keep installing builds
-                manually.
+                DevDeck checks its GitHub releases page for a newer version. If the check can't
+                reach it, nothing changes - you can still install a new version by hand.
             </p>
 
             <h3>Diagnostics</h3>

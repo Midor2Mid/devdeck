@@ -65,7 +65,8 @@ export const PALETTE_IDS = [
     "act:worktrees",
     "act:review-project",
     "act:activity",
-    "act:shortcuts"
+    "act:shortcuts",
+    "act:glossary"
 ] as const
 
 /**

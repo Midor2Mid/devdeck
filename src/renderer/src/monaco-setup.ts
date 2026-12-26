@@ -21,6 +21,20 @@ import "monaco-editor/esm/vs/language/json/monaco.contribution"
 import "monaco-editor/esm/vs/language/css/monaco.contribution"
 import "monaco-editor/esm/vs/language/html/monaco.contribution"
 
+// A service is NOT a language. Of the four, only json registers its id and a
+// tokenizer; typescript/css/html attach to ids someone else must register, and
+// their colours live in the basic-language grammars below. Without these every
+// .js/.ts/.css/.html file opened as an unknown language in one flat colour while
+// the editor still advertised syntax highlighting.
+import "monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution"
+import "monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution"
+import "monaco-editor/esm/vs/basic-languages/css/css.contribution"
+import "monaco-editor/esm/vs/basic-languages/scss/scss.contribution"
+import "monaco-editor/esm/vs/basic-languages/less/less.contribution"
+import "monaco-editor/esm/vs/basic-languages/html/html.contribution"
+import "monaco-editor/esm/vs/basic-languages/handlebars/handlebars.contribution"
+import "monaco-editor/esm/vs/basic-languages/razor/razor.contribution"
+
 // Basic languages: tokenizer and colours, no worker. cpp's contribution registers
 // plain c as well, which is why there is no separate c import.
 import "monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution"
@@ -99,7 +113,15 @@ for (const t of Object.values(THEMES)) {
             { token: "variable", foreground: hex(v["--text"]) },
             { token: "function", foreground: hex(accentSoft) },
             { token: "tag", foreground: hex(v["--accent"]) },
-            { token: "attribute.name", foreground: hex(x.yellow) }
+            { token: "attribute.name", foreground: hex(x.yellow) },
+            // CSS values and JSON keys/values were falling through to vs/vs-dark's
+            // own literals (#ce9178 and friends) once these grammars loaded: a
+            // colour from no DevDeck theme. Map them onto the same palette.
+            { token: "attribute.value", foreground: hex(x.green) },
+            { token: "attribute.value.number", foreground: hex(x.yellow) },
+            { token: "attribute.value.unit", foreground: hex(x.yellow) },
+            { token: "string.key.json", foreground: hex(x.cyan) },
+            { token: "string.value.json", foreground: hex(x.green) }
         ],
         colors: {
             "editor.background": x.background,
@@ -115,6 +137,15 @@ for (const t of Object.values(THEMES)) {
             "editorSuggestWidget.selectedBackground": v["--border-soft"],
             "editorIndentGuide.background1": v["--border-soft"],
             "editorGutter.background": x.background,
+            // Bracket-pair colours default to Monaco's gold/orchid/blue, the same
+            // in every skin; take them from the theme's own terminal palette.
+            "editorBracketHighlight.foreground1": x.yellow,
+            "editorBracketHighlight.foreground2": x.magenta,
+            "editorBracketHighlight.foreground3": x.cyan,
+            "editorBracketHighlight.foreground4": x.yellow,
+            "editorBracketHighlight.foreground5": x.magenta,
+            "editorBracketHighlight.foreground6": x.cyan,
+            "editorBracketHighlight.unexpectedBracket.foreground": v["--danger"],
             "minimap.background": x.background
         }
     })

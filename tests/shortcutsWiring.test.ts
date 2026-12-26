@@ -124,6 +124,8 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
             return { file: APP, needle: `mod && e.code === "Tab"` }
         case "F1":
             return { file: APP, needle: `e.code === "F1"` }
+        case "Shift + F1":
+            return { file: APP, needle: `e.key === "F1") && e.shiftKey` }
         case "Alt + arrows":
             return { file: APP, needle: `e.altKey && !mod && PANE_DIRS[e.code]` }
         case "Alt + 1 … 9":

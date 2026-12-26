@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { glossaryTip } from "../glossary"
 import { createPortal } from "react-dom"
 import type { AgentPreset } from "../settings"
 import { isUnsafeAgent, useSettings } from "../settings"
@@ -199,7 +200,7 @@ export function LaunchOptions({
 
                 {allowWorktree && (
                     <>
-                        <label className="launch-opts-check">
+                        <label className="launch-opts-check" data-tip={glossaryTip("worktree")}>
                             <input
                                 type="checkbox"
                                 checked={worktree}

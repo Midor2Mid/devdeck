@@ -25,20 +25,23 @@ describe("every language the app can request is bundled", () => {
     // so their half of this guard went with them. `LANG` above is now the only
     // way the app names a language, and the first test covers all of it.
 
-    it("imports a contribution for every basic language it claims", () => {
-        // A language listed with no import is a claim the other tests cannot catch,
-        // so the list is checked against the file's actual import lines.
+    it("every claimed language is REGISTERED by a contribution the setup imports", () => {
+        // The old guard trusted a hand-kept list of "derived" ids (javascript via the
+        // typescript service, scss via css...). That belief was wrong - in monaco
+        // 0.52 only the json service registers its own id - and every .js/.ts/.css
+        // /.html file rendered in one colour while this test passed. So read what
+        // the imported files actually register instead of what we think they do.
         const setup = readFileSync(join(root, "src/renderer/src/monaco-setup.ts"), "utf8")
-        // Ids that arrive via a service or another language's contribution rather
-        // than an import of their own.
-        const derived = ["javascript", "scss", "less", "handlebars", "razor", "c"]
-        const missing = BUNDLED_LANGUAGES.filter(
-            (lang) =>
-                !derived.includes(lang) &&
-                !setup.includes(`basic-languages/${lang}/${lang}.contribution`) &&
-                !setup.includes(`vs/language/${lang}/monaco.contribution`)
+        const imports = [...setup.matchAll(/^import "(monaco-editor\/esm\/[^"]+\.contribution)"/gm)].map(
+            (m) => m[1]
         )
-        expect(missing).toEqual([])
+        const registered = new Set<string>()
+        for (const spec of imports) {
+            const src = readFileSync(join(root, "node_modules", `${spec}.js`), "utf8")
+            // registerLanguage({ id: "x" ... }) for basic languages, languages.register({ id: "json" ... }) for json
+            for (const m of src.matchAll(/register(?:Language)?\(\{\s*id:\s*"([\w-]+)"/g)) registered.add(m[1])
+        }
+        expect(BUNDLED_LANGUAGES.filter((lang) => !registered.has(lang))).toEqual([])
     })
 
     it("imports all four rich services", () => {
@@ -72,9 +75,8 @@ describe("langFor", () => {
 
 describe("BUNDLED_LANGUAGES is honest about what it claims", () => {
     it("includes the ids the services register, not just the folder names", () => {
-        // The css service registers scss and less too, and cpp's contribution
-        // registers plain c. Those ids must be claimable even though there is no
-        // "scss" or "c" import line.
+        // cpp's contribution registers plain c, so it must be claimable with no
+        // "c" import line of its own.
         for (const id of ["scss", "less", "c", "javascript"]) {
             expect(BUNDLED_LANGUAGES).toContain(id)
         }

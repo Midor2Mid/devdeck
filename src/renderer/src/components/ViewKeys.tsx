@@ -1,4 +1,5 @@
 import { useRef } from "react"
+import { glossaryTip } from "../glossary"
 import { useStore, type MainView } from "../store"
 import { useToasts } from "../toast"
 import { Icon, type IconName } from "./Icon"
@@ -93,7 +94,14 @@ export function ViewKeys(): JSX.Element {
                     // collapsing at narrow widths - `display: none` takes the
                     // visible text out of the accessibility tree with it.
                     aria-label={off ? `${v.name} - ${OFF_REASON}` : `${v.name} (Ctrl+${i + 1})`}
-                    data-tip={off ? `${v.name} - ${OFF_REASON}` : `${v.name} (Ctrl+${i + 1})`}
+                    // Mission is the one key whose name does not say what it is.
+                    data-tip={
+                        off
+                            ? `${v.name} - ${OFF_REASON}`
+                            : v.view === "mission"
+                              ? glossaryTip("mission")
+                              : `${v.name} (Ctrl+${i + 1})`
+                    }
                     data-tip-pos="top"
                     onClick={() => {
                         if (off) {

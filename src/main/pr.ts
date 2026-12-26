@@ -86,11 +86,27 @@ export async function currentBranch(cwd: string): Promise<string> {
     return r.ok ? r.stdout.trim() : ""
 }
 
-export async function remoteInfo(cwd: string, target: string): Promise<RemoteInfo & { branch: string }> {
+/**
+ * Does this repo have the `origin` remote that `pushBranch` pushes to?
+ * `true`/`false` from a `git remote` listing that ran; `null` when the listing
+ * itself failed, which says nothing about the remote. Pure.
+ */
+export function originState(listed: { ok: boolean; stdout: string }): boolean | null {
+    if (!listed.ok) return null
+    return listed.stdout.split(/\r?\n/).some((l) => l.trim() === "origin")
+}
+
+export async function remoteInfo(
+    cwd: string,
+    target: string
+): Promise<RemoteInfo & { branch: string; hasOrigin: boolean | null }> {
     const branch = await currentBranch(cwd)
+    // Asked separately from get-url: a failed get-url is both "no origin" and
+    // "git could not run", and only the first earns "this repo has no remote".
+    const hasOrigin = originState(await git(cwd, ["remote"]))
     const r = await git(cwd, ["remote", "get-url", "origin"])
-    if (!r.ok) return { host: "other", branch }
-    return { ...parseRemote(r.stdout, branch, target), branch }
+    if (!r.ok) return { host: "other", branch, hasOrigin }
+    return { ...parseRemote(r.stdout, branch, target), branch, hasOrigin }
 }
 
 export async function pushBranch(cwd: string, branch: string): Promise<{ ok: boolean; error?: string }> {

@@ -150,6 +150,8 @@ export interface DockerContainer {
 export interface ListenPort {
     port: number
     pid: number
+    /** Process image name; absent when it could not be looked up. */
+    name?: string
 }
 export interface SystemInfo {
     dockerAvailable: boolean
@@ -411,6 +413,8 @@ export interface RemoteInfo {
     repo?: string
     owner?: string
     webCreateUrl?: string
+    /** `origin` exists (true), does not (false), or git could not list remotes (null). */
+    hasOrigin?: boolean | null
 }
 export interface WorktreeAddResult {
     ok: boolean

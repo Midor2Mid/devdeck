@@ -55,8 +55,12 @@ function PrBody(): JSX.Element | null {
 
     if (!target || !cwd) return null
 
+    // Only a listing that ran and found no origin is "no remote"; an unknown
+    // (null/undefined) still lets you try, and the push will say what happened.
+    const noOrigin = info?.hasOrigin === false
+
     const go = async (): Promise<void> => {
-        if (!info || busy) return
+        if (!info || busy || noOrigin) return
         setBusy(true)
         setMsg("Pushing branch…")
         const pushed = await window.api.pr.push(cwd, info.branch)
@@ -101,9 +105,11 @@ function PrBody(): JSX.Element | null {
             ? `Azure DevOps · ${info.project}/${info.repo}`
             : info?.host === "github"
               ? `GitHub · ${info.owner}/${info.repo}`
-              : info
-                ? "Unknown remote"
-                : "…"
+              : noOrigin
+                ? "No remote"
+                : info
+                  ? "Unknown remote"
+                  : "…"
 
     return (
         <Modal onClose={() => close()} className="pr-modal" labelledBy="pr-modal-title">
@@ -135,22 +141,28 @@ function PrBody(): JSX.Element | null {
                     placeholder="Description (markdown). Tip: use “PR description” in the Diff window to draft this with an agent, then paste."
                     onChange={(e) => setDesc(e.target.value)}
                 />
+                {noOrigin && (
+                    <p className="pr-noremote" role="status">
+                        This repository has no remote to push to. Add one in a terminal with{" "}
+                        <code>git remote add origin &lt;url&gt;</code>, then open this again.
+                    </p>
+                )}
                 <div className="pr-actions">
                     <button className="btn-min" onClick={() => aiOnDiff(cwd, "pr")} data-tip="Draft a description with an agent (opens a terminal)">
                         <Icon name="pencil" size={13} /> Draft with AI
                     </button>
                     <span style={{ flex: 1 }} />
-                    {msg && <span className="pr-msg">{msg}</span>}
-                    <button className="accent" disabled={busy || !info} onClick={go}>
+                    <button className="accent" disabled={busy || !info || noOrigin} onClick={go}>
                         {info?.host === "azure" ? "Push & create PR" : "Push & open PR page"}
                     </button>
                 </div>
+                {/* Its own row under the buttons: a long git error inline used to
+                    squeeze "Push & open PR page" into four lines. */}
+                {msg && <p className="pr-msg">{msg}</p>}
                 <p className="settings-hint">
-                    Azure DevOps PRs are created via the API, using a personal access token
-                    saved before 0.14.0 — the Work panel that saved one was removed, so a
-                    fresh install cannot add one and will open the PR in Azure DevOps
-                    instead. Other hosts: DevDeck pushes the branch and opens the create-PR
-                    page.
+                    {info?.host === "azure"
+                        ? "DevDeck pushes your branch, then creates the pull request in Azure DevOps if an older version saved an access token. Without one, open the pull request in Azure DevOps."
+                        : "DevDeck pushes your branch and opens your host's create-PR page in the browser."}
                 </p>
             </div>
         </Modal>

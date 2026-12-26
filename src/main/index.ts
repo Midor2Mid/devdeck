@@ -694,6 +694,12 @@ function buildAppMenu(): void {
                     registerAccelerator: false,
                     click: () => sendChord("F1", [])
                 },
+                {
+                    label: "&Glossary",
+                    accelerator: "Shift+F1",
+                    registerAccelerator: false,
+                    click: () => sendChord("F1", ["shift"])
+                },
                 ...(isDev
                     ? ([
                           {
