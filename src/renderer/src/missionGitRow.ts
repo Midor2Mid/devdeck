@@ -83,3 +83,24 @@ export function gitRowView(r: GitHeadlineResult | null | undefined, now: number)
 export function quietProjects<P extends { id: string }>(projects: P[], runningProjectIds: Set<string>): P[] {
     return projects.filter((p) => !runningProjectIds.has(p.id))
 }
+
+/**
+ * The projects whose git line is due a re-read, stamping `lastRead` for each
+ * one returned. The stamp is keyed on id AND path, so a re-pointed project is
+ * read at once, while a rename or a regroup (which replaces the project list)
+ * does not re-spawn git for every project. `lastRead` is owned by the caller
+ * and outlives any one effect run - that is the point of passing it in.
+ */
+export function projectsDueForRead<P extends { id: string; path: string }>(
+    projects: P[],
+    lastRead: Map<string, number>,
+    now: number,
+    gapMs: number
+): P[] {
+    const due = projects.filter((p) => {
+        const at = lastRead.get(p.id + "\0" + p.path)
+        return at === undefined || now - at >= gapMs
+    })
+    for (const p of due) lastRead.set(p.id + "\0" + p.path, now)
+    return due
+}

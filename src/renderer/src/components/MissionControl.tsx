@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useStore, SHELL } from "../store"
 import { useProbe } from "../useProbe"
 import { missionStart } from "../probeView"
@@ -23,7 +23,7 @@ import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
-import { gitRowView, quietProjects } from "../missionGitRow"
+import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
 
 
 // Whether the ports wall is open, persisted across view switches + restarts
@@ -186,29 +186,33 @@ export function MissionControl(): JSX.Element {
     // made in another window. `undefined` = not answered yet, `null` = the IPC
     // failed; gitRowView draws both, and neither as a branch.
     const [heads, setHeads] = useState<Record<string, GitHeadlineResult | null>>({})
+    // Keyed on what git is asked about (ids + paths), not on the `projects`
+    // array: a rename, emoji or group change replaces that array, and must not
+    // re-spawn git for every project. The per-project throttle lives in a ref
+    // so a re-run of the effect does not reset it.
+    const gitLastRead = useRef(new Map<string, number>())
+    const gitProjects = useRef(projects)
+    gitProjects.current = projects
+    const gitKey = projects.map((p) => p.id + "\0" + p.path).join("\n")
     useEffect(() => {
         if (view !== "mission") return
-        let on = true
-        let lastRead = 0
         const readAll = (): void => {
             // Alt-tabbing through windows fires focus in bursts; one read per
             // few seconds is all a resting branch can need.
-            if (Date.now() - lastRead < 5000) return
-            lastRead = Date.now()
-            for (const p of projects) {
+            for (const p of projectsDueForRead(gitProjects.current, gitLastRead.current, Date.now(), 5000)) {
                 window.api.git
                     .headline(p.id)
-                    .then((h) => on && setHeads((prev) => ({ ...prev, [p.id]: h })))
-                    .catch(() => on && setHeads((prev) => ({ ...prev, [p.id]: null })))
+                    // Not gated on this effect run: the throttle stamp outlives
+                    // the run, so an answer dropped on a re-run would not be
+                    // asked again for 5s and the row would sit on "reading".
+                    .then((h) => setHeads((prev) => ({ ...prev, [p.id]: h })))
+                    .catch(() => setHeads((prev) => ({ ...prev, [p.id]: null })))
             }
         }
         readAll()
         window.addEventListener("focus", readAll)
-        return () => {
-            on = false
-            window.removeEventListener("focus", readAll)
-        }
-    }, [view, projects])
+        return () => window.removeEventListener("focus", readAll)
+    }, [view, gitKey])
 
     // Ambient system state (Docker + listening ports).
     const [sys, setSys] = useState<SystemInfo | null>(null)
@@ -744,7 +748,7 @@ export function MissionControl(): JSX.Element {
                 <div className="mission-section">
                     <div className="mission-head">
                         <span className="section-label">Projects at rest</span>
-                        <span className="muted small">no agent running · local git, never fetched</span>
+                        <span className="muted small">no session running · local git, never fetched</span>
                     </div>
                     <div className="mission-git">
                         {atRest.map((p) => {

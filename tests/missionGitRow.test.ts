@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { commitAgo, gitRowView, quietProjects } from "../src/renderer/src/missionGitRow"
+import { commitAgo, projectsDueForRead, gitRowView, quietProjects } from "../src/renderer/src/missionGitRow"
 
 const NOW = Date.UTC(2026, 11, 26, 12)
 const MIN = 60_000
@@ -96,5 +96,26 @@ describe("quietProjects", () => {
         const ps = [{ id: "a" }, { id: "b" }, { id: "c" }]
         expect(quietProjects(ps, new Set(["b"]))).toEqual([{ id: "a" }, { id: "c" }])
         expect(quietProjects(ps, new Set())).toEqual(ps)
+    })
+})
+
+describe("projectsDueForRead", () => {
+    const a = { id: "a", path: "D:/a" }
+    const b = { id: "b", path: "D:/b" }
+
+    it("reads everything once, then nothing inside the gap, even across effect re-runs", () => {
+        const last = new Map<string, number>()
+        expect(projectsDueForRead([a, b], last, 1000, 5000)).toEqual([a, b])
+        // A re-run with a fresh array of the same projects (a rename, a regroup).
+        expect(projectsDueForRead([{ ...a }, { ...b }], last, 2000, 5000)).toEqual([])
+        expect(projectsDueForRead([a, b], last, 6000, 5000)).toEqual([a, b])
+    })
+
+    it("a new or re-pointed project is read at once; the others stay throttled", () => {
+        const last = new Map<string, number>()
+        projectsDueForRead([a], last, 1000, 5000)
+        const moved = { id: "a", path: "E:/a" }
+        expect(projectsDueForRead([moved, b], last, 1500, 5000)).toEqual([moved, b])
+        expect(projectsDueForRead([moved, b], last, 1600, 5000)).toEqual([])
     })
 })
