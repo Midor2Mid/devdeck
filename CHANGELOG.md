@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.0 - 2026-12-27
 
 - **Split panes say which is which.** Each pane of a split tab has a slim
   header: its status dot, its own name ("shell 1 · pane 2"), the agent badge when
