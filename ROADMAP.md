@@ -65,8 +65,8 @@ never fired on the owner's machine until round 4.
 
 | # | Item | State |
 |---|------|-------|
-| 1 | Clear machine blockers: Avast *Allowed apps* for `powershell.exe`; remove Orca's hooks from `~/.claude/settings.json` | Orca hooks removed 2026-12-17 (backup kept). **Avast allow-list: owner, open.** |
-| 2 | Publish 0.15.0; delete the stale v0.14.1 draft | **Blocked on 1** (signing/packaging need PowerShell). |
+| 1 | Clear machine blockers: Avast *Allowed apps* for `powershell.exe`; remove Orca's hooks from `~/.claude/settings.json` | Done. Orca hooks removed 2026-12-17 (backup kept); signed packaging works again (0.19.1 onward). |
+| 2 | Publish 0.15.0; delete the stale v0.14.1 draft | Done. Releases publish signed (latest 0.21.3); `npm run package` no longer uploads drafts (`--publish never`). |
 | 3 | Claude panes report their own state via `--settings <userData>/claude-hooks.json` | Done (round 4). Declared Stop observed live: card Doing → Review, "Agent says it's done". |
 | 4 | Board shows live progress from those signals | Done (round 4). Codex cards keep the guess fallback. |
 | 5 | Ideas stops re-proposing shipped features; automatic runs off by default | Done (round 4). |
@@ -91,11 +91,28 @@ replace project groups, the `claude-opus` starter preset is retired for new inst
 
 | # | Item | State |
 |---|------|-------|
-| 13 | Fix batch B1-B9 (launch-chord guard, phone primary agent, MRU on `newTabIn`, phone status words, stale copy, split disabled reasons, layout-preset UX, pairing-token mask) | Open |
-| 14 | Show the model that actually ran (from the transcript); rename + pin projects (replaces groups) | Open |
-| 15 | Model as a per-launch choice; AI settings tab merged into Agents | Open |
-| 16 | Split with an agent; shell-pane scrollback restore; Resume all | Open |
-| 17 | Phone: desktop status words; drop the HTTP tab, `fs:write` and the AI prompt box | Open |
+| 13 | Fix batch B1-B9 (launch-chord guard, phone primary agent, MRU on `newTabIn`, phone status words, stale copy, split disabled reasons, layout-preset UX, pairing-token mask) | Done (0.16.0). |
+| 14 | Show the model that actually ran (from the transcript); rename + pin projects (replaces groups) | Done (0.16.0). |
+| 15 | Model as a per-launch choice; AI settings tab merged into Agents | Done (0.16.0). |
+| 16 | Split with an agent; shell-pane scrollback restore; Resume all | Done (0.16.0). |
+| 17 | Phone: desktop status words; drop the HTTP tab, `fs:write` and the AI prompt box | Done (0.16.0). |
+
+### Since Round 6 (2026-12-21 to 2026-12-27, 0.16.0-0.21.3)
+
+Round 6 shipped whole in 0.16.0. Since then: 0.17-0.19 review fixes; 0.20.0 the five review
+ideas (MRU overlay, unread dot, match system light/dark, Mission git row, Tasks deck key);
+0.21.0 the audit2 round (59 fresh-eyes findings, brighter palette, portal tooltips, git and
+system-exe hardening); 0.21.1 close warning for a shell still running a process; 0.21.2-0.21.3
+Windows PowerShell 5.1 fixes (input position after resize, dropped non-ASCII characters).
+
+### Round 7 (started 2026-12-27)
+
+| # | Item | State |
+|---|------|-------|
+| 18 | One launch popover for the strip "+", the caret and the `⋯` menu (F2 §2 item 5) | In progress |
+| 19 | Deck-key right-click menu: the session's verbs in one place (F2 §6) | In progress |
+
+**Check due ~2027-01-20** (a month after 0.15.0): see "What would prove this wrong" below.
 
 ### Later — each waits for its named trigger
 
@@ -103,7 +120,7 @@ Local scheduled agents (items 3-4 live and Board cards started 3+ days a week fo
 month); Codex reports its own state (Codex in the run log in a normal week);
 export/import as plain files (any second user, or before a storage migration);
 private beta (the owner reopens decision 1, or four straight daily-driver weeks);
-phone feature work beyond Round 6's correctness and cuts, e.g. a phone Board tab (`remote.enabled` stays on for a week; no relay); per-project Claude account via a resolver for the 5 hardcoded `~/.claude` readers (owner runs two accounts); one launch popover and a deck-key menu (after item 16).
+phone feature work beyond Round 6's correctness and cuts, e.g. a phone Board tab (`remote.enabled` stays on for a week; no relay); per-project Claude account via a resolver for the 5 hardcoded `~/.claude` readers (owner runs two accounts); NEWUSER-15, the Browser offering the project's running dev server (owner's call).
 
 ### Not doing
 
