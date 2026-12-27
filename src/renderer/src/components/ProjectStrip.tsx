@@ -9,7 +9,8 @@ import { toast } from "../toast"
 import { useProbe } from "../useProbe"
 import { cardMark } from "../probeView"
 import { projectContextMenu } from "../projectMenu"
-import type { DeckStrip } from "../deck"
+import { stripSummary, type DeckStrip } from "../deck"
+import { useKeyStatus } from "../keyStatus"
 
 /** Stable empty list, so the probe is idle while the popover is closed. */
 const NO_PRESETS: never[] = []
@@ -31,6 +32,10 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
     const probe = useProbe(pickOpen ? aiAgents : NO_PRESETS)
     const addRef = useRef<HTMLButtonElement>(null)
 
+    const keyStatusOf = useKeyStatus()
+    // "1 needs you · 2 working": the strip's own count, from the same status
+    // derivation each key paints with, so the two cannot disagree.
+    const summary = stripSummary(strip.keys.map((k) => keyStatusOf(k)))
     const project = projects.find((p) => p.id === strip.projectId)
     const isActive = strip.projectId === activeId
 
@@ -44,6 +49,7 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
                 data-tip-pos="top"
             >
                 {strip.projectName}
+                {summary && <span className="deck-strip-count">{summary}</span>}
             </button>
             <div className="deck-strip-keys">
                 {strip.keys.map((k) => (

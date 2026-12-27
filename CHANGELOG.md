@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The deck strip counts what needs a look.** After a project's name:
+  "1 needs you · 2 working", in that order; nothing when every session is idle.
+- **Terminal tabs name their agent** with a badge when the tab's name no longer
+  says it (a renamed tab, a worktree branch). "claude 1" gets no badge.
+
 ## 0.22.0 - 2026-12-27
 
 - **One launch popover.** The caret beside "+ <agent>" now opens one popover for

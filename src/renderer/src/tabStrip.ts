@@ -77,3 +77,28 @@ export function closedPaneLabel(
 ): string {
     return termNames[termId] ?? tabs.find((t) => t.leaves.includes(termId))?.name ?? "session"
 }
+
+/**
+ * The agent badges a terminal tab shows after its name: one per distinct agent
+ * among its panes, at most two, in pane order.
+ *
+ * A badge the name already says is left off - "claude 1" needs no CLAUDE pill,
+ * the same don't-repeat rule as the deck key's compressed tail. A renamed tab
+ * ("Fix login bug") or a worktree session named for its branch keeps it, which
+ * is the case the badge exists for: the name no longer says which agent runs.
+ */
+export function tabBadges(name: string, agents: { name: string; badge: string }[]): string[] {
+    const lower = name.toLowerCase()
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const a of agents) {
+        const badge = a.badge.trim()
+        if (!badge || seen.has(badge)) continue
+        seen.add(badge)
+        const agentName = a.name.trim().toLowerCase()
+        const said = (agentName !== "" && lower.includes(agentName)) || lower.includes(badge.toLowerCase())
+        if (!said) out.push(badge)
+        if (out.length === 2) break
+    }
+    return out
+}

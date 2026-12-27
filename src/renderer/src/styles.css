@@ -6689,6 +6689,19 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 .deck-strip-label:hover {
     color: var(--text);
 }
+/* The strip's count, after the project name: sentence case and muted, so it
+   reads as a note on the label rather than a second label. */
+.deck-strip-count {
+    margin-left: 6px;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--muted);
+}
+/* An agent badge on a terminal tab whose name doesn't already say the agent. */
+.term-tab .tab-badge {
+    margin-left: 6px;
+    flex: none;
+}
 .deck-strip-keys {
     display: flex;
     align-items: center;

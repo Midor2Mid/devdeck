@@ -19,7 +19,7 @@ import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
 import { confirm } from "../confirm"
 import { busyPanes, runningSentence } from "../closeGuard"
-import { closedPaneLabel } from "../tabStrip"
+import { closedPaneLabel, tabBadges } from "../tabStrip"
 import { contextMenu, useContextMenu } from "../contextmenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
@@ -733,6 +733,16 @@ export function TerminalView(): JSX.Element {
                                         className="term-tab-hit"
                                     >
                                         <span className="tab-title">{tab.name}</span>
+                                        {tabBadges(
+                                            tab.name,
+                                            agentLeaves
+                                                .map((id) => agents.find((a) => a.id === agentOf(id)))
+                                                .filter((a): a is AgentPreset => !!a)
+                                        ).map((b) => (
+                                            <span key={b} className="agent-badge sm tab-badge">
+                                                {b}
+                                            </span>
+                                        ))}
                                     </button>
                                 )}
                                 <button

@@ -313,3 +313,25 @@ export function wantsYouBadgeDescription(count: number): string | null {
     const label = wantsYouLabel(count)
     return label === null ? null : `DevDeck — ${label}`
 }
+
+/**
+ * The count after a project's name on its deck strip: "1 needs you · 2 working".
+ *
+ * Only the states that ask for a look - needing you first, then waiting for
+ * you, then working - in DESIGN.md's fixed words (`needs you` / `waiting for
+ * you`). Idle and not-running sessions are the resting state and add nothing;
+ * "" when nothing is happening, so a quiet strip shows no count at all.
+ */
+export function stripSummary(statuses: DeckKeyStatus[]): string {
+    const n = (s: DeckKeyStatus): number => statuses.filter((x) => x === s).length
+    const attention = n("attention")
+    const waiting = n("waiting")
+    const working = n("working")
+    return [
+        attention ? `${attention} ${attention === 1 ? "needs" : "need"} you` : "",
+        waiting ? `${waiting} waiting for you` : "",
+        working ? `${working} working` : ""
+    ]
+        .filter(Boolean)
+        .join(" · ")
+}
