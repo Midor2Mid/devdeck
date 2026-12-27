@@ -1263,6 +1263,9 @@ export const useSettings = create<SettingsState>((set, get) => {
                 // No settings.json at all - a genuinely fresh install. The
                 // in-memory DEFAULTS the store already started with ARE the
                 // correct "loaded" content, so saves may proceed immediately.
+                // Its presets are already current, so the one-time resume
+                // repair is marked done: a field cleared later stays cleared.
+                retained[RESUME_REPAIR_KEY] = true
                 loaded = true
             }
             // The OS may have switched scheme while DevDeck was closed; re-derive

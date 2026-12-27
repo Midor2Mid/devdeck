@@ -1206,10 +1206,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 <div className="resume-overlay">
                     <div className="resume-card">
                         {plan?.kind === "hold" &&
-                        (plan.reason === "ambiguous" || plan.reason === "in-use-elsewhere") ? (
+                        (plan.reason === "ambiguous" ||
+                            plan.reason === "in-use-elsewhere" ||
+                            plan.reason === "unrecorded") ? (
                             <>
                                 <div className="resume-title">
-                                    {plan.reason === "ambiguous"
+                                    {plan.reason === "ambiguous" || plan.reason === "unrecorded"
                                         ? "Which conversation is this pane?"
                                         : "This conversation may be open somewhere else"}
                                 </div>
@@ -1223,6 +1225,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                         <>
                                             More than one agent is restored in this folder, so DevDeck
                                             can&rsquo;t tell which conversation belongs to which pane.
+                                        </>
+                                    ) : plan.reason === "unrecorded" ? (
+                                        <>
+                                            This pane runs without permission prompts, and DevDeck has
+                                            no record of its conversation. Pick one only if you know
+                                            it&rsquo;s right: it will continue with prompts off.
                                         </>
                                     ) : (
                                         <>

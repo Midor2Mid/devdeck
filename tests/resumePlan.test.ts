@@ -221,6 +221,30 @@ describe("planResume", () => {
     })
 })
 
+describe("planResume with a permission-bypassing preset", () => {
+    it("resumes a conversation it recorded for this pane, as before", () => {
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1", boundSessionId: "s-own" }],
+            transcripts: t("s-own"),
+            unsafe: true
+        })
+        expect(plan).toEqual({ kind: "exact", sessionId: "s-own" })
+    })
+
+    it("never infers one: the newest conversation here may have run with prompts on, so it asks", () => {
+        const plan = planResume({
+            termId: "p1",
+            canResumeById: true,
+            panesInCwd: [{ termId: "p1" }],
+            transcripts: t("s-newest", "s-older"),
+            unsafe: true
+        })
+        expect(plan).toEqual({ kind: "hold", reason: "unrecorded", candidates: ["s-newest", "s-older"], claimed: [] })
+    })
+})
+
 describe("heldByOther (a conversation picked on another card leaves this one)", () => {
     it("names the other pane that resumed the conversation this run", () => {
         expect(heldByOther({ "t-a": "s1", "t-b": "s2" }, "t-a", "s2")).toBe("t-b")

@@ -45,7 +45,8 @@ export interface ClaimedConversation {
     termId: string
 }
 
-export type HoldReason = "ambiguous" | "no-transcripts" | "no-support" | "in-use-elsewhere"
+/** `unrecorded`: a permission-bypassing preset, and the conversation would only be inferred. */
+export type HoldReason = "ambiguous" | "no-transcripts" | "no-support" | "in-use-elsewhere" | "unrecorded"
 
 export type ResumePlan =
     /** DevDeck knows this pane's conversation. Resume it silently. */
@@ -63,8 +64,15 @@ export function planResume(args: {
     panesInCwd: PaneFacts[]
     /** The transcripts in this cwd, NEWEST FIRST. */
     transcripts: TranscriptFacts[]
+    /**
+     * The preset bypasses permission prompts. Then only a conversation DevDeck
+     * recorded for this pane resumes by itself: an inferred one may have been
+     * started with prompts on (another terminal, plain `claude`), and resuming
+     * it here would silently drop them. The user picks instead.
+     */
+    unsafe?: boolean
 }): ResumePlan {
-    const { termId, canResumeById, panesInCwd, transcripts } = args
+    const { termId, canResumeById, panesInCwd, transcripts, unsafe } = args
     const hold = (reason: HoldReason, candidates: string[], claimed: ClaimedConversation[]): ResumePlan => ({
         kind: "hold",
         reason,
@@ -116,6 +124,7 @@ export function planResume(args: {
     // one: "the most recent conversation here" would then be untrue, and this
     // pane's own conversation is as likely as not the one now open elsewhere.
     if (busy.has(unclaimed[0])) return hold("in-use-elsewhere", unclaimed, claimed)
+    if (unsafe) return hold("unrecorded", unclaimed, claimed)
     return { kind: "sole-claimant", sessionId: unclaimed[0] }
 }
 

@@ -3,7 +3,7 @@
 // (TerminalPane) and Resume all (resumeAll.ts), so the two cannot reach
 // different answers about the same pane.
 import { useStore } from "./store"
-import { useSettings, type AgentPreset } from "./settings"
+import { useSettings, isUnsafeAgent, type AgentPreset } from "./settings"
 import { planResume, type ResumePlan } from "./resumePlan"
 
 export interface GatheredPlan {
@@ -94,6 +94,12 @@ export async function gatherResumePlan(termId: string, stale: () => boolean): Pr
         }
     })
 
-    const plan = planResume({ termId, canResumeById, panesInCwd, transcripts })
+    const plan = planResume({
+        termId,
+        canResumeById,
+        panesInCwd,
+        transcripts,
+        unsafe: !!preset && isUnsafeAgent(preset.command)
+    })
     return { plan, preset, paneCwd, transcripts, forgotOwn }
 }
