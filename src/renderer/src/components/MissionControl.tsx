@@ -633,7 +633,13 @@ export function MissionControl(): JSX.Element {
                                         </pre>
                                     ) : (
                                         <div className="mission-tile-peek">
-                                            {getTail(s.termId) || <span className="muted">…</span>}
+                                            {getTail(s.termId) || (
+                                                <span className="muted">
+                                                    {st.kind === "not-running"
+                                                        ? "Not started - open it to run."
+                                                        : "No output yet."}
+                                                </span>
+                                            )}
                                         </div>
                                     )}
                                     <div className={"mtile-chip tone-" + st.tone}>

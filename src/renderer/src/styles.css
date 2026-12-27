@@ -8660,6 +8660,26 @@ button.swatch {
 .term-tabs::-webkit-scrollbar {
     display: none;
 }
+/* The strip scrolls with its scrollbar hidden, so it says so at the edge that
+   hides tabs: a fade there, and the "+N" button listing what is out of view. */
+.term-tabs.fade-right {
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.term-tabs.fade-left {
+    mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+.term-tabs.fade-left.fade-right {
+    mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+.term-tabs-more {
+    flex: none;
+    gap: 2px;
+    width: auto;
+    padding: 0 6px;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+}
 /* The shell menu's glyph + caret, so it is not a twin of the launch caret. */
 .term-shell-menu {
     display: inline-flex;

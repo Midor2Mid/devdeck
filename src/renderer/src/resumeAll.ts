@@ -23,6 +23,24 @@ export interface ResumeAllResult {
 }
 
 /** The project's agent panes still held for a resume decision, in tab order. Pure. */
+/**
+ * The verb for the bulk button over `held`: "Resume all" only when at least one
+ * of their presets can actually resume a conversation. When none can, every
+ * card starts a new conversation, and "Resume" over-promised what it did.
+ */
+export function bulkVerb(
+    held: string[],
+    termAgents: Record<string, string>,
+    presetOf: (agentId: string) => { resumeArgs?: string; resumeIdArgs?: string } | undefined
+): "Resume" | "Start" {
+    return held.some((id) => {
+        const p = presetOf(termAgents[id] ?? SHELL)
+        return !!p && (!!p.resumeArgs || !!p.resumeIdArgs?.includes("{id}"))
+    })
+        ? "Resume"
+        : "Start"
+}
+
 export function heldPanes(
     tabs: Tab[],
     paneHold: Record<string, "resume" | "restart">,

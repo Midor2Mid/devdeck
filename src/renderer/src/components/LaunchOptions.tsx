@@ -102,6 +102,8 @@ export function LaunchOptions({
     // live session. Rendering it before the answer arrives states it for the
     // whole round trip - seconds, on a locked or slow repo.
     const [checking, setChecking] = useState(true)
+    // Not a git repository: no worktree to make, and no change list to read.
+    const [notRepo, setNotRepo] = useState(false)
 
     // Asked once when the popover opens: the answer needs a git call per live
     // session, and this is a transient surface. Ignored if it resolves after the
@@ -110,6 +112,10 @@ export function LaunchOptions({
         if (!cwd) return
         let live = true
         setChecking(true)
+        void window.api.git
+            .status(cwd)
+            .then((g) => live && setNotRepo(!g.isRepo))
+            .catch(() => undefined)
         void holdersIn(cwd)
             .then((r) => {
                 if (!live) return
@@ -248,7 +254,12 @@ export function LaunchOptions({
                     </p>
                 )}
 
-                {allowWorktree && (
+                {allowWorktree && notRepo && (
+                    <p className="launch-opts-hint">
+                        Not a git repository, so there is no worktree to give it.
+                    </p>
+                )}
+                {allowWorktree && !notRepo && (
                     <>
                         <label className="launch-opts-check" data-tip={glossaryTip("worktree")}>
                             <input

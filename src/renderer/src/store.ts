@@ -3223,7 +3223,11 @@ export const useStore = create<AppState>((set, get) => {
         holdersIn: async (cwd) => {
             const st = get()
             const entries = await Promise.all(
-                st.agentSessions().map(async (s) => {
+                // Only sessions with a process: a restored pane waiting on its
+                // Resume/Start card (or a stopped one held for Restart) is
+                // editing nothing, so it can neither hold files nor collide -
+                // counting its failed read warned of a clash that cannot happen.
+                st.agentSessions().filter((s) => !(s.termId in st.paneHold)).map(async (s) => {
                     // Same one rule as the evidence read and the conflict map: an
                     // empty-string termCwd entry must fall through, not be kept.
                     const dir = sessionCwd(s.termId)

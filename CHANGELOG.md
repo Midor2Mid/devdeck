@@ -6,6 +6,18 @@
   two steps, and a shell started in between drew its first prompt about 18
   columns wide. A new pane now waits for its size to settle (60 ms, at most
   400 ms) before starting its shell.
+- **The tab strip says when tabs are out of view**: a fade at the hidden edge
+  and a "+N" button listing them.
+- **A tab's right-click menu has the deck key's verbs** (new session in a
+  worktree, Copy resume command, Restart when stopped) plus **Close others** and
+  **Close to the right**, behind one question.
+- **The launch popover no longer warns in red about sessions that aren't
+  running**, and in a folder that isn't a git repository it says so instead of
+  offering a worktree.
+- **Mission**: a session that hasn't started says "Not started - open it to
+  run." instead of "…", and no longer grows a Review button.
+- **"Start all" instead of "Resume all"** when none of the waiting sessions can
+  resume a conversation. The palette marks the current theme and style.
 
 ## 0.24.1 - 2026-12-28
 

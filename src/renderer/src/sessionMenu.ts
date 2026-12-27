@@ -98,8 +98,13 @@ async function newInWorktree(session: AnySession, agentName: string): Promise<vo
     void useStore.getState().newAgentInWorktree(session.agentId, branch.trim())
 }
 
-/** The items for `session`'s deck key, read at the moment the menu opens. */
-export function sessionContextMenu(session: AnySession): MenuItem[] {
+/**
+ * The agent verbs for one session: Restart (only when stopped), then a new
+ * session in a worktree and Copy resume command. Shared by the deck key's menu
+ * and a terminal tab's, so one session offers the same verbs wherever it is
+ * right-clicked.
+ */
+export function agentSessionItems(session: AnySession): MenuItem[] {
     const s = useStore.getState()
     const preset = useSettings.getState().agentById(session.agentId)
     const agentName = preset?.name ?? "agent"
@@ -108,6 +113,31 @@ export function sessionContextMenu(session: AnySession): MenuItem[] {
     // command to copy, and the item says so in its own label (a menu item has
     // no tooltip).
     const canCopy = !!preset?.resumeIdArgs?.includes("{id}")
+    return [
+        // Only a stopped session has a Restart; a running one would be killed.
+        ...(held
+            ? [
+                  {
+                      label: "Restart",
+                      onClick: () => {
+                          useStore.getState().jumpToTerm(session.termId)
+                          restartPane(session.termId, session.sessionName)
+                      }
+                  }
+              ]
+            : []),
+        { label: `New ${agentName} session in a worktree…`, onClick: () => void newInWorktree(session, agentName) },
+        {
+            label: canCopy ? "Copy resume command" : `Copy resume command (not set for ${agentName})`,
+            disabled: !canCopy,
+            onClick: () => void copyResumeCommand(session)
+        }
+    ]
+}
+
+/** The items for `session`'s deck key, read at the moment the menu opens. */
+export function sessionContextMenu(session: AnySession): MenuItem[] {
+    const s = useStore.getState()
     return [
         { label: "Go to session", onClick: () => s.jumpToTerm(session.termId) },
         {
@@ -122,25 +152,8 @@ export function sessionContextMenu(session: AnySession): MenuItem[] {
                 if (name !== null && name.trim()) useStore.getState().renameSession(session.termId, name.trim())
             }
         },
-        // Only a stopped session has a Restart; a running one would be killed.
-        ...(held
-            ? [
-                  {
-                      label: "Restart",
-                      onClick: () => {
-                          useStore.getState().jumpToTerm(session.termId)
-                          restartPane(session.termId, session.sessionName)
-                      }
-                  }
-              ]
-            : []),
         { separator: true },
-        { label: `New ${agentName} session in a worktree…`, onClick: () => void newInWorktree(session, agentName) },
-        {
-            label: canCopy ? "Copy resume command" : `Copy resume command (not set for ${agentName})`,
-            disabled: !canCopy,
-            onClick: () => void copyResumeCommand(session)
-        },
+        ...agentSessionItems(session),
         { separator: true },
         { label: "Close", danger: true, onClick: () => void useStore.getState().requestClosePane(session.termId) }
     ]

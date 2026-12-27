@@ -88,6 +88,12 @@ describe("resolveTileState precedence", () => {
         expect(s.actions).toEqual([])
     })
 
+    it("a failed file check does not put Review on a session that has not started", () => {
+        const s = resolveTileState(input({ status: "idle", held: "resume", changedCount: null }), NOW)
+        expect(s.kind).toBe("not-running")
+        expect(s.actions).toEqual([])
+    })
+
     it("says nothing about a duration for a session with no process", () => {
         // QUIET carries "8m", which reads as an idle LIVE agent. How long ago a
         // previous run of the app last printed is not a fact about now.

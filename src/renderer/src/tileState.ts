@@ -156,7 +156,11 @@ function exited(code: number, changedCount: number | null | undefined): TileStat
  */
 export function resolveTileState(i: TileStateInput, now: number): TileState {
     const st = baseTileState(i, now)
-    if (i.changedCount !== null || st.kind === "needs-you" || st.kind === "asking") return st
+    // NOT RUNNING is left alone too: a restored session that has not started
+    // this run has changed nothing, and a failed read about it (a folder that
+    // is not a repository, most often) put Review on every idle tile.
+    if (i.changedCount !== null || st.kind === "needs-you" || st.kind === "asking" || st.kind === "not-running")
+        return st
     if (st.kind === "quiet") {
         return {
             kind: "unchecked",

@@ -20,10 +20,11 @@ import { isRunnable } from "../pipeline"
 import { confirm } from "../confirm"
 import { busyPanes, runningSentence } from "../closeGuard"
 import { closedPaneLabel, tabBadges } from "../tabStrip"
-import { contextMenu, useContextMenu } from "../contextmenu"
+import { contextMenu, useContextMenu, type MenuItem } from "../contextmenu"
+import { agentSessionItems } from "../sessionMenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
-import { heldPanes, resumeAll, resumeAllMessage } from "../resumeAll"
+import { heldPanes, bulkVerb, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
 import { SplitView } from "./SplitView"
@@ -181,6 +182,13 @@ export function TerminalView(): JSX.Element {
     const [findResult, setFindResult] = useState<{ index: number; count: number } | undefined>(undefined)
     const tabsRef = useRef<HTMLDivElement>(null)
     const [overTabId, setOverTabId] = useState<string | null>(null)
+    // Which edges of the tab strip hide tabs, and which tabs: the strip scrolls
+    // with its scrollbar hidden, so without this it never said it scrolls.
+    const [stripOver, setStripOver] = useState<{ left: boolean; right: boolean; hidden: string[] }>({
+        left: false,
+        right: false,
+        hidden: []
+    })
     const reorderTabs = useStore((s) => s.reorderTabs)
     const setDraggingTabId = useStore((s) => s.setDraggingTabId)
     const draggingTabId = useStore((s) => s.draggingTabId)
@@ -243,6 +251,7 @@ export function TerminalView(): JSX.Element {
     // Restored agent panes still waiting for a resume decision. Resume all is
     // offered from two: with one, that pane's own card is already one click.
     const held = heldPanes(tabs, paneHold, termAgents)
+    const heldVerb = bulkVerb(held, termAgents, (id) => agents.find((a) => a.id === id))
 
     // THE launch popover (LaunchOptions), opened by the caret beside "+ <agent>"
     // or, with no agent preset, by a button of its own. It replaced a second
@@ -475,6 +484,33 @@ export function TerminalView(): JSX.Element {
         el?.scrollIntoView({ block: "nearest", inline: "nearest" })
     }, [activeTabKey, tabsByProject, activeId])
 
+    // Measure what the strip hides, on scroll, resize and any tab change.
+    useEffect(() => {
+        const strip = tabsRef.current
+        if (!strip) return
+        const measure = (): void => {
+            const box = strip.getBoundingClientRect()
+            const hidden: string[] = []
+            for (const el of strip.querySelectorAll<HTMLElement>(".term-tab[data-tab-id]")) {
+                const r = el.getBoundingClientRect()
+                if (r.left < box.left - 1 || r.right > box.right + 1) hidden.push(el.dataset.tabId!)
+            }
+            const left = strip.scrollLeft > 1
+            const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
+            setStripOver((p) =>
+                p.left === left && p.right === right && p.hidden.join() === hidden.join() ? p : { left, right, hidden }
+            )
+        }
+        measure()
+        strip.addEventListener("scroll", measure, { passive: true })
+        const ro = new ResizeObserver(measure)
+        ro.observe(strip)
+        return () => {
+            strip.removeEventListener("scroll", measure)
+            ro.disconnect()
+        }
+    }, [tabsByProject, activeId])
+
     // Alt down/up only - blur clears it too, or the numbers would stay up after
     // an Alt+Tab away from the window.
     useEffect(() => {
@@ -538,6 +574,62 @@ export function TerminalView(): JSX.Element {
         panes.forEach(closePaneSilent)
     }
 
+    /** Close several tabs behind ONE question (Close others / Close to the right). */
+    const closeTabs = async (list: Tab[]): Promise<void> => {
+        if (list.length === 0) return
+        if (list.length === 1) return closeTab(list[0])
+        const panes = [...new Set(list.flatMap((t) => collectLeaves(t.root)))]
+        const groups = list.map((t) => ({ name: t.name, leaves: collectLeaves(t.root) }))
+        const labelOf = (id: string): string => closedPaneLabel(id, termNames, groups)
+        const running = runningSentence(await busyPanes(panes), labelOf)
+        const ok = await confirm({
+            title: "Close tabs",
+            message: `Close ${list.length} tabs (${panes.length} ${panes.length === 1 ? "pane" : "panes"})?${running ? ` ${running}` : ""}`,
+            confirmLabel: "Close",
+            danger: true
+        })
+        if (!ok) return
+        panes.forEach(closePaneSilent)
+    }
+
+    /** A tab's right-click menu: the deck key's verbs when it holds one agent, plus the tab's own. */
+    const tabMenu = (tab: Tab): MenuItem[] => {
+        const leaves = collectLeaves(tab.root)
+        const session =
+            leaves.length === 1 ? useStore.getState().agentSessions().find((s) => s.termId === leaves[0]) : undefined
+        const at = tabs.findIndex((t) => t.id === tab.id)
+        const others = tabs.filter((t) => t.id !== tab.id)
+        const right = tabs.slice(at + 1)
+        return [
+            {
+                label: "Rename",
+                onClick: () => {
+                    setEditingId(tab.id)
+                    setDraft(tab.name)
+                }
+            },
+            {
+                label: "Split right",
+                onClick: () => {
+                    setActiveTab(activeProject!.id, tab.id)
+                    requestSplit("row", SHELL)
+                }
+            },
+            {
+                label: "Split down",
+                onClick: () => {
+                    setActiveTab(activeProject!.id, tab.id)
+                    requestSplit("col", SHELL)
+                }
+            },
+            ...(session ? [{ separator: true } as MenuItem, ...agentSessionItems(session)] : []),
+            { separator: true },
+            { label: "Close others", disabled: others.length === 0, onClick: () => void closeTabs(others) },
+            { label: "Close to the right", disabled: right.length === 0, onClick: () => void closeTabs(right) },
+            { label: "Close", danger: true, onClick: () => void closeTab(tab) }
+        ]
+    }
+
     // The Alt+1..9 order, and the zoom that survives the current stage.
     const indexOrder = sessionIndexOrder(tabs)
     const effectiveZoom = validZoom(
@@ -582,7 +674,9 @@ export function TerminalView(): JSX.Element {
         <div className={"terminal-view" + (termLayout === "overview" ? " overview-mode" : "")}>
             <div className="term-tabbar">
                 <div
-                    className="term-tabs"
+                    className={
+                        "term-tabs" + (stripOver.left ? " fade-left" : "") + (stripOver.right ? " fade-right" : "")
+                    }
                     role="tablist"
                     ref={tabsRef}
                     // A vertical wheel scrolls the strip sideways; it has no
@@ -623,6 +717,7 @@ export function TerminalView(): JSX.Element {
                         return (
                             <div
                                 key={tab.id}
+                                data-tab-id={tab.id}
                                 className={
                                     "term-tab" +
                                     (isActive ? " active" : "") +
@@ -647,33 +742,7 @@ export function TerminalView(): JSX.Element {
                                     setDraft(tab.name)
                                 }}
                                 data-tip="Drag to reorder, or onto a pane to split. Double-click to rename."
-                                onContextMenu={(e) =>
-                                    contextMenu(e, [
-                                        {
-                                            label: "Rename",
-                                            onClick: () => {
-                                                setEditingId(tab.id)
-                                                setDraft(tab.name)
-                                            }
-                                        },
-                                        {
-                                            label: "Split right",
-                                            onClick: () => {
-                                                setActiveTab(activeProject.id, tab.id)
-                                                requestSplit("row", SHELL)
-                                            }
-                                        },
-                                        {
-                                            label: "Split down",
-                                            onClick: () => {
-                                                setActiveTab(activeProject.id, tab.id)
-                                                requestSplit("col", SHELL)
-                                            }
-                                        },
-                                        { separator: true },
-                                        { label: "Close", danger: true, onClick: () => closeTab(tab) }
-                                    ])
-                                }
+                                onContextMenu={(e) => contextMenu(e, tabMenu(tab))}
                                 draggable={editingId !== tab.id}
                                 onDragStart={(e) => {
                                     setDraggingTabId(tab.id)
@@ -763,6 +832,29 @@ export function TerminalView(): JSX.Element {
                         )
                     })}
                 </div>
+                {stripOver.hidden.length > 0 && (
+                    <button
+                        type="button"
+                        className="icon-action term-tabs-more"
+                        aria-label={`${stripOver.hidden.length} more ${stripOver.hidden.length === 1 ? "tab" : "tabs"}`}
+                        aria-haspopup="menu"
+                        data-tip="Tabs out of view"
+                        onClick={(e) =>
+                            contextMenu(
+                                e,
+                                tabs
+                                    .filter((t) => stripOver.hidden.includes(t.id))
+                                    .map((t) => ({
+                                        label: t.name,
+                                        onClick: () => activeProject && setActiveTab(activeProject.id, t.id)
+                                    }))
+                            )
+                        }
+                    >
+                        <span className="term-tabs-more-n">+{stripOver.hidden.length}</span>
+                        <Icon name="chevronDown" size={11} />
+                    </button>
+                )}
                 <div className="term-actions">
                     {/* One label for one act: the launcher's own button says
                         "New terminal" too, and the two are visible within a
@@ -824,16 +916,19 @@ export function TerminalView(): JSX.Element {
                                 <button
                                     onClick={() => void runResumeAll()}
                                     aria-disabled={resumingAll ? true : undefined}
-                                    aria-label="Resume all"
+                                    aria-label={`${heldVerb} all`}
                                     data-tip={
                                         resumingAll
-                                            ? "Resuming…"
-                                            : `Resume the ${held.length} restored sessions at once. Any DevDeck ` +
-                                              "can't match to one conversation keeps its card so you can pick."
+                                            ? `${heldVerb === "Resume" ? "Resuming" : "Starting"}…`
+                                            : heldVerb === "Resume"
+                                              ? `Resume the ${held.length} restored sessions at once. Any DevDeck ` +
+                                                "can't match to one conversation keeps its card so you can pick."
+                                              : `Start the ${held.length} restored sessions at once. Their agents ` +
+                                                "have no resume command, so each starts a new conversation."
                                     }
                                 >
                                     <Icon name="restart" size={12} />{" "}
-                                    <span className="term-act-label">Resume all</span>
+                                    <span className="term-act-label">{heldVerb} all</span>
                                 </button>
                             )}
                             {/* Hidden while Resume all is offered: two Resume

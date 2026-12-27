@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
 import { leaf } from "../src/renderer/src/layout"
-import { heldPanes, resumeAll, resumeAllMessage } from "../src/renderer/src/resumeAll"
+import { heldPanes, bulkVerb, resumeAll, resumeAllMessage } from "../src/renderer/src/resumeAll"
 import { stubApi } from "./helpers/stubApi"
 import type { Project } from "../src/preload/index"
 
@@ -138,5 +138,21 @@ describe("resumeAll when no process can be started off screen", () => {
         } finally {
             useSettings.setState({ terminal: before })
         }
+    })
+})
+
+describe("bulkVerb (what the bulk button over held panes may promise)", () => {
+    const presets: Record<string, { resumeArgs?: string; resumeIdArgs?: string }> = {
+        claude: { resumeArgs: "--continue", resumeIdArgs: "--resume {id}" },
+        fake: { resumeArgs: "", resumeIdArgs: "" }
+    }
+    const of = (id: string) => presets[id]
+
+    it("says Start when no held pane's agent can resume", () => {
+        expect(bulkVerb(["a", "b"], { a: "fake", b: "fake" }, of)).toBe("Start")
+    })
+
+    it("says Resume when any can", () => {
+        expect(bulkVerb(["a", "b"], { a: "fake", b: "claude" }, of)).toBe("Resume")
     })
 })

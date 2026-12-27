@@ -200,7 +200,8 @@ export function CommandPalette(): JSX.Element {
             cmds.push({
                 id: "theme:" + t.id,
                 section: "Theme",
-                title: "Theme: " + t.label,
+                // Marked like the current project is, so the list says where you are.
+                title: "Theme: " + t.label + (useSettings.getState().appearance.theme === t.id ? " (current)" : ""),
                 run: () => setAppearance({ theme: t.id })
             })
 
@@ -208,7 +209,7 @@ export function CommandPalette(): JSX.Element {
             cmds.push({
                 id: "style:" + s.id,
                 section: "Style",
-                title: "Style: " + s.label,
+                title: "Style: " + s.label + (useSettings.getState().appearance.style === s.id ? " (current)" : ""),
                 run: () => setAppearance({ style: s.id })
             })
 
