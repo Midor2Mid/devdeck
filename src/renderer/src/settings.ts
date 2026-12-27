@@ -227,7 +227,7 @@ export const RECOMMENDED_COMMANDS: AgentPreset[] = [
     // and overwriting a name the user may have chosen would be worse - so the
     // durable marking is `isUnsafeAgent(command)`, which every surface derives
     // from the command line at render time.
-    { id: "claude-yolo", name: "Claude (no permission prompts)", command: "claude --dangerously-skip-permissions", resumeArgs: "", badge: "BYPASS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "⚡", category: "AI Agents", promptArg: true },
+    { id: "claude-yolo", name: "Claude (no permission prompts)", command: "claude --dangerously-skip-permissions", resumeArgs: "--continue", resumeIdArgs: "--resume {id}", badge: "BYPASS", apiKeyEnv: "ANTHROPIC_API_KEY", model: "", modelEnv: "ANTHROPIC_MODEL", runMode: "agent", icon: "⚡", category: "AI Agents", promptArg: true },
     { id: "codex", name: "Codex", command: "codex", resumeArgs: "resume", badge: "CODEX", apiKeyEnv: "OPENAI_API_KEY", model: "", modelEnv: "", runMode: "agent", icon: "◆", category: "AI Agents", promptArg: true },
     { id: "gemini", name: "Gemini", command: "gemini", resumeArgs: "", badge: "GEMINI", apiKeyEnv: "GEMINI_API_KEY", model: "", modelEnv: "", runMode: "agent", icon: "◇", category: "AI Agents" },
     { id: "dev", name: "Dev server", command: "npm run dev", resumeArgs: "", badge: "", apiKeyEnv: "", model: "", modelEnv: "", runMode: "normal", icon: "▶", category: "Dev Servers" },
@@ -249,6 +249,14 @@ const KNOWN_RESUME_ID: Record<string, string> = {
     claude: "--resume {id}"
 }
 
+/** settings.json key recording that repairFlaggedResume has run on this install. */
+const RESUME_REPAIR_KEY = "resumeRepairDone"
+
+/** The "continue the last conversation here" flag, for the same CLIs. */
+const KNOWN_CONTINUE: Record<string, string> = {
+    claude: "--continue"
+}
+
 /**
  * CLIs whose first positional argument is an initial prompt, keyed by
  * executable. Gemini is left out: its positional argument has meant different
@@ -267,9 +275,62 @@ export function acceptsPromptArg(preset: { command: string; promptArg?: boolean 
     return KNOWN_PROMPT_ARG.has(exe.replace(/\.(exe|cmd)$/, ""))
 }
 
-/** The shipped resume-by-id template for a command, or "" if there is none. */
+/**
+ * The executable a preset's command runs, lower-cased, without a path or a
+ * .exe/.cmd suffix: "claude --dangerously-skip-permissions" -> "claude".
+ */
+function exeOf(command: string): string {
+    const first = command.trim().split(/\s+/)[0] ?? ""
+    return first
+        .replace(/^["']|["']$/g, "")
+        .split(/[\\/]/)
+        .pop()!
+        .toLowerCase()
+        .replace(/\.(exe|cmd|bat|ps1)$/, "")
+}
+
+/** The command already picks its own conversation, so a resume flag must not be added to it. */
+const PICKS_SESSION = /(^|\s)(--resume|-r|--continue|-c|--session-id|-p|--print)(\s|=|$)/
+
+/**
+ * The shipped resume-by-id template for a command, or "" if there is none.
+ *
+ * Matched on the EXECUTABLE, so a Claude preset carrying flags
+ * (`claude --dangerously-skip-permissions`, `claude --model opus`) resumes like
+ * plain `claude`: the CLI takes `--resume <id>` after any other flag. Matching
+ * the whole command used to leave the permission-bypassing preset - the one
+ * most sessions run - with no resume at all, while its conversation ids were
+ * being recorded and never used.
+ */
 export function resumeIdArgsFor(command: string): string {
-    return KNOWN_RESUME_ID[command.trim().toLowerCase()] ?? ""
+    if (PICKS_SESSION.test(command)) return ""
+    return KNOWN_RESUME_ID[exeOf(command)] ?? ""
+}
+
+/**
+ * One-time repair for installs whose Claude-with-flags presets were saved
+ * before `resumeIdArgsFor` matched on the executable. The old load-time
+ * migration wrote "" into those presets - which reads as the user's opt-out, so
+ * nothing could ever fill it again. Run once (the caller records that it ran),
+ * so a field the user clears afterwards stays cleared.
+ *
+ * Fills `resumeIdArgs` where it is empty and the template now exists, and
+ * `resumeArgs` (`--continue`) where it is empty on the same presets.
+ */
+export function repairFlaggedResume<T extends { command: string; resumeArgs: string; resumeIdArgs?: string }>(
+    agents: T[]
+): { agents: T[]; changed: boolean } {
+    let changed = false
+    const out = agents.map((a) => {
+        const tpl = resumeIdArgsFor(a.command)
+        if (!tpl || a.command.trim().toLowerCase() === exeOf(a.command)) return a
+        const next = { ...a }
+        if (!a.resumeIdArgs) next.resumeIdArgs = tpl
+        if (!a.resumeArgs && KNOWN_CONTINUE[exeOf(a.command)]) next.resumeArgs = KNOWN_CONTINUE[exeOf(a.command)]
+        if (next.resumeIdArgs !== a.resumeIdArgs || next.resumeArgs !== a.resumeArgs) changed = true
+        return next
+    })
+    return { agents: out, changed }
 }
 
 /** A session id is interpolated into a shell command line, so only a plain token passes. */
@@ -1016,6 +1077,18 @@ export const useSettings = create<SettingsState>((set, get) => {
                     () => set({ detectedGitBash: null })
                 )
             const raw = (await window.api.settings.load()) as Partial<AppSettings> | null
+            // See repairFlaggedResume: once per install, recorded in a key this
+            // build does not otherwise model (it rides `retained` to disk).
+            let repaired = false
+            const repairOnce = <T extends AgentPreset>(agents: T[]): T[] => {
+                if (retained[RESUME_REPAIR_KEY] === true) return agents
+                retained[RESUME_REPAIR_KEY] = true
+                const r = repairFlaggedResume(agents)
+                // Written even when nothing changed, so the marker lands and
+                // the repair never runs again.
+                repaired = true
+                return r.agents
+            }
             if (raw) {
                 // See `retained`: hold every key on disk so the ones this build
                 // no longer models survive the next save. Captured before
@@ -1103,7 +1176,7 @@ export const useSettings = create<SettingsState>((set, get) => {
                     // field was bounded blanked every pane on every launch.
                     terminal: normalizeTerminalNumbers({ ...DEFAULTS.terminal, ...raw.terminal }, DEFAULTS.terminal),
                     editor: normalizeEditorNumbers({ ...DEFAULTS.editor, ...raw.editor }, DEFAULTS.editor),
-                    agents: migrateResumeIdArgs(
+                    agents: repairOnce(migrateResumeIdArgs(
                         (raw.agents?.length ? raw.agents : DEFAULTS.agents).map((a) => ({
                             ...a,
                             apiKeyEnv: a.apiKeyEnv ?? KNOWN_KEY_ENV[a.id] ?? "",
@@ -1114,7 +1187,7 @@ export const useSettings = create<SettingsState>((set, get) => {
                             icon: a.icon ?? "",
                             category: a.category ?? ""
                         }))
-                    ),
+                    )),
                     agentIdleMs: clampIdleMs(raw.agentIdleMs),
                     snippets: raw.snippets ?? DEFAULTS.snippets,
                     pipelines: raw.pipelines ?? DEFAULTS.pipelines,
@@ -1185,7 +1258,7 @@ export const useSettings = create<SettingsState>((set, get) => {
                 // in-memory `remote` above already has no token field to write
                 // back, so this flush is what actually removes it from disk.
                 // Only once migration actually succeeded (see above).
-                if (legacyMigrated) flush()
+                if (legacyMigrated || repaired) flush()
             } else {
                 // No settings.json at all - a genuinely fresh install. The
                 // in-memory DEFAULTS the store already started with ARE the

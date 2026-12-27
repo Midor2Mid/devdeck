@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { RECOMMENDED_COMMANDS, isUnsafeAgent } from "../src/renderer/src/settings"
+import { RECOMMENDED_COMMANDS, isUnsafeAgent, resumeByIdCommand } from "../src/renderer/src/settings"
 
 /**
  * The starter set ships one preset that runs an agent with permission prompts
@@ -35,9 +35,14 @@ describe("the bundled permission-bypassing preset", () => {
         expect(bypass[0].badge.length).toBeLessThanOrEqual(widest)
     })
 
-    it("does not offer a resume for a session it never records", () => {
-        // Unchanged, and asserted so it stays that way: the pane's Resume
-        // affordances all gate on resumeArgs, and this preset has none.
-        expect(bypass[0].resumeArgs).toBe("")
+    it("resumes with the same grant it was started with, never a different one", () => {
+        // Its sessions ARE recorded (agent-sessions.json binds them like any
+        // Claude pane), and leaving it without resume left the preset most
+        // sessions run unable to reopen any of them. Resuming reruns the
+        // user's own command plus --resume <id>: the bypass is neither dropped
+        // (a surprise prompt storm) nor added to anything that lacked it.
+        const cmd = resumeByIdCommand(bypass[0], "abc-123")
+        expect(cmd).toBe("claude --dangerously-skip-permissions --resume abc-123")
+        expect(bypass[0].resumeArgs).toBe("--continue")
     })
 })

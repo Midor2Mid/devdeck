@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Resume works for "Claude (no permission prompts)".** That preset - the one
+  most sessions run - shipped with no resume settings, so Resume, auto-resume
+  after a restart and Copy resume command never appeared for it, even though
+  every conversation id was being recorded. It now resumes with
+  `claude --dangerously-skip-permissions --resume <id>` (or `--continue`).
+  Any Claude preset with extra flags gets the same, and existing installs are
+  repaired once on the next launch.
+
 ## 0.24.0 - 2026-12-27
 
 - **Split panes say which is which.** Each pane of a split tab has a slim
