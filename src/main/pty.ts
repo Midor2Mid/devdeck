@@ -1,5 +1,6 @@
 import * as nodePty from "@lydell/node-pty"
-import { withResizeFix } from "./psResizeFix"
+import { withResizeFix, isWindowsPowerShell } from "./psResizeFix"
+import { createKeyInputSink } from "./psKeyInput"
 import { EventEmitter } from "events"
 import { statSync } from "fs"
 import { spawnSync } from "child_process"
@@ -490,14 +491,27 @@ export function createPty(opts: CreateOpts): void {
         reportDead(id, notice, "shell")
         return
     }
-    const input = createWriteQueue({
-        write: (d) => proc.write(d),
+    // Windows PowerShell gets non-ASCII text as key events, which PSReadLine
+    // 2.0 keeps instead of dropping (psKeyInput.ts). Under the paste queue, so
+    // pacing and cancelling still see the text as typed.
+    const keys = !opts.agentId && process.platform === "win32" && isWindowsPowerShell(file)
+        ? createKeyInputSink((d) => proc.write(d))
+        : null
+    const queue = createWriteQueue({
+        write: keys ? keys.write : (d) => proc.write(d),
         // Same emitter as "data"/"exit"; index.ts forwards it to the window as
         // `pty:pasteCancelled` so the pane can say its paste was cut short.
         onCancel: (c) => ptyEvents.emit("pasteCancelled", { id, ...c }),
         // Forwarded as `pty:pasting` so desktop senders can refuse up front.
         onDrainChange: (pasting) => ptyEvents.emit("pasting", { id, pasting })
     })
+    const input: typeof queue = {
+        ...queue,
+        close: () => {
+            queue.close()
+            keys?.close()
+        }
+    }
     const live: Live = {
         kind: "live",
         proc,
