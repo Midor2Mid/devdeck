@@ -151,10 +151,13 @@ export function createKeyInputSink(write: (data: string) => void, schedule: Sche
                 // Ctrl+C must not wait behind a paste's encoded backlog. The
                 // rest of that paste is dropped, as the paste queue drops its
                 // own unwritten part; PSReadLine discards the line on Ctrl+C
-                // anyway. A bracket end the paste queue owes is kept.
-                waiting = waiting.filter((w) => w.startsWith(PASTE_END))
-                for (const w of waiting.splice(0)) put(w)
-                put(data)
+                // anyway. A bracket end the paste queue owes is still written,
+                // but never the Enter that may follow it: that would submit
+                // the cut-short paste.
+                const owed = waiting.some((w) => w.startsWith(PASTE_END))
+                waiting = []
+                if (owed) put(PASTE_END)
+                if (!closed) put(data)
                 return
             }
             if (!needsKeyEvents(data)) {
