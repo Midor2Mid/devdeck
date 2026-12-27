@@ -412,6 +412,11 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         termRef.current?.focus()
     }
 
+    // The latest resolveHold, for the registry's `restart`: that handle is set
+    // once, inside the attach effect, and must not keep the first render's `hold`.
+    const resolveHoldRef = useRef(resolveHold)
+    resolveHoldRef.current = resolveHold
+
     /**
      * The user answered the question DevDeck could not: this pane is that
      * conversation. Launch it by id - no inference marker, because this is not
@@ -883,6 +888,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                         inferredRef.current = true
                         setInferred(true)
                     }
+                }
+            // The dead bar's Restart, for the deck key's menu. Only a pane held
+            // for restart has one; anything else says so instead of spawning.
+            if (handle)
+                handle.restart = () => {
+                    if (useStore.getState().paneHold[termId] !== "restart") return false
+                    resolveHoldRef.current("restart")
+                    return true
                 }
             // A held pane holds for BOTH reasons. Spawning over a corpse is what
             // destroyed the record of why the process died.

@@ -9,7 +9,8 @@ import {
     aiModeAgents,
     canResumePreset,
     SHELL_LABELS,
-    type ShellKind
+    type ShellKind,
+    type AgentPreset
 } from "../settings"
 import { firstLeaf, collectLeaves } from "../layout"
 import { tabDotStatus } from "../deck"
@@ -22,8 +23,6 @@ import { closedPaneLabel } from "../tabStrip"
 import { contextMenu, useContextMenu } from "../contextmenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
-import { useMenuKeys } from "./useMenuKeys"
-import { usePopover } from "./usePopover"
 import { heldPanes, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
@@ -31,7 +30,7 @@ import { SplitView } from "./SplitView"
 import { PromptComposer } from "./PromptComposer"
 import { OverviewView } from "./OverviewView"
 import { CommandLauncher } from "./CommandLauncher"
-import { LaunchOptions } from "./LaunchOptions"
+import { LaunchOptions, type LaunchExtraItem, type LaunchExtraSection } from "./LaunchOptions"
 import { Icon } from "./Icon"
 import { useProjectScan, commandFitsProject } from "../runProject"
 import { presetIcon } from "../launchIcon"
@@ -180,19 +179,6 @@ export function TerminalView(): JSX.Element {
     // result, so it renders; it used to be silence.
     const [findResult, setFindResult] = useState<{ index: number; count: number } | undefined>(undefined)
     const tabsRef = useRef<HTMLDivElement>(null)
-    const [menuOpen, setMenuOpen] = useState(false)
-    const agentMenuRef = useRef<HTMLDivElement>(null)
-    const agentMenuBtnRef = useRef<HTMLButtonElement>(null)
-    const agentMenuKeys = useMenuKeys(agentMenuRef, () => setMenuOpen(false))
-    usePopover({
-        open: menuOpen,
-        onClose: () => setMenuOpen(false),
-        popoverRef: agentMenuRef,
-        anchorRef: agentMenuBtnRef
-    })
-    // Probed only while the menu is open: the probe starts a shell.
-    const probeAgents = useSettings((s) => s.agents)
-    const probe = useProbe(menuOpen ? probeAgents : NO_PRESETS)
     const [overTabId, setOverTabId] = useState<string | null>(null)
     const reorderTabs = useStore((s) => s.reorderTabs)
     const setDraggingTabId = useStore((s) => s.setDraggingTabId)
@@ -207,6 +193,9 @@ export function TerminalView(): JSX.Element {
     const newAgentInWorktree = useStore((s) => s.newAgentInWorktree)
     const [launchOptsOpen, setLaunchOptsOpen] = useState(false)
     const launchCaretRef = useRef<HTMLButtonElement>(null)
+    // Probed only while the launch popover is open: the probe starts a shell.
+    const probeAgents = useSettings((s) => s.agents)
+    const probe = useProbe(launchOptsOpen ? probeAgents : NO_PRESETS)
     const openChanges = useStore((s) => s.openChanges)
     const activePaneId = useStore((s) => (s.activeId ? s.activePaneByProject[s.activeId] : undefined))
     const zoomedPane = useStore((s) => s.zoomedPane)
@@ -253,6 +242,106 @@ export function TerminalView(): JSX.Element {
     // Restored agent panes still waiting for a resume decision. Resume all is
     // offered from two: with one, that pane's own card is already one click.
     const held = heldPanes(tabs, paneHold, termAgents)
+
+    // THE launch popover (LaunchOptions), opened by the caret beside "+ <agent>"
+    // or, with no agent preset, by a button of its own. It replaced a second
+    // menu of agents, shells and SSH hosts that sat beside that caret with its
+    // own rules. Built only while open: the extras read the probe and scan.
+    const launchAgents = ((): AgentPreset[] => {
+        const ai = aiModeAgents(agents)
+        return primaryAgent && ai.includes(primaryAgent) ? [primaryAgent, ...ai.filter((a) => a !== primaryAgent)] : ai
+    })()
+    const offPath = (a: AgentPreset): boolean => cardMark(a, probe.report) === "not-on-path"
+    const launchExtras = (): LaunchExtraSection[] => {
+        if (!activeProject) return []
+        const commands = agents
+            .filter((a) => a.runMode === "normal" && commandFitsProject(a.command, scan))
+            .map((a): LaunchExtraItem => {
+                const icon = presetIcon(a.icon, a.runMode)
+                return {
+                    key: a.id,
+                    label: a.name,
+                    lead: (
+                        <span className="agent-menu-icon" aria-hidden="true">
+                            {icon ? <Icon name={icon} size={13} /> : a.icon}
+                        </span>
+                    ),
+                    tag: offPath(a) ? "NOT ON PATH" : undefined,
+                    unsafe: isUnsafeAgent(a.command),
+                    tip: isUnsafeAgent(a.command)
+                        ? "Skips permission prompts - can edit and run anything here without asking"
+                        : undefined,
+                    // A plain shell that runs the command, not an agent session.
+                    onSelect: () => newTab(SHELL, a.command || undefined, a.name)
+                }
+            })
+        const ssh = sshProfiles.map(
+            (p): LaunchExtraItem => ({
+                key: p.id,
+                label: p.label,
+                lead: <span className="agent-badge">SSH</span>,
+                onSelect: () => newTab(SHELL, sshCommand(p), p.label)
+            })
+        )
+        const shells = SHELL_OPTIONS.map((opt): LaunchExtraItem => {
+            // A shell that cannot start here is shown, off, with why - not
+            // offered and left to fail in the pane (TERMINAL-3/17).
+            const why =
+                opt.kind === "gitbash"
+                    ? (() => {
+                          const av = gitBashAvailability(gitBashPath, detectedGitBash)
+                          return av.ok ? null : av.why
+                      })()
+                    : opt.kind === "custom" && !customShellPath.trim()
+                      ? "No custom shell path set - add one in Settings → Terminal"
+                      : null
+            return {
+                key: opt.kind,
+                label: opt.label,
+                disabled: !!why,
+                tip: why ?? undefined,
+                onSelect: () => {
+                    if (why) useSettings.getState().openSettings("terminal")
+                    else newTab(SHELL, undefined, opt.label, undefined, opt.kind)
+                }
+            }
+        })
+        const runnable = pipelines.filter(isRunnable).map(
+            (p): LaunchExtraItem => ({
+                key: p.id,
+                label: p.name,
+                lead: <span className="agent-badge">⇥</span>,
+                tip: `Run the "${p.name}" pipeline`,
+                onSelect: () => runPipeline(p.id)
+            })
+        )
+        return [
+            { title: "COMMANDS", items: commands },
+            { title: "SSH", items: ssh },
+            { title: "SHELLS", items: shells },
+            { title: "PIPELINES", items: runnable }
+        ]
+    }
+    const launchPopover = launchOptsOpen && activeProject && (
+        <LaunchOptions
+            anchor={launchCaretRef.current}
+            agents={launchAgents}
+            allowWorktree
+            cwd={activeProject.path}
+            extras={launchExtras()}
+            offPath={offPath}
+            onResume={(agentId) => {
+                const a = agents.find((x) => x.id === agentId)
+                if (a?.resumeArgs) newTab(a.id, `${a.command} ${a.resumeArgs}`)
+            }}
+            onLaunch={(agentId, opts) => {
+                if (!shouldLaunch(agentId)) return
+                if (opts.worktree) void newAgentInWorktree(agentId, opts.branch, opts.model)
+                else newTab(agentId, undefined, undefined, undefined, undefined, { model: opts.model })
+            }}
+            onClose={() => setLaunchOptsOpen(false)}
+        />
+    )
     const runResumeAll = async (): Promise<void> => {
         // A ref, not the state: a double click lands before React re-renders
         // with resumingAll=true, so the state alone let it run twice.
@@ -705,25 +794,14 @@ export function TerminalView(): JSX.Element {
                             <button
                                 ref={launchCaretRef}
                                 className="term-launch-caret"
-                                aria-label={`${primaryAgent.name} launch options`}
-                                data-tip="Launch options — pick a model, or start in a new git worktree"
+                                aria-label={`${primaryAgent.name} launch options, shells and SSH hosts`}
+                                aria-expanded={launchOptsOpen}
+                                data-tip="Launch options - another agent, a model, a worktree; or a shell, command or SSH host"
                                 onClick={() => setLaunchOptsOpen((v) => !v)}
                             >
                                 <Icon name="chevronDown" size={11} />
                             </button>
-                            {launchOptsOpen && (
-                                <LaunchOptions
-                                    anchor={launchCaretRef.current}
-                                    agents={[primaryAgent]}
-                                    allowWorktree
-                                    cwd={activeProject.path}
-                                    onLaunch={(agentId, opts) => {
-                                        if (opts.worktree) void newAgentInWorktree(agentId, opts.branch, opts.model)
-                                        else newTab(agentId, undefined, undefined, undefined, undefined, { model: opts.model })
-                                    }}
-                                    onClose={() => setLaunchOptsOpen(false)}
-                                />
-                            )}
+                            {launchOptsOpen && launchPopover}
                             {/* Secondary, and absent until there is something to
                                 resume. It used to be accent-outlined beside the
                                 accent-filled launch button - two accents side by
@@ -766,187 +844,25 @@ export function TerminalView(): JSX.Element {
                             )}
                         </span>
                     )}
-                    <div className="agent-menu-wrap">
-                        {/* A terminal glyph beside its caret, so it does not read
-                            as a second copy of the launch-options caret next to
-                            it; and named for what it mostly holds. */}
-                        <button
-                            ref={agentMenuBtnRef}
-                            className="icon-action term-shell-menu"
-                            onClick={() => setMenuOpen((v) => !v)}
-                            aria-label="New terminal with a shell, agent or SSH host"
-                            aria-expanded={menuOpen}
-                            aria-haspopup="menu"
-                            data-tip="Shells, agents & SSH hosts"
-                        >
-                            <Icon name="terminal" size={13} />
-                            <Icon name="chevronDown" size={11} />
-                        </button>
-                        {menuOpen && (
-                            <>
-                                <div
-                                    className="agent-menu"
-                                    role="menu"
-                                    aria-label="More agents, SSH hosts and shells"
-                                    ref={agentMenuRef}
-                                    onKeyDown={agentMenuKeys}
-                                >
-                                    {agents
-                                        .filter((a) => a.runMode !== "normal" || commandFitsProject(a.command, scan))
-                                        .map((a) => {
-                                        const normal = a.runMode === "normal"
-                                        const icon = normal ? presetIcon(a.icon, a.runMode) : null
-                                        // The launcher cards' own probe mark, so the
-                                        // menu cannot offer as ready what a card says
-                                        // is missing (TERMINAL-17).
-                                        const offPath = cardMark(a, probe.report) === "not-on-path"
-                                        return (
-                                        <div
-                                            key={a.id}
-                                            role="none"
-                                            className={
-                                                "agent-menu-row" +
-                                                (isUnsafeAgent(a.command) ? " agent-menu-unsafe" : "")
-                                            }
-                                        >
-                                            {/* A real button, not a span: menu rows have to be
-                                                reachable by keyboard as well as by mouse. */}
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="agent-menu-name"
-                                                data-tip={
-                                                    isUnsafeAgent(a.command)
-                                                        ? "Skips permission prompts — can edit and run anything here without asking"
-                                                        : undefined
-                                                }
-                                                onClick={() => {
-                                                    // Agent mode → an AI session; normal mode → a
-                                                    // plain shell that auto-runs the command.
-                                                    if (normal)
-                                                        newTab(SHELL, a.command || undefined, a.name)
-                                                    else newTab(a.id)
-                                                    setMenuOpen(false)
-                                                }}
-                                            >
-                                                {normal ? (
-                                                    <span className="agent-menu-icon" aria-hidden="true">
-                                                        {icon ? <Icon name={icon} size={13} /> : a.icon}
-                                                    </span>
-                                                ) : (
-                                                    <span className="agent-badge">{a.badge}</span>
-                                                )}
-                                                {a.name}
-                                                {offPath && (
-                                                    <span className="probe-tag qualified">NOT ON PATH</span>
-                                                )}
-                                            </button>
-                                            {!normal && a.resumeArgs && (
-                                                <button
-                                                    type="button"
-                                                    role="menuitem"
-                                                    className="agent-menu-resume"
-                                                    // Icon-only, so it needs a
-                                                    // name of its own: a
-                                                    // data-tip does not exist
-                                                    // for a screen reader or
-                                                    // for a keyboard walk of
-                                                    // this menu.
-                                                    aria-label={`Resume ${a.name}`}
-                                                    data-tip={`Resume (${a.command} ${a.resumeArgs})`}
-                                                    onClick={() => {
-                                                        newTab(a.id, `${a.command} ${a.resumeArgs}`)
-                                                        setMenuOpen(false)
-                                                    }}
-                                                >
-                                                    <Icon name="restart" size={12} />
-                                                </button>
-                                            )}
-                                        </div>
-                                        )
-                                    })}
-                                    {sshProfiles.length > 0 && (
-                                        <div className="agent-menu-divider">SSH</div>
-                                    )}
-                                    {sshProfiles.map((p) => (
-                                        <div key={p.id} className="agent-menu-row" role="none">
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="agent-menu-name"
-                                                onClick={() => {
-                                                    newTab(SHELL, sshCommand(p), p.label)
-                                                    setMenuOpen(false)
-                                                }}
-                                            >
-                                                <span className="agent-badge">SSH</span>
-                                                {p.label}
-                                            </button>
-                                        </div>
-                                    ))}
-                                    <div className="agent-menu-divider">SHELLS</div>
-                                    {SHELL_OPTIONS.map((opt) => {
-                                        // A shell that cannot start here is shown,
-                                        // off, with why - not offered and left to
-                                        // fail in the pane (TERMINAL-3/17).
-                                        const why =
-                                            opt.kind === "gitbash"
-                                                ? (() => {
-                                                      const a = gitBashAvailability(gitBashPath, detectedGitBash)
-                                                      return a.ok ? null : a.why
-                                                  })()
-                                                : opt.kind === "custom" && !customShellPath.trim()
-                                                  ? "No custom shell path set - add one in Settings → Terminal"
-                                                  : null
-                                        return (
-                                        <div key={opt.kind} className="agent-menu-row" role="none">
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="agent-menu-name"
-                                                aria-disabled={why ? true : undefined}
-                                                data-tip={why ?? undefined}
-                                                onClick={() => {
-                                                    setMenuOpen(false)
-                                                    if (why) {
-                                                        useSettings.getState().openSettings("terminal")
-                                                        return
-                                                    }
-                                                    newTab(SHELL, undefined, opt.label, undefined, opt.kind)
-                                                }}
-                                            >
-                                                {/* No badge: five identical "SH" pills under a
-                                                    SHELLS divider said nothing the divider had
-                                                    not. The name is the information. */}
-                                                {opt.label}
-                                            </button>
-                                        </div>
-                                        )
-                                    })}
-                                    {pipelines.some(isRunnable) && (
-                                        <div className="agent-menu-divider">PIPELINES</div>
-                                    )}
-                                    {pipelines.filter(isRunnable).map((p) => (
-                                        <div key={p.id} className="agent-menu-row" role="none">
-                                            <button
-                                                type="button"
-                                                role="menuitem"
-                                                className="agent-menu-name"
-                                                onClick={() => {
-                                                    runPipeline(p.id)
-                                                    setMenuOpen(false)
-                                                }}
-                                                data-tip={`Run the "${p.name}" pipeline`}
-                                            >
-                                                <span className="agent-badge">⇥</span>
-                                                {p.name}
-                                            </button>
-                                        </div>
-                                    ))}
-                                </div>
-                            </>
-                        )}
-                    </div>
+                    {/* With no agent preset there is no "+ <agent>" split
+                        button to hang the caret on, so the same popover opens
+                        from a button of its own. */}
+                    {!primaryAgent && (
+                        <span className="term-launch">
+                            <button
+                                ref={launchCaretRef}
+                                className="icon-action term-shell-menu"
+                                onClick={() => setLaunchOptsOpen((v) => !v)}
+                                aria-label="New terminal with a command, shell or SSH host"
+                                aria-expanded={launchOptsOpen}
+                                data-tip="Commands, shells & SSH hosts"
+                            >
+                                <Icon name="terminal" size={13} />
+                                <Icon name="chevronDown" size={11} />
+                            </button>
+                            {launchOptsOpen && launchPopover}
+                        </span>
+                    )}
                     <span className="action-sep" />
                     <div className="ov-seg" role="group" aria-label="Terminal layout">
                         {LAYOUTS.map((l) => (

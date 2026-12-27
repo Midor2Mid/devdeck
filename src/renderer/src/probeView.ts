@@ -243,3 +243,10 @@ export function paletteEmpty(
     if (projectCount === 0) return { kind: "no-projects" }
     return null
 }
+
+/** The program a command line starts: its first word, or a quoted path with spaces. */
+export function programOf(command: string): string {
+    const c = command.trim()
+    const quoted = /^"([^"]*)"/.exec(c)
+    return quoted ? quoted[1] : (c.split(/\s+/)[0] ?? "")
+}

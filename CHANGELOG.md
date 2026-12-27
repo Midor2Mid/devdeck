@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **One launch popover.** The caret beside "+ <agent>" now opens one popover for
+  everything you can start: any agent (with model, a new git worktree, or Resume),
+  and below it your saved commands, SSH hosts, shells and pipelines. It replaces
+  the separate "Shells, agents & SSH hosts" menu. The deck's "+" opens the same
+  popover, and on the active project it now offers a worktree too.
+- **Right-click a deck key** for that session's verbs: Go to session, Rename,
+  Restart (when it has stopped), New session in a worktree, Copy resume command,
+  and Close.
+
 ## 0.21.3 - 2026-12-27
 
 - **Windows PowerShell no longer drops characters your keyboard can't type.**

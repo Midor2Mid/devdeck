@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { glossaryTip } from "../glossary"
 import { createPortal } from "react-dom"
 import type { AgentPreset } from "../settings"
@@ -8,6 +8,27 @@ import { useStore } from "../store"
 import { holdersSummary, type CwdHolder } from "../ownership"
 import { placeFloating } from "../floating"
 import { usePopover } from "./usePopover"
+import { programOf } from "../probeView"
+
+/** One instant action in the popover's "or open" list: a command, SSH host, shell or pipeline. */
+export interface LaunchExtraItem {
+    key: string
+    label: string
+    /** Badge or icon before the label. */
+    lead?: ReactNode
+    /** A qualifier after the label, such as "NOT ON PATH". */
+    tag?: string
+    tip?: string
+    /** Shown, but off; `tip` says why. Selecting it still runs `onSelect` (e.g. to open Settings). */
+    disabled?: boolean
+    unsafe?: boolean
+    onSelect: () => void
+}
+
+export interface LaunchExtraSection {
+    title: string
+    items: LaunchExtraItem[]
+}
 
 /**
  * Options for one agent launch, hung off the launch button rather than placed in
@@ -17,12 +38,14 @@ import { usePopover } from "./usePopover"
  * is the whole point of that button, and it's bound to Ctrl+Shift+Enter. This is
  * the caret path, for the launch where you want to say something extra first.
  *
- * Two callers, two shapes:
- *  - the terminal bar's caret passes one agent and allows a worktree, because it
- *    acts on the active project (git worktrees need one)
- *  - the deck's per-project "+" passes every AI preset and no worktree, because
- *    its ambiguity was *which agent*, and it targets a project that may not be
- *    the active one
+ * It is the ONE launch surface (ROADMAP item 18): the terminal bar's caret and
+ * the deck's per-project "+" both open it, where there used to be three
+ * popovers with four rule sets. The top half launches an agent (which agent,
+ * model, worktree, or resume its last conversation); `extras` lists what else
+ * the caller can open in one click - saved commands, SSH hosts, shells,
+ * pipelines. The deck passes no extras (its one difference): it shows agent
+ * sessions only, so a shell started there would not appear on it. A worktree is offered only for
+ * the active project, because that is where `newAgentInWorktree` creates one.
  */
 export function LaunchOptions({
     agents,
@@ -30,9 +53,13 @@ export function LaunchOptions({
     defaultBranch,
     cwd,
     anchor,
+    extras = [],
+    offPath,
+    onResume,
     onLaunch,
     onClose
 }: {
+    /** AI presets to choose from, the one to preselect first. May be empty when only `extras` apply. */
     agents: AgentPreset[]
     allowWorktree: boolean
     /** Seed for the branch name when launching into a worktree. */
@@ -44,11 +71,19 @@ export function LaunchOptions({
     cwd?: string
     /** The button this hangs off — used to position it. */
     anchor: HTMLElement | null
+    /** Instant actions listed under the launch form. */
+    extras?: LaunchExtraSection[]
+    /** True for a preset whose command the probe could not find on PATH. */
+    offPath?: (a: AgentPreset) => boolean
+    /** Resume the preset's last conversation; offered when the chosen preset has resumeArgs. */
+    onResume?: (agentId: string) => void
     /** `model` is set only when the launch picked something other than the preset's default. */
     onLaunch: (agentId: string, opts: { worktree: boolean; branch: string; model?: string }) => void
     onClose: () => void
 }): JSX.Element {
     const [agentId, setAgentId] = useState(agents[0]?.id ?? "")
+    // What the layout depends on: the number of rows, not the number of sections.
+    const extraCount = extras.reduce((n, x) => n + x.items.length, 0)
     const [worktree, setWorktree] = useState(false)
     // null = untouched, so the launch carries no override and the pane keeps
     // following its preset's default (an edit to that default reaches it on restart).
@@ -113,7 +148,7 @@ export function LaunchOptions({
             { side: "bottom", align: "end", gap: 6 }
         )
         setPos({ left: p.left, top: p.top })
-    }, [worktree, agents.length, anchor])
+    }, [worktree, agents.length, extraCount, anchor])
 
     // The shared dismiss: Escape, an outside press that still reaches what it
     // landed on, focus into the popover once it is measured (it is
@@ -135,6 +170,9 @@ export function LaunchOptions({
     // A worktree with no branch name has nothing to create.
     const blocked = worktree && !branch.trim()
 
+    const missing = !!chosen && !!offPath?.(chosen)
+    const canResume = !!onResume && !!chosen?.resumeArgs
+
     const launch = (): void => {
         if (!agentId || blocked) return
         const model = canPickModel && modelChoice !== null && modelChoice !== chosen?.model ? modelChoice : undefined
@@ -152,9 +190,10 @@ export function LaunchOptions({
                 // Hidden until measured, so it never flashes at the top-left.
                 style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}
                 onKeyDown={(e) => {
-                    // Enter launches from anywhere in the popover — it's the only
-                    // action here, so it shouldn't need a trip to the button.
-                    if (e.key === "Enter" && !e.shiftKey) {
+                    // Enter launches from anywhere in the form - but a focused
+                    // button (an extras row, Resume) does its own thing.
+                    if (e.target instanceof HTMLButtonElement) return
+                    if (e.key === "Enter" && !e.shiftKey && agents.length > 0) {
                         e.preventDefault()
                         launch()
                     }
@@ -173,6 +212,7 @@ export function LaunchOptions({
                             {agents.map((a) => (
                                 <option key={a.id} value={a.id}>
                                     {a.name}
+                                    {offPath?.(a) ? " (not on PATH)" : ""}
                                 </option>
                             ))}
                         </select>
@@ -190,6 +230,16 @@ export function LaunchOptions({
                             ))}
                         </select>
                     </label>
+                )}
+
+                {missing && chosen && (
+                    // The command-presence marker (DESIGN.md): an inference,
+                    // so muted with a dashed rule, never the risk stripe; and
+                    // not a gate - an alias the PATH walk cannot see still works.
+                    <p className="launch-opts-hint launch-opts-presence">
+                        <code>{programOf(chosen.command)}</code> was not found on your PATH. It may still work if
+                        it is an alias.
+                    </p>
                 )}
 
                 {chosen && isUnsafeAgent(chosen.command) && (
@@ -241,12 +291,73 @@ export function LaunchOptions({
                     </>
                 )}
 
-                <div className="launch-opts-foot">
-                    <span className="launch-opts-kbd">Enter</span>
-                    <button className="accent" disabled={blocked} onClick={launch}>
-                        Launch{chosen ? ` ${chosen.name}` : ""}
-                    </button>
-                </div>
+                {agents.length > 0 && (
+                    <div className="launch-opts-foot">
+                        {canResume && chosen && onResume && (
+                            <button
+                                type="button"
+                                className="launch-opts-resume"
+                                // Resume continues the conversation in this
+                                // checkout; it cannot also make a worktree.
+                                aria-disabled={worktree ? true : undefined}
+                                data-tip={
+                                    worktree
+                                        ? "Resume continues in this project's own checkout - untick the worktree to resume"
+                                        : `Continue your last ${chosen.name} conversation here (${chosen.command} ${chosen.resumeArgs})`
+                                }
+                                onClick={() => {
+                                    if (worktree) return
+                                    onResume(chosen.id)
+                                    onClose()
+                                }}
+                            >
+                                Resume
+                            </button>
+                        )}
+                        <span className="launch-opts-kbd">Enter</span>
+                        <button className="accent" disabled={blocked} onClick={launch}>
+                            Launch{chosen ? ` ${chosen.name}` : ""}
+                        </button>
+                    </div>
+                )}
+
+                {extras.some((x) => x.items.length > 0) && (
+                    <div className={"launch-opts-more" + (agents.length === 0 ? " alone" : "")}>
+                        {extras
+                            .filter((x) => x.items.length > 0)
+                            .map((x) => (
+                                // Plain buttons in labelled groups, not role=menu: this
+                                // is a form popover with a list under it, and a menu
+                                // role promises arrow-key navigation it does not have.
+                                <div key={x.title} role="group" aria-labelledby={`launch-more-${x.title}`}>
+                                    <div className="agent-menu-divider" id={`launch-more-${x.title}`}>
+                                        {x.title}
+                                    </div>
+                                    {x.items.map((it) => (
+                                        <div
+                                            key={it.key}
+                                            className={"agent-menu-row" + (it.unsafe ? " agent-menu-unsafe" : "")}
+                                        >
+                                            <button
+                                                type="button"
+                                                className="agent-menu-name"
+                                                aria-disabled={it.disabled ? true : undefined}
+                                                data-tip={it.tip}
+                                                onClick={() => {
+                                                    onClose()
+                                                    it.onSelect()
+                                                }}
+                                            >
+                                                {it.lead}
+                                                {it.label}
+                                                {it.tag && <span className="probe-tag qualified">{it.tag}</span>}
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ))}
+                    </div>
+                )}
             </div>
         </>,
         document.body

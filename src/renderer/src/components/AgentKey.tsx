@@ -8,6 +8,8 @@ import { getTail } from "../missionTail"
 import { declaredFor, saidTip } from "../declaredSignal"
 import { sessionDir, worktreeLeaf } from "../worktree"
 import { useSettings } from "../settings"
+import { contextMenu } from "../contextmenu"
+import { sessionContextMenu } from "../sessionMenu"
 import { modelTipLine, readsModel, refreshObservedModel, useObservedModel } from "../observedModels"
 
 export function AgentKey({
@@ -180,6 +182,7 @@ export function AgentKey({
             type="button"
             className={keyClass}
             onClick={handleClick}
+            onContextMenu={(e) => contextMenu(e, sessionContextMenu(session))}
             onMouseEnter={handleMouseEnter}
             data-tip={tip}
             data-tip-pos="top"
@@ -196,7 +199,7 @@ export function AgentKey({
                         setText(session.sessionName)
                         setRenaming(true)
                     }}
-                    data-tip="Double-click to rename this session"
+                    data-tip="Double-click to rename. Right-click for more."
                 >
                     {session.sessionName}
                 </span>

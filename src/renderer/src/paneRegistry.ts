@@ -15,6 +15,11 @@ export interface PaneHandle {
      * `inferred` shows the pane's "resumed by inference" marker.
      */
     resume?: (cmd: string, inferred: boolean) => void
+    /**
+     * Press this pane's own dead-bar Restart (set once the pane can spawn).
+     * The deck key's menu uses it. False when there was nothing to restart.
+     */
+    restart?: () => boolean
 }
 
 export const paneRegistry = new Map<string, PaneHandle>()

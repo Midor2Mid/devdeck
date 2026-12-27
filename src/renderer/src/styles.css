@@ -2217,7 +2217,7 @@ button .ic,
     position: fixed;
     z-index: 40;
     min-width: 236px;
-    max-width: 300px;
+    max-width: 320px;
     display: flex;
     flex-direction: column;
     gap: 9px;
@@ -2279,6 +2279,32 @@ button .ic,
     border: 1px solid var(--border);
     border-radius: 4px;
     padding: 1px 5px;
+}
+/* Resume sits left of the launch pair: a second way to start, not a peer of
+   the accent button, so it is a plain button pushed to the start of the row. */
+.launch-opts-resume {
+    margin-right: auto;
+}
+/* Command presence (DESIGN.md): an inference about the machine, so a dashed
+   rule and muted text - never the risk stripe the unsafe warning uses. */
+.launch-opts-presence {
+    border-left: 1px dashed var(--border);
+    padding-left: 8px;
+}
+/* The "or open" list under the launch form: the agent-menu rows, inside the
+   popover. Bounded so a long SSH/command list scrolls instead of pushing the
+   popover off the window (placeFloating clamps the box, not its content). The
+   negative margins cancel .launch-opts's 11px/12px padding (less the rows' own
+   inset), so the rows line up with the form above. */
+.launch-opts-more {
+    margin: 0 -7px -6px;
+    max-height: min(46vh, 340px);
+    overflow-y: auto;
+}
+/* With no agent form above it, the first section needs no rule over it. */
+.launch-opts-more.alone > div:first-child > .agent-menu-divider {
+    border-top: none;
+    margin-top: 0;
 }
 
 /* A bordered sub-block inside a settings section — used for DevDeck's own MCP

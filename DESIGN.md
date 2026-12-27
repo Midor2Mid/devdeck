@@ -450,6 +450,19 @@ A modal opened with the mouse focuses the dialog itself, not its first button,
 so no focus ring appears where nobody acted; Tab enters the controls. A text
 field still takes focus on open.
 
+**One launch popover** (`LaunchOptions`) owns everything that starts something
+in a project: the agent form (agent, model, worktree, Resume, Launch) and, under
+it, plain buttons grouped as COMMANDS, SSH, SHELLS and PIPELINES. The terminal
+bar's caret and the deck's "+" both open it; the deck's copy carries no list,
+because the deck shows agent sessions only. The list is labelled groups of
+buttons, not `role=menu`: a menu role promises arrow-key navigation, and this is
+a form with a list under it. Do not grow a second launcher beside it.
+
+**A session's verbs live on its deck key's right-click menu** (`sessionMenu.ts`):
+go to, rename, restart (only when stopped), new session in a worktree, copy the
+resume command, close. A verb that cannot apply is shown off with the reason in
+its own label - a menu item has no tooltip.
+
 ## Motion
 
 A shared motion vocabulary: `--ease` (standard) and `--ease-spring` (playful
