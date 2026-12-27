@@ -27,6 +27,7 @@ import { heldPanes, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
 import { SplitView } from "./SplitView"
+import { PaneHead } from "./PaneHead"
 import { PromptComposer } from "./PromptComposer"
 import { OverviewView } from "./OverviewView"
 import { CommandLauncher } from "./CommandLauncher"
@@ -575,6 +576,7 @@ export function TerminalView(): JSX.Element {
             return { termId, tabName: name, tabId: tab.id }
         })
     })
+    const paneNames: Record<string, string> = Object.fromEntries(allPanes.map((p) => [p.termId, p.tabName]))
 
     return (
         <div className={"terminal-view" + (termLayout === "overview" ? " overview-mode" : "")}>
@@ -1062,45 +1064,20 @@ export function TerminalView(): JSX.Element {
                     ) : termLayout === "grid" ? (
                         <div className="term-grid">
                             {allPanes.map(({ termId, tabName, tabId }) => {
-                                const isAgent = agentOf(termId) !== SHELL
-                                // One pane per card here, so no reduction: the
-                                // same derivation the tab strip above and the
-                                // deck key do, for the same reason.
-                                const paneStatus = keyStatusOf({
-                                    termId,
-                                    status: agentStatus[termId] ?? "idle"
-                                })
+                                // The card's header (PaneHead) derives its own
+                                // status dot, one pane at a time.
                                 return (
                                     <div key={termId} className="grid-card">
-                                        <div className="grid-card-head">
-                                            <span
-                                                className={
-                                                    "tab-dot " +
-                                                    (isAgent
-                                                        ? "claude status-" + paneStatus
-                                                        : "shell")
-                                                }
-                                            />
-                                            <span className="grid-card-name">{tabName}</span>
-                                            <span
-                                                className="grid-card-open"
-                                                data-tip="Open in tabs view"
-                                                onClick={() => {
-                                                    setActiveTab(activeProject.id, tabId)
-                                                    focusPane(activeProject.id, termId)
-                                                    setTermLayout("tabs")
-                                                }}
-                                            >
-                                                ↗
-                                            </span>
-                                            <span
-                                                className="tab-close"
-                                                data-tip="Close"
-                                                onClick={() => void requestClosePane(termId)}
-                                            >
-                                                ×
-                                            </span>
-                                        </div>
+                                        <PaneHead
+                                            termId={termId}
+                                            name={tabName}
+                                            onFocus={() => focusPane(activeProject.id, termId)}
+                                            onOpen={() => {
+                                                setActiveTab(activeProject.id, tabId)
+                                                focusPane(activeProject.id, termId)
+                                                setTermLayout("tabs")
+                                            }}
+                                        />
                                         <div className="grid-card-body">
                                             <SplitView
                                                 node={{ kind: "leaf", termId }}
@@ -1119,6 +1096,7 @@ export function TerminalView(): JSX.Element {
                             cwd={activeProject.path}
                             tabId={activeTab.id}
                             zoomedPane={effectiveZoom}
+                            paneNames={paneNames}
                         />
                     )}
                 </div>

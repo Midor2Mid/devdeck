@@ -215,7 +215,7 @@ select:focus {
 /* Tabular figures so digits align and don't jitter. */
 .sb-item,
 .cmd-kbd,
-.grid-card-head,
+.pane-head,
 .usage-card-num,
 .usage-bar-count,
 .usage-live-tab,
@@ -2735,29 +2735,62 @@ button .ic,
     min-height: 0;
     box-shadow: var(--elev-1), var(--edge-hi);
 }
-.grid-card-head {
+/* One pane's header (PaneHead): a Grid card's, and each pane's in a split tab.
+   The Grid card head it replaced, at the same size; its actions are real
+   buttons now, quiet until hovered or focused. */
+.pane-head {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 6px 10px;
+    padding: 4px 6px 4px 10px;
     background: var(--bg);
     border-bottom: 1px solid var(--border-soft);
     font-size: var(--fs-sm);
+    min-width: 0;
 }
-.grid-card-name {
+.pane-head-name {
     flex: 1;
-    color: var(--text);
+    min-width: 0;
+    color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.grid-card-open {
-    color: var(--faint);
-    cursor: pointer;
-    padding: 0 3px;
+.pane-head-badge {
+    flex: none;
 }
-.grid-card-open:hover {
-    color: var(--accent-soft);
+.pane-head-act {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 20px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--faint);
+}
+.pane-head-act:hover,
+.pane-head-act:focus-visible {
+    color: var(--text);
+    background: var(--bg-3);
+}
+/* In a split, the focused pane's name reads at full strength: the second
+   channel beside the accent ring that says which pane the keys go to. */
+.pane-host.with-head:has(> .term-pane.focused) .pane-head-name,
+.grid-card:has(.term-pane.focused) .pane-head-name {
+    color: var(--text);
+}
+.pane-host.with-head {
+    display: flex;
+    flex-direction: column;
+}
+.pane-host.with-head > .term-pane {
+    flex: 1;
+    height: auto;
+    min-height: 0;
 }
 .grid-card-body {
     position: relative;

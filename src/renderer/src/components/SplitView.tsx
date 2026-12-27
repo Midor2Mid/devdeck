@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Allotment } from "allotment"
 import { type LayoutNode, type SplitDir, collectLeaves } from "../layout"
 import { TerminalPane } from "./TerminalPane"
+import { PaneHead } from "./PaneHead"
 import { useStore } from "../store"
 
 /** Stable React key for a subtree: its terminal ids in order. */
@@ -55,10 +56,12 @@ interface Props {
     zoomedPane?: string
     /** Set for every leaf under a split: only there does focus need marking. */
     inSplit?: boolean
+    /** Each pane's own name (`paneName`), for the header a split's panes get. */
+    paneNames?: Record<string, string>
 }
 
 /** Recursively renders a tab's layout tree: leaves are terminals, splits nest Allotment. */
-export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit }: Props): JSX.Element {
+export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit, paneNames }: Props): JSX.Element {
     const activePane = useStore((s) => s.activePaneByProject[projectId])
     const initialCommand = useStore((s) =>
         node.kind === "leaf" ? s.termInit[node.termId] : undefined
@@ -71,12 +74,21 @@ export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit }: 
         // Show drop zones only when dragging a *different* tab onto this tab's panes.
         const showZones = !!draggingTabId && !!tabId && draggingTabId !== tabId
         const termId = node.termId
+        // A split's panes each get a header naming them; a lone pane does not
+        // (its tab names it), and a Grid card draws its own.
+        const headName = inSplit ? paneNames?.[termId] : undefined
         return (
             <div
                 className={
-                    "pane-host" + (zoomedPane === termId ? " pane-zoomed" : "") + (inSplit ? " in-split" : "")
+                    "pane-host" +
+                    (zoomedPane === termId ? " pane-zoomed" : "") +
+                    (inSplit ? " in-split" : "") +
+                    (headName ? " with-head" : "")
                 }
             >
+                {headName && (
+                    <PaneHead termId={termId} name={headName} onFocus={() => focusPane(projectId, termId)} />
+                )}
                 {/* key={termId} is load-bearing: TerminalPane's xterm/pty attach
                     effect is mount-once, so without it React reuses the instance
                     across a project switch and the pane keeps rendering (and
@@ -123,6 +135,7 @@ export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit }: 
                         tabId={tabId}
                         zoomedPane={zoomedPane}
                         inSplit
+                        paneNames={paneNames}
                     />
                 </Allotment.Pane>
             ))}

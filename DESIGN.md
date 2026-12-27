@@ -458,6 +458,13 @@ because the deck shows agent sessions only. The list is labelled groups of
 buttons, not `role=menu`: a menu role promises arrow-key navigation, and this is
 a form with a list under it. Do not grow a second launcher beside it.
 
+**A split's panes each carry a header** (`PaneHead`), as a Grid card does: the
+status dot, the pane's own name (`paneName`), the agent badge when the name no
+longer says the agent, then real buttons - zoom / back to the split (open in Tabs
+on a Grid card) and close. A lone pane has none: its tab names it. The focused
+pane's name reads at `--text`, the others at `--muted` - a third channel beside
+the 2px ring and the other panes' 0.8 opacity, never the only one.
+
 **A session's verbs live on its deck key's right-click menu** (`sessionMenu.ts`):
 go to, rename, restart (only when stopped), new session in a worktree, copy the
 resume command, close. A verb that cannot apply is shown off with the reason in

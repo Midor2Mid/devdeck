@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Split panes say which is which.** Each pane of a split tab has a slim
+  header: its status dot, its own name ("shell 1 · pane 2"), the agent badge when
+  the name doesn't say it, and Zoom / Close buttons. A lone pane has none. Grid
+  cards use the same header, and its buttons can now be reached by keyboard.
+
 ## 0.23.0 - 2026-12-27
 
 - **The deck strip counts what needs a look.** After a project's name:
