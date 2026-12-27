@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.23.0 - 2026-12-27
 
 - **The deck strip counts what needs a look.** After a project's name:
   "1 needs you · 2 working", in that order; nothing when every session is idle.
