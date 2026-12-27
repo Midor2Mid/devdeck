@@ -96,6 +96,20 @@ describe("createKeyInputSink", () => {
         expect(out.join("")).toBe(encodeKeys("┌".repeat(40)).join("") + "\r")
     })
 
+    it("lets Ctrl+C through at once, dropping the encoded backlog but not an owed bracket end", () => {
+        const out: string[] = []
+        const m = manual()
+        const s = createKeyInputSink((d) => out.push(d), m.schedule)
+        s.write("┌".repeat(200))
+        s.write("\x1b[201~")
+        s.write("\x03")
+        expect(out.slice(1)).toEqual(["\x1b[201~", "\x03"])
+        while (m.pending()) m.tick()
+        expect(out).toHaveLength(3)
+        s.write("x")
+        expect(out[3]).toBe("x")
+    })
+
     it("drops what is waiting on close, and after a throwing write", () => {
         const out: string[] = []
         const m = manual()

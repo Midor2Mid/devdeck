@@ -27,12 +27,13 @@
  *
  * Input with nothing to encode (all ASCII, the common case) is written
  * unchanged and at once, unless earlier pieces are still waiting, in which
- * case it waits behind them so the order holds.
+ * case it waits behind them so the order holds - except Ctrl+C, which drops
+ * the waiting pieces and goes at once, so a big paste can still be stopped.
  *
  * Pure (no node-pty), with an injectable scheduler.
  */
 
-import type { Schedule } from "./ptyWriteQueue"
+import { PASTE_END, type Schedule } from "./ptyWriteQueue"
 
 /** Largest piece written at once, in UTF-16 units (all ASCII after encoding). */
 export const PIECE_MAX = 200
@@ -41,6 +42,7 @@ export const PIECE_MAX = 200
 const ENCODE_MAX = 0x7fff
 
 const ESC = "\x1b"
+const INTERRUPT = "\x03"
 
 /** The key-down event for one character, in win32-input-mode's shortest form. */
 export function keyEventFor(code: number): string {
@@ -145,6 +147,16 @@ export function createKeyInputSink(write: (data: string) => void, schedule: Sche
     return {
         write: (data: string): void => {
             if (closed || data.length === 0) return
+            if (data === INTERRUPT && waiting.length > 0) {
+                // Ctrl+C must not wait behind a paste's encoded backlog. The
+                // rest of that paste is dropped, as the paste queue drops its
+                // own unwritten part; PSReadLine discards the line on Ctrl+C
+                // anyway. A bracket end the paste queue owes is kept.
+                waiting = waiting.filter((w) => w.startsWith(PASTE_END))
+                for (const w of waiting.splice(0)) put(w)
+                put(data)
+                return
+            }
             if (!needsKeyEvents(data)) {
                 // Plain text may follow a write in the same tick; it only has
                 // to wait behind pieces that are still queued.
