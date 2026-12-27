@@ -175,6 +175,10 @@ function ClaimedRow({ claim, preview }: { claim: ClaimedConversation; preview?: 
  * their last real size; the ResizeObserver fires again once layout settles.
  * Returns whether a fit happened, so callers resize the pty only after one.
  */
+/** How long a new pane's box must hold still before its shell starts, and the most it waits. */
+const SETTLE_QUIET_MS = 60
+const SETTLE_CAP_MS = 400
+
 function fitToUsableGrid(fit: FitAddon): boolean {
     const dims = fit.proposeDimensions()
     if (!dims || !isUsableGrid(dims.cols, dims.rows)) return false
@@ -789,12 +793,33 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // for anything with nothing to show, so they start exactly as before.
         const restoring = scrollbackKeeper.restoreFor(termId)
         let started = false
+        let settleTimer: ReturnType<typeof setTimeout> | undefined
         const start = (): void => {
             if (started) return
             started = true
             clearTimeout(startFallback)
-            void restoring.then(attach)
+            // Wait for the pane's box to stop changing before the first fit and
+            // spawn. A split lays its panes out in two steps: measured, a new
+            // split's panes sat ~175px wide for ~30ms before reaching ~690px,
+            // and a shell spawned in that window drew its first prompt at 18
+            // columns - the stray "PS C" fragment left above the real prompt.
+            // A timer, not frames, so a minimized window still starts; capped
+            // so a pane that never stops resizing still starts.
+            const began = performance.now()
+            const waitQuiet = (): void => {
+                if (!alive.current) return
+                const now = performance.now()
+                if (now - lastResizeAt >= SETTLE_QUIET_MS || now - began >= SETTLE_CAP_MS) {
+                    void restoring.then(attach)
+                    return
+                }
+                settleTimer = setTimeout(waitQuiet, SETTLE_QUIET_MS)
+            }
+            waitQuiet()
         }
+        // When the pane's box last changed size; the mount itself counts.
+        let lastResizeAt = performance.now()
+        let lastBox = ""
         const attach = (restored: string): void => {
             if (!alive.current) return
             if (container.clientWidth && container.clientHeight) {
@@ -939,7 +964,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const startFallback = setTimeout(start, 250)
         requestAnimationFrame(start)
 
-        const ro = new ResizeObserver(() => safeFit())
+        const ro = new ResizeObserver(() => {
+            const box = `${container.clientWidth}x${container.clientHeight}`
+            if (box !== lastBox) {
+                lastBox = box
+                lastResizeAt = performance.now()
+            }
+            safeFit()
+        })
         ro.observe(container)
 
         return () => {
@@ -950,6 +982,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             inputSub.dispose()
             clearStartTimers()
             clearTimeout(startFallback)
+            clearTimeout(settleTimer)
             ro.disconnect()
             container.removeEventListener("contextmenu", onContextMenu)
             container.removeEventListener("paste", onPasteEvent, true)

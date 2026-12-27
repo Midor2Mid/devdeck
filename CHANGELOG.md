@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **No more stray "PS C" line in split panes.** A split lays its panes out in
+  two steps, and a shell started in between drew its first prompt about 18
+  columns wide. A new pane now waits for its size to settle (60 ms, at most
+  400 ms) before starting its shell.
+
 ## 0.24.1 - 2026-12-28
 
 - **Resume works for "Claude (no permission prompts)".** That preset - the one
