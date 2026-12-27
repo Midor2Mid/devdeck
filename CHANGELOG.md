@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.24.1 - 2026-12-28
 
 - **Resume works for "Claude (no permission prompts)".** That preset - the one
   most sessions run - shipped with no resume settings, so Resume, auto-resume
@@ -9,6 +9,11 @@
   `claude --dangerously-skip-permissions --resume <id>` (or `--continue`).
   Any Claude preset with extra flags gets the same, and existing installs are
   repaired once on the next launch.
+- **A permission-bypassing preset never resumes a guessed conversation.** Only
+  a conversation DevDeck recorded for that pane resumes by itself; otherwise the
+  pane asks, and says the conversation would continue with prompts off.
+- `--permission-mode bypassPermissions` is now recognised as bypassing
+  permissions (risk marking, resume rules), like `--dangerously-skip-permissions`.
 
 ## 0.24.0 - 2026-12-27
 
