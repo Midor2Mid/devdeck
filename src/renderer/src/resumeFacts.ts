@@ -99,7 +99,9 @@ export async function gatherResumePlan(termId: string, stale: () => boolean): Pr
         canResumeById,
         panesInCwd,
         transcripts,
-        unsafe: !!preset && isUnsafeAgent(preset.command)
+        // The whole line that would run: a bypass flag can sit in the resume
+        // arguments as well as in the command.
+        unsafe: !!preset && isUnsafeAgent(`${preset.command} ${preset.resumeIdArgs ?? ""}`)
     })
     return { plan, preset, paneCwd, transcripts, forgotOwn }
 }

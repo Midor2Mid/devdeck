@@ -440,10 +440,13 @@ const PERMISSION_BYPASS = [
     "--dangerously-bypass-approvals-and-sandbox"
 ]
 
+/** Claude Code's other spelling of the bypass: `--permission-mode bypassPermissions` (or `=`). */
+const PERMISSION_MODE_BYPASS = /--permission-mode(\s+|=)["']?bypasspermissions/
+
 /** True if this command lets an agent act without asking — show it as risky. */
 export function isUnsafeAgent(command: string): boolean {
     const c = command.toLowerCase()
-    return PERMISSION_BYPASS.some((f) => c.includes(f))
+    return PERMISSION_BYPASS.some((f) => c.includes(f)) || PERMISSION_MODE_BYPASS.test(c)
 }
 
 /** Build an `ssh` command line from a profile. */

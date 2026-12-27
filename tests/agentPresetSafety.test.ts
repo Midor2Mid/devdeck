@@ -46,3 +46,21 @@ describe("the bundled permission-bypassing preset", () => {
         expect(bypass[0].resumeArgs).toBe("--continue")
     })
 })
+
+describe("isUnsafeAgent recognises every spelling of the bypass", () => {
+    it("flags Claude's --permission-mode bypassPermissions, spaced or with =", () => {
+        expect(isUnsafeAgent("claude --permission-mode bypassPermissions")).toBe(true)
+        expect(isUnsafeAgent("claude --permission-mode=bypassPermissions")).toBe(true)
+        expect(isUnsafeAgent('claude --permission-mode "bypassPermissions"')).toBe(true)
+    })
+
+    it("does not flag the prompting modes", () => {
+        expect(isUnsafeAgent("claude --permission-mode plan")).toBe(false)
+        expect(isUnsafeAgent("claude --permission-mode acceptEdits")).toBe(false)
+        expect(isUnsafeAgent("claude")).toBe(false)
+    })
+
+    it("sees a bypass carried in the resume arguments of the full line", () => {
+        expect(isUnsafeAgent("claude --resume {id} --dangerously-skip-permissions")).toBe(true)
+    })
+})
