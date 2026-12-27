@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.22.0 - 2026-12-27
 
 - **One launch popover.** The caret beside "+ <agent>" now opens one popover for
   everything you can start: any agent (with model, a new git worktree, or Resume),
