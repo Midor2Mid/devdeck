@@ -41,7 +41,7 @@ npx electron-vite build
 if ($LASTEXITCODE -ne 0) { throw "build failed" }
 
 Write-Host "==> electron-builder (packs and signs)"
-npx electron-builder
+npx electron-builder --publish never
 if ($LASTEXITCODE -ne 0) { throw "packaging failed" }
 
 # ---- Verify ----------------------------------------------------------------
