@@ -343,9 +343,19 @@ jobs:
           "@
           $notes | Out-File release-notes.md -Encoding utf8
 
-          gh release view $tag --json id 2>$null | Out-Null
-          if ($LASTEXITCODE -eq 0) {
-              Write-Host "release $tag already exists - refreshing its assets"
+          # A PUBLISHED release is never touched. The owner publishes the
+          # locally signed build; an upload here with --clobber replaced those
+          # signed installers with this run's unsigned ones on four releases
+          # (0.21.1, 0.21.3, 0.23.0, 0.24.0), and latest.yml with them - so the
+          # updater, which checks the Authenticode publisher, was served an
+          # unsigned build. Only a draft (this workflow's own) is refreshed.
+          $existing = gh release view $tag --json isDraft 2>$null | ConvertFrom-Json
+          if ($LASTEXITCODE -eq 0 -and $existing -and -not $existing.isDraft) {
+              Write-Host "release $tag is already published - leaving its assets alone"
+              exit 0
+          }
+          if ($LASTEXITCODE -eq 0 -and $existing) {
+              Write-Host "draft $tag already exists - refreshing its assets"
           } else {
               gh release create $tag --draft --title "DevDeck $v" --notes-file release-notes.md
               if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
