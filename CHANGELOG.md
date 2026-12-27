@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.0 - 2026-12-28
 
 - **No more stray "PS C" line in split panes.** A split lays its panes out in
   two steps, and a shell started in between drew its first prompt about 18
