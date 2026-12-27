@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.3 - 2026-12-27
+
+- **Windows PowerShell no longer drops characters your keyboard can't type.**
+  Box drawing, arrows, check marks and similar symbols typed or pasted into a
+  Windows PowerShell 5.1 pane used to vanish from the command line, because
+  its line editor (PSReadLine 2.0) discarded them. DevDeck now sends each one
+  as a key event carrying the character. Plain text is sent as before. Emoji
+  are still lost in Windows PowerShell 5.1; PowerShell 7 handles them.
+
 ## 0.21.2 - 2026-12-27
 
 - **Typing in Windows PowerShell after a resize no longer overwrites the
