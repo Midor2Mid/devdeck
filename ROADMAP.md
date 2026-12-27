@@ -109,8 +109,8 @@ Windows PowerShell 5.1 fixes (input position after resize, dropped non-ASCII cha
 
 | # | Item | State |
 |---|------|-------|
-| 18 | One launch popover for the strip "+", the caret and the `⋯` menu (F2 §2 item 5) | In progress |
-| 19 | Deck-key right-click menu: the session's verbs in one place (F2 §6) | In progress |
+| 18 | One launch popover for the strip "+", the caret and the `⋯` menu (F2 §2 item 5) | Done (unreleased). The deck's copy has no commands/shells list: the deck shows agent sessions only. |
+| 19 | Deck-key right-click menu: the session's verbs in one place (F2 §6) | Done (unreleased). |
 
 **Check due ~2027-01-20** (a month after 0.15.0): see "What would prove this wrong" below.
 
