@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { slotOf, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
+import { openPaths, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
 
 describe("editor slots per project", () => {
     it("starts every project with nothing open", () => {
@@ -12,5 +12,24 @@ describe("editor slots per project", () => {
         slots = updateSlot(slots, "b", (s) => ({ ...s, files: [...s.files, "B/y.ts"] }))
         expect(slotOf(slots, "a").files).toEqual(["A/x.ts"])
         expect(slotOf(slots, "b")).toEqual({ files: ["B/y.ts"], activePath: null })
+    })
+})
+
+describe("openPaths / staleModels", () => {
+    const f = (path: string) => ({ path, name: path, dirty: false })
+    it("collects open paths across every project, deduped and sorted", () => {
+        const slots = {
+            a: { files: [f("b.ts"), f("a.ts")], activePath: "a.ts" },
+            b: { files: [f("a.ts"), f("c.ts")], activePath: null }
+        }
+        expect(openPaths(slots)).toEqual(["a.ts", "b.ts", "c.ts"])
+    })
+    it("disposes only models whose file is closed everywhere", () => {
+        const uri = (p: string) => "file:///" + p
+        const models = [{ uri: uri("a.ts") }, { uri: uri("gone.ts") }, { uri: uri("shown.ts") }]
+        expect(staleModels(models, ["a.ts"], uri, uri("shown.ts"))).toEqual([{ uri: uri("gone.ts") }])
+    })
+    it("with nothing open and no editor, every model goes", () => {
+        expect(staleModels([{ uri: "x" }], [], (p) => p, null)).toEqual([{ uri: "x" }])
     })
 })

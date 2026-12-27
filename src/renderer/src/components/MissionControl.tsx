@@ -227,6 +227,7 @@ export function MissionControl(): JSX.Element {
 
     // Ambient system state (Docker + listening ports).
     const [sys, setSys] = useState<SystemInfo | null>(null)
+    const [portsOpen, setPortsOpen] = useState<boolean>(loadPortsOpen)
     useEffect(() => {
         if (view !== "mission") return
         let on = true
@@ -235,17 +236,21 @@ export function MissionControl(): JSX.Element {
             window.api.system.info().then((s) => on && setSys(s)).catch(() => undefined)
         }
         fetchSys()
-        const iv = setInterval(fetchSys, 8000)
+        // Each read spawns tasklist + docker + netstat (~500ms). Collapsed, the
+        // section only needs to know whether there is anything to show, so it is
+        // read on entry and on focus; the 8s poll runs only while the wall is open.
+        const iv = portsOpen ? setInterval(fetchSys, 8000) : undefined
         // Same hidden-skip, same fix as the change counts above.
         document.addEventListener("visibilitychange", fetchSys)
+        window.addEventListener("focus", fetchSys)
         return () => {
             on = false
-            clearInterval(iv)
+            if (iv) clearInterval(iv)
             document.removeEventListener("visibilitychange", fetchSys)
+            window.removeEventListener("focus", fetchSys)
         }
-    }, [view])
+    }, [view, portsOpen])
     const showSystem = !!sys && (sys.docker.length > 0 || sys.ports.length > 0)
-    const [portsOpen, setPortsOpen] = useState<boolean>(loadPortsOpen)
     const togglePorts = (): void =>
         setPortsOpen((prev) => {
             savePortsOpen(!prev)

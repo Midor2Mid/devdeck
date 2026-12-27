@@ -18,6 +18,16 @@
   run." instead of "…", and no longer grows a Review button.
 - **"Start all" instead of "Resume all"** when none of the waiting sessions can
   resume a conversation. The palette marks the current theme and style.
+- **Much lower idle CPU while agents work.** The working dot pulsed forever and
+  kept the GPU busy: 6-10% of a core with nothing else happening. It now pulses
+  three times and then stays lit, and a waiting key breathes four times. With 1
+  or 5 working agents the app idles at about 1.3% of a core.
+- **The Editor frees a closed file's memory.** Every file opened in a session
+  stayed loaded until quit; closing a tab now releases it (about 20-25 MB for a
+  2 MB TypeScript file).
+- **Mission spawns fewer processes.** The ports check (tasklist, docker,
+  netstat) ran every 8 seconds even with its section collapsed. It now polls
+  only while the section is open, and otherwise checks on entry and on focus.
 
 ## 0.24.1 - 2026-12-28
 

@@ -34,3 +34,31 @@ export function updateSlot<F>(
 export function unsavedNames<F extends { name: string; dirty: boolean }>(slots: EditorSlots<F>): string[] {
     return Object.values(slots).flatMap((s) => s.files.filter((f) => f.dirty).map((f) => f.name))
 }
+
+/**
+ * Every path open in ANY project's slot, sorted - the set of files whose Monaco
+ * models must survive. A file still open in project B keeps its model (and its
+ * undo history) while you look at project A. Pure.
+ */
+export function openPaths<F extends { path: string }>(slots: EditorSlots<F>): string[] {
+    const all = new Set(Object.values(slots).flatMap((s) => s.files.map((f) => f.path)))
+    return [...all].sort()
+}
+
+/**
+ * The models to dispose: those whose uri is neither an open file's nor the one
+ * the editor is showing right now. @monaco-editor/react creates a model per
+ * `path` and never disposes one when the path changes, so without this every
+ * file ever opened (and its TypeScript worker state) stayed in memory. Pure:
+ * `uriOf` is Monaco's `Uri.parse(path).toString()`, injected for tests.
+ */
+export function staleModels<M extends { uri: string }>(
+    models: M[],
+    open: string[],
+    uriOf: (path: string) => string,
+    current?: string | null
+): M[] {
+    const keep = new Set(open.map(uriOf))
+    if (current) keep.add(current)
+    return models.filter((m) => !keep.has(m.uri))
+}

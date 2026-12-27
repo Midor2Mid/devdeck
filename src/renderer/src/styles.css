@@ -1438,8 +1438,12 @@ button .ic,
     height: 2px;
     border-radius: 1px;
 }
+/* The pulse plays a few times when a session starts working, then rests at the
+   full-opacity form above - which already reads as working against idle's faint
+   0.35 in a still frame. An infinite pulse kept the GPU compositing every frame
+   for as long as an agent ran: ~6% of a core idle for the first dot, measured. */
 .tab-dot.status-working {
-    animation: dot-pulse 1.2s ease-in-out infinite;
+    animation: dot-pulse 1.2s ease-in-out 3;
 }
 .tab-dot.status-attention {
     background: var(--accent);
@@ -1505,8 +1509,12 @@ button .ic,
    `border` to none, so a `border-color` set here computes against a 0-width
    border and paints nothing. One used to be set here and was pure decoration in
    the source - the inset box-shadow is the entire marker. */
+/* Breathes a few times to catch the eye, then holds the static edge (same cost
+   reasoning as the working pulse: an infinite box-shadow animation repaints every
+   frame for as long as you leave the session waiting). */
 .deck-key.key-waiting {
-    animation: key-breathe 2s ease-in-out infinite;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+    animation: key-breathe 2s ease-in-out 4;
 }
 @keyframes key-breathe {
     0%,
