@@ -112,10 +112,14 @@ export function LaunchOptions({
         if (!cwd) return
         let live = true
         setChecking(true)
+        setNotRepo(false)
+        // Only a folder that exists (changes 0, not null) and that git reads no
+        // branch from. A missing folder or a failed call keeps the worktree
+        // option; its own flow reports the real error.
         void window.api.git
             .status(cwd)
-            .then((g) => live && setNotRepo(!g.isRepo))
-            .catch(() => undefined)
+            .then((g) => live && setNotRepo(!g.isRepo && g.changes === 0))
+            .catch(() => live && setNotRepo(false))
         void holdersIn(cwd)
             .then((r) => {
                 if (!live) return
@@ -256,7 +260,7 @@ export function LaunchOptions({
 
                 {allowWorktree && notRepo && (
                     <p className="launch-opts-hint">
-                        Not a git repository, so there is no worktree to give it.
+                        Git reads no branch here (not a repository, or no commit yet), so there is no worktree to give it.
                     </p>
                 )}
                 {allowWorktree && !notRepo && (

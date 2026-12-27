@@ -99,6 +99,9 @@ export function CommandPalette(): JSX.Element {
     const sshProfiles = useSettings((s) => s.sshProfiles)
     const pipelines = useSettings((s) => s.pipelines)
     const setAppearance = useSettings((s) => s.setAppearance)
+    // Subscribed (strings, stable) so the "(current)" marks move with a pick.
+    const curTheme = useSettings((s) => s.appearance.theme)
+    const curStyle = useSettings((s) => s.appearance.style)
     const openSettings = useSettings((s) => s.openSettings)
     // The session rows below rank and flag on this, not on `s.status`.
     const keyStatusOf = useKeyStatus()
@@ -201,7 +204,7 @@ export function CommandPalette(): JSX.Element {
                 id: "theme:" + t.id,
                 section: "Theme",
                 // Marked like the current project is, so the list says where you are.
-                title: "Theme: " + t.label + (useSettings.getState().appearance.theme === t.id ? " (current)" : ""),
+                title: "Theme: " + t.label + (curTheme === t.id ? " (current)" : ""),
                 run: () => setAppearance({ theme: t.id })
             })
 
@@ -209,7 +212,7 @@ export function CommandPalette(): JSX.Element {
             cmds.push({
                 id: "style:" + s.id,
                 section: "Style",
-                title: "Style: " + s.label + (useSettings.getState().appearance.style === s.id ? " (current)" : ""),
+                title: "Style: " + s.label + (curStyle === s.id ? " (current)" : ""),
                 run: () => setAppearance({ style: s.id })
             })
 
@@ -262,7 +265,7 @@ export function CommandPalette(): JSX.Element {
         // this is the same facts' home inside the app.
         cmds.push({ id: "act:about", section: "Help", title: "About DevDeck - version and diagnostics", run: () => openSettings("about") })
         return cmds
-    }, [agents, sshProfiles, pipelines, store, setAppearance, openSettings])
+    }, [agents, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle])
 
     // Per-project session counts, derived in deck.ts. The attention count is a
     // NAG, so it excludes a session with no process behind it (`s.status`
