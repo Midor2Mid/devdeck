@@ -10,7 +10,7 @@
  */
 import type { ActivityPhase, ActivitySummary } from "../../shared/boardActivity"
 import type { BoardColumn, BoardTask } from "./board"
-import { isClaudeCommand } from "./board"
+import { COLUMNS, COLUMN_LABEL, isClaudeCommand } from "./board"
 import type { DeckKeyStatus } from "./deck"
 import type { IconName } from "./components/Icon"
 import { relTime } from "./missionTail"
@@ -202,10 +202,19 @@ export function stripTip(a: ActivitySummary, now: number): string {
 }
 
 /**
- * The `›` tip. With the switch on the same button does two different things
- * from Todo, so the tip names which one this card will get.
+ * The forward button's name and tip. It says WHERE - "Move forward" did not -
+ * and, with the switch on, the same button does two different things from
+ * Todo, so it names which one this card will get.
  */
 export function forwardTip(task: BoardTask, autoStart: boolean): string {
-    if (task.column !== "todo" || !autoStart) return "Move forward"
-    return task.dispatchedAt ? "Move to Doing. It already ran, so no agent starts." : "Move to Doing and start the agent"
+    const next = COLUMNS[COLUMNS.indexOf(task.column) + 1]
+    const to = next ? `Move to ${COLUMN_LABEL[next]}` : "Move forward"
+    if (task.column !== "todo" || !autoStart) return to
+    return task.dispatchedAt ? `${to}. It already ran, so no agent starts.` : `${to} and start the agent`
+}
+
+/** The back button's name and tip: the column it moves the card to. */
+export function backTip(task: BoardTask): string {
+    const prev = COLUMNS[COLUMNS.indexOf(task.column) - 1]
+    return prev ? `Move back to ${COLUMN_LABEL[prev]}` : "Move back"
 }

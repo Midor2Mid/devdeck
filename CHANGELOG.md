@@ -11,6 +11,22 @@
   bright yellow moved further from its copper accent for the same reason.
 - **The accent swatches have names** (amber, sky, copper…) for a screen reader
   and in their tooltip, and the custom colour picker is labelled.
+- **Todo cards stop shouting.** Dispatch is outlined at rest and fills only on
+  the card under the pointer or keyboard focus. The move buttons say where
+  they go ("Move to Review", "Move back to Doing"), and the card's buttons stay
+  on one line at narrow widths.
+- **The editor's "→ Agent" explains itself when there is no agent yet.** It
+  stays hoverable and focusable with its reason, and clicking it opens the
+  deck's launch popover.
+- **The Changes modal marks the file you are reading** with the list-row
+  stripe (it was invisible on Washi). The "AI" label and hunk headers no
+  longer use the accent.
+- **The terminal launcher scrolls at the window's edge** and centres a short
+  row of cards under its heading.
+- **Find in terminal sits inside the pane it searches** in a split or the Grid,
+  under that pane's header, instead of covering the last pane's buttons.
+- **Empty states put the ensō above their text**, so its ring no longer runs
+  through the words.
 
 ## 0.25.2 - 2026-12-29
 

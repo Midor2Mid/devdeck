@@ -3,6 +3,7 @@ import {
     QUIET_MS,
     actionText,
     forwardTip,
+    backTip,
     formatElapsed,
     noSummaryLine,
     nowLine,
@@ -236,9 +237,17 @@ describe("forwardTip", () => {
         )
     })
 
-    it("is Move forward otherwise", () => {
-        expect(forwardTip(card({ column: "todo" }), false)).toBe("Move forward")
-        expect(forwardTip(card({ column: "doing" }), true)).toBe("Move forward")
-        expect(forwardTip(card({ column: "review", dispatchedAt: 5 }), true)).toBe("Move forward")
+    it("names the destination otherwise", () => {
+        expect(forwardTip(card({ column: "todo" }), false)).toBe("Move to Doing")
+        expect(forwardTip(card({ column: "doing" }), true)).toBe("Move to Review")
+        expect(forwardTip(card({ column: "review", dispatchedAt: 5 }), true)).toBe("Move to Done")
+    })
+})
+
+describe("backTip", () => {
+    it("names the column the card goes back to", () => {
+        expect(backTip(card({ column: "doing" }))).toBe("Move back to Todo")
+        expect(backTip(card({ column: "review" }))).toBe("Move back to Doing")
+        expect(backTip(card({ column: "done" }))).toBe("Move back to Review")
     })
 })

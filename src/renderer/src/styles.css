@@ -1744,12 +1744,14 @@ button .ic,
 }
 
 /* Launcher: the empty-terminal screen — startup commands as click-to-run cards. */
+/* Full width, so it is the panel that scrolls and the scrollbar sits at the
+   panel's edge - it used to be the 780px column itself, which drew the bar in
+   the middle of a wide window. The column is the inline padding instead: half
+   of whatever is wider than 780px, and never under 24px. */
 .launcher {
     height: 100%;
     width: 100%;
-    max-width: 780px;
-    margin: 0 auto;
-    padding: 34px 24px;
+    padding: 34px max(24px, calc(50% - 366px));
     overflow-y: auto;
 }
 .launcher-head {
@@ -1781,9 +1783,13 @@ button .ic,
     text-align: center;
     margin-bottom: 12px;
 }
+/* Centred under its centred title: auto-fit collapses the empty tracks, so one
+   or two cards sit in the middle instead of flush left. 172px is the widest a
+   card can be while four still fit the 732px column. */
 .launcher-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 172px));
+    justify-content: center;
     gap: 10px;
     /* Cards size to their own content. Without this a grid row stretches every
        card to the tallest in it, so one marked card grew all of its healthy
@@ -1955,14 +1961,15 @@ button .ic,
    watermark is the least act-like thing on any screen. At 7% opacity this is a
    near-invisible change; it is made anyway so "brand never spends the accent"
    has no exception to remember. */
+/* A slot in the column above the copy, never a layer behind it: centred
+   behind the text, the ring's stroke ran through the Editor's "Select a file
+   from the tree" line. First contact made the same move first. */
 .empty-state::before {
     content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 200px;
-    height: 200px;
-    transform: translate(-50%, -50%);
+    flex: none;
+    width: 96px;
+    height: 96px;
+    margin-bottom: var(--sp-md);
     background: var(--muted);
     opacity: 0.07;
     -webkit-mask: var(--enso-mask) center / contain no-repeat;
@@ -1972,21 +1979,6 @@ button .ic,
 .empty-state > * {
     position: relative;
 }
-/* ux-round: shell */
-/* First contact carries more than one line of copy and a CTA, and the centred
-   ring sat directly behind both - the button and the PATH sentence were on its
-   stroke. Here the mark leaves the absolute layer and takes a slot in the
-   column above the heading, so it can never overlap the copy at any window
-   height. Same colour, opacity and mask: only its place changes. */
-.empty-state.first-contact::before {
-    position: static;
-    transform: none;
-    flex: none;
-    width: 96px;
-    height: 96px;
-    margin-bottom: var(--sp-md);
-}
-
 /* ---------- Terminal view ---------- */
 .terminal-view {
     height: 100%;
@@ -3328,6 +3320,18 @@ button .ic,
 }
 .find-bar input {
     width: 200px;
+    min-width: 60px;
+    flex: 0 1 200px;
+}
+/* Inside a split pane or a Grid card (TerminalView sets `top` under the pane's
+   header): the pane is the bar's frame, and a narrow one narrows the input
+   rather than clipping the buttons. */
+[data-find-host] {
+    position: relative;
+}
+[data-find-host] > .find-bar {
+    right: 8px;
+    max-width: calc(100% - 16px);
 }
 .find-bar button {
     width: 26px;
@@ -3769,8 +3773,16 @@ button .ic,
     color: var(--clay-ink);
     border-color: transparent;
 }
-.send-claude:hover:not(:disabled) {
+.send-claude:hover:not([aria-disabled="true"]) {
     border-color: var(--clay);
+    color: var(--clay-ink);
+}
+/* aria-disabled keeps the reason hoverable, so the dimmed form is restated
+   here and the hover brightening withdrawn (DESIGN.md "Disabled controls"). */
+.send-claude[aria-disabled="true"],
+.send-claude[aria-disabled="true"]:hover {
+    opacity: 0.4;
+    border-color: transparent;
     color: var(--clay-ink);
 }
 .editor-snippet {
@@ -5675,7 +5687,10 @@ input.browser-url:focus-visible {
     color: var(--muted);
 }
 .ch-file:hover { background: var(--bg-3); }
-.ch-file.sel { background: var(--bg-3); color: var(--text); }
+/* The 2px list-row stripe (active-state grammar). The fill alone was the same
+   as hover, and on Washi --bg-3 against --bg-2 is 1.04:1 - the file whose diff
+   you were reading carried no visible mark. */
+.ch-file.sel { background: var(--bg-3); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
 /* The status is a word (new / modified / deleted), so it reads in every skin
    and without colour; the tint only repeats it. A fact, so not the accent. */
 .ch-stat {
@@ -5732,7 +5747,8 @@ input.browser-url:focus-visible {
 .d-gut + .d-gut { margin-right: 8px; }
 .d-add { background: color-mix(in srgb, var(--ok) 14%, transparent); color: color-mix(in srgb, var(--ok) 55%, var(--text)); }
 .d-del { background: color-mix(in srgb, var(--danger) 14%, transparent); color: color-mix(in srgb, var(--danger) 55%, var(--text)); }
-.d-hunk { color: var(--accent-soft); background: var(--bg-3); }
+/* A hunk header is a fact about where you are, not an act: ink, not accent. */
+.d-hunk { color: var(--muted); background: var(--bg-3); }
 .d-meta { color: var(--faint); }
 .d-ctx { color: var(--muted); }
 .diff-empty { padding: 24px; color: var(--faint); font-size: var(--fs-body); }
@@ -5808,11 +5824,15 @@ input.browser-url:focus-visible {
     padding: 8px 12px;
     border-top: 1px solid var(--border-soft);
 }
+/* The classification tier's shape (bare uppercase, letter-spaced): it labels
+   the buttons beside it and is not itself an act, so not the accent. --muted
+   rather than the tier's --faint for the .sb-worktree reason: --faint on
+   --bg-2 is under the 4.5 text floor. */
 .ch-ai-label {
     font-size: var(--fs-micro);
-    letter-spacing: 0.12em;
+    letter-spacing: var(--ls-label);
     text-transform: uppercase;
-    color: var(--accent);
+    color: var(--muted);
     margin-right: 2px;
 }
 
@@ -7347,11 +7367,19 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     padding: 2px 6px;
     min-width: 0;
 }
+/* One line at every width: wrapping at 900px left the delete glyph alone on a
+   second row. The Dispatch label is what gives way (see .board-dispatch). */
 .board-card-foot {
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    min-width: 0;
+}
+.board-card-foot > .board-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
 }
 /* Cost is metadata, not an action — bare and quiet, mono so figures line up
    down a column of cards. Deliberately not a filled badge: filled means urgency. */
@@ -7410,10 +7438,22 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     user-select: text;
     cursor: text;
 }
+/* Dispatch is a ghost at rest and takes the fill only on the card under the
+   pointer or holding focus - the launcher card's "the accent arrives with the
+   pointer". A Todo column of twenty cards was twenty Tier-1 fills, none of
+   them a session blocked on you, and in Washi a stack of copper bars. */
 .board-btn.accent {
+    color: var(--text);
+}
+.board-card:hover .board-btn.accent:not(:disabled),
+.board-card:focus-within .board-btn.accent:not(:disabled) {
     background: var(--accent);
     color: var(--on-accent);
-    border-color: transparent;
+    border-color: var(--accent);
+}
+.board-card:hover .board-btn.accent:not(:disabled):hover,
+.board-card:focus-within .board-btn.accent:not(:disabled):hover {
+    background: var(--accent-lift);
 }
 .board-del {
     margin-left: auto;
@@ -7427,6 +7467,14 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     align-items: stretch;
     gap: 3px;
     position: relative;
+    min-width: 0;
+}
+/* The agent's name ellipsises before the foot would wrap; the tip says it whole. */
+.board-dispatch > .board-btn:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .board-dispatch-caret {
     padding: 1px 5px;
@@ -7439,10 +7487,9 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     cursor: default;
 }
 /* Withdraw the hover brightening: a control that lights up claims it will act.
-   Not on .accent - its own fill and ink must win, or the disabled Dispatch
-   paints muted ink on the accent. */
-.board-btn:disabled:not(.accent):hover,
-.board-card-foot .board-btn[aria-disabled="true"]:not(.accent):hover {
+   Dispatch included - it is a ghost at rest, and a disabled one never fills. */
+.board-btn:disabled:hover,
+.board-card-foot .board-btn[aria-disabled="true"]:hover {
     color: var(--muted);
     border-color: var(--border);
 }

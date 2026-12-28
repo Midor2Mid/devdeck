@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useStore } from "../store"
 import { useSettings, aiModeAgents } from "../settings"
 import { AgentKey } from "./AgentKey"
@@ -31,6 +31,16 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
     // Probed only while the popover is open: the probe starts a shell.
     const probe = useProbe(pickOpen ? aiAgents : NO_PRESETS)
     const addRef = useRef<HTMLButtonElement>(null)
+    // Another surface asking for this popover (askLaunch): an inert "send to
+    // agent" answers its click with the fix. Only the active project's strip
+    // answers, and only to a bump after mount - not to the count it mounts on.
+    const launchAsk = useStore((s) => s.launchAsk)
+    const seenAsk = useRef(launchAsk)
+    useEffect(() => {
+        if (launchAsk === seenAsk.current) return
+        seenAsk.current = launchAsk
+        if (strip.projectId === activeId) setPickOpen(true)
+    }, [launchAsk, strip.projectId, activeId])
 
     const keyStatusOf = useKeyStatus()
     // "1 needs you · 2 working": the strip's own count, from the same status

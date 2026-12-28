@@ -7,13 +7,14 @@ import { useSettings, aiModeAgents, type AgentPreset } from "../settings"
 import {
     tasksByColumn,
     COLUMNS,
+    COLUMN_LABEL,
     emptyColumnHint,
     cardStatusLabel,
     DEFAULT_BOARD_PREFS,
     type BoardColumn,
     type BoardTask
 } from "../board"
-import { forwardTip } from "../boardActivityView"
+import { backTip, forwardTip } from "../boardActivityView"
 import { CardActivity } from "./CardActivity"
 import { BoardControls } from "./BoardControls"
 import { routeAgent, type RoutingRule } from "../routing"
@@ -28,13 +29,6 @@ import { boardCostTotal, cardCostText, cardCostTip } from "../cardCostView"
 import { placeFloating } from "../floating"
 import { usePopover } from "./usePopover"
 import { useMenuKeys } from "./useMenuKeys"
-
-const COL_LABEL: Record<BoardColumn, string> = {
-    todo: "Todo",
-    doing: "Doing",
-    review: "Review",
-    done: "Done"
-}
 
 /**
  * Human-readable reason a rule matched, for the dispatch control's `data-tip`.
@@ -391,7 +385,7 @@ export function TaskBoard(): JSX.Element {
                         }}
                     >
                         <div className="board-col-head">
-                            <span className="section-label">{COL_LABEL[col]}</span>
+                            <span className="section-label">{COLUMN_LABEL[col]}</span>
                             <span className="muted small">{grouped[col].length}</span>
                         </div>
 
@@ -583,14 +577,14 @@ export function TaskBoard(): JSX.Element {
                                             {idx(t.column) > 0 && (
                                                 <button
                                                     className="board-btn"
-                                                    aria-label="Move back"
-                                                    data-tip={busyTip ?? "Move back"}
+                                                    aria-label={backTip(t)}
+                                                    data-tip={busyTip ?? backTip(t)}
                                                     aria-disabled={starting || undefined}
                                                     onClick={() => {
                                                         if (!starting) void moveOrStart(t.id, COLUMNS[idx(t.column) - 1])
                                                     }}
                                                 >
-                                                    ‹
+                                                    <Icon name="chevronLeft" size={12} />
                                                 </button>
                                             )}
                                             {idx(t.column) < COLUMNS.length - 1 && (
@@ -603,7 +597,7 @@ export function TaskBoard(): JSX.Element {
                                                         if (!starting) void moveOrStart(t.id, COLUMNS[idx(t.column) + 1])
                                                     }}
                                                 >
-                                                    ›
+                                                    <Icon name="chevronRight" size={12} />
                                                 </button>
                                             )}
                                             <button
@@ -615,7 +609,7 @@ export function TaskBoard(): JSX.Element {
                                                     if (!starting) deleteCard(t.id)
                                                 }}
                                             >
-                                                ×
+                                                <Icon name="close" size={12} />
                                             </button>
                                         </div>
                                     </div>

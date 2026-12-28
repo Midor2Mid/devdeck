@@ -514,6 +514,13 @@ interface AppState extends Persisted {
     setComposerOpen: (open: boolean) => void
     paletteOpen: boolean
     setPaletteOpen: (open: boolean) => void
+    /**
+     * Bumped to ask the active project's deck strip to open its launch popover
+     * - the answer an inert "send to agent" control gives when clicked (there
+     * is no agent session yet, so starting one is the fix).
+     */
+    launchAsk: number
+    askLaunch: () => void
     extendOpen: boolean
     setExtendOpen: (open: boolean) => void
     searchOpen: boolean
@@ -2557,6 +2564,7 @@ export const useStore = create<AppState>((set, get) => {
         pipelineResume: false,
         composerOpen: false,
         paletteOpen: false,
+        launchAsk: 0,
         extendOpen: false,
         searchOpen: false,
         reviewOpen: false,
@@ -3009,6 +3017,8 @@ export const useStore = create<AppState>((set, get) => {
             if (composerOpen) trackIfAllowed("modal.open:composer")
             set({ composerOpen })
         },
+        askLaunch: () => set((s) => ({ launchAsk: s.launchAsk + 1 })),
+
         setPaletteOpen: (paletteOpen) => {
             if (paletteOpen) trackIfAllowed("modal.open:palette")
             set({ paletteOpen })

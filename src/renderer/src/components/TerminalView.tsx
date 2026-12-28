@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useStore, SHELL } from "../store"
 import { shouldLaunch, launchFromChord } from "../launchGuard"
 import {
@@ -216,6 +217,25 @@ export function TerminalView(): JSX.Element {
     // instead of living only in the shortcuts sheet.
     const [altHeld, setAltHeld] = useState(false)
     const findInputRef = useRef<HTMLInputElement>(null)
+    // Where the find bar sits. Where panes carry headers (a split, the Grid) it
+    // goes inside the searched pane, under its header: pinned to the stage's
+    // corner it covered the last pane's zoom and close buttons, and looked
+    // attached to that pane whichever one was being searched. A lone pane has
+    // no header and no host, and keeps the stage's corner.
+    const [findHost, setFindHost] = useState<{ el: HTMLElement; top: number } | null>(null)
+    // Every render, because the host is a DOM fact (which pane, whether it has
+    // a header, how tall that is) that no single dependency list captures; the
+    // setter keeps the old object when nothing moved, so this settles at once.
+    useLayoutEffect(() => {
+        const el =
+            findOpen && activePaneId
+                ? document.querySelector<HTMLElement>(`[data-find-host="${CSS.escape(activePaneId)}"]`)
+                : null
+        const head = el?.querySelector<HTMLElement>(".pane-head")
+        const next = el && head ? { el, top: head.offsetHeight + 8 } : null
+        setFindHost((prev) => (prev?.el === next?.el && prev?.top === next?.top ? prev : next))
+    })
+    const renderFind = (bar: JSX.Element): JSX.Element => (findHost ? createPortal(bar, findHost.el) : bar)
 
     const activeProject = projects.find((p) => p.id === activeId)
     // The same scan the topbar's Run button reads: a normal-mode command whose
@@ -1114,8 +1134,8 @@ export function TerminalView(): JSX.Element {
                     if (e.ctrlKey && e.deltaY) zoomTerminalFont(e.deltaY < 0 ? 1 : -1)
                 }}
             >
-                {findOpen && (
-                    <div className="find-bar">
+                {findOpen && renderFind(
+                    <div className="find-bar" style={findHost ? { top: findHost.top } : undefined}>
                         <input
                             ref={findInputRef}
                             placeholder="Find in terminal…"
@@ -1163,7 +1183,7 @@ export function TerminalView(): JSX.Element {
                                 // The card's header (PaneHead) derives its own
                                 // status dot, one pane at a time.
                                 return (
-                                    <div key={termId} className="grid-card">
+                                    <div key={termId} className="grid-card" data-find-host={termId}>
                                         <PaneHead
                                             termId={termId}
                                             name={tabName}

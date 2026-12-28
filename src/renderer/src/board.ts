@@ -191,6 +191,14 @@ export function formatCost(usd: number): string {
 
 export const COLUMNS: BoardColumn[] = ["todo", "doing", "review", "done"]
 
+/** What each column is called on screen - its header, and the move buttons' names. */
+export const COLUMN_LABEL: Record<BoardColumn, string> = {
+    todo: "Todo",
+    doing: "Doing",
+    review: "Review",
+    done: "Done"
+}
+
 /** Filter tasks to a project and group them by column (insertion order preserved). */
 export function tasksByColumn(tasks: BoardTask[], projectId: string): Record<BoardColumn, BoardTask[]> {
     const out: Record<BoardColumn, BoardTask[]> = { todo: [], doing: [], review: [], done: [] }

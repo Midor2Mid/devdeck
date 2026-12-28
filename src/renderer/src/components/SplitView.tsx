@@ -85,6 +85,9 @@ export function SplitView({ node, projectId, cwd, tabId, zoomedPane, inSplit, pa
                     (inSplit ? " in-split" : "") +
                     (headName ? " with-head" : "")
                 }
+                // Where TerminalView's find bar goes while this pane is the one
+                // searched: under its header, not over a neighbour's buttons.
+                data-find-host={headName ? termId : undefined}
             >
                 {headName && (
                     <PaneHead termId={termId} name={headName} onFocus={() => focusPane(projectId, termId)} />

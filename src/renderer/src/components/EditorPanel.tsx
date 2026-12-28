@@ -151,6 +151,7 @@ export function EditorPanel(): JSX.Element {
     const activeProject = useStore((s) => s.projects.find((p) => p.id === s.activeId))
     const sendToClaude = useStore((s) => s.sendToAgent)
     const lastClaude = useStore((s) => s.lastAgentTermId)
+    const askLaunch = useStore((s) => s.askLaunch)
     const pendingEditorOpen = useStore((s) => s.pendingEditorOpen)
     const clearPendingEditorOpen = useStore((s) => s.clearPendingEditorOpen)
     const editorSettings = useSettings((s) => s.editor)
@@ -512,14 +513,23 @@ export function EditorPanel(): JSX.Element {
                                 ))}
                             </select>
                         )}
+                        {/* aria-disabled, not disabled: a disabled button gets
+                            no hover or focus, so its reason could never be read.
+                            Clicked while inert it answers with the fix - the
+                            deck's launch popover - not with nothing. */}
                         <button
                             className="send-claude"
-                            onClick={sendActiveToClaude}
-                            disabled={!active || !lastClaude}
+                            aria-label="Send this file to the agent"
+                            aria-disabled={!active || !lastClaude || undefined}
+                            onClick={() => {
+                                if (!active) return
+                                if (!lastClaude) askLaunch()
+                                else sendActiveToClaude()
+                            }}
                             data-tip={
                                 lastClaude
                                     ? "Send @path of this file to the last-focused agent session"
-                                    : "No agent session yet - start one first"
+                                    : "No agent session yet - click to start one"
                             }
                         >
                             {sent ? "Sent ✓" : "→ Agent"}

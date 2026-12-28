@@ -614,6 +614,7 @@ rather than left to be discovered:
 | **Segment** (Edit/Split/Preview, AI/normal, panel mode switchers) | `--seg-tint` fill **+ font-weight 600** |
 | **Focused pane** in a split or the Grid | 2px full-strength accent **inset ring**; the other panes' terminals step back to 0.8 opacity (a second channel that does not depend on the accent's hue). A lone pane keeps the quiet 1px / 35% ring |
 | **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
+| **Selected list row** (the Changes file list, the palette) | 2px accent **inset left stripe** plus the `--bg-3` fill; the fill alone is hover |
 | **Chosen card** (Settings theme/style) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner; Modern Pro restates the ring beside its card elevation |
 | **Chosen swatch** (project identity colour) | 2px `--text` **outline ring**, offset 2px; **dashed** when the colour is the automatic one. Keyboard focus keeps the accent ring, and a focused chosen swatch adds the `--text` ring one step further out |
 | **Current view with no key of its own** (none today) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`). Derived from `DECK_VIEWS`, so it is dormant while every view has a key and returns by itself if one is demoted |
@@ -656,10 +657,6 @@ them as precedent:
   or text color only. The table has no axis for toggles; that's a gap in both.
 - Menu/keyboard-cursor highlights (`.mention-item.active`) intentionally share
   their rule with `:hover` — a transient cursor, not a persisted selection.
-- The Changes file list is a `listbox` (arrow keys move the selection), and its
-  selected row (`.ch-file.sel`) is a `--bg-3` fill plus `--text` ink only — the
-  fill-only marker this section warns about. `aria-selected` carries it for
-  assistive tech; the visual form is a gap.
 - The Settings selected-card **`check`** is an act-of-choosing mark, not a check
   result. The `check` reservation below covers *phase marks* only.
 
@@ -1082,6 +1079,8 @@ identity:
   than discovered later, and costs no new token.
   Its **second** use is `.deck-tool-new`, the `NEW` word on the deck's More
   button while an Ideas report is unread — same bar, same ground, same reason.
+  Its **third** is `.ch-ai-label`, the `AI` word before the Changes modal's
+  agent buttons, on the modal's `--bg-2` (it was the accent: a label, not an act).
 - **Tint fill + weight** — **active segment** (see above).
 - **Accent fill** — Tier 1 of the accent budget: the primary CTA
   (`button-accent`), and `✓ Approve` on a Mission tile or an Overview card,
@@ -1199,8 +1198,12 @@ new to the system and recorded here so the next surface reuses them:
   `working`, because a mark means "doing this now". The strip never says
   "Thinking": a quiet transcript cannot tell a long test run from a thinking
   agent, so a quiet card shows its last action plus ` · 35s`.
+- **Dispatch fills only under the pointer.** At rest a Todo card's Dispatch is a
+  ghost; it takes the accent fill on the card under the pointer or holding
+  focus. A column of twenty cards was twenty Tier-1 fills and none of them was
+  a session blocked on you.
 - **A word replaces the accent fill while the act is underway.** While an
-  auto-start dispatch is running, the card's accent-filled Dispatch button is
+  auto-start dispatch is running, the card's Dispatch button is
   replaced, in place, by the static word `Starting…` in `--muted`. The fill
   means "the act", and the act is already underway, so the accent is withdrawn
   rather than dimmed or animated. There is no spinner and no pulse. The card's
