@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { paneName, paneDetail, tabBaseLabel, baseName, sessionLabel } from "../src/renderer/src/paneName"
+import { paneName, paneDetail, tabBaseLabel, baseName, sessionLabel, isLegacySplitName } from "../src/renderer/src/paneName"
 
 const base = { tabName: "shell 1", index: 0, count: 2, projectPath: "C:\\code\\alpha" }
 
@@ -73,6 +73,16 @@ describe("sessionLabel", () => {
         expect(sessionLabel("B", split, "D:/p", st, names)).toBe("shell 3 · Claude 2")
         expect(sessionLabel("C", split, "D:/p", st, names)).toBe("shell 3 · npm run dev 3")
         expect(sessionLabel("D", split, "D:/p", st, names)).toBe("shell 3 · Git Bash 4")
+    })
+
+    it("ignores the pre-0.26 split auto-name but keeps a real one", () => {
+        const legacy = { ...st, termNames: { A: "shell 3 (2)" } }
+        expect(sessionLabel("A", split, "D:/p", legacy, names)).toBe("shell 3 · pane 1")
+        const real = { ...st, termNames: { A: "api (2)" } }
+        expect(sessionLabel("A", split, "D:/p", real, names)).toBe("api (2)")
+        expect(isLegacySplitName("shell 3 (12)", "shell 3")).toBe(true)
+        expect(isLegacySplitName("shell 3 (x)", "shell 3")).toBe(false)
+        expect(isLegacySplitName("shell 3", "shell 3")).toBe(false)
     })
 
     it("is the tab's name for a lone pane", () => {

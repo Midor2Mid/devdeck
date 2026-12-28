@@ -88,6 +88,11 @@ export interface PaneLabelState {
  * looked. Now a name the user (or a restore) set wins, and everything else is
  * paneName over the same facts.
  */
+/** A pre-0.26 auto-name a split gave its new pane: the tab's name plus " (k)". */
+export function isLegacySplitName(name: string, tabName: string): boolean {
+    return name.startsWith(tabName + " (") && /^ \(\d+\)$/.test(name.slice(tabName.length))
+}
+
 export function sessionLabel(
     termId: string,
     tab: { name: string; leaves: readonly string[] },
@@ -97,7 +102,9 @@ export function sessionLabel(
     shellId = "shell"
 ): string {
     const explicit = st.termNames[termId]
-    if (explicit?.trim()) return explicit
+    // "shell 3 (2)" is the name a split used to write for its new pane, saved
+    // in workspaces from before 0.26; it is not a name anyone chose.
+    if (explicit?.trim() && !isLegacySplitName(explicit, tab.name)) return explicit
     const agentId = st.termAgents[termId] ?? shellId
     const isShell = agentId === shellId
     const kind = st.termShells[termId]

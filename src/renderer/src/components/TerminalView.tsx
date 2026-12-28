@@ -488,6 +488,16 @@ export function TerminalView(): JSX.Element {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [query, findOpen])
 
+    // Moving the bar into another pane remounts its input, which drops focus to
+    // <body>: Ctrl+F in a split focused the in-place input, then the portal
+    // replaced it and typing went nowhere. Take focus back only when it fell to
+    // <body>, so clicking into another pane's terminal keeps the terminal's.
+    useEffect(() => {
+        if (!findOpen) return
+        const a = document.activeElement
+        if (!a || a === document.body) findInputRef.current?.focus()
+    }, [findOpen, findHost?.el])
+
     useEffect(() => {
         if (findOpen) findInputRef.current?.focus()
         // Closing find clears its highlights in every pane, and the count.

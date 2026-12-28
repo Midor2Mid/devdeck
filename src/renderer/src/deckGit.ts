@@ -17,6 +17,10 @@ export function deckGitNote(git: GitStatus | null, failed: boolean, hasPath: boo
     if (!hasPath) return null
     if (git === null) return failed ? "couldn't read git" : "reading git…"
     if (git.isRepo) return null
+    // A failed re-read keeps the last answer with changes: null, which would
+    // otherwise read as a missing folder.
+    if (failed) return "couldn't read git"
+    if (git.unborn) return "no commits yet"
     // gitStatus answers changes: null on this path only when the folder itself
     // does not resolve - that is not "not a repository", it is no folder.
     return git.changes === null ? "folder not found" : "not a git repository"

@@ -36,8 +36,10 @@
   does ("shell 3 · pane 2", not "shell 3 (2)"). The palette marks the focused
   session "current".
 - **The deck's git corner is never blank**: it says "reading git…", "not a git
-  repository", "couldn't read git" or "folder not found" where the branch would
-  be.
+  repository", "no commits yet", "couldn't read git" or "folder not found"
+  where the branch would be.
+- **Settings' remove buttons name what they remove** ("Remove api-server",
+  not a list of identical "Remove"s) for a screen reader.
 - **Settings hints sit under their own field**, not halfway to the next one.
 - **The palette offers only what the launcher would**: a script the project's
   package.json lacks is not listed, and commands read "Run Dev server" rather

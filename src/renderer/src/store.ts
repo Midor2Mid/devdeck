@@ -4876,7 +4876,13 @@ export const useStore = create<AppState>((set, get) => {
                 termAgents: { ...s.termAgents, [termId]: entry.agentId },
                 termInit: command ? { ...s.termInit, [termId]: command } : s.termInit,
                 termCwd: entry.cwd ? { ...s.termCwd, [termId]: entry.cwd } : s.termCwd,
-                termNames: { ...s.termNames, [termId]: entry.name },
+                // Only a name the user gave survives: a pane closed without one
+                // recorded its tab's name, and writing that here would pin the
+                // reopened pane to a "custom" name identical to its tab's.
+                termNames:
+                    entry.name && entry.name !== entry.tabName
+                        ? { ...s.termNames, [termId]: entry.name }
+                        : s.termNames,
                 termShells: entry.shellKind
                     ? { ...s.termShells, [termId]: entry.shellKind }
                     : s.termShells,

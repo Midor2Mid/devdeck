@@ -139,6 +139,21 @@ describe("reopenLastClosed", () => {
         expect(panes).not.toContain("A")
     })
 
+    it("does not pin an unnamed pane to its tab's name as a custom name", () => {
+        useStore.getState().closePane("A")
+        useStore.getState().reopenLastClosed()
+        const back = collectLeaves(useStore.getState().tabsByProject[PROJECT.id][0].root).find((id) => id !== "B")!
+        expect(useStore.getState().termNames[back]).toBeUndefined()
+    })
+
+    it("keeps a name the user gave when the pane comes back", () => {
+        useStore.setState({ termNames: { A: "the important one" } })
+        useStore.getState().closePane("A")
+        useStore.getState().reopenLastClosed()
+        const back = collectLeaves(useStore.getState().tabsByProject[PROJECT.id][0].root).find((id) => id !== "B")!
+        expect(useStore.getState().termNames[back]).toBe("the important one")
+    })
+
     it("reopens an agent with its resume command", () => {
         useStore.getState().closePane("A")
         useStore.getState().reopenLastClosed()

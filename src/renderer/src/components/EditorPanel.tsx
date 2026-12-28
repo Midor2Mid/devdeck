@@ -519,17 +519,18 @@ export function EditorPanel(): JSX.Element {
                             deck's launch popover - not with nothing. */}
                         <button
                             className="send-claude"
-                            aria-label="Send this file to the agent"
+                            aria-label={sent ? "Sent to the agent" : "Send this file to the agent"}
                             aria-disabled={!active || !lastClaude || undefined}
                             onClick={() => {
-                                if (!active) return
                                 if (!lastClaude) askLaunch()
-                                else sendActiveToClaude()
+                                else if (active) sendActiveToClaude()
                             }}
                             data-tip={
-                                lastClaude
-                                    ? "Send @path of this file to the last-focused agent session"
-                                    : "No agent session yet - click to start one"
+                                !lastClaude
+                                    ? "No agent session yet - click to start one"
+                                    : active
+                                      ? "Send @path of this file to the last-focused agent session"
+                                      : "Open a file to send its @path to the agent"
                             }
                         >
                             {sent ? "Sent ✓" : "→ Agent"}

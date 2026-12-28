@@ -354,7 +354,7 @@ function McpSection(): JSX.Element {
                             placeholder="server-name"
                             onChange={(e) => update(i, { name: e.target.value })}
                         />
-                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label={`Remove ${s.name || "server"}`} data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -444,7 +444,7 @@ function SshSection(): JSX.Element {
                             placeholder="my-vps"
                             onChange={(e) => update(i, { label: e.target.value })}
                         />
-                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label={`Remove ${p.label || "profile"}`} data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -554,7 +554,7 @@ function GitSection(): JSX.Element {
                             placeholder="Work / Personal…"
                             onChange={(e) => update(i, { label: e.target.value })}
                         />
-                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label={`Remove ${a.label || a.username || "account"}`} data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -655,7 +655,7 @@ function SnippetsSection(): JSX.Element {
                                 update(i, { name: e.target.value.replace(/\s+/g, "-") })
                             }
                         />
-                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label={`Remove ${sn.name || "snippet"}`} data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -923,7 +923,7 @@ function PipelinesSection(): JSX.Element {
                         >
                             ▶ run
                         </button>
-                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => removePipe(pi)}>
+                        <button className="row-remove" aria-label={`Remove ${p.name || "pipeline"}`} data-tip="Remove" onClick={() => removePipe(pi)}>
                             ×
                         </button>
                     </div>
@@ -1181,7 +1181,7 @@ function AgentsSection(): JSX.Element {
                                 placeholder="Name"
                                 onChange={(e) => update(i, { name: e.target.value })}
                             />
-                            <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
+                            <button className="row-remove" aria-label={`Remove ${a.name || "command"}`} data-tip="Remove" onClick={() => remove(i)}>
                                 ×
                             </button>
                         </div>

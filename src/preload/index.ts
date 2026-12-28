@@ -292,6 +292,12 @@ export interface GitStatus {
     /** Commits the local branch is ahead / behind its upstream (0 when unknown). */
     ahead: number
     behind: number
+    /**
+     * True when the folder is inside a work tree whose branch has no commit
+     * yet (a fresh `git init`): `isRepo` stays false, since there is no HEAD
+     * to branch or diff from, but "not a git repository" would be untrue.
+     */
+    unborn?: boolean
 }
 /** Outcome of a fast-forward pull. */
 export interface PullResult {

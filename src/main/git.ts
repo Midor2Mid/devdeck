@@ -20,6 +20,12 @@ export interface GitStatus {
     /** Commits the local branch is ahead / behind its upstream (0 when unknown). */
     ahead: number
     behind: number
+    /**
+     * True when the folder is inside a work tree whose branch has no commit
+     * yet (a fresh `git init`): `isRepo` stays false, since there is no HEAD
+     * to branch or diff from, but "not a git repository" would be untrue.
+     */
+    unborn?: boolean
 }
 
 export interface PullResult {
@@ -216,16 +222,14 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
                 // working tree, which there is none of when the folder is gone.
                 // The type's own doc comment already insists unknown is not
                 // zero; this was the one path still deciding otherwise.
-                void cwdResolves(cwd).then((ok) =>
-                    resolve({
-                        isRepo: false,
-                        branch: "",
-                        changes: ok ? 0 : null,
-                        upstream: "",
-                        ahead: 0,
-                        behind: 0
-                    })
-                )
+                void cwdResolves(cwd).then((ok) => {
+                    const answer = { isRepo: false, branch: "", changes: ok ? 0 : null, upstream: "", ahead: 0, behind: 0 }
+                    if (!ok) return resolve(answer)
+                    // HEAD also fails to resolve in a repo with no commit yet.
+                    execGit(["rev-parse", "--is-inside-work-tree"], { cwd, ...OPTS }, (e3, out3) =>
+                        resolve(!e3 && out3.trim() === "true" ? { ...answer, unborn: true } : answer)
+                    )
+                })
                 return
             }
             const branch = stdout.trim()

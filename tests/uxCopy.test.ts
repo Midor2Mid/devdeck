@@ -29,6 +29,12 @@ describe("deckGitNote", () => {
         expect(deckGitNote({ ...repo, isRepo: false, branch: "", changes: 0 }, false, true)).toBe("not a git repository")
         expect(deckGitNote({ ...repo, isRepo: false, branch: "", changes: null }, false, true)).toBe("folder not found")
     })
+    it("does not call a failed re-read of a non-repo a missing folder", () => {
+        expect(deckGitNote({ ...repo, isRepo: false, branch: "", changes: null }, true, true)).toBe("couldn't read git")
+    })
+    it("does not call a repo with no commit yet 'not a git repository'", () => {
+        expect(deckGitNote({ ...repo, isRepo: false, branch: "", changes: 0, unborn: true }, false, true)).toBe("no commits yet")
+    })
 })
 
 describe("paletteLaunches", () => {
