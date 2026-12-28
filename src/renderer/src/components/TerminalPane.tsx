@@ -11,7 +11,7 @@ import { useSettings, startingLabel, resumeByIdCommand, settingsLoaded } from ".
 import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
 import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
-import { THEMES } from "../themes"
+import { THEMES, xtermThemeFor } from "../themes"
 import {
     exitCodeOf,
     neverStartedOf,
@@ -215,6 +215,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     const fontSize = useSettings((s) => s.terminal.fontSize)
     const scrollback = useSettings((s) => s.terminal.scrollback)
     const themeId = useSettings((s) => s.appearance.theme)
+    const accent = useSettings((s) => s.appearance.accent)
     // A held pane waits for the user before it launches: a restored session for
     // a resume/fresh choice, a dead one for a restart.
     const hold = useStore((s) => s.paneHold[termId])
@@ -525,7 +526,10 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             cursorBlink: true,
             allowProposedApi: true,
             lineHeight: THEMES[useSettings.getState().appearance.theme].termLineHeight,
-            theme: THEMES[useSettings.getState().appearance.theme].xterm,
+            theme: xtermThemeFor(
+                THEMES[useSettings.getState().appearance.theme],
+                useSettings.getState().appearance.accent
+            ),
             scrollback: useSettings.getState().terminal.scrollback,
             windowsPty: windowsPtyOption(),
             // ConPTY does not always repaint the prompt line after a resize,
@@ -1119,15 +1123,16 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [hold, termId])
 
-    // Re-theme the terminal when the app theme changes.
+    // Re-theme the terminal when the app theme or the accent changes: the
+    // cursor is the user's accent, not the theme's default.
     useEffect(() => {
         const term = termRef.current
         if (!term) return
-        term.options.theme = THEMES[themeId].xterm
+        term.options.theme = xtermThemeFor(THEMES[themeId], accent)
         term.options.lineHeight = THEMES[themeId].termLineHeight
         refit()
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [themeId, termId])
+    }, [themeId, accent, termId])
 
     // Focus the xterm when this pane becomes the active one - but not while
     // held: xterm's `attachCustomKeyEventHandler` returns true for a plain Tab,

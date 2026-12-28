@@ -58,8 +58,8 @@ import * as tsGrammar from "monaco-editor/esm/vs/basic-languages/typescript/type
 import * as jsGrammar from "monaco-editor/esm/vs/basic-languages/javascript/javascript.js"
 import { loader } from "@monaco-editor/react"
 import { LARGE_JS, LARGE_TS } from "./monacoLanguages"
-import { THEMES } from "./themes"
-import { monacoRules } from "./monacoTheme"
+import { THEMES, resolveTheme, type ThemeId } from "./themes"
+import { monacoThemeData } from "./monacoTheme"
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker"
 import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker"
 import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker"
@@ -93,39 +93,19 @@ globalSelf.MonacoEnvironment = {
 // Define a Monaco theme per app theme, derived from its palette + xterm colors.
 // Each theme needs its own `monacoId`: one id shared by two themes means the
 // later definition silently replaces the earlier (Slate's palette under Sumi).
-for (const t of Object.values(THEMES)) {
-    const v = t.vars
-    const x = t.xterm
-    monaco.editor.defineTheme(t.monacoId, {
-        base: t.mode === "light" ? "vs" : "vs-dark",
-        inherit: true,
-        rules: monacoRules(t),
-        colors: {
-            "editor.background": x.background,
-            "editor.foreground": v["--text"],
-            "editorLineNumber.foreground": v["--faint"],
-            "editorLineNumber.activeForeground": v["--muted"],
-            "editorCursor.foreground": v["--accent"],
-            "editor.selectionBackground": x.selectionBackground,
-            "editor.lineHighlightBackground": v["--bg"],
-            "editorWidget.background": v["--bg-2"],
-            "editorWidget.border": v["--border"],
-            "editorSuggestWidget.background": v["--bg-2"],
-            "editorSuggestWidget.selectedBackground": v["--border-soft"],
-            "editorIndentGuide.background1": v["--border-soft"],
-            "editorGutter.background": x.background,
-            // Bracket-pair colours default to Monaco's gold/orchid/blue, the same
-            // in every skin; take them from the theme's own terminal palette.
-            "editorBracketHighlight.foreground1": x.yellow,
-            "editorBracketHighlight.foreground2": x.magenta,
-            "editorBracketHighlight.foreground3": x.cyan,
-            "editorBracketHighlight.foreground4": x.yellow,
-            "editorBracketHighlight.foreground5": x.magenta,
-            "editorBracketHighlight.foreground6": x.cyan,
-            "editorBracketHighlight.unexpectedBracket.foreground": v["--danger"],
-            "minimap.background": x.background
-        }
-    })
+// These carry each theme's default accent; applyMonacoTheme re-defines the one
+// in use with the accent that actually resolves.
+for (const t of Object.values(THEMES)) monaco.editor.defineTheme(t.monacoId, monacoThemeData(t))
+
+/**
+ * Re-define the active theme under the user's accent and apply it. The editor's
+ * `theme` prop only re-applies when the id changes, and an accent change keeps
+ * the id, so this calls setTheme itself.
+ */
+export function applyMonacoTheme(themeId: ThemeId, accent?: string): void {
+    const t = resolveTheme(themeId)
+    monaco.editor.defineTheme(t.monacoId, monacoThemeData(t, accent))
+    monaco.editor.setTheme(t.monacoId)
 }
 
 // Large scripts get the TypeScript/JavaScript COLOURS under an id the

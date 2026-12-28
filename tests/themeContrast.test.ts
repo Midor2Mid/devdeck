@@ -6,6 +6,9 @@ import {
     contrast,
     deriveAccentVars,
     migrateAppearance,
+    xtermThemeFor,
+    accentPresetName,
+    ACCENT_PRESET_NAMES,
     type Theme
 } from "../src/renderer/src/themes"
 
@@ -170,6 +173,29 @@ describe("terminal palettes", () => {
             expect(bad).toEqual([])
         })
 
+        it(`${t.id}: ANSI yellow is not the accent - a warning must not read as the one accent`, () => {
+            // Slate's yellow WAS its accent (#ffa94d), so every npm and git
+            // warning, and every number and bracket in the editor, painted it.
+            const bad: string[] = []
+            for (const k of ["yellow", "brightYellow"] as const) {
+                const de = deltaE(t.accent, x[k])
+                if (de < MIN_DE) bad.push(`accent ${t.accent} vs ${k} ${x[k]}: dE ${r2(de)}`)
+            }
+            expect(bad).toEqual([])
+        })
+
+        it(`${t.id}: the cursor follows the resolved accent and its glyph reads on it`, () => {
+            for (const ac of accentsFor(t)) {
+                const xt = xtermThemeFor(t, ac)
+                expect(xt.cursor).toBe(ac)
+                expect(contrast(xt.cursorAccent, ac)).toBeGreaterThanOrEqual(TEXT)
+                // Nothing else in the palette moves with the accent.
+                expect({ ...xt, cursor: x.cursor, cursorAccent: x.cursorAccent }).toEqual(x)
+            }
+            expect(xtermThemeFor(t).cursor).toBe(t.accent)
+            expect(xtermThemeFor(t, "nope").cursor).toBe(t.accent)
+        })
+
         it(`${t.id}: the terminal ground is --bg-3, so the well and the pane agree`, () => {
             expect(x.background).toBe(t.vars["--bg-3"])
         })
@@ -183,6 +209,16 @@ describe("terminal palettes", () => {
 })
 
 describe("accent presets", () => {
+    it("each has a name a person would say, index-aligned with the colours", () => {
+        for (const mode of ["dark", "light"] as const) {
+            expect(ACCENT_PRESET_NAMES[mode].length).toBe(ACCENT_PRESETS[mode].length)
+            expect(new Set(ACCENT_PRESET_NAMES[mode]).size).toBe(ACCENT_PRESETS[mode].length)
+        }
+        expect(accentPresetName("dark", "#5fb3ff")).toBe("sky")
+        expect(accentPresetName("light", "#9C5520")).toBe("copper")
+        expect(accentPresetName("dark", "#123456")).toBeUndefined()
+    })
+
     it("are index-aligned across modes, so a preset can follow a light/dark switch", () => {
         expect(ACCENT_PRESETS.dark.length).toBe(ACCENT_PRESETS.light.length)
     })

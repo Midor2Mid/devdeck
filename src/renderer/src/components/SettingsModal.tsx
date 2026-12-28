@@ -17,7 +17,7 @@ import {
 } from "../settings"
 import { useStore } from "../store"
 import { DiagnosticsNote, useCopyDiagnostics } from "./CopyDiagnostics"
-import { THEMES, STYLES, ACCENT_PRESETS } from "../themes"
+import { THEMES, STYLES, ACCENT_PRESETS, ACCENT_PRESET_NAMES } from "../themes"
 import { shortcutGroups } from "../shortcuts"
 import { DECK_VIEWS } from "./ViewKeys"
 import type { McpServer } from "../../../preload/index"
@@ -2712,6 +2712,8 @@ export function SettingsModal(): JSX.Element {
                                 <div className="accent-controls">
                                     <input
                                         type="color"
+                                        aria-label="Custom accent colour"
+                                        data-tip="Pick any accent colour"
                                         value={s.appearance.accent}
                                         onChange={(e) =>
                                             s.setAppearance({ accent: e.target.value })
@@ -2720,13 +2722,16 @@ export function SettingsModal(): JSX.Element {
                                     <div className="swatches">
                                         {/* The painted theme's mode picks the list: a
                                             dark-ground swatch is under 3:1 on Washi. */}
-                                        {ACCENT_PRESETS[THEMES[s.appearance.theme].mode].map((c) => (
+                                        {ACCENT_PRESETS[THEMES[s.appearance.theme].mode].map((c, i) => (
                                             <button
                                                 type="button"
                                                 key={c}
                                                 className="swatch"
                                                 style={{ background: c }}
-                                                aria-label={"Accent " + c}
+                                                aria-label={
+                                                    "Accent: " + ACCENT_PRESET_NAMES[THEMES[s.appearance.theme].mode][i]
+                                                }
+                                                data-tip={ACCENT_PRESET_NAMES[THEMES[s.appearance.theme].mode][i]}
                                                 aria-pressed={s.appearance.accent === c}
                                                 onClick={() => s.setAppearance({ accent: c })}
                                             />
@@ -2746,8 +2751,9 @@ export function SettingsModal(): JSX.Element {
                             <p className="settings-hint">
                                 Three themes - Slate and Sumi (dark) and Washi (light) - each
                                 applied across the UI, terminal, and editor. A style sets shape
-                                and depth on top of any theme. Accent tints the one highlight
-                                color.
+                                and depth on top of any theme. The accent is the one highlight
+                                colour: the selected tab, the main action, focus, and the
+                                terminal and editor cursor.
                             </p>
                         </div>
                     )}

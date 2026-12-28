@@ -217,7 +217,9 @@ export const THEMES: Record<ThemeId, Theme> = {
             green: "#5a7724",
             brightGreen: "#4f6a1f",
             yellow: "#94701a",
-            brightYellow: "#8a6410",
+            // Was #8a6410, dE 5.3 from the copper accent: a warning read as
+            // the accent. A greener ochre, 5.56:1 and dE 7.2.
+            brightYellow: "#7d6510",
             blue: "#3a69a0",
             brightBlue: "#2f5d93",
             magenta: "#934f88",
@@ -248,8 +250,11 @@ export const THEMES: Record<ThemeId, Theme> = {
             brightRed: "#ff958a",
             green: "#4fdc95",
             brightGreen: "#7ae6ae",
-            yellow: "#ffa94d",
-            brightYellow: "#ffc283",
+            // A gold of its own. Yellow used to BE the accent (#ffa94d), so
+            // every npm/git warning and every number in the editor spent the
+            // one accent on a fact. dE 9 from the accent, 12.8:1 on the ground.
+            yellow: "#f2d06b",
+            brightYellow: "#ffe08a",
             blue: "#6aa6ff",
             brightBlue: "#8bbcff",
             magenta: "#b69bf0",
@@ -274,6 +279,21 @@ export const THEMES: Record<ThemeId, Theme> = {
 export const ACCENT_PRESETS: Record<Theme["mode"], readonly string[]> = {
     dark: ["#ffa94d", "#e9c46a", "#5fb3ff", "#a98bff", "#f283b5", "#4fd1c5"],
     light: ["#9c5520", "#846500", "#2b63b0", "#6a4fb0", "#a83a6a", "#1d6f6b"]
+}
+
+/**
+ * The swatches' names, index-aligned with ACCENT_PRESETS. A swatch announced as
+ * "Accent #5fb3ff" names nothing a person would say; DESIGN.md calls them these.
+ */
+export const ACCENT_PRESET_NAMES: Record<Theme["mode"], readonly string[]> = {
+    dark: ["amber", "gold", "sky", "violet", "pink", "teal"],
+    light: ["copper", "ochre", "blue", "violet", "berry", "teal"]
+}
+
+/** A preset's name in `mode`, or undefined for a colour that is not one (a custom pick). */
+export function accentPresetName(mode: Theme["mode"], accent: string): string | undefined {
+    const i = ACCENT_PRESETS[mode].indexOf(accent.trim().toLowerCase())
+    return i >= 0 ? ACCENT_PRESET_NAMES[mode][i] : undefined
 }
 
 /**
@@ -443,6 +463,19 @@ export function deriveAccentVars(accent: string, bg: string): AccentVars {
         "--accent-lift": stepAway(accent, onAccent),
         "--on-accent": onAccent
     }
+}
+
+/**
+ * The terminal palette for a theme under the accent that actually resolves.
+ *
+ * The cursor is the terminal's one accent spend, so it follows the user's
+ * pick: it used to be the literal `THEMES[id].xterm.cursor`, and a sky accent
+ * left an amber cursor - two accents on one screen. The glyph under a block
+ * cursor takes `--on-accent`, the ink chosen to read on that accent.
+ */
+export function xtermThemeFor(theme: Theme, accent?: string): XtermTheme {
+    const ac = resolveAccent(accent, theme)
+    return { ...theme.xterm, cursor: ac, cursorAccent: deriveAccentVars(ac, theme.vars["--bg"])["--on-accent"] }
 }
 
 /** The skin a fresh install gets. Must match `DEFAULTS.appearance` in settings.ts. */

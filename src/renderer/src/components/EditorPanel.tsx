@@ -6,7 +6,7 @@ import DOMPurify from "dompurify"
 import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { THEMES } from "../themes"
-import "../monaco-setup"
+import { applyMonacoTheme } from "../monaco-setup"
 import { editorLanguage } from "../monacoLanguages"
 
 type MdMode = "edit" | "split" | "preview"
@@ -156,6 +156,11 @@ export function EditorPanel(): JSX.Element {
     const editorSettings = useSettings((s) => s.editor)
     const snippets = useSettings((s) => s.snippets)
     const monacoTheme = useSettings((s) => THEMES[s.appearance.theme].monacoId)
+    const themeId = useSettings((s) => s.appearance.theme)
+    const accent = useSettings((s) => s.appearance.accent)
+    // The editor's cursor is the user's accent; Monaco themes are defined at
+    // import with each theme's default, so a pick is re-applied here.
+    useEffect(() => applyMonacoTheme(themeId, accent), [themeId, accent])
     // Open files are kept per project (see editorSlots.ts): one shared list left
     // project A's files open, and saveable, beside project B's tree.
     const projectId = activeProject?.id ?? ""

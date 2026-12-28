@@ -1,4 +1,4 @@
-import { deriveAccentVars, type Theme } from "./themes"
+import { resolveAccent, type Theme } from "./themes"
 
 /** A Monaco token rule, the shape `monaco.editor.defineTheme` takes. */
 export interface MonacoRule {
@@ -24,22 +24,22 @@ const hex = (c: string): string => c.replace("#", "")
  *
  * Mapped by role onto the same few palette slots the terminal uses: strings
  * green, numbers and constants yellow, types and keys cyan, keywords and tags
- * the accent, punctuation muted.
+ * blue, punctuation muted.
+ *
+ * No rule takes the accent. Keywords, operators and tags used to, and
+ * `function` took `--accent-soft`: in a TypeScript file that was the largest
+ * accent spend in the app, on nothing a person could act on, and it stayed
+ * amber when the user picked another accent. The accent budget (DESIGN.md)
+ * records the cut; the editor's one accent is its cursor (monacoThemeData).
  */
 export function monacoRules(t: Theme): MonacoRule[] {
     const v = t.vars
     const x = t.xterm
-    // `--accent-soft` is derived, not declared - the palette used to carry a
-    // literal that applyTheme overwrote, and reading it here painted Monaco a
-    // colour the app itself never showed. Derived from the theme's OWN accent:
-    // Monaco themes are defined once at import, so a user-picked accent does
-    // not reach them (the keyword token has always had the same limitation).
-    const accentSoft = deriveAccentVars(t.accent, v["--bg"])["--accent-soft"]
     const role = {
         text: v["--text"],
         faint: v["--faint"],
         muted: v["--muted"],
-        accent: v["--accent"],
+        keyword: x.blue,
         string: x.green,
         number: x.yellow,
         type: x.cyan,
@@ -77,7 +77,7 @@ export function monacoRules(t: Theme): MonacoRule[] {
             "attribute.value.hex.css"
         ]),
         ...by("type", ["type", "type.identifier", "key", "string.key", "string.key.json", "variable.parameter"]),
-        ...by("accent", [
+        ...by("keyword", [
             "keyword",
             "keyword.flow",
             "keyword.flow.scss",
@@ -100,9 +100,60 @@ export function monacoRules(t: Theme): MonacoRule[] {
             "meta",
             "meta.scss"
         ]),
-        ...by("text", ["variable", "variable.predefined"]),
+        // A call reads as an identifier: the keyword around it already says
+        // what kind of line this is.
+        ...by("text", ["variable", "variable.predefined", "function"]),
         ...by("special", ["regexp", "predefined.sql"]),
-        ...by("danger", ["invalid"]),
-        { token: "function", foreground: hex(accentSoft) }
+        ...by("danger", ["invalid"])
     ]
+}
+
+/** What `monaco.editor.defineTheme` takes, kept free of a monaco import so a test can read it. */
+export interface MonacoThemeData {
+    base: "vs" | "vs-dark"
+    inherit: boolean
+    rules: MonacoRule[]
+    colors: Record<string, string>
+}
+
+/**
+ * The whole Monaco theme for an app theme under the accent that resolves.
+ *
+ * The cursor is the editor's only accent spend, and it is the user's accent:
+ * themes used to be defined once at import from the theme's default, so a
+ * picked accent stopped at the chrome. EditorPanel re-defines on a change.
+ */
+export function monacoThemeData(t: Theme, accent?: string): MonacoThemeData {
+    const v = t.vars
+    const x = t.xterm
+    return {
+        base: t.mode === "light" ? "vs" : "vs-dark",
+        inherit: true,
+        rules: monacoRules(t),
+        colors: {
+            "editor.background": x.background,
+            "editor.foreground": v["--text"],
+            "editorLineNumber.foreground": v["--faint"],
+            "editorLineNumber.activeForeground": v["--muted"],
+            "editorCursor.foreground": resolveAccent(accent, t),
+            "editor.selectionBackground": x.selectionBackground,
+            "editor.lineHighlightBackground": v["--bg"],
+            "editorWidget.background": v["--bg-2"],
+            "editorWidget.border": v["--border"],
+            "editorSuggestWidget.background": v["--bg-2"],
+            "editorSuggestWidget.selectedBackground": v["--border-soft"],
+            "editorIndentGuide.background1": v["--border-soft"],
+            "editorGutter.background": x.background,
+            // Bracket-pair colours default to Monaco's gold/orchid/blue, the same
+            // in every skin; take them from the theme's own terminal palette.
+            "editorBracketHighlight.foreground1": x.yellow,
+            "editorBracketHighlight.foreground2": x.magenta,
+            "editorBracketHighlight.foreground3": x.cyan,
+            "editorBracketHighlight.foreground4": x.yellow,
+            "editorBracketHighlight.foreground5": x.magenta,
+            "editorBracketHighlight.foreground6": x.cyan,
+            "editorBracketHighlight.unexpectedBracket.foreground": v["--danger"],
+            "minimap.background": x.background
+        }
+    }
 }

@@ -242,10 +242,16 @@ The cuts this rule required, recorded so they are not quietly re-added:
 with the accent only on hover; `+ Claude` and its split-button caret → ghost;
 `.wt-tag`'s `main` chip → the bare-uppercase classification tier (it was a
 `--moss` fill borrowing `--on-accent`, which only worked while that ink was a
-fixed near-black); and `✓ Approve` **gains** the fill it should always have had. A Terminal frame
+fixed near-black); Monaco's keywords, operators and tags (→ the terminal palette's
+blue) and `function` (`--accent-soft` → `--text`), which made a TypeScript file
+the largest accent spend in the app and stayed amber under a picked accent; and
+Slate's ANSI yellow, which *was* the accent, so every npm or git warning painted
+it (now a gold of its own, held ΔE ≥ 6 from the accent in every theme by
+`themeContrast.test.ts`); and `✓ Approve` **gains** the fill it should always have had. A Terminal frame
 now spends the accent on the three Tier-2 actives (document tab, deck key, view
 key), the Tier-3 marks that mean an agent is blocked on you, and the terminal's
-own cursor. Nothing else.
+own cursor. Nothing else. The terminal and editor cursors take the **resolved**
+accent (`xtermThemeFor`, `monacoThemeData`), so a picked accent reaches them too.
 
 `✓ Approve` is the reason the Tier-1 ceiling is written per *blocked session*
 rather than per window: two agents both asking a question is two acts, and the

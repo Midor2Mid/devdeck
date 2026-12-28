@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "fs"
 import { join } from "path"
-import { THEMES } from "../src/renderer/src/themes"
-import { monacoRules } from "../src/renderer/src/monacoTheme"
+import { THEMES, ACCENT_PRESETS } from "../src/renderer/src/themes"
+import { monacoRules, monacoThemeData } from "../src/renderer/src/monacoTheme"
 
 // Every token Monaco's own vs / vs-dark / hc-black themes colour. With
 // `inherit: true` any of them we leave out paints Monaco's literal, not ours.
@@ -32,11 +32,27 @@ describe("monaco themes", () => {
                     .filter((c) => typeof c === "string" && c.startsWith("#"))
                     .map((c) => c.replace("#", "").toLowerCase())
             )
-            const fn = rules.find((r) => r.token === "function")
             for (const r of rules) {
-                if (r === fn) continue // derived accent-soft, not a literal
                 expect(palette.has(r.foreground!.toLowerCase()), `${r.token} ${r.foreground}`).toBe(true)
             }
+        })
+
+        it(`${t.id}: no syntax colour is the accent - the cursor is the editor's one spend`, () => {
+            const accent = t.accent.replace("#", "").toLowerCase()
+            const data = monacoThemeData(t)
+            const spent = data.rules.filter((r) => r.foreground?.toLowerCase() === accent).map((r) => r.token)
+            expect(spent).toEqual([])
+            const brackets = Object.entries(data.colors).filter(
+                ([k, c]) => k.startsWith("editorBracketHighlight") && c.toLowerCase() === t.accent
+            )
+            expect(brackets).toEqual([])
+            expect(data.colors["editorCursor.foreground"]).toBe(t.accent)
+        })
+
+        it(`${t.id}: the cursor follows a picked accent, and an unparseable one falls back`, () => {
+            const other = ACCENT_PRESETS[t.mode][2]
+            expect(monacoThemeData(t, other).colors["editorCursor.foreground"]).toBe(other)
+            expect(monacoThemeData(t, "not a colour").colors["editorCursor.foreground"]).toBe(t.accent)
         })
     }
 })

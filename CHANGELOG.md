@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **The accent left the editor's syntax and follows your pick to the cursors.**
+  Keywords, operators and tags are blue and function names plain text, so the
+  accent is no longer spent on every line of code. The terminal and editor
+  cursors take the accent you picked instead of staying amber.
+- **Slate's terminal yellow is a gold of its own.** It used to be the accent
+  itself, so npm and git warnings and the editor's numbers painted it. Washi's
+  bright yellow moved further from its copper accent for the same reason.
+- **The accent swatches have names** (amber, sky, copper…) for a screen reader
+  and in their tooltip, and the custom colour picker is labelled.
+
 ## 0.25.2 - 2026-12-29
 
 - **Large scripts no longer cost ~170 MB.** A TS/JS file over 400 KB opens with
