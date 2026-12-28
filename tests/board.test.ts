@@ -81,3 +81,10 @@ describe("board prefs summary + empty column hints", () => {
         expect(emptyColumnHint("review", false)).toBeTruthy()
     })
 })
+
+describe("board copy with auto-start on but no AI preset", () => {
+    it("never promises an agent the drop would refuse", () => {
+        expect(boardPrefsSummary({ autoStart: true, worktree: false }, true)).toMatch(/starts nothing \(no AI agent preset\)/)
+        expect(emptyColumnHint("doing", true, true)).not.toMatch(/agent/)
+    })
+})

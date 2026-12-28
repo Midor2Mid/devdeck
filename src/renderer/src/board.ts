@@ -321,8 +321,13 @@ export function cardStatusLabel(
  * folded away - the auto-start one spends sessions on a drag, so its state is
  * never hidden. Pure.
  */
-export function boardPrefsSummary(prefs: BoardPrefs): string {
-    const start = prefs.autoStart ? "Doing starts an agent" : "Doing starts nothing"
+export function boardPrefsSummary(prefs: BoardPrefs, noAiAgents = false): string {
+    // On, but with no AI preset a drop is refused: say what actually happens.
+    const start = !prefs.autoStart
+        ? "Doing starts nothing"
+        : noAiAgents
+          ? "Doing starts nothing (no AI agent preset)"
+          : "Doing starts an agent"
     const tree = prefs.worktree ? "own worktree" : "shared checkout"
     return `${start} · ${tree}`
 }
@@ -331,8 +336,8 @@ export function boardPrefsSummary(prefs: BoardPrefs): string {
  * What an empty column says. Nothing moves a card on its own except a start
  * from Doing, so Review and Done describe your move, not an automatic one. Pure.
  */
-export function emptyColumnHint(col: BoardColumn, autoStart: boolean): string | null {
-    if (col === "doing") return autoStart ? "Drag a card here to start an agent on it." : "Drag a card here when work starts."
+export function emptyColumnHint(col: BoardColumn, autoStart: boolean, noAiAgents = false): string | null {
+    if (col === "doing") return autoStart && !noAiAgents ? "Drag a card here to start an agent on it." : "Drag a card here when work starts."
     if (col === "review") return "Move a card here when its work needs your eyes."
     if (col === "done") return "Finished cards go here."
     return null

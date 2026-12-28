@@ -38,7 +38,7 @@ export function BoardControls({
                 >
                     <Icon name={open ? "chevronDown" : "chevronRight"} size={12} /> Dispatch settings
                 </button>
-                <span className="board-pref-summary">{boardPrefsSummary(prefs)}</span>
+                <span className="board-pref-summary">{boardPrefsSummary(prefs, noAiAgents)}</span>
                 {total && (
                     <span className="board-cost-total" data-tip={total.tip}>
                         {total.text}

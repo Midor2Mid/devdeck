@@ -425,8 +425,8 @@ export function TaskBoard(): JSX.Element {
                         )}
 
                         <div className="board-cards">
-                            {grouped[col].length === 0 && emptyColumnHint(col, prefs.autoStart) && (
-                                <p className="board-col-empty">{emptyColumnHint(col, prefs.autoStart)}</p>
+                            {grouped[col].length === 0 && emptyColumnHint(col, prefs.autoStart, aiAgents.length === 0) && (
+                                <p className="board-col-empty">{emptyColumnHint(col, prefs.autoStart, aiAgents.length === 0)}</p>
                             )}
                             {grouped[col].map((t) => {
                                 const raw = t.termId ? agentStatus[t.termId] : undefined

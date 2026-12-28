@@ -7186,14 +7186,14 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     flex-direction: column;
     gap: 8px;
 }
-/* The board's per-project switches. Left inset matches .board-col-head's 4px,
-   so the first label lines up with the column labels under it. Wraps when the
-   no-preset hint joins at the 900px minimum. */
+/* The board's per-project switches: a column of the folded bar, the no-preset
+   hint and the opened switches; .board-pref-bar does the wrapping. Left inset
+   matches .board-col-head's 4px, so the first label lines up with the column
+   labels under it. */
 .board-controls {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    column-gap: 16px;
+    flex-direction: column;
+    align-items: flex-start;
     row-gap: 4px;
     padding: 0 4px;
 }
@@ -7202,10 +7202,6 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     color: var(--muted);
 }
 /* Folded switches: one row - the toggle, the state line, the cost total. */
-.board-controls {
-    flex-direction: column;
-    flex-wrap: nowrap;
-}
 .board-pref-bar {
     align-self: stretch;
     display: flex;
@@ -7291,7 +7287,6 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
 }
 /* ux-round: panels - each switch carries a visible line of help under its
    label; the checkbox aligns with the label's first line, not the pair. */
-.board-controls { align-items: flex-start; }
 .board-pref { align-items: flex-start; }
 .board-pref input { margin-top: 2px; }
 .board-pref-text {
