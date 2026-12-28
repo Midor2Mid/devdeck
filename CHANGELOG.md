@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.25.2 - 2026-12-29
 
 - **Large scripts no longer cost ~170 MB.** A TS/JS file over 400 KB opens with
   its colours but without TypeScript's language service (no error checks,
