@@ -13,6 +13,28 @@ export function cleanTail(prev: string, chunk: string, max = 200): string {
     return s
 }
 
+/**
+ * cleanTail's result, computed without rescanning `prev` and capped lazily.
+ *
+ * `prev` is always cleanTail output, which holds no ESC, no CR and no control
+ * byte, so every match of the strip regexes over `prev + chunk` lies inside
+ * `chunk`: cleaning the chunk alone and appending gives the same text. The cap
+ * is applied only once the tail passes `max + slack`; readers take
+ * `capTail(t, max)`, which is the same suffix cleanTail would have kept.
+ *
+ * Main's pty handler sees ConPTY output as thousands of ~180-byte chunks; the
+ * eager form rescanned the whole 4000-char tail with six regexes for each.
+ */
+export function appendTail(prev: string, chunk: string, max: number, slack = 16 * 1024): string {
+    const s = prev + cleanTail("", chunk, Infinity)
+    return s.length > max + slack ? s.slice(s.length - max) : s
+}
+
+/** A tail kept by appendTail, cut to the `max` cleanTail would have kept. */
+export function capTail(t: string, max: number): string {
+    return t.length > max ? t.slice(t.length - max) : t
+}
+
 /** The last non-empty, trimmed line of a cleaned tail — the display peek. */
 export function peekLine(tail: string): string {
     const lines = tail.split("\n")

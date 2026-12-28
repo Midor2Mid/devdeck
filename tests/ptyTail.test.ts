@@ -25,6 +25,7 @@ vi.mock("@lydell/node-pty", () => ({
 }))
 
 const pty = await import("../src/main/pty")
+const { cleanTail, appendTail, capTail } = await import("../src/shared/tail")
 
 const ID = "t-tail"
 const feed = (s: string): void => fakes[fakes.length - 1].onDataCb?.(s)
@@ -72,5 +73,54 @@ describe("main keeps a readable tail per session", () => {
     it("does not grow without bound", () => {
         for (let i = 0; i < 500; i++) feed("line " + i + "\r\n")
         expect(pty.getTail(ID, 16).split("\n").length).toBe(16)
+    })
+})
+
+describe("appendTail matches cleanTail", () => {
+    const pieces = ["\x1b[32m", "ok", "\r\n", "\x1b]0;title\x07", "line two", "\x1b(B", "\x07\x00", "\t tab", "é❯", "\n"]
+    it("gives the same capped text for any chunking", () => {
+        let seed = 7
+        const rnd = (n: number): number => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n)
+        for (let round = 0; round < 200; round++) {
+            let eager = ""
+            let lazy = ""
+            const max = 50 + rnd(400)
+            for (let i = 0; i < 60; i++) {
+                const chunk = Array.from({ length: 1 + rnd(4) }, () => pieces[rnd(pieces.length)]).join("")
+                eager = cleanTail(eager, chunk, max)
+                lazy = appendTail(lazy, chunk, max, rnd(3) * 100)
+                expect(capTail(lazy, max)).toBe(eager)
+            }
+        }
+    })
+})
+
+describe("the kept buffer is capped where it is read", () => {
+    const CAP = 256 * 1024
+    beforeEach(() => {
+        fakes = []
+        pty.killAll()
+        pty.createPty({ id: ID })
+    })
+
+    it("never hands out more than the cap, starting on a line, even inside the slack", () => {
+        const line = "x".repeat(99) + "\n"
+        for (let i = 0; i < 2700; i++) feed(line) // 270 KB: past the cap, inside the slack
+        const buf = pty.getBuffer(ID)
+        expect(buf.length).toBeLessThanOrEqual(CAP)
+        expect(buf.startsWith("x".repeat(99) + "\n")).toBe(true)
+        expect(pty.bufferOf(ID).buffer).toBe(buf)
+    })
+
+    it("stays bounded under a long flood of small chunks", () => {
+        for (let i = 0; i < 20000; i++) feed("abcdefghi\n")
+        expect(pty.getBuffer(ID).length).toBeLessThanOrEqual(CAP)
+        expect(pty.getBuffer(ID).endsWith("abcdefghi\n")).toBe(true)
+    })
+
+    it("keeps the cap on a corpse", () => {
+        for (let i = 0; i < 2700; i++) feed("y".repeat(99) + "\n")
+        exit(0)
+        expect(pty.bufferOf(ID).buffer.length).toBeLessThanOrEqual(CAP)
     })
 })

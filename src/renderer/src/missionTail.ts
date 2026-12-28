@@ -4,7 +4,7 @@
 // last said. Tails live in a module Map (not the store) so the fast pty stream
 // never churns React state; consumers poll on an interval.
 
-import { cleanTail, lastLines, peekLine, CARRY_MAX, OSC, CSI, OTHER, CTRL } from "../../shared/tail"
+import { cleanTail, appendTail, capTail, lastLines, peekLine, CARRY_MAX, OSC, CSI, OTHER, CTRL } from "../../shared/tail"
 export { cleanTail, lastLines, peekLine, CARRY_MAX }
 import type { AnySession } from "./store"
 import type { ApprovalPrompt } from "./approval"
@@ -12,6 +12,8 @@ import type { DecisionSnapshot, DecisionView } from "../../shared/decision"
 import type { DeckKeyStatus } from "./deck"
 
 const tails = new Map<string, string>()
+// The cleaned-text window each tile keeps, larger than the one-line peek so it can expand.
+const TAIL_MAX = 4000
 const lastAt = new Map<string, number>()
 
 /**
@@ -178,18 +180,18 @@ export const STALL_MS = 120_000
  */
 export function recordTail(id: string, chunk: string, replay = false): void {
     // Keep a larger window than the one-line peek so tiles can expand to context.
-    tails.set(id, cleanTail(tails.get(id) ?? "", chunk, 4000))
+    tails.set(id, appendTail(tails.get(id) ?? "", chunk, TAIL_MAX))
     if (!replay) lastAt.set(id, Date.now())
 }
 
 /** The current display peek (last non-empty line) for a terminal. */
 export function getTail(id: string): string {
-    return peekLine(tails.get(id) ?? "")
+    return peekLine(capTail(tails.get(id) ?? "", TAIL_MAX))
 }
 
 /** The last N non-empty lines for a terminal — the expanded tile view. */
 export function getFullTail(id: string, n = 8): string {
-    return lastLines(tails.get(id) ?? "", n)
+    return lastLines(capTail(tails.get(id) ?? "", TAIL_MAX), n)
 }
 
 /** When this terminal last produced output (ms epoch), or undefined. */

@@ -6,7 +6,7 @@ import { statSync } from "fs"
 import { spawnSync } from "child_process"
 import { system32Exe } from "./sysExe"
 import { createHash } from "crypto"
-import { cleanTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
+import { cleanTail, appendTail, capTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
 import { isUsableGrid } from "../shared/ptyGrid"
 import { noteResize, trimSizeLog, type SizeMark } from "../shared/ptySizeLog"
 import { createCoalescer } from "./ptyCoalesce"
@@ -178,6 +178,22 @@ function endPane(id: string): void {
 }
 
 const BUFFER_CAP = 256 * 1024
+// How far past the cap the kept buffer may run before onData trims it.
+const BUFFER_SLACK = 64 * 1024
+
+/**
+ * Cut a session's kept buffer to BUFFER_CAP, starting at a line break so a
+ * replay doesn't begin mid escape-sequence, and shift its resize marks to
+ * match. A no-op under the cap; run before anything reads the buffer.
+ */
+function trimBuffer(e: Entry): void {
+    if (e.buffer.length <= BUFFER_CAP) return
+    let trimmed = e.buffer.slice(-BUFFER_CAP)
+    const nl = trimmed.indexOf("\n")
+    if (nl > -1 && nl < 8192) trimmed = trimmed.slice(nl + 1)
+    if (e.kind === "live") e.sizes = trimSizeLog(e.sizes, e.buffer.length - trimmed.length)
+    e.buffer = trimmed
+}
 
 export interface CreateOpts {
     id: string
@@ -254,7 +270,10 @@ export function terminalEnv(extra?: Record<string, string>): Record<string, stri
 }
 
 export function getBuffer(id: string): string {
-    return sessions.get(id)?.buffer ?? ""
+    const e = sessions.get(id)
+    if (!e) return ""
+    trimBuffer(e)
+    return e.buffer
 }
 
 /**
@@ -279,7 +298,7 @@ export function replayOf(id: string): string {
 /** The last `n` non-empty cleaned lines of a session's output. "" if unknown. */
 export function getTail(id: string, n: number): string {
     const t = tails.get(id)
-    return t ? lastLines(t, n) : ""
+    return t ? lastLines(capTail(t, TAIL_CAP), n) : ""
 }
 
 /** sha256 of exactly what getTail(id, n) returns — binds a decision to a screen. */
@@ -300,6 +319,7 @@ export function tailDigest(id: string, n: number): string {
 export function bufferOf(id: string): { buffer: string; exitCode: number | undefined } {
     const e = sessions.get(id)
     if (!e) return { buffer: "", exitCode: undefined }
+    trimBuffer(e)
     return { buffer: e.buffer, exitCode: e.kind === "dead" ? e.exitCode : undefined }
 }
 
@@ -552,15 +572,11 @@ export function createPty(opts: CreateOpts): void {
         live.buffer += kept
         const { clean, carry } = safeSplit((rawCarry.get(id) ?? "") + data)
         rawCarry.set(id, carry)
-        tails.set(id, cleanTail(tails.get(id) ?? "", clean, TAIL_CAP))
-        if (live.buffer.length > BUFFER_CAP) {
-            // Trim to the next line break so replay doesn't start mid escape-sequence.
-            let trimmed = live.buffer.slice(-BUFFER_CAP)
-            const nl = trimmed.indexOf("\n")
-            if (nl > -1 && nl < 8192) trimmed = trimmed.slice(nl + 1)
-            live.sizes = trimSizeLog(live.sizes, live.buffer.length - trimmed.length)
-            live.buffer = trimmed
-        }
+        tails.set(id, appendTail(tails.get(id) ?? "", clean, TAIL_CAP))
+        // Trimmed only past the slack, not on every chunk: a flood arrives as
+        // thousands of ~180-byte chunks, and a 256 KB copy for each one kept the
+        // main thread busy for seconds. Every reader trims to the cap first.
+        if (live.buffer.length > BUFFER_CAP + BUFFER_SLACK) trimBuffer(live)
         coalescer.push(id, data)
         // A chunk whose kept form differs (the inherit-cursor query stripped
         // from it) must not sit in a batch: `replayOf` subtracts the batch from
@@ -586,6 +602,7 @@ export function createPty(opts: CreateOpts): void {
         // stale or not, since the queue belongs to `live`, not to the id.
         input.close()
         if (!stale) {
+            trimBuffer(live)
             sessions.set(id, { kind: "dead", buffer: live.buffer, exitCode, diedAt: Date.now() })
         }
         // Last words before the exit. On a stale exit this flushes the NEW
@@ -645,6 +662,7 @@ export function resizePty(id: string, cols: number, rows: number): void {
         /* resize can race with exit */
         return
     }
+    trimBuffer(e)
     e.sizes = noteResize(e.sizes, e.buffer.length, cols, rows)
     // Announced so every transport can follow the real grid: a phone that
     // mirrors this pty draws at the host's size, and has to learn when the
@@ -657,7 +675,9 @@ export function resizePty(id: string, cols: number, rows: number): void {
 /** The resize marks for a live session's kept buffer; [] for a corpse or an unknown id. */
 export function sizeLogOf(id: string): SizeMark[] {
     const e = sessions.get(id)
-    return e?.kind === "live" ? e.sizes.map((m) => ({ ...m })) : []
+    if (e?.kind !== "live") return []
+    trimBuffer(e)
+    return e.sizes.map((m) => ({ ...m }))
 }
 
 /**
