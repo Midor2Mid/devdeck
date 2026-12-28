@@ -117,6 +117,7 @@ export function PipelineBar(): JSX.Element | null {
                                 {st.termId && (
                                     <button
                                         className="btn-min"
+                                        aria-label="Jump to this session"
                                         data-tip="Jump to this session"
                                         onClick={(e) => {
                                             e.stopPropagation()

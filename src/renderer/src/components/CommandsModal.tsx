@@ -84,7 +84,7 @@ function CommandsBody(): JSX.Element {
                                 placeholder="e.g. docker compose up"
                                 onChange={(e) => update(i, { command: e.target.value })}
                             />
-                            <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                            <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                                 ×
                             </button>
                         </div>

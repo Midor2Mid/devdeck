@@ -619,6 +619,7 @@ export function MissionControl(): JSX.Element {
                                         <span className="agent-badge sm">{s.badge}</span>
                                         <button
                                             className="mission-tile-expand"
+                                            aria-label={isExpanded ? "Collapse" : "Show recent output"}
                                             data-tip={isExpanded ? "Collapse" : "Show recent output"}
                                             onClick={(e) => {
                                                 e.stopPropagation()

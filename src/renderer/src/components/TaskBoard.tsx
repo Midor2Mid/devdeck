@@ -583,6 +583,7 @@ export function TaskBoard(): JSX.Element {
                                             {idx(t.column) > 0 && (
                                                 <button
                                                     className="board-btn"
+                                                    aria-label="Move back"
                                                     data-tip={busyTip ?? "Move back"}
                                                     aria-disabled={starting || undefined}
                                                     onClick={() => {
@@ -595,6 +596,7 @@ export function TaskBoard(): JSX.Element {
                                             {idx(t.column) < COLUMNS.length - 1 && (
                                                 <button
                                                     className="board-btn"
+                                                    aria-label={forwardTip(t, prefs.autoStart)}
                                                     data-tip={busyTip ?? forwardTip(t, prefs.autoStart)}
                                                     aria-disabled={starting || undefined}
                                                     onClick={() => {

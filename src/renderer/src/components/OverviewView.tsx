@@ -351,6 +351,7 @@ export function OverviewView(): JSX.Element {
                             <span className="ov-main-actions">
                                 <button
                                     className="btn-min"
+                                    aria-label="Close this session"
                                     data-tip="Close this session"
                                     onClick={() => closePane(focused.termId)}
                                 >
@@ -505,6 +506,7 @@ export function OverviewView(): JSX.Element {
                                             <span className="ov-card-actions">
                                                 <button
                                                     className="btn-min"
+                                                    aria-label="Focus this session"
                                                     data-tip="Focus this session"
                                                     onClick={() => {
                                                         setFocusId(s.termId)
@@ -515,6 +517,7 @@ export function OverviewView(): JSX.Element {
                                                 </button>
                                                 <button
                                                     className="btn-min"
+                                                    aria-label="Close"
                                                     data-tip="Close"
                                                     onClick={() => closePane(s.termId)}
                                                 >

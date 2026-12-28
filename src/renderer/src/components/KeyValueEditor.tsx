@@ -82,6 +82,7 @@ export function KeyValueEditor({
                             tabIndex={-1}
                             onClick={() => remove(r.id)}
                             disabled={isGhost}
+                            aria-label="Remove"
                             data-tip="Remove"
                         >
                             ×

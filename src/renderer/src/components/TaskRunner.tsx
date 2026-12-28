@@ -63,6 +63,7 @@ export function TaskRunner({ onRan }: { onRan?: () => void } = {}): JSX.Element 
                     <span>COMMANDS</span>
                     <button
                         className="section-add"
+                        aria-label="Add a saved command"
                         data-tip="Add a saved command"
                         onClick={() => {
                             editCommands(project.id)
@@ -115,6 +116,7 @@ export function TaskRunner({ onRan }: { onRan?: () => void } = {}): JSX.Element 
                 <span>COMMANDS</span>
                 <button
                     className="section-add"
+                    aria-label="Manage saved commands"
                     data-tip="Manage saved commands"
                     onClick={() => {
                             editCommands(project.id)

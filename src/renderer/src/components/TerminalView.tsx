@@ -1141,13 +1141,13 @@ export function TerminalView(): JSX.Element {
                                 {findStatusText(findResult)}
                             </span>
                         )}
-                        <button onClick={() => runFind(false)} data-tip="Previous">
+                        <button onClick={() => runFind(false)} aria-label="Previous" data-tip="Previous">
                             ↑
                         </button>
-                        <button onClick={() => runFind(true)} data-tip="Next">
+                        <button onClick={() => runFind(true)} aria-label="Next" data-tip="Next">
                             ↓
                         </button>
-                        <button onClick={() => setFindOpen(false)} data-tip="Close">
+                        <button onClick={() => setFindOpen(false)} aria-label="Close" data-tip="Close">
                             ×
                         </button>
                     </div>

@@ -354,7 +354,7 @@ function McpSection(): JSX.Element {
                             placeholder="server-name"
                             onChange={(e) => update(i, { name: e.target.value })}
                         />
-                        <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -444,7 +444,7 @@ function SshSection(): JSX.Element {
                             placeholder="my-vps"
                             onChange={(e) => update(i, { label: e.target.value })}
                         />
-                        <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -554,7 +554,7 @@ function GitSection(): JSX.Element {
                             placeholder="Work / Personal…"
                             onChange={(e) => update(i, { label: e.target.value })}
                         />
-                        <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -655,7 +655,7 @@ function SnippetsSection(): JSX.Element {
                                 update(i, { name: e.target.value.replace(/\s+/g, "-") })
                             }
                         />
-                        <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                             ×
                         </button>
                     </div>
@@ -839,7 +839,7 @@ function TriggersEditor({ pipelines }: { pipelines: Pipeline[] }): JSX.Element {
                         />
                         ms
                     </label>
-                    <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                    <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                         ×
                     </button>
                 </div>
@@ -923,7 +923,7 @@ function PipelinesSection(): JSX.Element {
                         >
                             ▶ run
                         </button>
-                        <button className="row-remove" data-tip="Remove" onClick={() => removePipe(pi)}>
+                        <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => removePipe(pi)}>
                             ×
                         </button>
                     </div>
@@ -975,13 +975,13 @@ function PipelinesSection(): JSX.Element {
                                     />
                                     fresh
                                 </label>
-                                <button className="btn-min" disabled={si === 0} onClick={() => moveStep(pi, si, -1)} data-tip="Move up">
+                                <button className="btn-min" disabled={si === 0} onClick={() => moveStep(pi, si, -1)} aria-label="Move up" data-tip="Move up">
                                     ↑
                                 </button>
-                                <button className="btn-min" disabled={si === p.steps.length - 1} onClick={() => moveStep(pi, si, 1)} data-tip="Move down">
+                                <button className="btn-min" disabled={si === p.steps.length - 1} onClick={() => moveStep(pi, si, 1)} aria-label="Move down" data-tip="Move down">
                                     ↓
                                 </button>
-                                <button className="row-remove" data-tip="Remove step" onClick={() => removeStep(pi, si)}>
+                                <button className="row-remove" aria-label="Remove step" data-tip="Remove step" onClick={() => removeStep(pi, si)}>
                                     ×
                                 </button>
                             </div>
@@ -1181,7 +1181,7 @@ function AgentsSection(): JSX.Element {
                                 placeholder="Name"
                                 onChange={(e) => update(i, { name: e.target.value })}
                             />
-                            <button className="row-remove" data-tip="Remove" onClick={() => remove(i)}>
+                            <button className="row-remove" aria-label="Remove" data-tip="Remove" onClick={() => remove(i)}>
                                 ×
                             </button>
                         </div>
@@ -1586,6 +1586,7 @@ function RoutingSection(): JSX.Element {
                                     className="btn-min"
                                     disabled={i === 0}
                                     onClick={() => moveRule(i, -1)}
+                                    aria-label="Move up"
                                     data-tip="Move up"
                                 >
                                     ↑
@@ -1594,12 +1595,14 @@ function RoutingSection(): JSX.Element {
                                     className="btn-min"
                                     disabled={i === routingRules.length - 1}
                                     onClick={() => moveRule(i, 1)}
+                                    aria-label="Move down"
                                     data-tip="Move down"
                                 >
                                     ↓
                                 </button>
                                 <button
                                     className="row-remove"
+                                    aria-label="Remove"
                                     data-tip="Remove"
                                     onClick={() => removeRule(i)}
                                 >
