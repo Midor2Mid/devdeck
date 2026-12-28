@@ -671,8 +671,10 @@ function ProjectRow({
                 className={"palette-path" + (marker?.state === "missing" ? " folder-missing" : "")}
                 data-tip={project.path}
             >
-                <span className="palette-path-head">{path.head}</span>
-                <span className="palette-path-parent">{leaf.head}</span>
+                <span className="palette-path-dir">
+                    <span className="palette-path-head">{path.head}</span>
+                    <span className="palette-path-parent">{leaf.head}</span>
+                </span>
                 <span className="palette-path-leaf">{leaf.tail}</span>
             </span>
             {marker && (

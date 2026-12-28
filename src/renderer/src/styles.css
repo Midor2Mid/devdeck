@@ -1340,16 +1340,18 @@ button .ic,
     overflow: hidden;
     text-overflow: ellipsis;
 }
-/* The tail is two runs: the parent folder, which gives way after the head, and
-   the leaf - the project's own folder name - which never does. With one tail
-   run, a long "n terminals · current" squeezed it to `scratchpad\ux2pr…`
-   after the middle ellipsis had already fired, cutting the path at both ends. */
-.palette-path-parent {
-    flex: 0 100 auto;
+/* The leaf - the project's own folder name - never gives way. It used to share
+   a run with its parent, and a long "n terminals · current" cut that run at its
+   end (`scratchpad\ux2pr…`) after the middle ellipsis had already fired. The
+   directory is its own box: the head (the only run in it that shrinks) empties
+   first, then the parent is clipped from its end, and the leaf stays whole. */
+.palette-path-dir {
+    display: flex;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
 }
+.palette-path-parent,
 .palette-path-leaf {
     flex: none;
 }
@@ -7466,6 +7468,9 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
    pointer". A Todo column of twenty cards was twenty Tier-1 fills, none of
    them a session blocked on you, and in Washi a stack of copper bars. */
 .board-btn.accent {
+    /* Restates .board-btn against the global button.accent fill. */
+    background: var(--bg-2);
+    border-color: var(--border);
     color: var(--text);
 }
 .board-card:hover .board-btn.accent:not(:disabled),
@@ -7513,6 +7518,7 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
    Dispatch included - it is a ghost at rest, and a disabled one never fills. */
 .board-btn:disabled:hover,
 .board-card-foot .board-btn[aria-disabled="true"]:hover {
+    background: var(--bg-2);
     color: var(--muted);
     border-color: var(--border);
 }
