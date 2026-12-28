@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **A terminal flooding output costs the app half the CPU it did.** Main kept
+  copying its 256 KB replay buffer and re-cleaning the agent-watch tail for
+  every ~180-byte chunk ConPTY delivers. Six panes printing 27 MB kept main
+  busy for 6.5 s; now 3.1 s. Replays are the same size as before.
 - **The accent left the editor's syntax and follows your pick to the cursors.**
   Keywords, operators and tags are blue and function names plain text, so the
   accent is no longer spent on every line of code. The terminal and editor
