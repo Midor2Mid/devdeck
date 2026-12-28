@@ -406,7 +406,9 @@ legacy `group` stays in `projects.json` but is no longer shown or searched.
 The git/status region reports the **focused session's** directory, not the active
 project's — branch, change count and pull target all follow the pane you are in,
 so a session started in a git worktree says so (a `WORKTREE` classification
-label) and its change count is that tree's. Clicking a deck key is therefore also
+label) and its change count is that tree's. With no branch to show, the region
+says why in `--muted` words - `reading git…`, `couldn't read git`, `not a git
+repository`, `folder not found` (`deckGitNote`) - and is never blank. Clicking a deck key is therefore also
 switching branch. A worktree is **not** a navigation object: it is a cwd
 override on a session, visible but never a grouping key, and no persisted key is
 keyed on one.
@@ -465,7 +467,8 @@ buttons, not `role=menu`: a menu role promises arrow-key navigation, and this is
 a form with a list under it. Do not grow a second launcher beside it.
 
 **A split's panes each carry a header** (`PaneHead`), as a Grid card does: the
-status dot, the pane's own name (`paneName`), the agent badge when the name no
+status dot, the pane's own name (`sessionLabel` - the one name the deck key,
+the palette, the Live board, notifications and "Closed …" also show), the agent badge when the name no
 longer says the agent, then real buttons - zoom / back to the split (open in Tabs
 on a Grid card) and close. A lone pane has none: its tab names it. The focused
 pane's name reads at `--text`, the others at `--muted` - a third channel beside

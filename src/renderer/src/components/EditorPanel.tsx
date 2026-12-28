@@ -587,7 +587,9 @@ export function EditorPanel(): JSX.Element {
                 ) : (
                     <div className="empty-state">
                         <p className="muted">Select a file from the tree to edit it.</p>
-                        <p className="muted small">Ctrl+S to save · syntax highlighting via Monaco.</p>
+                        <p className="muted small">
+                            Ctrl+S saves. Changed files carry a letter in the tree (M modified, N new).
+                        </p>
                     </div>
                 )}
             </div>

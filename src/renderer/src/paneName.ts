@@ -69,6 +69,51 @@ export function paneName(f: PaneFacts): string {
     return `${f.tabName} · ${detail ?? "pane"} ${f.index + 1}`
 }
 
+/** The per-terminal maps a session's name is built from (a slice of the store). */
+export interface PaneLabelState {
+    termNames: Readonly<Record<string, string>>
+    termAgents: Readonly<Record<string, string>>
+    termInit: Readonly<Record<string, string>>
+    termCwd: Readonly<Record<string, string>>
+    termShells: Readonly<Record<string, string>>
+}
+
+/**
+ * THE name of one session, for every surface that names it: the pane header,
+ * the deck key, the palette, the Live board, notifications and "Closed …".
+ *
+ * Two functions used to answer this. Pane headers said `shell 3 · pane 2`
+ * (paneName) while the store stamped the same pane `shell 3 (2)` at split time
+ * and everything else read that - one pane, two names, depending on where you
+ * looked. Now a name the user (or a restore) set wins, and everything else is
+ * paneName over the same facts.
+ */
+export function sessionLabel(
+    termId: string,
+    tab: { name: string; leaves: readonly string[] },
+    projectPath: string,
+    st: PaneLabelState,
+    names: { agent: (id: string) => string | undefined; shell: (kind: string) => string | undefined },
+    shellId = "shell"
+): string {
+    const explicit = st.termNames[termId]
+    if (explicit?.trim()) return explicit
+    const agentId = st.termAgents[termId] ?? shellId
+    const isShell = agentId === shellId
+    const kind = st.termShells[termId]
+    return paneName({
+        tabName: tab.name,
+        index: Math.max(0, tab.leaves.indexOf(termId)),
+        count: tab.leaves.length,
+        agentName: isShell ? undefined : (names.agent(agentId) ?? agentId),
+        // An agent's init line is its own command; the agent name says more.
+        command: isShell ? st.termInit[termId] : undefined,
+        cwd: st.termCwd[termId],
+        projectPath,
+        shellLabel: kind ? names.shell(kind) : undefined
+    })
+}
+
 /**
  * The base of a NEW tab's name (the store appends the tab count). An explicit
  * label wins, then the agent; a plain shell is named by the command it was

@@ -1,6 +1,6 @@
 import { create } from "zustand"
 import type { NotifyState, BadgeState, Project, ChangeFile } from "../../preload/index"
-import { useSettings, aiModeAgents, acceptsPromptArg, settingsLoaded } from "./settings"
+import { useSettings, aiModeAgents, acceptsPromptArg, settingsLoaded, SHELL_LABELS } from "./settings"
 import type { PresetNode, PresetTab, ShellKind } from "./settings"
 import {
     type LayoutNode,
@@ -21,7 +21,7 @@ import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
 import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
-import { closedPaneLabel, moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "./tabStrip"
+import { moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "./tabStrip"
 import { setPasting, isPasting } from "./pasting"
 import { WaitingNotices, waitingText } from "./waitingNotice"
 import { toggleZoom } from "./paneNav"
@@ -97,7 +97,7 @@ import { createRunRecorder } from "./runRecorder"
 import type { DeclaredSignal, HookFact } from "../../shared/attention"
 import { isActivitySummary, type ActivitySummary } from "../../shared/boardActivity"
 import { describeInclude, type IncludeReport } from "../../shared/worktreeInclude"
-import { tabBaseLabel } from "./paneName"
+import { sessionLabel, tabBaseLabel } from "./paneName"
 import {
     restoreBrowserState,
     validDevCommand,
@@ -683,6 +683,8 @@ interface AppState extends Persisted {
      */
     syncBadge: () => void
     sessions: () => AnySession[]
+    /** A session's one name (paneName.ts sessionLabel), or "session" for a pane that is gone. */
+    paneLabel: (termId: string) => string
     agentSessions: () => AnySession[]
     sendToAgent: (text: string) => boolean
     /** Send the same text to every given terminal (fire-to-many). */
@@ -1485,9 +1487,9 @@ export const useStore = create<AppState>((set, get) => {
             const tab = tabs.find((t) => hasLeaf(t.root, termId))
             if (tab) {
                 const project = s.projects.find((p) => p.id === pid)
-                // A pane's own name (renamed, or a split agent's) beats the tab's,
-                // so two agents in one tab never read as the same session.
-                return `${s.termNames[termId] ?? tab.name} · ${project?.name ?? "-"}`
+                // The pane's own name, not the tab's, so two agents in one tab
+                // never read as the same session.
+                return `${paneLabelIn(s, termId, tab, project?.path ?? "")} · ${project?.name ?? "-"}`
             }
         }
         return "agent session"
@@ -2296,6 +2298,25 @@ export const useStore = create<AppState>((set, get) => {
         })
     }
 
+    /** sessionLabel over the live state - the name every surface shows for a pane. */
+    const paneLabelIn = (
+        s: AppState,
+        termId: string,
+        tab: { name: string; root: LayoutNode },
+        projectPath: string
+    ): string =>
+        sessionLabel(
+            termId,
+            { name: tab.name, leaves: collectLeaves(tab.root) },
+            projectPath,
+            s,
+            {
+                agent: (id) => useSettings.getState().agentById(id)?.name,
+                shell: (kind) => SHELL_LABELS[kind as ShellKind]
+            },
+            SHELL
+        )
+
     const buildSessions = (agentsOnly: boolean): AnySession[] => {
         const s = get()
         const out: AnySession[] = []
@@ -2312,7 +2333,7 @@ export const useStore = create<AppState>((set, get) => {
                         projectName: project?.name ?? "-",
                         projectPath: project?.path ?? "",
                         tabName: tab.name,
-                        sessionName: s.termNames[termId] ?? tab.name,
+                        sessionName: paneLabelIn(s, termId, tab, project?.path ?? ""),
                         agentId,
                         badge: badgeFor(agentId),
                         isAgent: agent,
@@ -4080,6 +4101,14 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         sessions: () => buildSessions(false),
+        paneLabel: (termId) => {
+            const s = get()
+            for (const [pid, tabs] of Object.entries(s.tabsByProject)) {
+                const tab = tabs.find((t) => hasLeaf(t.root, termId))
+                if (tab) return paneLabelIn(s, termId, tab, s.projects.find((p) => p.id === pid)?.path ?? "")
+            }
+            return s.termNames[termId] ?? "session"
+        },
         agentSessions: () => buildSessions(true),
 
         sendToAgent: (text) => {
@@ -4615,14 +4644,12 @@ export const useStore = create<AppState>((set, get) => {
             // The same rule as newTab: a blank preset command is absent, not a
             // blank line typed into the fresh shell.
             const init = agentInitCommand(isAgentId(agentId), undefined, preset?.command, agentId)
-            // A split agent gets a name of its own ("claude 1 (2)"), else the deck,
-            // notifications and the phone would show two keys with the tab's name.
-            // A split shell too: two panes both called "shell 1" on the Live
-            // board and in "Closed …" toasts could not be told apart.
-            const splitName = `${tab.name} (${collectLeaves(root).length})`
+            // No name is stamped here. The split used to write "shell 1 (2)"
+            // while its pane header said "shell 1 · pane 2"; every surface now
+            // derives the pane's name from the same facts (sessionLabel), which
+            // already tells two panes of one tab apart.
             set({
                 termAgents: { ...s.termAgents, [newTermId]: agentId },
-                termNames: { ...s.termNames, [newTermId]: splitName },
                 termInit: init ? { ...s.termInit, [newTermId]: init } : s.termInit,
                 agentStatus: isAgentId(agentId)
                     ? { ...s.agentStatus, [newTermId]: LAUNCH_STATUS }
@@ -4756,14 +4783,7 @@ export const useStore = create<AppState>((set, get) => {
                 get().closePane(termId)
                 return
             }
-            const labelOf = (id: string): string => {
-                const s = get()
-                const tabs = Object.values(s.tabsByProject)
-                    .flat()
-                    .map((t) => ({ name: t.name, leaves: collectLeaves(t.root) }))
-                return closedPaneLabel(id, s.termNames, tabs)
-            }
-            if (!(await okToClose([termId], labelOf))) return
+            if (!(await okToClose([termId], (id) => get().paneLabel(id)))) return
             // The pane may have gone while the question was open.
             const still = Object.values(get().tabsByProject).some((tabs) => tabs.some((t) => hasLeaf(t.root, termId)))
             if (still) get().closePane(termId)
@@ -4775,10 +4795,7 @@ export const useStore = create<AppState>((set, get) => {
             // must NOT offer undo - a finished pipeline step, the multi-pane tab
             // close - says so by calling `closePaneSilent`.
             const s = get()
-            const tabs = Object.values(s.tabsByProject)
-                .flat()
-                .map((t) => ({ name: t.name, leaves: collectLeaves(t.root) }))
-            const label = closedPaneLabel(termId, s.termNames, tabs)
+            const label = s.paneLabel(termId)
             s.closePaneSilent(termId)
             // This toast's Undo reopens THIS pane, whatever was closed since.
             undoToast(`Closed ${label}`, () => get().reopenLastClosed(termId))

@@ -27,6 +27,9 @@ import { UnreadMark } from "./UnreadMark"
 import { useProjectUnread } from "./useProjectUnread"
 import type { Project } from "../../../preload/index"
 import { useGlossary } from "./GlossaryModal"
+import { useProjectScan } from "../runProject"
+import { paletteLaunches } from "../paletteLaunch"
+import { plural } from "../plural"
 
 /**
  * The ONE search surface: sessions, projects and commands, behind `Ctrl+K`.
@@ -110,6 +113,10 @@ export function CommandPalette(): JSX.Element {
     // typecheck catches; everything derived from these is derived below.
     const projects = useStore((s) => s.projects)
     const activeId = useStore((s) => s.activeId)
+    // The focused session, marked "current" like the active project's row.
+    const currentPane = useStore((s) => (s.activeId ? s.activePaneByProject[s.activeId] : undefined))
+    // The launcher's scan, so "New" offers only what the launcher would.
+    const scan = useProjectScan(projects.find((p) => p.id === activeId)?.path)
     const mru = useStore((s) => s.projectMru)
     const sessionsSlice = useStore((s) => s.sessions)
     const termCwd = useStore((s) => s.termCwd)
@@ -158,9 +165,15 @@ export function CommandPalette(): JSX.Element {
         )
 
         cmds.push({ id: "new:shell", section: "New", title: "New terminal (shell)", run: () => store.newTab(SHELL) })
-        for (const a of agents) {
-            cmds.push({ id: "new:" + a.id, section: "New", title: `New ${a.name} session`, run: () => store.newTab(a.id) })
-            if (a.resumeArgs)
+        for (const { preset: a, title, kind } of paletteLaunches(agents, scan)) {
+            cmds.push({
+                id: "new:" + a.id,
+                section: "New",
+                title,
+                // A command runs in a plain shell, as its launcher card does.
+                run: () => (kind === "command" ? store.newTab(SHELL, a.command || undefined, a.name) : store.newTab(a.id))
+            })
+            if (kind === "agent" && a.resumeArgs)
                 cmds.push({
                     id: "resume:" + a.id,
                     section: "New",
@@ -265,7 +278,7 @@ export function CommandPalette(): JSX.Element {
         // this is the same facts' home inside the app.
         cmds.push({ id: "act:about", section: "Help", title: "About DevDeck - version and diagnostics", run: () => openSettings("about") })
         return cmds
-    }, [agents, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle])
+    }, [agents, scan, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle])
 
     // Per-project session counts, derived in deck.ts. The attention count is a
     // NAG, so it excludes a session with no process behind it (`s.status`
@@ -515,6 +528,7 @@ export function CommandPalette(): JSX.Element {
                                                     r.session.termId,
                                                     keyStatusOf(r.session)
                                                 )}
+                                                current={r.session.termId === currentPane}
                                             />
                                         )}
                                         {r.kind === "project" && (
@@ -573,7 +587,8 @@ function SessionRow({
     session,
     status,
     leaf,
-    said
+    said,
+    current
 }: {
     session: AnySession
     status: DeckKeyStatus
@@ -581,6 +596,8 @@ function SessionRow({
     leaf: string | null
     /** The agent's own declaration for this status, or null if DevDeck inferred it. */
     said: DeclaredSignal | null
+    /** The focused session of the active project - where you are. */
+    current: boolean
 }): JSX.Element {
     return (
         <>
@@ -596,6 +613,7 @@ function SessionRow({
             {status === "attention" && <span className="claude-attn">!</span>}
             <StatusFlag status={status} said={said} />
             {status === "not-running" && <span className="palette-dim">not running</span>}
+            {current && <span className="palette-dim palette-current">current</span>}
         </>
     )
 }
@@ -633,6 +651,8 @@ function ProjectRow({
     marker: FolderMarker | null
 }): JSX.Element {
     const path = splitPathTail(project.path)
+    // The leaf is the project's folder name, the one segment that must survive.
+    const leaf = splitPathTail(path.tail, 1)
     return (
         <>
             <ProjectChip project={project} size="sm" />
@@ -652,7 +672,8 @@ function ProjectRow({
                 data-tip={project.path}
             >
                 <span className="palette-path-head">{path.head}</span>
-                <span className="palette-path-tail">{path.tail}</span>
+                <span className="palette-path-parent">{leaf.head}</span>
+                <span className="palette-path-leaf">{leaf.tail}</span>
             </span>
             {marker && (
                 <span className={"probe-tag" + (marker.qualified ? " qualified" : "")}>
@@ -661,8 +682,8 @@ function ProjectRow({
             )}
             {counts && (
                 <span className="palette-dim">
-                    {counts.terms} term{counts.terms === 1 ? "" : "s"}
-                    {counts.agents ? ` · ${counts.agents} agent${counts.agents === 1 ? "" : "s"}` : ""}
+                    {plural(counts.terms, "terminal")}
+                    {counts.agents ? ` · ${plural(counts.agents, "agent")}` : ""}
                 </span>
             )}
             {/* A word, not a dot: dots are session status on this row's

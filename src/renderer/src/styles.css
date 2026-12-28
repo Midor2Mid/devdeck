@@ -77,6 +77,9 @@
     --sp-lg: 16px;
     --sp-xl: 24px;
     --sp-2xl: 32px;
+    /* Settings' label column: .setting-row's first track, and the indent that
+       hangs a field's hint under its control rather than under its label. */
+    --setting-label-w: 160px;
     /* Motion — standard easing + durations (all gated by prefers-reduced-motion). */
     --ease: cubic-bezier(.2,.6,.35,1);
     --ease-spring: cubic-bezier(.34,1.4,.5,1);
@@ -242,6 +245,11 @@ select:focus {
 
    It renders only in a worktree (DeckStatus guards it), so its PRESENCE is the
    signal and the word is the legend. No accent, no dot, no sixth form. */
+/* "reading git…" / "not a git repository": a fact in words where the branch
+   would be. --muted, not --faint, for the reason .sb-worktree gives below. */
+.sb-git-note {
+    color: var(--muted);
+}
 .sb-worktree {
     /* The label TOKENS, not the design note's literal 10px/0.08em: a size
        written here reads well in one skin and wrong in the other five, and
@@ -1332,11 +1340,18 @@ button .ic,
     overflow: hidden;
     text-overflow: ellipsis;
 }
-.palette-path-tail {
-    flex: 0 1 auto;
+/* The tail is two runs: the parent folder, which gives way after the head, and
+   the leaf - the project's own folder name - which never does. With one tail
+   run, a long "n terminals · current" squeezed it to `scratchpad\ux2pr…`
+   after the middle ellipsis had already fired, cutting the path at both ends. */
+.palette-path-parent {
+    flex: 0 100 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+.palette-path-leaf {
+    flex: none;
 }
 /* The keyboard-hint line at the base of a search overlay: three gestures,
    named once, on the surface that teaches them. Adopted from the switcher,
@@ -4234,9 +4249,9 @@ button .ic,
 }
 .setting-row {
     display: grid;
-    grid-template-columns: 160px 1fr;
+    grid-template-columns: var(--setting-label-w) 1fr;
     align-items: center;
-    gap: 12px;
+    gap: var(--sp-md);
     margin-bottom: 14px;
 }
 .setting-row > label {
@@ -4255,6 +4270,14 @@ button .ic,
     line-height: 1.6;
     margin-top: 18px;
     max-width: 440px;
+}
+/* A hint straight after a field belongs to THAT field: pulled up under its
+   control and kept 18px from the next one. With the section-level 18px above
+   it, "Shell changes apply to newly opened terminals." sat 19px below Default
+   shell and 12px above Git Bash path, and read as the second one's. A hint
+   after a heading keeps the rule above. */
+.setting-row + .settings-hint {
+    margin: -8px 0 18px calc(var(--setting-label-w) + var(--sp-md));
 }
 .settings-hint.warn {
     color: var(--text);

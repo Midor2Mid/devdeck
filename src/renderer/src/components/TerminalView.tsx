@@ -20,7 +20,7 @@ import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
 import { confirm } from "../confirm"
 import { busyPanes, runningSentence } from "../closeGuard"
-import { closedPaneLabel, tabBadges } from "../tabStrip"
+import { tabBadges } from "../tabStrip"
 import { contextMenu, useContextMenu, type MenuItem } from "../contextmenu"
 import { agentSessionItems } from "../sessionMenu"
 import { toast, useToasts } from "../toast"
@@ -38,7 +38,7 @@ import { LaunchOptions, type LaunchExtraItem, type LaunchExtraSection } from "./
 import { Icon } from "./Icon"
 import { useProjectScan, commandFitsProject } from "../runProject"
 import { presetIcon } from "../launchIcon"
-import { paneName } from "../paneName"
+import { sessionLabel } from "../paneName"
 import { useProbe } from "../useProbe"
 import { cardMark } from "../probeView"
 import { gitBashAvailability, FONT_SIZE_MAX, FONT_SIZE_MIN } from "../termSettings"
@@ -583,7 +583,7 @@ export function TerminalView(): JSX.Element {
             await requestClosePane(panes[0])
             return
         }
-        const labelOf = (id: string): string => closedPaneLabel(id, termNames, [{ name: tab.name, leaves: panes }])
+        const labelOf = (id: string): string => useStore.getState().paneLabel(id)
         const running = runningSentence(await busyPanes(panes), labelOf)
         const ok = await confirm({
             title: "Close tab",
@@ -600,8 +600,7 @@ export function TerminalView(): JSX.Element {
         if (list.length === 0) return
         if (list.length === 1) return closeTab(list[0])
         const panes = [...new Set(list.flatMap((t) => collectLeaves(t.root)))]
-        const groups = list.map((t) => ({ name: t.name, leaves: collectLeaves(t.root) }))
-        const labelOf = (id: string): string => closedPaneLabel(id, termNames, groups)
+        const labelOf = (id: string): string => useStore.getState().paneLabel(id)
         const running = runningSentence(await busyPanes(panes), labelOf)
         const ok = await confirm({
             title: "Close tabs",
@@ -666,25 +665,23 @@ export function TerminalView(): JSX.Element {
 
     // All terminals across the project's tabs - used by the Grid layout.
     // Named per pane, not per tab: a split tab's panes are separate cards here,
-    // and they used to share one header ("shell 1" twice).
+    // and they used to share one header ("shell 1" twice). sessionLabel is the
+    // same name the deck, the palette and the Live board show.
     const allPanes = tabs.flatMap((tab) => {
         const leaves = collectLeaves(tab.root)
-        return leaves.map((termId, index) => {
-            const agentId = agentOf(termId)
-            const shellKind = termShells[termId]
+        return leaves.map((termId) => {
             const name = activeProject
-                ? paneName({
-                      tabName: tab.name,
-                      index,
-                      count: leaves.length,
-                      agentName:
-                          agentId !== SHELL ? agents.find((a) => a.id === agentId)?.name ?? agentId : undefined,
-                      // An agent's init line is its own command; the agent name says more.
-                      command: agentId === SHELL ? termInit[termId] : undefined,
-                      cwd: termCwd[termId],
-                      projectPath: activeProject.path,
-                      shellLabel: shellKind ? SHELL_LABELS[shellKind] : undefined
-                  })
+                ? sessionLabel(
+                      termId,
+                      { name: tab.name, leaves },
+                      activeProject.path,
+                      { termNames, termAgents, termInit, termCwd, termShells },
+                      {
+                          agent: (id) => agents.find((a) => a.id === id)?.name,
+                          shell: (kind) => SHELL_LABELS[kind as ShellKind]
+                      },
+                      SHELL
+                  )
                 : tab.name
             return { termId, tabName: name, tabId: tab.id }
         })

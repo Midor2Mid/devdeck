@@ -59,9 +59,26 @@ describe("splitActive with an agent preset", () => {
         const s = useStore.getState()
         const tab = (s.tabsByProject.a ?? [])[0]
         const split = collectLeaves(tab.root).find((id) => id !== first) as string
-        expect(s.termNames[split]).toBe(`${tab.name} (2)`)
-        expect(s.termNames[first]).toBeUndefined()
+        // Derived, not stamped: the pane header and every list read one name.
+        expect(s.termNames[split]).toBeUndefined()
+        expect(s.paneLabel(split)).toBe(`${tab.name} · ${claude.name} 2`)
+        expect(s.paneLabel(first)).not.toBe(s.paneLabel(split))
         forgetSignals(split)
+    })
+
+    it("gives a split shell the same name in the session list as on its pane header", () => {
+        const first = useStore.getState().newTab(SHELL) as string
+        useStore.getState().splitActive("col", SHELL)
+        const s = useStore.getState()
+        const tab = (s.tabsByProject.a ?? [])[0]
+        const split = collectLeaves(tab.root).find((id) => id !== first) as string
+        const names = Object.fromEntries(s.sessions().map((x) => [x.termId, x.sessionName]))
+        expect(names[first]).toBe(`${tab.name} · pane 1`)
+        expect(names[split]).toBe(`${tab.name} · pane 2`)
+        // A rename wins everywhere.
+        useStore.setState({ termNames: { [split]: "dev server" } })
+        expect(useStore.getState().paneLabel(split)).toBe("dev server")
+        expect(useStore.getState().paneLabel("gone")).toBe("session")
     })
 
     it("leaves a shell split as a plain shell with no launch command", () => {

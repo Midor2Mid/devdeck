@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { paneName, paneDetail, tabBaseLabel, baseName } from "../src/renderer/src/paneName"
+import { paneName, paneDetail, tabBaseLabel, baseName, sessionLabel } from "../src/renderer/src/paneName"
 
 const base = { tabName: "shell 1", index: 0, count: 2, projectPath: "C:\\code\\alpha" }
 
@@ -51,5 +51,40 @@ describe("baseName", () => {
     it("handles both separators and a trailing one", () => {
         expect(baseName("C:\\a\\b\\")).toBe("b")
         expect(baseName("/a/b")).toBe("b")
+    })
+})
+
+describe("sessionLabel", () => {
+    const st = {
+        termNames: {} as Record<string, string>,
+        termAgents: { B: "claude" } as Record<string, string>,
+        termInit: { C: "npm run dev" } as Record<string, string>,
+        termCwd: {} as Record<string, string>,
+        termShells: { D: "gitbash" } as Record<string, string>
+    }
+    const names = {
+        agent: (id: string) => (id === "claude" ? "Claude" : undefined),
+        shell: (kind: string) => (kind === "gitbash" ? "Git Bash" : undefined)
+    }
+    const split = { name: "shell 3", leaves: ["A", "B", "C", "D"] }
+
+    it("is the pane header's name for every pane of a split", () => {
+        expect(sessionLabel("A", split, "D:/p", st, names)).toBe("shell 3 · pane 1")
+        expect(sessionLabel("B", split, "D:/p", st, names)).toBe("shell 3 · Claude 2")
+        expect(sessionLabel("C", split, "D:/p", st, names)).toBe("shell 3 · npm run dev 3")
+        expect(sessionLabel("D", split, "D:/p", st, names)).toBe("shell 3 · Git Bash 4")
+    })
+
+    it("is the tab's name for a lone pane", () => {
+        expect(sessionLabel("A", { name: "shell 3", leaves: ["A"] }, "D:/p", st, names)).toBe("shell 3")
+    })
+
+    it("lets a name the user set win, and ignores a blank one", () => {
+        expect(sessionLabel("A", split, "D:/p", { ...st, termNames: { A: "api" } }, names)).toBe("api")
+        expect(sessionLabel("A", split, "D:/p", { ...st, termNames: { A: "  " } }, names)).toBe("shell 3 · pane 1")
+    })
+
+    it("falls back to the agent id when the preset is gone", () => {
+        expect(sessionLabel("B", split, "D:/p", st, { ...names, agent: () => undefined })).toBe("shell 3 · claude 2")
     })
 })

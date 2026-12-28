@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { closedPaneLabel, moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "../src/renderer/src/tabStrip"
+import { moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "../src/renderer/src/tabStrip"
 import { useStore, SHELL } from "../src/renderer/src/store"
 import { leaf } from "../src/renderer/src/layout"
 import { useToasts } from "../src/renderer/src/toast"
@@ -108,19 +108,3 @@ describe("closing and undoing tabs in the store", () => {
     })
 })
 
-describe("closedPaneLabel", () => {
-    const tabs = [
-        { name: "shell 1", leaves: ["A"] },
-        { name: "split", leaves: ["B", "C"] }
-    ]
-    it("prefers the pane's own name", () => {
-        expect(closedPaneLabel("B", { B: "dev server" }, tabs)).toBe("dev server")
-    })
-    it("else names the tab that holds the pane, wherever the active tab is", () => {
-        expect(closedPaneLabel("C", {}, tabs)).toBe("split")
-        expect(closedPaneLabel("A", {}, tabs)).toBe("shell 1")
-    })
-    it("else says session", () => {
-        expect(closedPaneLabel("Z", {}, tabs)).toBe("session")
-    })
-})

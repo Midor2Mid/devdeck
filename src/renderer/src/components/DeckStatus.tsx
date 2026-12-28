@@ -6,6 +6,7 @@ import { toast } from "../toast"
 import type { GitStatus, GitIdentity, PullResult } from "../../../preload/index"
 import { Icon } from "./Icon"
 import { sessionDir, worktreeLeaf } from "../worktree"
+import { deckGitNote } from "../deckGit"
 import { placeFloating } from "../floating"
 import { usePopover } from "./usePopover"
 import { useMenuKeys } from "./useMenuKeys"
@@ -54,6 +55,8 @@ export function DeckStatus(): JSX.Element {
     const openChanges = useStore((s) => s.openChanges)
     const gitAccounts = useSettings((s) => s.gitAccounts)
     const [git, setGit] = useState<GitStatus | null>(null)
+    // The bridge rejected before any read landed: unknown, not "still reading".
+    const [gitFailed, setGitFailed] = useState(false)
     const [identity, setIdentity] = useState<GitIdentity | null>(null)
     const [pickerOpen, setPickerOpen] = useState(false)
     const identityRef = useRef<HTMLSpanElement>(null)
@@ -77,23 +80,32 @@ export function DeckStatus(): JSX.Element {
      * swallowing it left the last count on screen indefinitely, presented as
      * current. The branch is still the branch; only the number is now unknown.
      */
-    const forgetChanges = (): void => setGit((prev) => (prev ? { ...prev, changes: null } : prev))
+    const forgetChanges = (): void => {
+        setGit((prev) => (prev ? { ...prev, changes: null } : prev))
+        setGitFailed(true)
+    }
+    const landed = (g: GitStatus): void => {
+        setGit(g)
+        setGitFailed(false)
+    }
 
     /** Re-read branch/divergence now (after a pull), outside the poll cadence. */
     const refreshGit = useCallback(() => {
         if (!path) return
-        window.api.git.status(path).then(setGit).catch(forgetChanges)
+        window.api.git.status(path).then(landed).catch(forgetChanges)
     }, [path])
 
     useEffect(() => {
         if (!path || !projectPath) {
             setGit(null)
+            setGitFailed(false)
             setIdentity(null)
             return
         }
         // Clear first: without this, switching projects showed the PREVIOUS
         // project's branch and count until the new read landed.
         setGit(null)
+        setGitFailed(false)
         setIdentity(null)
         let on = true
         // Each tick spawns two `git` child processes; skip entirely while the
@@ -101,7 +113,10 @@ export function DeckStatus(): JSX.Element {
         // the moment you come back. Cheaper than a fixed always-on 5s poll.
         const tick = (): void => {
             if (document.hidden) return
-            window.api.git.status(path).then((g) => on && setGit(g)).catch(() => on && forgetChanges())
+            window.api.git
+                .status(path)
+                .then((g) => on && landed(g))
+                .catch(() => on && forgetChanges())
             // The PROJECT path, not the session's: see the identity note above.
             window.api.git
                 .getIdentity(projectPath)
@@ -147,6 +162,8 @@ export function DeckStatus(): JSX.Element {
         refreshGit()
     }
 
+    const gitNote = deckGitNote(git, gitFailed, !!path)
+
     return (
         <div className="deck-status">
             {/* Project name lives in the topbar; version lives in Settings → About.
@@ -156,6 +173,9 @@ export function DeckStatus(): JSX.Element {
                 is why there is no spacer inside it any more - the flag the spacer
                 used to push to the far end is now `DeckWants`, up beside the
                 view keys. */}
+            {/* Words, never a blank: a blank region said "no repo facts"
+                for a read still running and for a failed one alike. */}
+            {gitNote && <span className="sb-item sb-git-note">{gitNote}</span>}
             {git?.isRepo && (
                 <>
                     {/* The classification tier's SHAPE (bare uppercase,

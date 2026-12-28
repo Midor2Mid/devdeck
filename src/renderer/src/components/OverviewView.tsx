@@ -13,6 +13,7 @@ import { declaredFor } from "../declaredSignal"
 // rows are a fourth head that has to say the same two words, and a component
 // private to one view is one the next surface re-types.
 import { StatusFlag } from "./StatusFlag"
+import { plural } from "../plural"
 
 /**
  * Cross-project live-terminal Overview. Two modes:
@@ -317,8 +318,8 @@ export function OverviewView(): JSX.Element {
         <div className="overview">
             <div className="ov-bar">
                 <span className="ov-bar-title">
-                    Live board · {sessions.length} terminal{sessions.length === 1 ? "" : "s"} ·{" "}
-                    {new Set(sessions.map((s) => s.projectId)).size} projects
+                    Live board · {plural(sessions.length, "terminal")} ·{" "}
+                    {plural(new Set(sessions.map((s) => s.projectId)).size, "project")}
                 </span>
                 <div className="ov-bar-right">
                     {mode === "grid" && groups.length > 1 && (

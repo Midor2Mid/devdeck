@@ -620,8 +620,8 @@ function GitSection(): JSX.Element {
                 + Add account
             </button>
             <p className="settings-hint">
-                Apply an account to the active project from the <b>status bar</b> (click the
-                identity next to the branch) - it writes the repo's local <code>git config</code>{" "}
+                Apply an account to the active project from the <b>deck</b> (the person icon
+                beside the branch, bottom right) - it writes the repo's local <code>git config</code>{" "}
                 (name, email, optional <code>core.sshCommand</code>). The <b>PAT is encrypted at
                 rest</b> (DPAPI) and never stored in <code>settings.json</code>; <b>Cache for HTTPS
                 push</b> hands it to Git's credential manager so <code>git push</code> over HTTPS

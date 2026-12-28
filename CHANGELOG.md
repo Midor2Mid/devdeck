@@ -27,6 +27,21 @@
   under that pane's header, instead of covering the last pane's buttons.
 - **Empty states put the ensō above their text**, so its ring no longer runs
   through the words.
+- **A split pane has one name everywhere.** The deck, the palette, the Live
+  board, notifications and "Closed …" toasts now call it what its pane header
+  does ("shell 3 · pane 2", not "shell 3 (2)"). The palette marks the focused
+  session "current".
+- **The deck's git corner is never blank**: it says "reading git…", "not a git
+  repository", "couldn't read git" or "folder not found" where the branch would
+  be.
+- **Settings hints sit under their own field**, not halfway to the next one.
+- **The palette offers only what the launcher would**: a script the project's
+  package.json lacks is not listed, and commands read "Run Dev server" rather
+  than "New Dev server session". Project rows keep the folder name whole and
+  say "4 terminals".
+- **Copy fixes**: the Live board says "1 project", Settings → Git points at the
+  deck rather than a status bar that no longer exists, and the Editor's empty
+  state says what the tree's M and N letters mean instead of naming Monaco.
 
 ## 0.25.2 - 2026-12-29
 
