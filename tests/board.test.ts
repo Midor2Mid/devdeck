@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { COLUMNS, tasksByColumn, parseChecklist, cleanCardTitle, reinsertTask, type BoardTask } from "../src/renderer/src/board"
+import { COLUMNS, boardPrefsSummary, emptyColumnHint, tasksByColumn, parseChecklist, cleanCardTitle, reinsertTask, type BoardTask } from "../src/renderer/src/board"
 
 function task(over: Partial<BoardTask>): BoardTask {
     return { id: "t", projectId: "p", title: "x", column: "todo", createdAt: 0, ...over }
@@ -66,5 +66,18 @@ describe("reinsertTask", () => {
     it("does not duplicate a card already present", () => {
         const list = [a, b]
         expect(reinsertTask(list, b, 0)).toBe(list)
+    })
+})
+
+describe("board prefs summary + empty column hints", () => {
+    it("names both switches' state", () => {
+        expect(boardPrefsSummary({ autoStart: false, worktree: false })).toBe("Doing starts nothing · shared checkout")
+        expect(boardPrefsSummary({ autoStart: true, worktree: true })).toBe("Doing starts an agent · own worktree")
+    })
+    it("Doing's hint follows auto-start; Todo has its own input", () => {
+        expect(emptyColumnHint("doing", true)).toMatch(/start an agent/)
+        expect(emptyColumnHint("doing", false)).not.toMatch(/agent/)
+        expect(emptyColumnHint("todo", true)).toBeNull()
+        expect(emptyColumnHint("review", false)).toBeTruthy()
     })
 })

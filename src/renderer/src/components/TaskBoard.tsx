@@ -7,6 +7,7 @@ import { useSettings, aiModeAgents, type AgentPreset } from "../settings"
 import {
     tasksByColumn,
     COLUMNS,
+    emptyColumnHint,
     cardStatusLabel,
     DEFAULT_BOARD_PREFS,
     type BoardColumn,
@@ -424,6 +425,9 @@ export function TaskBoard(): JSX.Element {
                         )}
 
                         <div className="board-cards">
+                            {grouped[col].length === 0 && emptyColumnHint(col, prefs.autoStart) && (
+                                <p className="board-col-empty">{emptyColumnHint(col, prefs.autoStart)}</p>
+                            )}
                             {grouped[col].map((t) => {
                                 const raw = t.termId ? agentStatus[t.termId] : undefined
                                 const status =

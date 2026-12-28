@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **The Tasks board's switches fold behind "Dispatch settings"**, with one line
+  that always shows their state ("Doing starts nothing · shared checkout").
+  Empty Doing, Review and Done columns say what goes in them.
+- **Settings is wider and taller**: a command line is no longer cut at about 22
+  characters, Command takes its own full-width row, and the nav fits without a
+  scroll of its own. The "Agents" nav item is named "Startup commands", like
+  its page.
+- **An empty folder says "Empty folder"** in the Editor's tree (or that it
+  couldn't be read), and the Scripts popover with nothing to run says so and
+  offers "Add a command".
+
 ## 0.25.0 - 2026-12-28
 
 - **No more stray "PS C" line in split panes.** A split lays its panes out in

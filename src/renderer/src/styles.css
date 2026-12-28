@@ -2562,6 +2562,11 @@ button .ic,
     align-items: center;
     margin-top: 8px;
 }
+/* A command line is read whole, so it takes the row: the label in column 1,
+   the field across the other three. */
+.cmd-edit-grid .cmd-command-input {
+    grid-column: 2 / -1;
+}
 .cmd-edit-grid label {
     font-size: var(--fs-micro);
     letter-spacing: 0.5px;
@@ -3700,6 +3705,17 @@ button .ic,
     color: var(--muted);
     padding-right: 2px;
 }
+.task-empty {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    margin: 4px 0 2px;
+    max-width: 36ch;
+}
+.tree-empty {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    padding: 2px 8px;
+}
 .tree-git-note {
     font-size: var(--fs-micro);
     color: var(--muted);
@@ -4110,10 +4126,13 @@ button .ic,
 }
 
 /* ---------- Settings modal ---------- */
+/* 840 x 640: at 720 x 560 the Startup commands form cut a command line at
+   ~22 characters - the one value the page exists to edit - and the nav's four
+   groups needed a scroll of their own beside the content's. */
 .settings-modal {
-    width: 720px;
+    width: 840px;
     max-width: 92vw;
-    height: 560px;
+    height: 640px;
     max-height: 88vh;
     padding: 0;
     display: flex;
@@ -4134,7 +4153,7 @@ button .ic,
     padding: 4px 10px 12px;
 }
 .settings-nav-item {
-    padding: 8px 12px;
+    padding: 6px 12px;
     border-radius: 7px;
     cursor: pointer;
     color: var(--muted);
@@ -7179,6 +7198,36 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     padding: 0 4px;
 }
 .board-pref-hint {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+/* Folded switches: one row - the toggle, the state line, the cost total. */
+.board-controls {
+    flex-direction: column;
+    flex-wrap: nowrap;
+}
+.board-pref-bar {
+    align-self: stretch;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+.board-pref-summary {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
+.board-pref-list {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 16px;
+    row-gap: 6px;
+    padding: 2px 0 4px 18px;
+}
+/* An empty column says what goes in it - --muted (the text floor), not --faint:
+   it is instruction, not decoration. */
+.board-col-empty {
+    margin: 4px;
     font-size: var(--fs-sm);
     color: var(--muted);
 }

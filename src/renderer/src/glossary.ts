@@ -57,7 +57,7 @@ export const GLOSSARY: Term[] = [
     {
         id: "dispatch",
         word: "Dispatch",
-        means: "Starts an agent session on a task card, choosing the agent by your routing rules in Settings → Agents."
+        means: "Starts an agent session on a task card, choosing the agent by your routing rules in Settings → Startup commands."
     },
     {
         id: "pipelines",

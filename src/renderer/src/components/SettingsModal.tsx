@@ -84,7 +84,7 @@ const SECTIONS: { key: Section; label: string; group: SectionGroup }[] = [
     { key: "editor", label: "Editor", group: "Workspace" },
     { key: "snippets", label: "Snippets", group: "Workspace" },
     { key: "shortcuts", label: "Shortcuts", group: "Workspace" },
-    { key: "agents", label: "Agents", group: "Agents" },
+    { key: "agents", label: "Startup commands", group: "Agents" },
     { key: "ideas", label: "Ideas", group: "Agents" },
     { key: "pipelines", label: "Pipelines", group: "Agents" },
     { key: "git", label: "Git", group: "Connections" },
@@ -1188,6 +1188,7 @@ function AgentsSection(): JSX.Element {
                         <div className="cmd-edit-grid">
                             <label>Command</label>
                             <input
+                                className="cmd-command-input"
                                 value={a.command}
                                 placeholder={normal ? "npm run dev" : "claude"}
                                 onChange={(e) => update(i, { command: e.target.value })}

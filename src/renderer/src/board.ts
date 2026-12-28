@@ -315,3 +315,25 @@ export function cardStatusLabel(
     }
     return parts.join(" · ")
 }
+
+/**
+ * One line that keeps both switches' state in sight while their controls are
+ * folded away - the auto-start one spends sessions on a drag, so its state is
+ * never hidden. Pure.
+ */
+export function boardPrefsSummary(prefs: BoardPrefs): string {
+    const start = prefs.autoStart ? "Doing starts an agent" : "Doing starts nothing"
+    const tree = prefs.worktree ? "own worktree" : "shared checkout"
+    return `${start} · ${tree}`
+}
+
+/**
+ * What an empty column says. Nothing moves a card on its own except a start
+ * from Doing, so Review and Done describe your move, not an automatic one. Pure.
+ */
+export function emptyColumnHint(col: BoardColumn, autoStart: boolean): string | null {
+    if (col === "doing") return autoStart ? "Drag a card here to start an agent on it." : "Drag a card here when work starts."
+    if (col === "review") return "Move a card here when its work needs your eyes."
+    if (col === "done") return "Finished cards go here."
+    return null
+}

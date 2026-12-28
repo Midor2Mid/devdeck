@@ -55,6 +55,8 @@ function FileTree({
     changes: TreeChanges
 }): JSX.Element {
     const [entries, setEntries] = useState<DirEntry[]>([])
+    /** null while reading; then whether the read worked. */
+    const [readOk, setReadOk] = useState<boolean | null>(null)
     const [expanded, setExpanded] = useState<Set<string>>(new Set())
     const setDragPayload = useStore((s) => s.setDragPayload)
 
@@ -63,9 +65,15 @@ function FileTree({
         window.api.fs
             .readDir(dir)
             .then((e) => {
-                if (!cancelled) setEntries(e)
+                if (cancelled) return
+                setEntries(e)
+                setReadOk(true)
             })
-            .catch(() => setEntries([]))
+            .catch(() => {
+                if (cancelled) return
+                setEntries([])
+                setReadOk(false)
+            })
         return () => {
             cancelled = true
         }
@@ -82,6 +90,10 @@ function FileTree({
 
     return (
         <div className="tree">
+            {/* An empty or unreadable folder says so; a bare label read as a
+                tree still loading, or broken. */}
+            {readOk === false && <div className="tree-empty">Couldn't read this folder.</div>}
+            {readOk && entries.length === 0 && <div className="tree-empty">Empty folder</div>}
             {entries.map((entry) => {
                 // Paths match git's only when the project is the repo root,
                 // which is what the Changes window assumes too.

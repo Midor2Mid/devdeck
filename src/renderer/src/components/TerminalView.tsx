@@ -105,7 +105,7 @@ function requestSplit(dir: "row" | "col", agentId: string): void {
 function splitWithPrimaryAgent(repeat: boolean): void {
     const agent = aiModeAgents(useSettings.getState().agents)[0]
     if (!agent) {
-        if (!repeat) toast("No AI agent is set up to split with. Add one in Settings → Agents.")
+        if (!repeat) toast("No AI agent is set up to split with. Add one in Settings → Startup commands.")
         return
     }
     launchFromChord(agent.id, repeat, (id) => requestSplit("row", id))
@@ -1030,7 +1030,7 @@ export function TerminalView(): JSX.Element {
                                         if (shouldLaunch(a.id)) requestSplit("row", a.id)
                                     }
                                 })),
-                                ...(ai.length ? [] : [{ label: "No AI agents set up (Settings → Agents)", disabled: true }]),
+                                ...(ai.length ? [] : [{ label: "No AI agents set up (Settings → Startup commands)", disabled: true }]),
                                 { separator: true },
                                 { label: "Split right: shell (Ctrl+Shift+\\)", onClick: () => requestSplit("row", SHELL) }
                             ])

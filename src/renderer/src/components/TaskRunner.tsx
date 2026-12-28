@@ -72,6 +72,20 @@ export function TaskRunner({ onRan }: { onRan?: () => void } = {}): JSX.Element 
                         +
                     </button>
                 </div>
+                {/* The sentence the disabled Run button only had in a tooltip,
+                    plus the way out - keyboard users never saw either. */}
+                <p className="task-empty">
+                    No package.json scripts or saved commands found here.{" "}
+                    <button
+                        className="btn-min"
+                        onClick={() => {
+                            editCommands(project.id)
+                            onRan?.()
+                        }}
+                    >
+                        Add a command
+                    </button>
+                </p>
             </>
         )
     }

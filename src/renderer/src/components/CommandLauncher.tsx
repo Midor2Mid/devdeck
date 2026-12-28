@@ -265,7 +265,7 @@ function cardTip(a: AgentPreset, mark: CardMark): string {
     if (mark === "no-command")
         return a.runMode === "normal"
             ? `Open a plain shell — ${a.name} has no command set`
-            : `${a.name} has no command set. Opens Settings → Agents.`
+            : `${a.name} has no command set. Opens Settings → Startup commands.`
     const base =
         a.runMode === "normal"
             ? `Run: ${a.command}`
