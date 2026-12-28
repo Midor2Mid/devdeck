@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.0 - 2026-12-29
 
 - **A terminal flooding output costs the app half the CPU it did.** Main kept
   copying its 256 KB replay buffer and re-cleaning the agent-watch tail for
