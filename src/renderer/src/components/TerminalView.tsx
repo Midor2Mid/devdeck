@@ -28,6 +28,7 @@ import { heldPanes, bulkVerb, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
 import { SplitView } from "./SplitView"
+import { TermGrid } from "./TermGrid"
 import { PaneHead } from "./PaneHead"
 import { PromptComposer } from "./PromptComposer"
 import { OverviewView } from "./OverviewView"
@@ -1157,7 +1158,7 @@ export function TerminalView(): JSX.Element {
                     ) : tabs.length === 0 || !activeTab ? (
                         <CommandLauncher projectName={activeProject.name} scan={scan} />
                     ) : termLayout === "grid" ? (
-                        <div className="term-grid">
+                        <TermGrid count={allPanes.length}>
                             {allPanes.map(({ termId, tabName, tabId }) => {
                                 // The card's header (PaneHead) derives its own
                                 // status dot, one pane at a time.
@@ -1183,7 +1184,7 @@ export function TerminalView(): JSX.Element {
                                     </div>
                                 )
                             })}
-                        </div>
+                        </TermGrid>
                     ) : (
                         <SplitView
                             node={activeTab.root}

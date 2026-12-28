@@ -2738,6 +2738,11 @@ button .ic,
     gap: 10px;
     padding: 10px;
 }
+/* The last card takes the cells its row would leave empty (TermGrid measures
+   the columns; the 380/10/10 above are mirrored in gridLayout.ts). */
+.term-grid > .grid-card:last-child {
+    grid-column: span var(--last-span, 1);
+}
 .grid-card {
     display: flex;
     flex-direction: column;
