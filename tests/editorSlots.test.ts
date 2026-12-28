@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { openPaths, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
+import { isBigScript, openPaths, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
 
 describe("editor slots per project", () => {
     it("starts every project with nothing open", () => {
@@ -31,5 +31,14 @@ describe("openPaths / staleModels", () => {
     })
     it("with nothing open and no editor, every model goes", () => {
         expect(staleModels([{ uri: "x" }], [], (p) => p, null)).toEqual([{ uri: "x" }])
+    })
+})
+
+describe("isBigScript", () => {
+    it("is only a large TS/JS file", () => {
+        expect(isBigScript("a.ts", 500_000)).toBe(true)
+        expect(isBigScript("a.mjs", 500_000)).toBe(true)
+        expect(isBigScript("a.tsx", 1000)).toBe(false)
+        expect(isBigScript("a.log", 2_000_000)).toBe(false)
     })
 })

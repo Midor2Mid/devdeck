@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { BUNDLED_LANGUAGES, LANG, langFor } from "../src/renderer/src/monacoLanguages"
+import { BUNDLED_LANGUAGES, LANG, editorLanguage, langFor } from "../src/renderer/src/monacoLanguages"
 
 const root = join(__dirname, "..")
 
@@ -86,5 +86,14 @@ describe("BUNDLED_LANGUAGES is honest about what it claims", () => {
         for (const id of ["abap", "elixir", "postiats", "freemarker2", "swift"]) {
             expect(BUNDLED_LANGUAGES).not.toContain(id)
         }
+    })
+})
+
+describe("editorLanguage", () => {
+    it("moves only large TS/JS to the colour-only ids", () => {
+        expect(editorLanguage("a.ts", true)).toBe("typescript-large")
+        expect(editorLanguage("a.js", true)).toBe("javascript-large")
+        expect(editorLanguage("a.ts", false)).toBe("typescript")
+        expect(editorLanguage("a.py", true)).toBe(langFor("a.py"))
     })
 })

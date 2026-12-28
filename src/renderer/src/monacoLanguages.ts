@@ -97,3 +97,19 @@ export const BUNDLED_LANGUAGES: string[] = [
     "ini",
     "dockerfile"
 ]
+
+/** Colour-only ids for large scripts, kept away from the TypeScript worker. */
+export const LARGE_TS = "typescript-large"
+export const LARGE_JS = "javascript-large"
+
+/**
+ * The language a file opens as: its own, except that a large TS/JS script
+ * takes the colour-only id (`big` from isBigScript). Pure.
+ */
+export function editorLanguage(name: string, big: boolean): string {
+    const lang = langFor(name)
+    if (!big) return lang
+    if (lang === "typescript") return LARGE_TS
+    if (lang === "javascript") return LARGE_JS
+    return lang
+}

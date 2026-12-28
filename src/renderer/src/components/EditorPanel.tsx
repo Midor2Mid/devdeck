@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
-import { openPaths, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
+import { isBigScript, openPaths, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
 import Editor, { type OnMount } from "@monaco-editor/react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -7,7 +7,7 @@ import { useStore } from "../store"
 import { useSettings } from "../settings"
 import { THEMES } from "../themes"
 import "../monaco-setup"
-import { langFor } from "../monacoLanguages"
+import { editorLanguage } from "../monacoLanguages"
 
 type MdMode = "edit" | "split" | "preview"
 function isMarkdown(name: string): boolean {
@@ -231,6 +231,9 @@ export function EditorPanel(): JSX.Element {
     // typechecked — leaving a permanent error that masked every other one.
     const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
     const monacoRef = useRef<Parameters<OnMount>[1] | null>(null)
+    // A big script opens under a colour-only language id (see isBigScript and
+    // monaco-setup), so the TypeScript worker never loads it.
+    const bigScript = !!active && !active.image && isBigScript(active.name, active.content.length)
     // Free the model of every file closed in all projects (see staleModels).
     // Measured: closing every tab left the renderer at 312MB, GC included.
     const openKey = openPaths(slots).join("\n")
@@ -459,6 +462,14 @@ export function EditorPanel(): JSX.Element {
                             </div>
                         ))}
                         </div>
+                        {bigScript && (
+                            <span
+                                className="md-stats"
+                                data-tip="Scripts over 400 KB open with colours only: no error checking, hovers or completions. Loading them into TypeScript would hold over 100 MB."
+                            >
+                                Large file: colours only
+                            </span>
+                        )}
                         {md && (
                             <div className="md-controls">
                                 <span className="md-stats">
@@ -523,7 +534,7 @@ export function EditorPanel(): JSX.Element {
                                 <Editor
                                     theme={monacoTheme}
                                     path={active.path}
-                                    language={langFor(active.name)}
+                                    language={editorLanguage(active.name, bigScript)}
                                     value={active.content}
                                     onChange={(v) => updateContent(active.path, v ?? "")}
                                     onMount={(editor, monaco) => {

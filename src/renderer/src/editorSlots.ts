@@ -62,3 +62,15 @@ export function staleModels<M extends { uri: string }>(
     if (current) keep.add(current)
     return models.filter((m) => !keep.has(m.uri))
 }
+
+/** Above this many characters a script opens without type checking. */
+export const BIG_SCRIPT_CHARS = 400_000
+
+/**
+ * Whether a file is a TS/JS script large enough that the TypeScript worker's
+ * type checking costs more than it gives: a 1.9 MB .ts added ~170 MB to the
+ * renderer, a .log of the same size 3 MB. Syntax colours do not depend on it. Pure.
+ */
+export function isBigScript(name: string, chars: number): boolean {
+    return chars > BIG_SCRIPT_CHARS && /\.(m|c)?(t|j)sx?$/i.test(name)
+}

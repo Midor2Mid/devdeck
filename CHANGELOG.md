@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Large scripts no longer cost ~170 MB.** A TS/JS file over 400 KB opens with
+  its colours but without TypeScript's language service (no error checks,
+  hovers or completions), and the tab bar says "Large file: colours only". A
+  1.9 MB .ts now adds ~35 MB instead of ~170 MB, and closing it gives most of
+  that back.
+- **The Terminal grid leaves no hole**: the last card widens over the empty
+  cells of its row (7 cards in 3 columns used to leave two blank cells).
+
 ## 0.25.1 - 2026-12-28
 
 - **The Tasks board's switches fold behind "Dispatch settings"**, with one line

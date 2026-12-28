@@ -54,7 +54,10 @@ import "monaco-editor/esm/vs/basic-languages/sql/sql.contribution"
 import "monaco-editor/esm/vs/basic-languages/ini/ini.contribution"
 import "monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution"
 
+import * as tsGrammar from "monaco-editor/esm/vs/basic-languages/typescript/typescript.js"
+import * as jsGrammar from "monaco-editor/esm/vs/basic-languages/javascript/javascript.js"
 import { loader } from "@monaco-editor/react"
+import { LARGE_JS, LARGE_TS } from "./monacoLanguages"
 import { THEMES } from "./themes"
 import { monacoRules } from "./monacoTheme"
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker"
@@ -123,6 +126,20 @@ for (const t of Object.values(THEMES)) {
             "minimap.background": x.background
         }
     })
+}
+
+// Large scripts get the TypeScript/JavaScript COLOURS under an id the
+// TypeScript worker does not attach to. The worker takes every "typescript"
+// model the moment it exists and holds its AST and program: a 1.9 MB .ts cost
+// ~170 MB there (a same-size .log, 3 MB), and turning diagnostics off did not
+// help - the model was synced before any option could apply. See isBigScript.
+for (const [id, g] of [
+    [LARGE_TS, tsGrammar],
+    [LARGE_JS, jsGrammar]
+] as const) {
+    monaco.languages.register({ id })
+    monaco.languages.setMonarchTokensProvider(id, g.language as monaco.languages.IMonarchLanguage)
+    monaco.languages.setLanguageConfiguration(id, g.conf as monaco.languages.LanguageConfiguration)
 }
 
 loader.config({ monaco })
