@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.1 - 2026-12-29
 
 - **Closing a terminal no longer leaves a process behind.** Every closed pane
   left its `conhost.exe` running until DevDeck quit (60 closes: 63 strays,
