@@ -2689,6 +2689,27 @@ const SHELLS: { value: ShellKind; label: string }[] = (
 // behind it.
 const SHORTCUTS = shortcutGroups(DECK_VIEWS.map((v) => v.name))
 
+/**
+ * After a click on a row's Remove button, keep keyboard focus in the list:
+ * once the row is gone, focus the Remove button now at the same position
+ * (else the last one), else the section's first control. It acts only when
+ * focus was actually lost, so a confirm dialog that opened keeps its focus.
+ */
+function keepFocusAfterRemove(target: EventTarget, content: HTMLElement | null): void {
+    const btn = target instanceof Element ? target.closest<HTMLElement>(".row-remove") : null
+    if (!btn || !content) return
+    const at = [...content.querySelectorAll<HTMLElement>(".row-remove")].indexOf(btn)
+    requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (active && active !== document.body && active.isConnected) return
+        const left = [...content.querySelectorAll<HTMLElement>(".row-remove")]
+        const next =
+            left[Math.min(at, left.length - 1)] ??
+            content.querySelector<HTMLElement>(".settings-section button:not(:disabled), .settings-section input, .settings-section select")
+        next?.focus()
+    })
+}
+
 export function SettingsModal(): JSX.Element {
     const s = useSettings()
     const [section, setSection] = useState<Section>("appearance")
@@ -2728,6 +2749,10 @@ export function SettingsModal(): JSX.Element {
         unmark.current = focusSettingRow(focusId, contentRef.current)
     }, [focusId, section])
     useEffect(() => () => unmark.current?.(), [])
+
+    // A removed row takes its focused Remove button with it, and focus fell
+    // back to the nav. keepFocusAfterRemove (below) puts it on the row now in
+    // that place, else the section's first control.
 
     // Ctrl+Z answers the newest removal's Undo. The toast sits outside the
     // Modal's focus trap, so this is the keyboard's only way to it. A text
@@ -2784,7 +2809,11 @@ export function SettingsModal(): JSX.Element {
                     ))}
                 </div>
 
-                <div className="settings-content" ref={contentRef}>
+                <div
+                    className="settings-content"
+                    ref={contentRef}
+                    onClickCapture={(e) => keepFocusAfterRemove(e.target, contentRef.current)}
+                >
                     <button className="settings-close" aria-label="Close" data-tip="Close (Esc)" onClick={s.closeSettings}>
                         ×
                     </button>
