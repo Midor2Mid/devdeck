@@ -444,8 +444,12 @@ export function App(): JSX.Element {
             }
             if (e.code === "F1" || e.key === "F1") {
                 e.preventDefault()
+                // The glossary paints over the shortcuts, so F1 replaces it
+                // rather than opening them where nobody can see them.
+                const g = useGlossary.getState()
                 const s = useStore.getState()
-                s.setShortcutsOpen(!s.shortcutsOpen)
+                s.setShortcutsOpen(g.open || !s.shortcutsOpen)
+                if (g.open) g.setOpen(false)
                 return
             }
             // Ctrl+Shift+P - find anything from inside a terminal, where Ctrl+K
