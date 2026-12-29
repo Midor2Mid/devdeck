@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useStore } from "../store"
 import { pendingAnswer, sentLabel, sentTip } from "../answered"
 import type { AnySession } from "../store"
@@ -107,8 +107,19 @@ function EditableName({
  *  unmounted, taking the confirmation with it. The Focus rail showed the sent
  *  row correctly only because a rail session's pane is not rendered, so no byte
  *  arrived. Same state, same 6s constant, one place to decide. */
+/**
+ * How long a freshly shown Approve/Deny ignores clicks. Focus mode follows the
+ * most urgent session, so the session (or its question) under the pointer can
+ * change between aim and click; every change remounts this component (see its
+ * `key` at the call sites), and a click that lands inside this window was aimed
+ * at whatever was there before.
+ */
+export const APPROVE_ARM_MS = 600
+
 function ApprovalActions({ termId, prompt }: { termId: string; prompt?: ApprovalPrompt | null }): JSX.Element | null {
     const respond = useStore((s) => s.respondApproval)
+    const shownAt = useRef(Date.now())
+    const armed = (): boolean => Date.now() - shownAt.current >= APPROVE_ARM_MS
     // A stable slice, like `seen` — the store's runtime record of what WE sent.
     const answered = useStore((s) => s.answered)
     // The same record and the same window Mission's tile reads (answered.ts).
@@ -145,14 +156,14 @@ function ApprovalActions({ termId, prompt }: { termId: string; prompt?: Approval
                 <div className="ov-approve-row">
                     <button
                         className="ov-approve-yes"
-                        onClick={() => respond(termId, prompt.approve)}
+                        onClick={() => armed() && respond(termId, prompt.approve)}
                         data-tip="Send Yes to the agent"
                     >
                         ✓ Approve
                     </button>
                     <button
                         className="ov-approve-no"
-                        onClick={() => respond(termId, prompt.deny)}
+                        onClick={() => armed() && respond(termId, prompt.deny)}
                         data-tip="Reject this action"
                     >
                         ✕ Deny
@@ -369,6 +380,7 @@ export function OverviewView(): JSX.Element {
                             and the rail, so the sent row and its window agree. */}
                         <div className="ov-main-approve">
                             <ApprovalActions
+                                key={focused.termId + "\n" + (promptFor(focused, keyStatusOf(focused))?.question ?? "")}
                                 termId={focused.termId}
                                 prompt={promptFor(focused, keyStatusOf(focused))}
                             />
@@ -459,7 +471,7 @@ export function OverviewView(): JSX.Element {
                                         block
                                     />
                                     {peek && <div className="ov-ri-peek">{peek}</div>}
-                                    <ApprovalActions termId={s.termId} prompt={approval} />
+                                    <ApprovalActions key={approval?.question ?? ""} termId={s.termId} prompt={approval} />
                                 </div>
                             )
                         })}
@@ -539,7 +551,7 @@ export function OverviewView(): JSX.Element {
                                                 </button>
                                             </span>
                                         </div>
-                                        <ApprovalActions termId={s.termId} prompt={approval} />
+                                        <ApprovalActions key={approval?.question ?? ""} termId={s.termId} prompt={approval} />
                                         <div className="ov-card-body">
                                             <SplitView
                                                 node={{ kind: "leaf", termId: s.termId }}
