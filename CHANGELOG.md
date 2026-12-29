@@ -45,6 +45,18 @@
   stripe plus "waiting for you" mark a checkpoint. The step timeline opens
   from a real button (keyboard-reachable), its marks are icons rather than
   Unicode glyphs, and Stop / Continue are capitalised.
+- **The phone says when it is offline, and stops offering answers.** When
+  the connection dropped, the session list kept "working" and "needs you"
+  at full strength and Approve stayed live under a status word one pixel
+  wide. Now the list dims under "Not connected. This list is from 14:02 and
+  may be out of date.", the terminal view shows a strip above the question,
+  and Approve/Deny are disabled until it reconnects.
+- **The phone no longer says "No projects yet" while it is still loading**,
+  and says "Not connected yet" when it never connected.
+- **Phone accessibility.** Pinch zoom works again, session rows are buttons
+  (reachable from a keyboard or switch), every icon-only key has a name,
+  the attach button is an icon rather than an emoji, the status dots stop
+  pulsing under reduced motion, and Approve keeps a border in high contrast.
 
 ## 0.26.1 - 2026-12-29
 

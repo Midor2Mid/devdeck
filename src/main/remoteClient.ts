@@ -9,7 +9,7 @@ export const CLIENT_HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#2a2825" />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" href="/icon.svg" />
@@ -33,10 +33,15 @@ export const CLIENT_HTML = `<!doctype html>
   header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--bg2);border-bottom:1px solid var(--bd)}
   header .brand{font-weight:600;letter-spacing:1px;color:var(--ac);flex:0 1 auto;min-width:0;max-width:32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   header button{background:transparent;border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:6px 12px;font-size:15px}
-  #status{margin-left:auto;font-size:12px;color:var(--mu);flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* min-width: the title gives up room before the state does - at 390px the
+     status was cut to 'connec…' while the brand kept its full width. */
+  #status{margin-left:auto;font-size:12px;color:var(--mu);flex:none;min-width:9ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #list{flex:1;overflow:auto;padding:10px}
   .proj{font-size:11px;letter-spacing:1px;color:var(--mu);margin:14px 6px 6px}
-  .sess{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--bd);border-radius:10px;margin-bottom:8px;background:var(--bg2)}
+  /* Rows are <button>s, so a keyboard or switch user can reach them; these
+     undo the button defaults so they still read as rows. */
+  .sess{display:flex;align-items:center;gap:10px;padding:14px;border:1px solid var(--bd);border-radius:10px;margin-bottom:8px;background:var(--bg2);width:100%;text-align:left;font:inherit;color:inherit}
+  .sess .meta{display:flex;flex-direction:column}
   .dot{width:9px;height:9px;border-radius:50%;flex:none}
   .dot.shell{background:var(--moss)} .dot.agent{background:var(--clay)}
   .dot.attention{background:var(--ac);box-shadow:0 0 0 3px rgba(208,150,90,.25)}
@@ -90,7 +95,7 @@ export const CLIENT_HTML = `<!doctype html>
   nav#nav{display:flex;gap:4px;margin-left:8px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
   /* Narrow phones: the tabs get their own row (hidden in the terminal view, so no terminal space is lost). */
   /* Basis 0 on the status: a long one shrinks to an ellipsis instead of wrapping the header or pushing the tools off. */
-  @media (max-width:440px){ header{flex-wrap:wrap;row-gap:8px} nav#nav{order:9;flex-basis:100%;margin-left:0} #status{flex:1 1 0;min-width:0;margin-left:0;text-align:right} }
+  @media (max-width:440px){ header{flex-wrap:wrap;row-gap:8px} nav#nav{order:9;flex-basis:100%;margin-left:0} #status{flex:1 1 0;min-width:9ch;margin-left:0;text-align:right} }
   nav#nav::-webkit-scrollbar{display:none}
   nav#nav button{flex:none;padding:5px 10px;font-size:13px;color:var(--mu);border-color:transparent}
   nav#nav button.active{color:var(--tx);border-color:var(--bd)}
@@ -118,27 +123,42 @@ export const CLIENT_HTML = `<!doctype html>
   #decision .tail{margin:0 0 8px;padding:8px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;color:var(--mu);font-family:monospace;font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:30vh;max-height:30dvh;overflow:auto}
   #decision .acts{display:flex;gap:8px}
   #decision .acts button{flex:1;min-height:44px;border-radius:8px;font-size:15px;font-weight:600}
-  #decision .acts .approve{background:var(--ac);color:#14110d;border:none}
+  /* A border as well as the fill: forced colours drops the fill, and with
+     border:none Approve was bare text there. */
+  #decision .acts .approve{background:var(--ac);color:#14110d;border:1px solid var(--ac)}
   #decision .acts .deny{background:var(--bg3);border:1px solid var(--bd);color:var(--tx)}
   #decision .acts button[disabled]{opacity:.45}
   #decision .dnote{margin:0 0 8px;font-size:13px;color:var(--mu);line-height:1.4}
   #decision .dnote.bad{color:var(--clay)}
   .badge.needs{color:var(--ac);border-color:var(--ac)!important}
+  /* Offline. The socket is closed, so everything on screen is the last thing
+     the desktop said - shown as that, not as now. The list dims under a line
+     saying how old it is, and the terminal view gets a strip that says answers
+     cannot be sent (the buttons are disabled with it). The header's status
+     word gives way to the strip rather than being squeezed to nothing. */
+  #offline{display:none;background:var(--bg3);border-top:1px solid var(--bd);border-bottom:1px solid var(--bd);color:var(--tx);font-size:13px;padding:6px 10px;flex:none}
+  body.offline #offline{display:block}
+  body.offline.v-term #status{display:none}
+  body.offline #list .sess{opacity:.55}
+  .stale{padding:10px 12px;margin-bottom:8px;text-align:left;border:1px dashed var(--bd);border-radius:10px;color:var(--tx)}
+  .attach-ic{display:block;width:18px;height:18px}
+  /* The status word already says working or idle; the pulse is a nicety. */
+  @media (prefers-reduced-motion:reduce){ .dot{animation:none!important} }
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <button id="back" style="display:none">‹</button>
+    <button id="back" style="display:none" aria-label="Back">‹</button>
     <span class="brand" id="title">DevDeck</span>
     <nav id="nav">
       <button data-v="list" class="active">Sessions</button>
       <button data-v="files">Files</button>
     </nav>
-    <span id="status">connecting…</span>
+    <span id="status" role="status">connecting…</span>
     <span id="tools">
-      <button id="zoom-out" title="Smaller text">A−</button>
-      <button id="zoom-in" title="Larger text">A+</button>
+      <button id="zoom-out" title="Smaller text" aria-label="Smaller text">A−</button>
+      <button id="zoom-in" title="Larger text" aria-label="Larger text">A+</button>
       <button id="fitbtn" title="Resize this terminal to the phone screen. The desktop size is put back when you leave.">Fit</button>
     </span>
   </header>
@@ -160,32 +180,33 @@ export const CLIENT_HTML = `<!doctype html>
   </div>
   <div id="term-view">
     <div id="term"></div>
+    <div id="offline" role="status">Not connected - retrying. Answers can't be sent until it reconnects.</div>
     <div id="decision"></div>
     <div class="keys">
       <button data-mod="ctrl" title="Ctrl - applies to the next key">ctrl</button>
       <button data-mod="alt" title="Alt - applies to the next key">alt</button>
       <button data-k="esc">esc</button>
-      <button data-k="tab">⇥</button>
-      <button data-k="ctrlc">⌃C</button>
-      <button data-k="up">↑</button>
-      <button data-k="down">↓</button>
-      <button data-k="left">←</button>
-      <button data-k="right">→</button>
-      <button data-k="enter">⏎</button>
+      <button data-k="tab" aria-label="Tab">⇥</button>
+      <button data-k="ctrlc" aria-label="Ctrl+C">⌃C</button>
+      <button data-k="up" aria-label="Up">↑</button>
+      <button data-k="down" aria-label="Down">↓</button>
+      <button data-k="left" aria-label="Left">←</button>
+      <button data-k="right" aria-label="Right">→</button>
+      <button data-k="enter" aria-label="Enter">⏎</button>
       <button id="paste">paste</button>
       <button data-k="home">home</button>
       <button data-k="end">end</button>
       <button data-k="pgup">pgup</button>
       <button data-k="pgdn">pgdn</button>
-      <button data-k="|">|</button>
-      <button data-k="~">~</button>
-      <button data-k="/">/</button>
-      <button data-k="-">-</button>
-      <button data-k=":">:</button>
+      <button data-k="|" aria-label="Pipe">|</button>
+      <button data-k="~" aria-label="Tilde">~</button>
+      <button data-k="/" aria-label="Slash">/</button>
+      <button data-k="-" aria-label="Dash">-</button>
+      <button data-k=":" aria-label="Colon">:</button>
     </div>
     <div id="bar">
       <input type="file" id="file" style="display:none" />
-      <button id="attach" title="Attach a screenshot or file">📎</button>
+      <button id="attach" title="Attach a screenshot or file" aria-label="Attach a file"><svg class="attach-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg></button>
       <input id="inp" placeholder="type, then Send (adds Enter)" autocapitalize="off" autocomplete="off" autocorrect="off" />
       <button id="send">Send</button>
     </div>
@@ -222,6 +243,17 @@ export const CLIENT_HTML = `<!doctype html>
   var mods={ctrl:false,alt:false};
   // Reconnect bookkeeping, and a new session we asked for and will open once it appears.
   var retryTimer=null, probeTimer=null, awaitNew=null, startTimer=null, starting=false;
+  // offline: the socket is closed. lastListAt: when the last session list
+  // arrived (null = never) - what an offline list says its age is. gotProjects:
+  // the project list has arrived; until it has, an empty list is 'loading',
+  // not 'you have no projects' (sessions and projects are separate messages).
+  var offline=false, lastListAt=null, gotProjects=false;
+  function hhmm(t){ var d=new Date(t); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+  function setOffline(on){
+    offline=on; document.body.classList.toggle('offline',on);
+    if(!attachedId && listEl.style.display!=='none') renderList();
+    renderDecision();
+  }
 
   // Ask for OS-notification permission on the first user gesture (browsers
   // require one). Notifications only fire on a secure context (https / Tailscale
@@ -252,9 +284,12 @@ export const CLIENT_HTML = `<!doctype html>
     document.getElementById('nav').style.display = v==='term'?'none':'flex';
     backBtn.style.display = v==='term'?'block':'none';
     document.getElementById('tools').style.display = v==='term'?'flex':'none';
+    document.body.classList.toggle('v-term', v==='term');
     [].forEach.call(document.querySelectorAll('#nav button'),function(b){ b.classList.toggle('active', b.getAttribute('data-v')===v); });
     if(v!=='term'){ attachedId=null; dnote=''; renderDecision(); }
-    if(v==='list') titleEl.textContent='DevDeck';
+    // Re-render on the way back: the list may have been drawn while online and
+    // the socket dropped while you were in a terminal.
+    if(v==='list'){ titleEl.textContent='DevDeck'; renderList(); }
     if(v==='files'){ titleEl.textContent='Files'; sendMsg({t:'projects'}); }
   }
   [].forEach.call(document.querySelectorAll('#nav button'),function(b){ b.onclick=function(){ showView(b.getAttribute('data-v')); }; });
@@ -267,6 +302,7 @@ export const CLIENT_HTML = `<!doctype html>
     var sock = ws = new WebSocket(proto + '://' + location.host + '/ws');
     ws.onopen = function(){
       statusEl.textContent = 'connected';
+      setOffline(false);
       sendMsg({t:'projects'});
       // A new socket is attached to nothing. Without this, the terminal on
       // screen silently stopped updating after every phone sleep or network
@@ -280,6 +316,7 @@ export const CLIENT_HTML = `<!doctype html>
       // A tap in flight when the socket died has an unknown fate: it may have
       // been written to the pty before the close, or never have arrived.
       if(submitting){ clearSubmit(); setNote('Connection dropped - the answer may not have arrived. Check the terminal.', true); }
+      setOffline(true);
       retryTimer=setTimeout(connect, 1500);
     };
     ws.onmessage = function(e){
@@ -289,7 +326,7 @@ export const CLIENT_HTML = `<!doctype html>
         openAwaited(m.sessions);
         m.sessions.forEach(function(s){ if(ks(s)==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
         prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=ks(s); });
-        sessions = m.sessions; updateBadge(); if(!attachedId) renderList(); renderDecision();
+        sessions = m.sessions; lastListAt=Date.now(); updateBadge(); if(!attachedId) renderList(); renderDecision();
       }
       else if(m.t === 'new:res'){
         // The desktop refused (no agent set up, project gone): stop waiting and
@@ -319,7 +356,7 @@ export const CLIENT_HTML = `<!doctype html>
       else if(m.t === 'data' && m.id === attachedId && term){ term.write(m.data); }
       else if(m.t === 'exit' && m.id === attachedId && term){ term.write('\\r\\n\\x1b[90m'+(m.notice||'[process exited]')+'\\x1b[0m\\r\\n'); }
       else if(m.t === 'upload:done'){ statusEl.textContent = m.error ? ('upload failed: '+m.error) : ('attached → path inserted'); setTimeout(function(){statusEl.textContent='connected';},2500); }
-      else if(m.t === 'projects'){ projs=m.projects||[]; var ps=document.getElementById('f-proj'); var cur=ps.value; ps.innerHTML='<option value="">Select project…</option>'+projs.map(function(p){return '<option value="'+esc(p.path)+'">'+esc(p.name)+'</option>';}).join(''); ps.value=cur; if(!attachedId && listEl.style.display!=='none') renderList(); }
+      else if(m.t === 'projects'){ projs=m.projects||[]; gotProjects=true; var ps=document.getElementById('f-proj'); var cur=ps.value; ps.innerHTML='<option value="">Select project…</option>'+projs.map(function(p){return '<option value="'+esc(p.path)+'">'+esc(p.name)+'</option>';}).join(''); ps.value=cur; if(!attachedId && listEl.style.display!=='none') renderList(); }
       else if(m.t === 'fs:tree'){ if(m.error){ document.getElementById('f-tree').innerHTML='<div class="empty">'+esc(m.error)+'</div>'; } else { renderTree(m.path, m.entries||[]); } }
       else if(m.t === 'fs:read'){ if(m.error){ fstatus(m.error,true); } else { openEditor(m.path, m.content); } }
     };
@@ -352,23 +389,31 @@ export const CLIENT_HTML = `<!doctype html>
     // Every project, not only those with something running - a session can be
     // started from here too.
     projs.forEach(function(p){ if(!byProj[p.id]) byProj[p.id]={name:p.name,items:[]}; });
-    var html='';
     var keys=Object.keys(byProj);
-    if(!keys.length){ listEl.innerHTML='<div class="empty">No projects yet.<br>Open a project folder in DevDeck on your desktop.</div>'; return; }
+    // Offline, the list is the last one the desktop sent: say how old it is.
+    var html=offline&&lastListAt!==null?'<div class="stale" role="status">Not connected. This list is from '+hhmm(lastListAt)+' and may be out of date.</div>':'';
+    if(!keys.length){
+      // Three different states, three different sentences: never connected,
+      // still loading, and genuinely no projects.
+      listEl.innerHTML=html+(offline&&lastListAt===null?'<div class="empty">Not connected yet - retrying.</div>'
+        :!gotProjects?'<div class="empty">Loading sessions…</div>'
+        :'<div class="empty">No projects yet.<br>Open a project folder in DevDeck on your desktop.</div>');
+      return;
+    }
     keys.forEach(function(pid){
       var p=byProj[pid];
       html+='<div class="proj">'+esc(p.name).toUpperCase()+'</div>';
       p.items.forEach(function(s){
         var kindClass = s.isAgent ? 'agent' : 'shell';
         var label = s.isAgent ? (s.badge||'AGENT') : 'shell';
-        html+='<div class="sess" data-id="'+esc(s.termId)+'"><span class="dot '+kindClass+' '+esc(ks(s))+'"></span>'+
-          '<div class="meta"><div>'+esc(s.tabName)+'</div><div class="st">'+esc(label)+' · '+esc(s.statusWord||ks(s))+'</div></div>'+
+        html+='<button type="button" class="sess" data-id="'+esc(s.termId)+'"><span class="dot '+kindClass+' '+esc(ks(s))+'"></span>'+
+          '<span class="meta"><span>'+esc(s.tabName)+'</span><span class="st">'+esc(label)+' · '+esc(s.statusWord||ks(s))+'</span></span>'+
           // The same chip a Mission tile shows when a prompt can be answered from it.
           (s.pending?'<span class="badge needs">NEEDS YOU</span>':'')+
-          (s.isAgent?'<span class="badge">'+esc(s.badge||'')+'</span>':'')+'</div>';
+          (s.isAgent?'<span class="badge">'+esc(s.badge||'')+'</span>':'')+'</button>';
       });
-      html+='<div class="newrow"><div class="sess new" data-new="'+esc(pid)+'"><span class="dot agent"></span><div class="meta">+ Agent</div></div>'+
-        '<div class="sess new" data-new="'+esc(pid)+'" data-shell="1"><span class="dot shell"></span><div class="meta">+ Shell</div></div></div>';
+      html+='<div class="newrow"><button type="button" class="sess new" data-new="'+esc(pid)+'"><span class="dot agent"></span><span class="meta">+ Agent</span></button>'+
+        '<button type="button" class="sess new" data-new="'+esc(pid)+'" data-shell="1"><span class="dot shell"></span><span class="meta">+ Shell</span></button></div>';
     });
     listEl.innerHTML=html;
     [].forEach.call(listEl.querySelectorAll('.sess[data-id]'),function(el){ el.onclick=function(){ openTerm(el.getAttribute('data-id')); }; });
@@ -450,7 +495,9 @@ export const CLIENT_HTML = `<!doctype html>
       html+='<div class="card"><div class="q">'+esc(p.question)+'</div>'+
         '<pre class="tail">'+esc(p.tail)+'</pre><div class="acts">';
       p.options.forEach(function(o,i){
-        html+='<button class="'+(i===0?'approve':'deny')+'" data-i="'+i+'"'+(submitting?' disabled':'')+'>'+
+        // Offline: nothing can be sent, so the buttons say so by being off -
+        // the strip above the card says why.
+        html+='<button class="'+(i===0?'approve':'deny')+'" data-i="'+i+'"'+(submitting||offline?' disabled':'')+'>'+
           (i===0?'✓ ':'✕ ')+esc(o.label)+'</button>';
       });
       html+='</div></div>';
@@ -629,6 +676,7 @@ export const CLIENT_HTML = `<!doctype html>
   document.getElementById('f-close').onclick=closeEditor;
 
   function esc(s){ return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+  renderList();
   connect();
 </script>
 </body>
