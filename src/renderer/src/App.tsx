@@ -136,6 +136,23 @@ function closeHelp(): boolean {
     return wasOpen
 }
 
+/**
+ * Open the palette, search or review from its key, or close it if it is the
+ * one showing. Opening one closes the other two: they share a z-index and
+ * paint in mount order, and none hands focus to another, so two at once left
+ * the typing in a hidden box and one that Escape could not close.
+ */
+function toggleWindow(win: "palette" | "search" | "review"): void {
+    const covered = closeHelp()
+    const s = useStore.getState()
+    if (win !== "palette" && s.paletteOpen) s.setPaletteOpen(false)
+    if (win !== "search" && s.searchOpen) s.setSearchOpen(false)
+    if (win !== "review" && s.reviewOpen) s.setReviewOpen(false)
+    if (win === "palette") s.setPaletteOpen(covered || !s.paletteOpen)
+    if (win === "search") s.setSearchOpen(covered || !s.searchOpen)
+    if (win === "review") s.setReviewOpen(covered || !s.reviewOpen)
+}
+
 export function App(): JSX.Element {
     // Slice selectors only — a whole-store subscription here would re-render
     // the entire app tree on every store mutation (pty status flips, drags…).
@@ -473,8 +490,7 @@ export function App(): JSX.Element {
             if (mod && e.shiftKey && e.code === "KeyP") {
                 e.preventDefault()
                 e.stopPropagation()
-                const s = useStore.getState()
-                s.setPaletteOpen(closeHelp() || !s.paletteOpen)
+                toggleWindow("palette")
                 return
             }
             if (mod && e.shiftKey && e.code === "KeyF") {
@@ -484,7 +500,7 @@ export function App(): JSX.Element {
                 if (s.view === "terminal") return
                 e.preventDefault()
                 e.stopPropagation()
-                s.setSearchOpen(closeHelp() || !s.searchOpen)
+                toggleWindow("search")
                 return
             }
             if (mod && e.shiftKey && e.code === "KeyR") {
@@ -494,7 +510,7 @@ export function App(): JSX.Element {
                 if (s.view === "browser") return
                 e.preventDefault()
                 e.stopPropagation()
-                s.setReviewOpen(closeHelp() || !s.reviewOpen)
+                toggleWindow("review")
                 return
             }
             // Ctrl+Shift+I — prompt composer. Handled here rather than in
@@ -578,8 +594,7 @@ export function App(): JSX.Element {
             // and Ctrl+Shift+K / Ctrl+Shift+J are a family around it.
             if (mod && !e.shiftKey && e.key.toLowerCase() === "k") {
                 e.preventDefault()
-                const s = useStore.getState()
-                s.setPaletteOpen(closeHelp() || !s.paletteOpen)
+                toggleWindow("palette")
                 return
             }
             // Ctrl+O — the folder dialog, in one keystroke. It is the first
