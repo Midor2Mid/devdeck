@@ -4326,6 +4326,24 @@ button .ic,
    it, "Shell changes apply to newly opened terminals." sat 19px below Default
    shell and 12px above Git Bash path, and read as the second one's. A hint
    after a heading keeps the rule above. */
+/* A port field carries its own range line under the input, so a refused value
+   is answered where it was typed. Faint at rest; a refusal steps to --text and
+   weight 600 - a form change, not only a colour one. */
+.port-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.port-hint {
+    color: var(--faint);
+    font-size: var(--fs-label);
+    line-height: 1.4;
+}
+.port-hint.warn {
+    color: var(--text);
+    font-weight: 600;
+}
 .setting-row + .settings-hint {
     margin: -8px 0 18px calc(var(--setting-label-w) + var(--sp-md));
 }

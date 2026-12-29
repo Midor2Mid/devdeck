@@ -12,6 +12,12 @@
   It is now recorded as unpriced, the row reads "not priced", and a
   headline with nothing priced under it says the same. Records already
   written that way are re-read as unpriced.
+- **The Remote and MCP port fields only accept a usable port.** Remote
+  saved 99999, and 0 from an emptied field; MCP snapped an empty field back
+  to 8787 and restarted a running listener on every keystroke. Both now
+  commit on blur or Enter, refuse anything outside 1024-65535 in words and
+  keep the stored port. Main refuses an out-of-range port too, a bad saved
+  port loads as the default, and MCP restarts are debounced like Remote's.
 
 ## 0.26.1 - 2026-12-29
 

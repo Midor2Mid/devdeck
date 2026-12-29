@@ -265,6 +265,11 @@ describe("a hooked Board card", () => {
         const e0 = useSettings.getState().listenerEpoch
 
         useSettings.getState().setMcpServer({ port: 8790 })
+        // Debounced: an edit alone neither restarts the listener nor moves
+        // the epoch; the restart 300 ms later does both.
+        expect(listenerCalls).toEqual([])
+        expect(useSettings.getState().listenerEpoch).toBe(e0)
+        await tick(320)
         expect(listenerCalls).toEqual(["start:8790"])
         expect(useSettings.getState().listenerEpoch).toBe(e0 + 1)
         expect(useStore.getState().isHooked(TERM)).toBe(false)
@@ -272,6 +277,7 @@ describe("a hooked Board card", () => {
         factSink(sessionStart())
         expect(useStore.getState().isHooked(TERM)).toBe(true)
         useSettings.getState().setMcpServer({ enabled: false })
+        await tick(320)
         expect(listenerCalls.at(-1)).toBe("stop")
         expect(useSettings.getState().listenerEpoch).toBe(e0 + 2)
 
@@ -280,6 +286,16 @@ describe("a hooked Board card", () => {
         expect(useSettings.getState().listenerEpoch).toBe(e0 + 3)
         // A pane hooked two runs ago is still not heard after re-enabling.
         expect(useStore.getState().isHooked(TERM)).toBe(false)
+    })
+
+    it("a burst of port edits restarts the listener once, on the last port", async () => {
+        useSettings.setState((s) => ({ mcpServer: { ...s.mcpServer, enabled: true, token: "t" } }))
+        listenerCalls.length = 0
+        const e0 = useSettings.getState().listenerEpoch
+        for (const port of [8791, 8792, 8793]) useSettings.getState().setMcpServer({ port })
+        await tick(320)
+        expect(listenerCalls).toEqual(["start:8793"])
+        expect(useSettings.getState().listenerEpoch).toBe(e0 + 1)
     })
 
     it("says so when a listener restart leaves running hooked panes unheard (S3)", async () => {

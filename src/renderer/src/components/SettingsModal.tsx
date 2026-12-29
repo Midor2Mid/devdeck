@@ -48,6 +48,7 @@ import { IdeasSettingsSection } from "./IdeasSettingsSection"
 import { Icon } from "./Icon"
 import { scrollbackKeeper } from "../scrollbackRuntime"
 import { BoundedNumber, GitBashPathRow } from "./TerminalSettingsFields"
+import { PortField } from "./PortField"
 import { FONT_SIZE_MAX, FONT_SIZE_MIN, SCROLLBACK_MAX, SCROLLBACK_MIN } from "../termSettings"
 import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./AgentModelSettings"
 
@@ -185,12 +186,8 @@ function DevdeckMcpBlock(): JSX.Element {
                 restarted.
             </p>
             <div className="form-grid">
-                <label>Port</label>
-                <input
-                    type="number"
-                    value={mcpServer.port}
-                    onChange={(e) => setMcpServer({ port: Number(e.target.value) || 8787 })}
-                />
+                <label htmlFor="mcp-port">Port</label>
+                <PortField id="mcp-port" value={mcpServer.port} onCommit={(port) => setMcpServer({ port })} />
                 <label>Token</label>
                 <div className="row-inline">
                     <input value={mcpServer.token} readOnly placeholder="generated when enabled" />
@@ -2270,12 +2267,8 @@ function RemoteSection(): JSX.Element {
             </p>
 
             <div className="setting-row">
-                <label>Port</label>
-                <input
-                    type="number"
-                    value={remote.port}
-                    onChange={(e) => setRemote({ port: Number(e.target.value) })}
-                />
+                <label htmlFor="remote-port">Port</label>
+                <PortField id="remote-port" value={remote.port} onCommit={(port) => setRemote({ port })} />
             </div>
             <div className="setting-row">
                 <label>Pairing token</label>

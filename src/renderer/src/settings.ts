@@ -22,6 +22,7 @@ import { SESSION_ID_RE } from "../../shared/paths"
 import { IDEAS_DEFAULTS, normalizeIdeasSettings, type IdeasSettings } from "../../shared/ideas"
 import { DEFAULT_MODELS, modelsOnLoad, normalizeModels } from "./models"
 import { gitBashFile, normalizeEditorNumbers, normalizeTerminalNumbers, SCROLLBACK_DEFAULT } from "./termSettings"
+import { portOr } from "../../shared/ports"
 
 /**
  * How long a paired device may idle before it's dropped - 0 means never.
@@ -1044,7 +1045,18 @@ export const useSettings = create<SettingsState>((set, get) => {
         applyServerTimer = setTimeout(() => void doApplyServer(), 300)
     }
 
+    // Debounced like applyServer: the toggle and the port both land here, and
+    // a burst of edits must not stop and restart the listener once per edit.
+    // The epoch moves with the real start/stop, not with the edit: a hook that
+    // reaches the old listener inside the debounce window was heard, and the
+    // restart that mints a new secret is what makes a pane unheard.
+    let applyMcpTimer: ReturnType<typeof setTimeout> | null = null
     const applyMcpServer = (): void => {
+        if (applyMcpTimer) clearTimeout(applyMcpTimer)
+        applyMcpTimer = setTimeout(doApplyMcpServer, 300)
+    }
+    const doApplyMcpServer = (): void => {
+        applyMcpTimer = null
         set((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
         const { enabled, port, token } = get().mcpServer
         if (enabled && token) void window.api.mcpsrv.start({ port, token })
@@ -1213,7 +1225,9 @@ export const useSettings = create<SettingsState>((set, get) => {
                     }),
                     remote: {
                         enabled: legacyRemote?.enabled ?? DEFAULTS.remote.enabled,
-                        port: legacyRemote?.port ?? DEFAULTS.remote.port,
+                        // A 0 or 99999 saved before the field was validated
+                        // loads as the default rather than reaching listen().
+                        port: portOr(legacyRemote?.port, DEFAULTS.remote.port),
                         // An existing install that had actually turned remote
                         // ON migrates to "auto": today's behaviour (bind
                         // wherever it lands) keeps working, and the panel
@@ -1230,7 +1244,11 @@ export const useSettings = create<SettingsState>((set, get) => {
                         deviceTtlDays: legacyRemote?.deviceTtlDays ?? DEFAULTS.remote.deviceTtlDays,
                         tls: legacyRemote?.tls ?? DEFAULTS.remote.tls
                     },
-                    mcpServer: { ...DEFAULTS.mcpServer, ...raw.mcpServer },
+                    mcpServer: {
+                        ...DEFAULTS.mcpServer,
+                        ...raw.mcpServer,
+                        port: portOr(raw.mcpServer?.port, DEFAULTS.mcpServer.port)
+                    },
                     proxy: { ...DEFAULTS.proxy, ...raw.proxy },
                     notifications: { ...DEFAULTS.notifications, ...raw.notifications },
                     workspacePresets: raw.workspacePresets ?? DEFAULTS.workspacePresets,
@@ -1388,6 +1406,12 @@ export const useSettings = create<SettingsState>((set, get) => {
                 }
             }))
             persist()
+            // An explicit start supersedes a pending debounced one, as with
+            // the remote server's restart above.
+            if (applyMcpTimer) {
+                clearTimeout(applyMcpTimer)
+                applyMcpTimer = null
+            }
             set((s) => ({ listenerEpoch: s.listenerEpoch + 1 }))
             const { port, token } = get().mcpServer
             let error = "the listener did not start"

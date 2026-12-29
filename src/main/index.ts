@@ -7,6 +7,7 @@ import * as ptyMgr from "./pty"
 import { detectGitBash, gitBashProblem } from "./gitBash"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
 import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
+import { isValidPort, portRangeMessage } from "../shared/ports"
 import * as projects from "./projects"
 import * as files from "./files"
 import { atomicWrite } from "./atomic"
@@ -1253,6 +1254,10 @@ function registerIpc(): void {
         answerDecision(String(termId), String(decisionId), String(send))
     )
     ipcMain.handle("server:start", async (_e, cfg: ServerConfig): Promise<ServerStartResult> => {
+        // Settings validates the field, but a settings.json edited by hand (or
+        // written before the check) can still carry 0 or 99999. Refuse it here,
+        // in words, rather than letting listen() pick a random port for 0.
+        if (!isValidPort(cfg?.port)) return { ok: false, reason: portRangeMessage(cfg?.port) }
         try {
             await server.start(cfg, serverDeps)
             // "Anywhere": the server is on loopback; the tunnel is what the
@@ -1368,6 +1373,8 @@ function registerIpc(): void {
     const userData = app.getPath("userData")
     claudeHooks.syncHooksFile(userData, mcpserver.status())
     ipcMain.handle("mcpsrv:start", async (_e, cfg: { port: number; token: string }) => {
+        // Same defence as server:start: never listen on a port outside the range.
+        if (!isValidPort(cfg?.port)) return { ok: false, error: portRangeMessage(cfg?.port), ...mcpserver.status() }
         const res = await mcpserver.start(cfg, mcpDeps)
         claudeHooks.syncHooksFile(userData, mcpserver.status())
         return { ...res, ...mcpserver.status() }
