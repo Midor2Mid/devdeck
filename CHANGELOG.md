@@ -14,11 +14,14 @@
   still has no search box.
 - **Settings says whether the terminal font is installed.** Under Font
   family, one line: every font in the list is installed and which one
-  terminals use; which ones are not installed and what terminals fall back
-  to; that a generic family like `monospace` needs no check; or that DevDeck
-  couldn't check. Installed fonts are read from the Windows registry with
-  reg.exe (never PowerShell); off Windows the check reports that it couldn't
-  check. A missing font is still saved - it is a fact, not an error.
+  terminals use (a generic like `monospace` typed first is what draws);
+  which ones are not installed and what terminals fall back to; that a
+  generic family needs no check; or, when it couldn't check, why (not
+  Windows, or the font list couldn't be read). Installed fonts are read from
+  the Windows registry with reg.exe (never PowerShell) and re-read after 30
+  s, so a font installed while DevDeck runs shows up without a restart. The
+  line updates after a pause in typing. A missing font is still saved - it
+  is a fact, not an error.
 
 ## 0.26.2 - 2026-12-29
 

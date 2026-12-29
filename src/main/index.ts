@@ -1780,7 +1780,7 @@ function registerIpc(): void {
     // terminal Font family. Names only, from reg.exe; "unknown" off Windows or
     // when the registry cannot be read. Main window only.
     ipcMain.handle("shell:fonts", (e) => {
-        if (!mainWindow || e.sender !== mainWindow.webContents) return { state: "unknown" }
+        if (!mainWindow || e.sender !== mainWindow.webContents) return { state: "unknown", reason: "unreadable" }
         return installedFonts()
     })
 

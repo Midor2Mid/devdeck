@@ -2,6 +2,8 @@ import { Fragment, useEffect, useState } from "react"
 import type { InstalledFonts } from "../../../shared/fontNames"
 import { fontNote, type FamilyEntry } from "../fontPresence"
 
+const NOTE_DEBOUNCE_MS = 300
+
 /** A list of font names, each a value in mono. */
 function Names({ names }: { names: string[] }): JSX.Element {
     return (
@@ -44,18 +46,33 @@ export function FontFamilyNote({ value }: { value: string }): JSX.Element | null
         window.api.shell
             .fonts()
             .then((r) => live && setInstalled(r))
-            .catch(() => live && setInstalled({ state: "unknown" }))
+            .catch(() => live && setInstalled({ state: "unknown", reason: "unreadable" }))
         return () => {
             live = false
         }
     }, [])
+    // The note follows the field after a pause in typing, not per keystroke:
+    // mid-word "Fira C" is not a font anyone meant, and a line that rewrites
+    // itself on every key reads as an alarm. The first value shows at once.
+    const [settled, setSettled] = useState(value)
+    useEffect(() => {
+        const t = setTimeout(() => setSettled(value), NOTE_DEBOUNCE_MS)
+        return () => clearTimeout(t)
+    }, [value])
     if (installed === undefined) return null
-    const note = fontNote(value, installed)
+    const note = fontNote(settled, installed)
     if (!note) return null
     let body: JSX.Element
     switch (note.kind) {
         case "unknown":
-            body = <>Couldn&apos;t check which of these fonts are installed.</>
+            // Say why: off Windows there is nothing to read; on Windows the
+            // read failed. Either way nothing is claimed about the fonts.
+            body =
+                note.reason === "platform" ? (
+                    <>DevDeck can only check installed fonts on Windows.</>
+                ) : (
+                    <>Couldn&apos;t read the Windows font list, so these fonts weren&apos;t checked.</>
+                )
             break
         case "generic-only":
             body = (
@@ -67,13 +84,22 @@ export function FontFamilyNote({ value }: { value: string }): JSX.Element | null
         case "all-installed":
             body = (
                 <>
-                    {note.count > 1 ? "All installed." : "Installed."} Terminals use <code>{note.uses}</code>.
+                    {note.count > 1 ? "All installed." : "Installed."} Terminals use <Uses entry={note.uses} />
+                    {/* A generic typed first draws before any installed name. */}
+                    {note.uses.generic ? ", which comes first in the list" : ""}.
                 </>
             )
             break
         case "missing":
             if (!note.uses)
-                body = <>None of these fonts are installed. Terminals fall back to the default font.</>
+                body =
+                    note.missing.length === 1 ? (
+                        <>
+                            <code>{note.missing[0]}</code> isn&apos;t installed. Terminals fall back to the default font.
+                        </>
+                    ) : (
+                        <>None of these fonts are installed. Terminals fall back to the default font.</>
+                    )
             else if (!note.fallsBack)
                 // The first entry draws; what is missing is only further down.
                 body = (
@@ -84,7 +110,16 @@ export function FontFamilyNote({ value }: { value: string }): JSX.Element | null
             else
                 body = (
                     <>
-                        Not installed: <Names names={note.missing} />. Terminals fall back to <Uses entry={note.uses} />
+                        {note.missing.length === 1 ? (
+                            <>
+                                <code>{note.missing[0]}</code> isn&apos;t installed.
+                            </>
+                        ) : (
+                            <>
+                                Not installed: <Names names={note.missing} />.
+                            </>
+                        )}{" "}
+                        Terminals fall back to <Uses entry={note.uses} />
                         {note.uses.generic ? "" : ", the next installed font in the list"}.
                     </>
                 )

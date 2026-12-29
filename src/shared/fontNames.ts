@@ -56,7 +56,11 @@ export function normalizeFamily(name: string): string {
 
 /**
  * What main reports about installed fonts. `unknown` is "we asked and could
- * not find out" (reg.exe failed, or not Windows) - never an empty list, which
- * would render every font as missing.
+ * not find out" - never an empty list, which would render every font as
+ * missing. `reason` says why, so the note can too: `platform` is not Windows
+ * (there is no registry to read), `unreadable` is Windows where reg.exe or the
+ * IPC failed.
  */
-export type InstalledFonts = { state: "known"; families: string[] } | { state: "unknown" }
+export type InstalledFonts =
+    | { state: "known"; families: string[] }
+    | { state: "unknown"; reason: "platform" | "unreadable" }

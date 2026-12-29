@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { normalizeFamily } from "../src/shared/fontNames"
-import { parseFontRegistry, readInstalledFonts, installedFonts } from "../src/main/fonts"
+import { parseFontRegistry, readInstalledFonts, installedFonts, resetInstalledFontsCache } from "../src/main/fonts"
+import type { InstalledFonts } from "../src/shared/fontNames"
 import { parseFontFamilyList, fontNote } from "../src/renderer/src/fontPresence"
 import { system32Exe } from "../src/main/sysExe"
 
@@ -33,6 +34,9 @@ const REG = [
     "    Courier 10,12,15 (120)    REG_SZ    COURF.FON",
     "    Modern (All res)    REG_SZ    modern.fon",
     "    Noto Sans (OpenType)    REG_EXPAND_SZ    %SystemRoot%\\Fonts\\noto.otf",
+    "    IBM 3270 (TrueType)    REG_SZ    3270-Regular.ttf",
+    "    Small Fonts 7,8 (120)    REG_SZ    SMALLE.FON",
+    "    Terminal 9    REG_SZ    vgaoem.fon",
     "",
     "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts\\SomeSubkey",
     ""
@@ -45,12 +49,22 @@ describe("parseFontRegistry", () => {
             "consolas",
             "courier",
             "fira code",
+            "ibm 3270",
             "modern",
             "ms gothic",
             "ms pgothic",
             "ms ui gothic",
-            "noto sans"
+            "noto sans",
+            "small fonts",
+            "terminal"
         ])
+    })
+    it("strips a trailing size list from bitmap faces only", () => {
+        const one = (line: string): string[] => parseFontRegistry("    " + line)
+        expect(one("IBM 3270 (TrueType)    REG_SZ    3270.ttf")).toEqual(["ibm 3270"])
+        expect(one("Font 2000 (OpenType)    REG_SZ    f.otf")).toEqual(["font 2000"])
+        expect(one("Courier 10,12,15    REG_SZ    COURE.FON")).toEqual(["courier"])
+        expect(one("Roman 5 (All res)    REG_SZ    roman.fon")).toEqual(["roman"])
     })
     it("ignores headers, subkeys and blank output", () => {
         expect(parseFontRegistry("")).toEqual([])
@@ -75,12 +89,45 @@ describe("readInstalledFonts", () => {
         expect(r.state).toBe("known")
     })
     it("is unknown when HKLM cannot be read, or reg.exe cannot be named", async () => {
-        expect(await readInstalledFonts("reg.exe", async () => null)).toEqual({ state: "unknown" })
-        expect(await readInstalledFonts(null)).toEqual({ state: "unknown" })
+        const unreadable = { state: "unknown", reason: "unreadable" }
+        expect(await readInstalledFonts("reg.exe", async () => null)).toEqual(unreadable)
+        expect(await readInstalledFonts(null)).toEqual(unreadable)
     })
     it("is unknown off Windows, without running anything", async () => {
-        expect(await installedFonts("linux")).toEqual({ state: "unknown" })
-        expect(await installedFonts("darwin")).toEqual({ state: "unknown" })
+        expect(await installedFonts("linux")).toEqual({ state: "unknown", reason: "platform" })
+        expect(await installedFonts("darwin")).toEqual({ state: "unknown", reason: "platform" })
+    })
+    it("keeps a known answer for 30 s, shares one read in flight, then asks again", async () => {
+        resetInstalledFontsCache()
+        let t = 0
+        let reads = 0
+        const read = async (): Promise<InstalledFonts> => {
+            reads++
+            return { state: "known", families: ["consolas"] }
+        }
+        const a = installedFonts("win32", () => t, read)
+        const b = installedFonts("win32", () => t, read)
+        expect(a).toBe(b)
+        await a
+        t = 29_999
+        await installedFonts("win32", () => t, read)
+        expect(reads).toBe(1)
+        t = 30_000
+        await installedFonts("win32", () => t, read)
+        expect(reads).toBe(2)
+        resetInstalledFontsCache()
+    })
+    it("does not keep an unknown answer", async () => {
+        resetInstalledFontsCache()
+        let reads = 0
+        const read = async (): Promise<InstalledFonts> => {
+            reads++
+            return { state: "unknown", reason: "unreadable" }
+        }
+        await installedFonts("win32", () => 0, read)
+        await installedFonts("win32", () => 0, read)
+        expect(reads).toBe(2)
+        resetInstalledFontsCache()
     })
     it("resolves reg.exe in System32, not by bare name", () => {
         expect(system32Exe("reg", { SystemRoot: "C:\\Windows" }, "win32")).toBe("C:\\Windows\\System32\\reg.exe")
@@ -130,10 +177,21 @@ describe("fontNote", () => {
     it("all installed (case-insensitive, style words stripped)", () => {
         expect(fontNote('"CASCADIA MONO", Consolas Bold, monospace', known)).toEqual({
             kind: "all-installed",
-            uses: "CASCADIA MONO",
+            uses: { name: "CASCADIA MONO", generic: false },
             count: 2
         })
-        expect(fontNote("consolas", known)).toEqual({ kind: "all-installed", uses: "consolas", count: 1 })
+        expect(fontNote("consolas", known)).toEqual({
+            kind: "all-installed",
+            uses: { name: "consolas", generic: false },
+            count: 1
+        })
+    })
+    it("all installed but a generic typed first: the generic draws", () => {
+        expect(fontNote("monospace, Consolas", known)).toEqual({
+            kind: "all-installed",
+            uses: { name: "monospace", generic: true },
+            count: 1
+        })
     })
     it("names what is missing and what the terminal falls back to", () => {
         expect(fontNote('"Fira Code", "Cascadia Mono", monospace', known)).toEqual({
@@ -170,10 +228,20 @@ describe("fontNote", () => {
     })
     it("generic families need no check, even when the check failed", () => {
         expect(fontNote("monospace", known)).toEqual({ kind: "generic-only", generic: "monospace" })
-        expect(fontNote("monospace", { state: "unknown" })).toEqual({ kind: "generic-only", generic: "monospace" })
+        expect(fontNote("monospace", { state: "unknown", reason: "unreadable" })).toEqual({
+            kind: "generic-only",
+            generic: "monospace"
+        })
     })
     it("unknown when main could not check a named font - never 'missing'", () => {
-        expect(fontNote("Consolas, monospace", { state: "unknown" })).toEqual({ kind: "unknown" })
+        expect(fontNote("Consolas, monospace", { state: "unknown", reason: "unreadable" })).toEqual({
+            kind: "unknown",
+            reason: "unreadable"
+        })
+        expect(fontNote("Consolas", { state: "unknown", reason: "platform" })).toEqual({
+            kind: "unknown",
+            reason: "platform"
+        })
     })
     it("says nothing about an empty value", () => {
         expect(fontNote("", known)).toBeNull()

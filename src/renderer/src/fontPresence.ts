@@ -76,11 +76,15 @@ export function parseFontFamilyList(css: string): FamilyEntry[] {
 
 /** The note's content, as structure: the component decides markup, not words. */
 export type FontNote =
-    | { kind: "unknown" }
+    | { kind: "unknown"; reason: "platform" | "unreadable" }
     /** Only generic families were typed: there is nothing to look up. */
     | { kind: "generic-only"; generic: string }
-    /** Every named family is installed; `uses` is the first, `count` how many were named. */
-    | { kind: "all-installed"; uses: string; count: number }
+    /**
+     * Every named family is installed. `uses` is the entry that draws - the
+     * first in list order, which may be a generic typed ahead of the names
+     * (`monospace, Consolas` draws monospace) - and `count` how many were named.
+     */
+    | { kind: "all-installed"; uses: FamilyEntry; count: number }
     /**
      * Some named family is missing. `uses` is the entry that will draw - the
      * first, in list order, that is generic or installed - or null when none
@@ -100,13 +104,13 @@ export function fontNote(css: string, installed: InstalledFonts): FontNote | nul
     const named = entries.filter((e) => !e.generic)
     const generics = entries.filter((e) => e.generic)
     if (named.length === 0) return { kind: "generic-only", generic: generics[0].name }
-    if (installed.state === "unknown") return { kind: "unknown" }
+    if (installed.state === "unknown") return { kind: "unknown", reason: installed.reason }
     const have = new Set(installed.families.map(normalizeFamily))
     const isIn = (e: FamilyEntry): boolean => have.has(normalizeFamily(e.name))
     const missing = named.filter((e) => !isIn(e)).map((e) => e.name)
-    if (missing.length === 0) return { kind: "all-installed", uses: named[0].name, count: named.length }
     // The first entry in list order that will actually draw: a generic before
     // an installed name wins, because the browser stops at the first match.
     const at = entries.findIndex((e) => e.generic || isIn(e))
+    if (missing.length === 0) return { kind: "all-installed", uses: entries[at], count: named.length }
     return { kind: "missing", missing, uses: at >= 0 ? entries[at] : null, fallsBack: at !== 0 }
 }
