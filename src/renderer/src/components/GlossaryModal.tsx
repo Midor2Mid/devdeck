@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
 import { create } from "zustand"
 import { GLOSSARY } from "../glossary"
 import { ModalBoundary } from "./Modal"
@@ -37,6 +37,17 @@ function GlossaryBody({ onClose }: { onClose: () => void }): JSX.Element {
     const layerRef = useRef<HTMLDivElement>(null)
     const layer = useLayer(true, layerRef)
     useLayerEscape(layer, true, onClose)
+
+    // The Close button takes focus, so hand it back on the way out: to the
+    // palette or terminal it came from, unless something else has it by then.
+    const before = useRef(document.activeElement)
+    useEffect(() => {
+        const from = before.current
+        return () => {
+            const lost = !document.activeElement || document.activeElement === document.body
+            if (lost && from instanceof HTMLElement && from.isConnected) from.focus()
+        }
+    }, [])
 
     return (
         <div className="switcher-backdrop" onMouseDown={onClose}>
