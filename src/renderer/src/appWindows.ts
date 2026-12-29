@@ -1,4 +1,5 @@
 import { useGlossary } from "./components/GlossaryModal"
+import { modalOpen } from "./overlayStack"
 import { useStore } from "./store"
 
 /**
@@ -28,6 +29,24 @@ export function closeWindows(): boolean {
     if (s.searchOpen) s.setSearchOpen(false)
     if (s.reviewOpen) s.setReviewOpen(false)
     return wasOpen
+}
+
+/**
+ * Is a window or dialog over the page? Then a key that acts on the page would
+ * act on something out of sight. Popovers and menus do not count: they hide
+ * little and close on their own.
+ */
+export function pageCovered(): boolean {
+    const s = useStore.getState()
+    return useGlossary.getState().open || s.shortcutsOpen || s.paletteOpen || s.searchOpen || s.reviewOpen || modalOpen()
+}
+
+/**
+ * Is a dialog open that `closeWindows` does not close (Settings, a confirm)?
+ * The shortcuts, palette and search are dialogs too, but they can be replaced.
+ */
+export function dialogOpen(): boolean {
+    return modalOpen(".shortcuts-modal, .palette, .search-modal")
 }
 
 /**

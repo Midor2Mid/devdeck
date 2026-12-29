@@ -17,7 +17,7 @@ import {
 import { firstLeaf, collectLeaves } from "../layout"
 import { tabDotStatus } from "../deck"
 import { useKeyStatus } from "../keyStatus"
-import { closeWindows } from "../appWindows"
+import { closeWindows, dialogOpen, pageCovered } from "../appWindows"
 import { focusRoving, stripKey } from "../roving"
 import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
@@ -451,7 +451,7 @@ export function TerminalView(): JSX.Element {
             if (e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash" && !e.getModifierState("AltGraph")) {
                 e.preventDefault()
                 e.stopImmediatePropagation()
-                splitWithPrimaryAgent(e.repeat)
+                if (!pageCovered()) splitWithPrimaryAgent(e.repeat)
                 return
             }
             if (!(e.ctrlKey && e.shiftKey)) return
@@ -464,6 +464,7 @@ export function TerminalView(): JSX.Element {
                 BracketRight: () => s.cycleTab(1),
                 BracketLeft: () => s.cycleTab(-1),
                 KeyF: () => {
+                    if (e.repeat) return
                     // The bar sits in the page, under any of these windows.
                     const covered = closeWindows()
                     setFindOpen((v) => covered || !v)
@@ -481,7 +482,11 @@ export function TerminalView(): JSX.Element {
                 // capture phase; stopPropagation() would not stop that sibling
                 // listener, so chords like Ctrl+Shift+F would fire twice.
                 e.stopImmediatePropagation()
-                action()
+                // Behind a window these would close, start or switch a session
+                // nobody can see, so the key is taken but does nothing. Find
+                // replaces the windows it knows; any other dialog blocks it.
+                const covered = e.code === "KeyF" ? dialogOpen() : pageCovered()
+                if (!covered) action()
             }
         }
         window.addEventListener("keydown", handler, true)

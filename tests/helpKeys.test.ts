@@ -247,7 +247,7 @@ describe("Ctrl+Shift+F in the terminal never opens the find bar behind a window"
         const setter = (k: string) => (v: unknown) => void (state[k] = typeof v === "function" ? v(state[k]) : v)
         const action = lift((n) => ts.isPropertyAssignment(n) && n.name.getText() === "KeyF" && n.initializer)
         const run = ts.transpile([...helpers(), `(${action})()`].join("\n"), { target: ts.ScriptTarget.ES2022 })
-        new Function("useStore", "useGlossary", "setFindOpen", "setFindAsk", run)(useStore, useGlossary, setter("findOpen"), setter("findAsk"))
+        new Function("e", "useStore", "useGlossary", "setFindOpen", "setFindAsk", run)({ repeat: false }, useStore, useGlossary, setter("findOpen"), setter("findAsk"))
 
         // The effect that moves focus to the bar, with the values it is keyed on.
         const effect = lift((n) => {

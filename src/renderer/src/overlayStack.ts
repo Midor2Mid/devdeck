@@ -62,9 +62,14 @@ export function layerCount(): number {
  * "Dispatch to an agent" confirm, moving you away from the dialog that was
  * blocking you while leaving it up (ux 2026-12-30 #3). The scrim already says
  * nothing behind it can be used; the keyboard now agrees.
+ *
+ * `except` is a selector for a modal the caller's key is meant to replace.
  */
-export function modalOpen(): boolean {
-    return layers.some((l) => l.el()?.getAttribute("aria-modal") === "true")
+export function modalOpen(except?: string): boolean {
+    return layers.some((l) => {
+        const el = l.el()
+        return el?.getAttribute("aria-modal") === "true" && !(except && el.matches(except))
+    })
 }
 
 /** The element of the layer below `id`, if any - where focus goes when `id`'s own return target is gone. */

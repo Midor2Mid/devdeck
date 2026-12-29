@@ -128,19 +128,21 @@ export function Modal({
             }
         }
         el?.addEventListener("keydown", onKey)
-        // Escape with focus lost to <body> (the control that had it was removed
-        // or disabled) still closes the top modal - otherwise the only way out
-        // is the mouse (audit2 NEWUSER-8).
+        // Escape with focus outside still closes the top modal - otherwise the
+        // only way out is the mouse. Focus is lost to <body> when the control
+        // that had it goes (audit2 NEWUSER-8), or taken by a terminal starting
+        // behind. Capture phase, or that terminal would answer the key first.
         const onLostKey = (e: KeyboardEvent): void => {
-            if (e.key !== "Escape" || !isTopLayer(layer)) return
-            const active = document.activeElement
-            if (active && active !== document.body) return
+            if (e.key !== "Escape" || e.defaultPrevented || !isTopLayer(layer)) return
+            if (el?.contains(document.activeElement)) return
+            e.preventDefault()
+            e.stopImmediatePropagation()
             onCloseRef.current()
         }
-        window.addEventListener("keydown", onLostKey)
+        window.addEventListener("keydown", onLostKey, true)
         return () => {
             el?.removeEventListener("keydown", onKey)
-            window.removeEventListener("keydown", onLostKey)
+            window.removeEventListener("keydown", onLostKey, true)
             const below = layerBelow(layer)
             closeLayer(layer)
             prev?.focus?.()
