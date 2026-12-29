@@ -10,6 +10,10 @@ import { join, resolve } from "node:path"
 import { buildSync } from "esbuild"
 import { removeTree } from "../src/main/removeTree"
 
+// Starting Electron takes seconds when the machine is busy, and that start is
+// what these tests are for, so the limit has to allow for it.
+const ELECTRON_MS = 60_000
+
 const target = (): string => {
     const t = mkdtempSync(join(tmpdir(), "dd-rt-target-"))
     writeFileSync(join(t, "precious.txt"), "keep")
@@ -47,9 +51,7 @@ describe.runIf(process.platform === "win32")("removeTree never follows a link", 
      */
     it("under Electron's own Node (the runtime that ships)", () => {
         const electron = require("electron") as unknown as string
-        const dir = mkdtempSync(join(tmpdir(), "dd-rt-bundle-"))
-        const out = join(dir, "removeTree.cjs")
-        buildSync({ entryPoints: [resolve(__dirname, "../src/main/removeTree.ts")], bundle: true, platform: "node", format: "cjs", outfile: out })
+        const out = bundle()
         const { base, t, mid } = fixture()
         const script = `
             const fs = require("fs"), path = require("path")
@@ -72,14 +74,17 @@ describe.runIf(process.platform === "win32")("removeTree never follows a link", 
         // If a future Electron's rmSync stops following junctions this flips;
         // removeTree stays either way. Recorded so the reason is not forgotten.
         expect(typeof info.rmSyncKeptTarget).toBe("boolean")
-    })
+    }, ELECTRON_MS)
 })
 
-/** Bundle removeTree for Electron's Node; returns the CJS path. */
+let bundled = ""
+/** Bundle removeTree for Electron's Node, once per run; returns the CJS path. */
 function bundle(): string {
+    if (bundled) return bundled
     const dir = mkdtempSync(join(tmpdir(), "dd-rt-bundle-"))
     const out = join(dir, "removeTree.cjs")
     buildSync({ entryPoints: [resolve(__dirname, "../src/main/removeTree.ts")], bundle: true, platform: "node", format: "cjs", outfile: out })
+    bundled = out
     return out
 }
 
@@ -150,6 +155,6 @@ describe.runIf(process.platform === "win32")("a part-way failure leaves the work
             expect(existsSync(wt)).toBe(false)
             expect(g(d, "worktree", "list")).not.toMatch(/\.wt/)
         },
-        60_000
+        ELECTRON_MS
     )
 })
