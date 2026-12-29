@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+- **One blocked session gets one verdict everywhere.** The deck's status
+  word, its strip count and Mission's sentence are read from a single
+  function, so a session that is asking is not also "stalled" in one place
+  and "waiting" in another. A question DevDeck parsed out of the terminal
+  raises the deck key's dot to "needs you", the same as Mission's tile.
+- **Board cards say what their agent is.** A card in Doing or Review carries
+  a "stalled · silent 2m" or "not running" flag beside its dot, Jump reads
+  "Open to start" for an agent that is not running, and a non-Claude card no
+  longer claims "Activity is shown for Claude Code agents only" while it works.
+- **"Starting…" waits for the Dispatch confirm.** Cancelling the dialog no
+  longer leaves a card that says it is starting, and Ctrl+1-5 no longer
+  switches view behind an open dialog.
+- **Deck keys are named once.** A task tab is named after the task without a
+  numeric suffix, and a compressed key shows only what tells it apart from
+  its neighbours (FAKEB 1, FAKEB ADD). The bar compresses when its keys
+  actually overflow, not at a fixed count.
+- **First run is honest about what can run.** Run says "Open a project first",
+  the palette lists only commands that work without a project, repeated view
+  keys reuse one toast instead of stacking them, and the welcome says you can
+  drop a folder anywhere in the window.
+- **Search says when it could not search.** A missing folder or a git failure
+  is listed in the footer and in the empty state instead of reading as "No
+  matches", a per-project or total cap is disclosed, and the match is marked
+  in each line.
+- **The editor and the terminal strip work from the keyboard.** The file tree
+  is a tree (arrows, Home/End, Enter), editor and terminal tabs are tablists
+  with one tab stop (arrows, Home/End, Delete closes), close buttons are
+  named, and the Markdown modes are buttons.
+- **Focus on the Live board can answer the session it shows.** Approve and
+  Deny sit under the focused session's header when it is asking.
+- **Mission keeps its last change count** while it rechecks, instead of going
+  back to "Checking…" every time you return.
+- **Toasts stop framing themselves in the accent**, and a focused accent
+  button is ringed in the text colour so the ring shows against its own fill.
+- **Sumi keeps its own accent.** A profile saved without an accent loaded with
+  Slate's instead of the theme's.
+
 ## 0.26.0 - 2026-12-29
 
 - **A terminal flooding output costs the app half the CPU it did.** Main kept
