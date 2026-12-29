@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button
   and Delete on the tab strip used to drop the edits silently. Now: Save and
