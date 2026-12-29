@@ -7569,6 +7569,30 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     flex: none;
     white-space: pre;
 }
+/* The word beside a card's dot (cardFlag). `blocked` is StatusFlag's own
+   `.ov-flag` - --text/600, no accent, the `!` on the dot carries that. The two
+   the board adds reuse forms the system already has: a stall is the Mission
+   chip's warn tone (--clay-ink, DASHED pill, since --clay and the accent sit a
+   hair apart in Sumi and Washi), and not-running is the dot's own --muted, at
+   500 so it reads as a fact rather than a call. Ellipsised before the buttons
+   give way: the foot is one line at every width. */
+.board-flag {
+    min-width: 0;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.board-flag-stalled {
+    color: var(--clay-ink);
+    padding: 0 6px;
+    border: 1px dashed color-mix(in srgb, var(--clay) 45%, var(--border));
+    border-radius: 999px;
+}
+.board-flag-dead {
+    color: var(--muted);
+    font-weight: 500;
+}
 /* An absent summary is a sentence about absence, quieter than any fact. */
 .board-activity-absent {
     font-size: var(--fs-sm);

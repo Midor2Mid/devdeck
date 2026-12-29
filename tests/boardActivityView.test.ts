@@ -4,6 +4,8 @@ import {
     actionText,
     forwardTip,
     backTip,
+    cardFlag,
+    jumpLabel,
     formatElapsed,
     noSummaryLine,
     nowLine,
@@ -148,10 +150,40 @@ describe("noSummaryLine", () => {
         expect(noSummaryLine(card({ dispatchedAt: 5 }), "claude", undefined)).toEqual({ text: "No transcript matched", tip: TIP })
     })
 
+    it("says the Claude-only line only while the agent works - a stopped card has its flag to say", () => {
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "codex", "waiting")).toBeNull()
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "codex", "not-running")).toBeNull()
+        expect(noSummaryLine(card({ dispatchedAt: 5 }), "codex", undefined)).toBeNull()
+    })
+
     it("an agent preset that no longer exists says so, rather than claiming it is not Claude Code", () => {
         expect(noSummaryLine(card({ dispatchedAt: 5 }), undefined, "working")).toEqual({
             text: "Activity unavailable: this card's agent is no longer known"
         })
+    })
+})
+
+describe("cardFlag", () => {
+    it("says what the card's agent IS in the strip's words", () => {
+        expect(cardFlag("needs-you", "1m")).toEqual({ kind: "blocked", text: "needs you" })
+        expect(cardFlag("waiting", "1m")).toEqual({ kind: "blocked", text: "waiting for you" })
+    })
+    it("names a stall and how long it has been silent", () => {
+        expect(cardFlag("stalled", "2m")).toEqual({ kind: "stalled", text: "stalled · silent 2m" })
+        expect(cardFlag("stalled", "")).toEqual({ kind: "stalled", text: "stalled" })
+    })
+    it("says not running when nothing is behind the card", () => {
+        expect(cardFlag("not-running", "")).toEqual({ kind: "dead", text: "not running" })
+    })
+    it("adds nothing for a working or resting agent, or a card with no session", () => {
+        expect(cardFlag("working", "")).toBeNull()
+        expect(cardFlag("idle", "")).toBeNull()
+        expect(cardFlag(undefined, "")).toBeNull()
+    })
+    it("relabels Jump when it would only land on a Start gate", () => {
+        expect(jumpLabel("not-running")).toBe("Open to start")
+        expect(jumpLabel("waiting")).toBe("Jump")
+        expect(jumpLabel(undefined)).toBe("Jump")
     })
 })
 

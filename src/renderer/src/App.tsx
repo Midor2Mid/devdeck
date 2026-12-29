@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { useStore } from "./store"
+import { modalOpen } from "./overlayStack"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
 import { setDecisions } from "./missionTail"
@@ -577,6 +578,9 @@ export function App(): JSX.Element {
                 const dv = DECK_VIEWS[idx]
                 if (dv) {
                     e.preventDefault()
+                    // Swallowed under a modal: switching the view behind a
+                    // dialog moves you away from the thing blocking you.
+                    if (modalOpen()) return
                     if (!viewKeysLive(useStore.getState().projects)) {
                         // Gating it stopped the app naming a view it was not
                         // showing, but it left the chord answering with nothing

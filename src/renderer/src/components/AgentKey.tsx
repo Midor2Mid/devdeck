@@ -2,7 +2,7 @@ import { useState } from "react"
 import type { DragEvent } from "react"
 import { useStore } from "../store"
 import type { AnySession } from "../store"
-import { deckKeyStatusLabel, shortSessionLabel } from "../deck"
+import { deckKeyStatusLabel } from "../deck"
 import { useKeyStatus } from "../keyStatus"
 import { getTail } from "../missionTail"
 import { declaredFor, saidTip } from "../declaredSignal"
@@ -15,11 +15,14 @@ import { modelTipLine, readsModel, refreshObservedModel, useObservedModel } from
 export function AgentKey({
     session,
     active,
-    compressed
+    compressed,
+    tail
 }: {
     session: AnySession
     active: boolean
     compressed: boolean
+    /** The strip's unique short identity for this key (`sessionTails`), shown only when compressed. */
+    tail: string
 }): JSX.Element {
     const jumpToTerm = useStore((s) => s.jumpToTerm)
     const renameSession = useStore((s) => s.renameSession)
@@ -131,7 +134,7 @@ export function AgentKey({
     // session — so a compressed key carries the name's distinguishing tail
     // inside the same pill. Only when compressed: the expanded key already
     // shows the whole name, and repeating its tail beside it says nothing.
-    const ord = compressed ? shortSessionLabel(session.sessionName, session.badge) : ""
+    const ord = compressed ? tail : ""
     const badge = (
         <span className="agent-badge sm">
             {session.badge}

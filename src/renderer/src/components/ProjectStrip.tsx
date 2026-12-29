@@ -9,7 +9,7 @@ import { toast } from "../toast"
 import { useProbe } from "../useProbe"
 import { cardMark } from "../probeView"
 import { projectContextMenu } from "../projectMenu"
-import { type DeckStrip } from "../deck"
+import { sessionTails, type DeckStrip } from "../deck"
 import { summarizeSessions, summaryLine } from "../sessionSummary"
 
 /** Stable empty list, so the probe is idle while the popover is closed. */
@@ -70,6 +70,15 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
             })
         )
     )
+    // Unique across the strip, so two keys never read the same code (`FAKEB 1`
+    // for both a generated `fakeb 1` and a dispatched card's session).
+    const tails = sessionTails(
+        strip.keys.map((k) => ({
+            sessionName: k.sessionName,
+            badge: k.badge,
+            preset: agents.find((a) => a.id === k.agentId)?.name
+        }))
+    )
     const project = projects.find((p) => p.id === strip.projectId)
     const isActive = strip.projectId === activeId
 
@@ -86,12 +95,13 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
                 {summary && <span className="deck-strip-count">{summary}</span>}
             </button>
             <div className="deck-strip-keys">
-                {strip.keys.map((k) => (
+                {strip.keys.map((k, i) => (
                     <AgentKey
                         key={k.termId}
                         session={k}
                         active={view === "terminal" && k.termId === activePane}
                         compressed={strip.compressed}
+                        tail={tails[i]}
                     />
                 ))}
                 {/* Unlike the terminal bar's "+ <agent>", this button names no

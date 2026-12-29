@@ -10,24 +10,22 @@ import {
 } from "../boardActivityView"
 import type { DeckKeyStatus } from "../deck"
 import { Icon } from "./Icon"
-import { StatusFlag } from "./StatusFlag"
 
 /** The now line's body for one card (spec §4.3-§4.5). */
-function ActivityNow({ line, status }: { line: NowLine; status: DeckKeyStatus | undefined }): JSX.Element | null {
-    const flag = line.kind !== "working" && line.flag && status ? <StatusFlag status={status} /> : null
+function ActivityNow({ line }: { line: NowLine }): JSX.Element | null {
+    // No blocked word here: it lives in the card's foot, beside the dot, for
+    // every card (`cardFlag`) - not only the ones with a matched transcript.
     if (line.kind === "empty") {
         return (
             <div className="board-activity-now">
-                {flag}
                 <span className="board-activity-text board-activity-quiet">No tool calls yet</span>
             </div>
         )
     }
     if (line.kind === "last") {
-        if (!flag && !line.text) return null
+        if (!line.text) return null
         return (
             <div className="board-activity-now">
-                {flag}
                 {line.text && <span className="board-activity-text board-activity-quiet">Last: {line.text}</span>}
             </div>
         )
@@ -100,6 +98,7 @@ export function CardActivity({
     const a = task.activity
     if (task.column === "doing" && !a) {
         const line = noSummaryLine(task, agentCommand, status)
+        if (!line) return null
         return (
             <div className="board-activity">
                 <div className="board-activity-absent" data-tip={line.tip}>
@@ -111,7 +110,7 @@ export function CardActivity({
     if (!a || !task.dispatchedAt) return null
     return (
         <div className="board-activity" data-tip={stripTip(a, now)}>
-            {task.column === "doing" && <ActivityNow line={nowLine(a, status, now)} status={status} />}
+            {task.column === "doing" && <ActivityNow line={nowLine(a, status, now)} />}
             <ActivityTally segments={tallySegments(a, task.column, task.dispatchedAt, now)} partial={a.partial} />
         </div>
     )

@@ -4,6 +4,7 @@ import {
     isTopLayer,
     layerBelow,
     layerCount,
+    modalOpen,
     onLayersChange,
     openLayer,
     resetLayers
@@ -11,6 +12,22 @@ import {
 
 describe("overlayStack", () => {
     beforeEach(() => resetLayers())
+
+    it("tells a modal layer from a popover", () => {
+        const el = (modal: boolean): Element =>
+            ({ getAttribute: (n: string) => (n === "aria-modal" && modal ? "true" : null) }) as unknown as Element
+        expect(modalOpen()).toBe(false)
+        const pop = openLayer(() => el(false))
+        expect(modalOpen()).toBe(false)
+        const dlg = openLayer(() => el(true))
+        expect(modalOpen()).toBe(true)
+        closeLayer(dlg)
+        expect(modalOpen()).toBe(false)
+        closeLayer(pop)
+        // A layer whose element has not mounted yet is not a modal.
+        openLayer()
+        expect(modalOpen()).toBe(false)
+    })
 
     it("only the newest layer is top", () => {
         const a = openLayer()

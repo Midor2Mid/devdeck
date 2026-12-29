@@ -1,6 +1,6 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "../store"
-import { deriveDeckStrips } from "../deck"
+import { deriveDeckStrips, nextCompression } from "../deck"
 import { ProjectStrip } from "./ProjectStrip"
 import { ViewKeys } from "./ViewKeys"
 import { DeckWants } from "./DeckWants"
@@ -40,14 +40,40 @@ export function Deck(): JSX.Element {
     }, [])
 
     const active = projects.find((p) => p.id === activeId)
-    const strips = deriveDeckStrips(
-        agentSessions(),
-        active ? { id: active.id, name: active.name } : undefined
-    )
+    const sessions = agentSessions()
+
+    // Compression by MEASURED overflow of the key row, not by key count
+    // (`nextCompression`). A layout effect, so the expanded attempt that
+    // overflows is never painted: the re-render it triggers lands before the
+    // frame does.
+    const stripsRef = useRef<HTMLDivElement>(null)
+    const [fit, setFit] = useState({ compressed: false, need: 0 })
+    // What the row holds. A change means the old measurement is about other
+    // keys, so the next layout tries expanded again.
+    const shape = sessions.map((s) => s.termId + "\u0000" + s.sessionName).join("\u0001") + "|" + (activeId ?? "")
+    useLayoutEffect(() => {
+        setFit((f) => (f.compressed ? { compressed: false, need: 0 } : f))
+    }, [shape])
+    useLayoutEffect(() => {
+        const el = stripsRef.current
+        if (!el) return
+        setFit((f) => nextCompression(f, { client: el.clientWidth, scroll: el.scrollWidth }))
+    })
+    useEffect(() => {
+        const el = stripsRef.current
+        if (!el) return
+        const ro = new ResizeObserver(() =>
+            setFit((f) => nextCompression(f, { client: el.clientWidth, scroll: el.scrollWidth }))
+        )
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [])
+
+    const strips = deriveDeckStrips(sessions, active ? { id: active.id, name: active.name } : undefined, fit.compressed)
 
     return (
         <div className="deck" ref={deckRef}>
-            <div className="deck-strips">
+            <div className="deck-strips" ref={stripsRef}>
                 {strips.length === 0 ? (
                     // No strip means no active project, which has two causes.
                     // With projects on file but none active, choosing is the

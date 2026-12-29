@@ -10,7 +10,8 @@ import {
     tabDotStatus,
     wantsYouLabel,
     wantsYouBadgeDescription,
-    COMPRESS_THRESHOLD
+    nextCompression,
+    sessionTails
 } from "../src/renderer/src/deck"
 import { hasProcess, resolveTileState, type TileStateInput } from "../src/renderer/src/tileState"
 import { followRank } from "../src/renderer/src/missionTail"
@@ -45,12 +46,10 @@ describe("deriveDeckStrips", () => {
         expect(strips[0].keys.map((k) => k.termId)).toEqual(["a", "c"])
     })
 
-    it("marks a strip compressed only past the threshold", () => {
-        const many = Array.from({ length: COMPRESS_THRESHOLD + 1 }, (_, i) =>
-            sess({ termId: "k" + i, projectId: "p1" })
-        )
-        expect(deriveDeckStrips(many)[0].compressed).toBe(true)
-        expect(deriveDeckStrips(many.slice(0, COMPRESS_THRESHOLD))[0].compressed).toBe(false)
+    it("compresses on the deck's measured answer, not on a count of keys", () => {
+        const many = Array.from({ length: 9 }, (_, i) => sess({ termId: "k" + i, projectId: "p1" }))
+        expect(deriveDeckStrips(many)[0].compressed).toBe(false)
+        expect(deriveDeckStrips(many.slice(0, 1), undefined, true)[0].compressed).toBe(true)
     })
 
     it("prepends an empty strip for the active (cold) project when it has no keys", () => {
@@ -84,30 +83,36 @@ describe("nextSession", () => {
 })
 
 describe("shortSessionLabel", () => {
-    it("takes the trailing number, which is where a generated name differs", () => {
-        // `newTab` names sessions `<preset> <n>`, so five Claude sessions differ
-        // only in the digits — the part compression used to throw away.
+    it("takes the digits of a generated `<preset> <n>` name, all of them", () => {
         expect(shortSessionLabel("claude 1", "CLAUDE")).toBe("1")
         expect(shortSessionLabel("claude 12", "CLAUDE")).toBe("12")
-        expect(shortSessionLabel("sim waiting 2", "WAIT")).toBe("2")
+        expect(shortSessionLabel("sim waiting 2", "WAIT", "Sim waiting")).toBe("2")
         // Never a truncated number: "234" would name a different session.
         expect(shortSessionLabel("claude 1234", "CLAUDE")).toBe("1234")
     })
 
-    it("falls back to initials for a renamed session", () => {
-        expect(shortSessionLabel("auth refactor", "CLAUDE")).toBe("AR")
-        expect(shortSessionLabel("ghost", "CLAUDE")).toBe("GH")
-        expect(shortSessionLabel("fix-login-bug", "CLAUDE")).toBe("FL")
+    it("does not take trailing digits from any other name", () => {
+        // The ux-3 collision: a dispatched card's session and a generated one
+        // both rendered FAKEB 1.
+        expect(shortSessionLabel("task Add input validation to 1", "FAKEB", "FakeB")).toBe("TASK")
+        expect(shortSessionLabel("fakeb 1", "FAKEB", "FakeB")).toBe("1")
+    })
+
+    it("uses the first word, up to eight letters, for a named session", () => {
+        expect(shortSessionLabel("Fix login bug", "CLAUDE")).toBe("FIX")
+        expect(shortSessionLabel("fix-login-bug", "CLAUDE")).toBe("FIX")
+        expect(shortSessionLabel("refactoring auth", "CLAUDE")).toBe("REFACTOR")
+        expect(shortSessionLabel("ghost", "CLAUDE")).toBe("GHOST")
     })
 
     it("adds nothing when it would only repeat the badge's own opening", () => {
-        // The pill already says CLAUDE; "CL" beside it is not identity.
+        // The pill already says CLAUDE; "CLAUDE" beside it is not identity.
         expect(shortSessionLabel("claude", "CLAUDE")).toBe("")
         expect(shortSessionLabel("codex", "CODEX")).toBe("")
     })
 
     it("still labels an unnumbered name when the badge is empty", () => {
-        expect(shortSessionLabel("claude", "")).toBe("CL")
+        expect(shortSessionLabel("claude", "")).toBe("CLAUDE")
     })
 
     it("returns empty rather than a punctuation smear for a nameless session", () => {
@@ -115,13 +120,52 @@ describe("shortSessionLabel", () => {
         expect(shortSessionLabel("   ")).toBe("")
         expect(shortSessionLabel("--- ---")).toBe("")
     })
+})
+
+describe("sessionTails", () => {
+    const k = (sessionName: string): { sessionName: string; badge: string; preset: string } => ({
+        sessionName,
+        badge: "FAKEB",
+        preset: "FakeB"
+    })
+
+    it("tells apart two names that share a first word with their second", () => {
+        expect(sessionTails([k("Add input validation"), k("Add tests"), k("fakeb 1")])).toEqual([
+            "ADD INPUT",
+            "ADD TESTS",
+            "1"
+        ])
+    })
+
+    it("leaves unique tails alone", () => {
+        expect(sessionTails([k("Fix login bug"), k("fakeb 1"), k("fakeb 2")])).toEqual(["FIX", "1", "2"])
+    })
 
     it("gives two sessions that share a name the same tail", () => {
         // Split panes of one tab really do share `tab.name`. The tail reports
         // the name; it must not invent distinctness the names do not have.
-        expect(shortSessionLabel("claude 3", "CLAUDE")).toBe(
-            shortSessionLabel("claude 3", "CLAUDE")
-        )
+        expect(sessionTails([k("fakeb 3"), k("fakeb 3")])).toEqual(["3", "3"])
+        expect(sessionTails([k("Fix it"), k("Fix it")])).toEqual(["FIX IT", "FIX IT"])
+    })
+})
+
+describe("nextCompression", () => {
+    it("compresses an expanded row that overflows, remembering what it needed", () => {
+        expect(nextCompression({ compressed: false, need: 0 }, { client: 900, scroll: 1200 })).toEqual({
+            compressed: true,
+            need: 1200
+        })
+    })
+    it("keeps an expanded row that fits, sub-pixel rounding included", () => {
+        const s = { compressed: false, need: 0 }
+        expect(nextCompression(s, { client: 1384, scroll: 780 })).toBe(s)
+        expect(nextCompression(s, { client: 900, scroll: 901 })).toBe(s)
+    })
+    it("expands only once the row is as wide as the expanded keys needed - no flapping", () => {
+        const c = { compressed: true, need: 1200 }
+        // Compressed content fits easily, which is not a reason to expand.
+        expect(nextCompression(c, { client: 1000, scroll: 600 })).toBe(c)
+        expect(nextCompression(c, { client: 1200, scroll: 600 })).toEqual({ compressed: false, need: 1200 })
     })
 })
 

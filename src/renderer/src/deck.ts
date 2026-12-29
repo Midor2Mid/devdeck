@@ -181,18 +181,21 @@ export function projectSessionCounts(
     return counts
 }
 
-/** Max agent keys shown expanded per project before compression kicks in. */
-export const COMPRESS_THRESHOLD = 4
-
 /**
  * Group agent sessions into per-project deck strips, in first-seen project
  * order. A project with no agent sessions produces no strip — it is "cold" and
  * reachable from the switcher, not the deck. When `active` is supplied and has
  * no strip, an empty strip is prepended so the user can start its first session.
+ *
+ * `compress` is the deck's MEASURED answer (`nextCompression`), applied to
+ * every strip. It used to be a count - more than four keys in one project -
+ * so six keys compressed to codes at 1384px with 600px of the row empty, while
+ * three long names could still overflow a 900px window uncompressed.
  */
 export function deriveDeckStrips(
     sessions: AnySession[],
-    active?: { id: string; name: string }
+    active?: { id: string; name: string },
+    compress = false
 ): DeckStrip[] {
     const order: string[] = []
     const byId = new Map<string, DeckStrip>()
@@ -207,7 +210,7 @@ export function deriveDeckStrips(
     }
     const strips = order.map((id) => {
         const strip = byId.get(id)!
-        return { ...strip, compressed: strip.keys.length > COMPRESS_THRESHOLD }
+        return { ...strip, compressed: compress }
     })
     if (active && !byId.has(active.id)) {
         strips.unshift({ projectId: active.id, projectName: active.name, keys: [], compressed: false })
@@ -232,44 +235,94 @@ export function nextSession(
 }
 
 /**
+ * Should the deck's keys compress? Measured, with memory.
+ *
+ * Expanded keys are tried first; if the row overflows (`scroll > client`) the
+ * deck compresses and remembers how wide the expanded row needed to be. It
+ * expands again only once the row is at least that wide, which is what stops
+ * it flapping: compressed content is narrower, so "does it overflow now?"
+ * would say no and expand straight back. A change to the keys resets `need`
+ * (the deck calls this with `compressed: false`) and measures again.
+ *
+ * The 1px slack absorbs sub-pixel rounding between `scrollWidth` and
+ * `clientWidth`.
+ */
+export function nextCompression(
+    state: { compressed: boolean; need: number },
+    m: { client: number; scroll: number }
+): { compressed: boolean; need: number } {
+    if (!state.compressed) return m.scroll > m.client + 1 ? { compressed: true, need: m.scroll } : state
+    return m.client >= state.need ? { compressed: false, need: state.need } : state
+}
+
+/** Longest word a tail takes: `Fix`, `Add`, `refactor`. */
+const TAIL_MAX = 8
+
+function words(name: string): string[] {
+    return name.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+}
+
+/**
  * The short identity a COMPRESSED deck key shows beside its agent badge.
  *
  * Compression hides the session name, and the badge is per-preset rather than
- * per-session — so DevDeck's own intended scenario, five Claude sessions in one
- * project, compressed to five identical `CLAUDE` pills: the deck could say how
- * many needed you, not which. This derives a short tail from the session's OWN
+ * per-session — so five Claude sessions in one project compressed to five
+ * identical `CLAUDE` pills. This derives a short tail from the session's OWN
  * name, so what a compressed key shows is always a truncation of what the
- * expanded key shows.
+ * expanded key shows. Never a launch-order numeral: a position changes when a
+ * sibling closes, so it would look like an identity while naming something else.
  *
- * Deliberately NOT a launch-order numeral: a position in the strip changes when
- * a sibling closes, so it would look like an identity while naming something
- * else, and no other surface would agree with it.
+ * Two shapes, because there are two kinds of name:
+ *
+ *   - A GENERATED name, `<preset> <n>` ("claude 2", `newTab`'s
+ *     `nextTabName`), differs only in its digits, so the digits are the tail -
+ *     all of them: "claude 1234" capped to "234" would be another session's.
+ *     `preset` is the preset's own name; the badge is accepted in its place,
+ *     since the badge is usually the preset name in capitals.
+ *   - ANY OTHER name gives its first word, up to eight letters ("Fix", "Add").
+ *     Trailing digits used to win here too, so a dispatched card named
+ *     `task Add input validation to 1` and the generated `fakeb 1` both
+ *     rendered `FAKEB 1`, and `Fix login bug` became `FL`, a code that needed
+ *     a legend.
  *
  * Returns "" when there is nothing to add — a name that is only the agent's own
- * word ("claude" under a `CLAUDE` badge) carries no session identity. Two
- * sessions genuinely sharing a name (split panes of one tab) get the same tail,
- * because they do share it; the tail reports the name, it cannot invent
- * distinctness the names do not have.
+ * word ("claude" under a `CLAUDE` badge) carries no session identity.
+ * `sessionTails` makes the tails unique across a strip.
  */
-export function shortSessionLabel(sessionName: string, badge = ""): string {
+export function shortSessionLabel(sessionName: string, badge = "", preset = ""): string {
     const name = sessionName.trim()
     if (!name) return ""
-    // Generated names are `<preset> <n>` ("claude 2"), so the digits are where
-    // the identity actually lives — take them ahead of anything else, and take
-    // ALL of them: a capped `\d{1,3}` would render "claude 1234" as "234",
-    // which is a different session's tail rather than a shorter form of this
-    // one's.
-    const trailingNumber = /(\d+)\s*$/.exec(name)
-    let short: string
-    if (trailingNumber) {
-        short = trailingNumber[1]
-    } else {
-        const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-        if (words.length === 0) return ""
-        short = (words.length > 1 ? words[0][0] + words[1][0] : words[0].slice(0, 2)).toUpperCase()
+    const numbered = /^(.*\S)\s+(\d+)$/.exec(name)
+    if (numbered) {
+        const base = numbered[1].toLowerCase()
+        if ((preset && base === preset.trim().toLowerCase()) || (badge && base === badge.toLowerCase()))
+            return numbered[2]
     }
+    const w = words(name)
+    if (w.length === 0) return ""
+    const short = w[0].slice(0, TAIL_MAX).toUpperCase()
     // Nothing gained if the pill would only repeat its own badge's opening.
     return badge.toUpperCase().startsWith(short) ? "" : short
+}
+
+/**
+ * Every key's tail across one strip, unique where the names allow.
+ *
+ * Two keys whose first words agree ("Add input validation", "Add tests") would
+ * both say `ADD`; each colliding tail takes its name's second word too
+ * (`ADD INPUT`, `ADD TESTS`). Two sessions that genuinely share a name (the
+ * panes of one split) keep the same tail: they do share it, and the tail
+ * reports the name rather than inventing a distinction.
+ */
+export function sessionTails(keys: { sessionName: string; badge: string; preset?: string }[]): string[] {
+    const first = keys.map((k) => shortSessionLabel(k.sessionName, k.badge, k.preset))
+    const count = new Map<string, number>()
+    for (const t of first) if (t) count.set(t, (count.get(t) ?? 0) + 1)
+    return first.map((t, i) => {
+        if (!t || (count.get(t) ?? 0) < 2 || /^\d+$/.test(t)) return t
+        const second = words(keys[i].sessionName.trim())[1]
+        return second ? `${t} ${second.slice(0, TAIL_MAX).toUpperCase()}` : t
+    })
 }
 
 /**

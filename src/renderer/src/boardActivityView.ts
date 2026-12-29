@@ -12,6 +12,8 @@ import type { ActivityPhase, ActivitySummary } from "../../shared/boardActivity"
 import type { BoardColumn, BoardTask } from "./board"
 import { COLUMNS, COLUMN_LABEL, isClaudeCommand } from "./board"
 import type { DeckKeyStatus } from "./deck"
+import type { Verdict } from "./tileState"
+import { VERDICT_WORD } from "./sessionSummary"
 import type { IconName } from "./components/Icon"
 import { relTime } from "./missionTail"
 
@@ -111,10 +113,14 @@ export function noSummaryLine(
     task: BoardTask,
     agentCommand: string | undefined,
     status: DeckKeyStatus | undefined
-): { text: string; tip?: string } {
+): { text: string; tip?: string } | null {
     if (!task.dispatchedAt) return { text: "No agent started" }
     if (agentCommand === undefined) return { text: "Activity unavailable: this card's agent is no longer known" }
-    if (!isClaudeCommand(agentCommand)) return { text: "Activity is shown for Claude Code agents only" }
+    // Only while the agent works: on a card that has stopped, a sentence about
+    // what DevDeck cannot read crowded out what the agent IS (the card flag),
+    // which is the one thing a stopped card has to say.
+    if (!isClaudeCommand(agentCommand))
+        return status === "working" ? { text: "Activity is shown for Claude Code agents only" } : null
     return { text: status === "working" ? "No transcript matched yet" : "No transcript matched", tip: NO_MATCH_TIP }
 }
 
@@ -217,4 +223,41 @@ export function forwardTip(task: BoardTask, autoStart: boolean): string {
 export function backTip(task: BoardTask): string {
     const prev = COLUMNS[COLUMNS.indexOf(task.column) - 1]
     return prev ? `Move back to ${COLUMN_LABEL[prev]}` : "Move back"
+}
+
+/** What a card's foot says its agent IS, after the dot. */
+export interface CardFlag {
+    /** `blocked` is StatusFlag's two words; `stalled` and `dead` are the board's own. */
+    kind: "blocked" | "stalled" | "dead"
+    text: string
+}
+
+/**
+ * The word beside a Doing / Review card's dot (ux 2026-12-30 #2).
+ *
+ * The board is a surface with no nag channel - no breathing key, no wants-you
+ * flag - so DESIGN's blocked-on-you rule applies: a 6px mark is not enough, it
+ * takes a word. And the board is the reason a silent session counts as
+ * stalled at all (`awaitedTermIds`), so it is the last place that may leave
+ * the stall unsaid; it used to show a diamond and "Activity is shown for
+ * Claude Code agents only". `verdict` is the store's tally for the card's
+ * session (`sessionTallies`), the same one the deck strip and Mission count.
+ *
+ * `null` when the session is working or resting: the marker only ever adds.
+ */
+export function cardFlag(verdict: Verdict | undefined, silentFor: string): CardFlag | null {
+    if (verdict === "needs-you" || verdict === "waiting") return { kind: "blocked", text: VERDICT_WORD[verdict] }
+    if (verdict === "stalled")
+        return { kind: "stalled", text: silentFor ? `${VERDICT_WORD.stalled} · silent ${silentFor}` : VERDICT_WORD.stalled }
+    if (verdict === "not-running") return { kind: "dead", text: VERDICT_WORD["not-running"] }
+    return null
+}
+
+/**
+ * The card's Jump, named for what it will do. With nothing running behind
+ * the card, Jump lands on a pane whose only control is its Start gate, so the
+ * button says that.
+ */
+export function jumpLabel(verdict: Verdict | undefined): string {
+    return verdict === "not-running" ? "Open to start" : "Jump"
 }

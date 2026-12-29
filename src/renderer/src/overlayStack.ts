@@ -54,6 +54,19 @@ export function layerCount(): number {
     return layers.length
 }
 
+/**
+ * Is a modal open - a layer whose element is `aria-modal="true"` (a confirm, a
+ * prompt, a `Modal`)? Popovers and menus are layers too, and are not modal.
+ *
+ * Read by the view chords: `Ctrl+1..5` used to switch the view behind an open
+ * "Dispatch to an agent" confirm, moving you away from the dialog that was
+ * blocking you while leaving it up (ux 2026-12-30 #3). The scrim already says
+ * nothing behind it can be used; the keyboard now agrees.
+ */
+export function modalOpen(): boolean {
+    return layers.some((l) => l.el()?.getAttribute("aria-modal") === "true")
+}
+
 /** The element of the layer below `id`, if any - where focus goes when `id`'s own return target is gone. */
 export function layerBelow(id: number): Element | null {
     const i = layers.findIndex((l) => l.id === id)

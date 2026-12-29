@@ -14,7 +14,7 @@ import {
     type BoardColumn,
     type BoardTask
 } from "../board"
-import { backTip, forwardTip } from "../boardActivityView"
+import { backTip, cardFlag, forwardTip, jumpLabel } from "../boardActivityView"
 import { CardActivity } from "./CardActivity"
 import { BoardControls } from "./BoardControls"
 import { routeAgent, type RoutingRule } from "../routing"
@@ -262,6 +262,10 @@ export function TaskBoard(): JSX.Element {
     // outlives the process, so a card whose session had exited still carried
     // "Agent session is idle" and the resting form of a live one.
     const keyStatusOf = useKeyStatus()
+    // Called in the body, never inside a selector (it builds a fresh Map). The
+    // 1s tick below repaints it, as it already does for the dot's label.
+    const sessionTallies = useStore((s) => s.sessionTallies)
+    const tallies = sessionTallies()
     const boardView = useStore((s) => s.view)
     // getLastAt and checkFailedFor read module Maps that the pty path mutates
     // WITHOUT a set(), so nothing here would re-render when they change: the
@@ -424,10 +428,21 @@ export function TaskBoard(): JSX.Element {
                             )}
                             {grouped[col].map((t) => {
                                 const raw = t.termId ? agentStatus[t.termId] : undefined
+                                // The store's tally for this card's session - the
+                                // same one the deck strip and Mission count - or
+                                // undefined when no tab holds it. Its presence is
+                                // also how a restored pane, which has no status
+                                // entry yet, still gets a dot: it used to show no
+                                // mark at all while it sat in Doing offering Jump.
+                                const tally = t.termId ? tallies.get(t.termId) : undefined
                                 const status =
-                                    t.termId && raw
-                                        ? keyStatusOf({ termId: t.termId, status: raw })
+                                    t.termId && (raw || tally)
+                                        ? keyStatusOf({ termId: t.termId, status: raw ?? "idle" })
                                         : undefined
+                                const flag =
+                                    t.column === "doing" || t.column === "review"
+                                        ? cardFlag(tally?.verdict, t.termId ? relTime(Date.now(), getLastAt(t.termId)) : "")
+                                        : null
                                 // Module-map reads, not store state: these change on
                                 // the pty stream and must not churn React. The board
                                 // already re-renders on its own cost tick, which is
@@ -524,6 +539,14 @@ export function TaskBoard(): JSX.Element {
                                                     data-tip={label}
                                                 />
                                             )}
+                                            {flag && (
+                                                <span
+                                                    className={"ov-flag board-flag board-flag-" + flag.kind}
+                                                    data-tip={label || undefined}
+                                                >
+                                                    {flag.text}
+                                                </span>
+                                            )}
                                             {/* The card's OWN session (matched transcript), not
                                                 the project-wide window figure in `t.cost`, which
                                                 counts every agent in the folder and now feeds only
@@ -561,7 +584,7 @@ export function TaskBoard(): JSX.Element {
                                             )}
                                             {t.termId && (t.column === "doing" || t.column === "review") && (
                                                 <button className="board-btn" onClick={() => jumpToTerm(t.termId!)}>
-                                                    Jump
+                                                    {jumpLabel(tally?.verdict)}
                                                 </button>
                                             )}
                                             {t.column === "review" && (

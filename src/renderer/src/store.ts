@@ -1221,6 +1221,8 @@ export const useStore = create<AppState>((set, get) => {
     let loaded = false
     /** Board cards with a dispatch in flight, each with the token of the call that owns it. */
     const dispatching = new Map<string, object>()
+    /** Cards a drop into Doing is auto-starting, from the drop until its dispatch returns. */
+    const autoStarting = new Set<string>()
     /**
      * Sessions main reported as never having had a process (`started: false` on
      * pty:exit — the cwd/shell guard fires before anything is spawned).
@@ -3246,7 +3248,7 @@ export const useStore = create<AppState>((set, get) => {
             const task = st.boardTasks.find((t) => t.id === id)
             // A card already starting is waiting on its own dispatch; moving it
             // now would put it in Doing with no agent if that dispatch is refused.
-            if (task && st.startingCards[id]) return
+            if (task && (st.startingCards[id] || autoStarting.has(id))) return
             const prefs = task ? (st.boardPrefs[task.projectId] ?? DEFAULT_BOARD_PREFS) : DEFAULT_BOARD_PREFS
             // Only a card that never ran may start an agent: one that already
             // dispatched (even if its pane is gone) moves like any other card.
@@ -3255,19 +3257,24 @@ export const useStore = create<AppState>((set, get) => {
                 st.moveBoardTask(id, column)
                 return
             }
-            set((s) => ({
-                startingCards: { ...s.startingCards, [id]: true },
-                failedStarts: without(s.failedStarts, id)
-            }))
+            // Not "Starting…" yet: the dispatch asks first, and the card says it
+            // is starting only once that confirm is answered (dispatchBoardTask).
+            if (st.failedStarts[id]) set((s) => ({ failedStarts: without(s.failedStarts, id) }))
             // A false result needs nothing here: dispatch flags its own silent
             // failures, and a cancel or a missing preset is not one.
             let threw = false
+            // The move lock, held from the drop - invisible, unlike "Starting…",
+            // which waits for the confirm. A second drop meanwhile is ignored
+            // rather than demoted to a plain move into Doing with no agent.
+            autoStarting.add(id)
             try {
                 await st.dispatchBoardTask(id, { worktree: prefs.worktree })
             } catch {
                 // A drop is fire-and-forget from the component: a throw here would
                 // be an unhandled rejection and a card stuck saying "Starting…".
                 threw = true
+            } finally {
+                autoStarting.delete(id)
             }
             set((s) => {
                 // Failed only if the card never got its agent. A dispatch that
@@ -3357,9 +3364,6 @@ export const useStore = create<AppState>((set, get) => {
                 dispatching.delete(id)
                 return true
             }
-            // Shown as "Starting…", which also hides the card's Dispatch and
-            // locks its moves for the same window (TaskBoard.tsx).
-            if (!get().startingCards[id]) set((s) => ({ startingCards: { ...s.startingCards, [id]: true } }))
             try {
                 // Any attempt, from a drop or the card's own Dispatch, retires the
                 // previous attempt's "couldn't start".
@@ -3427,6 +3431,13 @@ export const useStore = create<AppState>((set, get) => {
                     danger: !!clash
                 })
                 if (!ok) return false
+                // Shown as "Starting…", which also hides the card's Dispatch and
+                // locks its moves for the same window (TaskBoard.tsx). Only now:
+                // set before the confirm, the card under the scrim claimed the
+                // act was underway while you were still deciding whether to do
+                // it (ux 2026-12-30 #3). A word replaces the fill once the act
+                // has begun, and answering the dialog is where it begins.
+                set((s) => ({ startingCards: { ...s.startingCards, [id]: true } }))
                 // newTab spawns into the active project — make sure it's this task's.
                 await get().setActiveProject(proj.id)
 
@@ -3443,8 +3454,15 @@ export const useStore = create<AppState>((set, get) => {
                     worktreePath = res.path
                     include = res.include
                 }
-                const label = "task " + task.title.slice(0, 24)
-                const termId = get().newTab(agentId, undefined, label, worktreePath)
+                // The card's own title, whole: the key and the tab ellipsize in
+                // CSS, and the card already carries the board link. It was
+                // `task ` + 24 characters + a dedupe numeral, which made the
+                // deck's short tail read `1` - the same as a generated
+                // `fakeb 1` beside it. A numeral is added only when another tab
+                // in the project already has this exact name.
+                const label = cleanLine(task.title).trim() || "task"
+                const taken = (get().tabsByProject[proj.id] ?? []).some((t) => t.name === label)
+                const termId = get().newTab(agentId, undefined, label, worktreePath, undefined, { exactName: !taken })
                 // The tree exists whether or not the session started; say what it got.
                 get().noteWorktreeInclude(termId ?? "", include)
                 if (!termId) {

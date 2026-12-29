@@ -157,7 +157,9 @@ describe("moveOrStart", () => {
         const done = useStore.getState().moveOrStart("c1", "doing")
         expect(d.calls).toEqual([["c1", { worktree: true }]])
         expect(colOf("c1")).toBe("todo")
-        expect(useStore.getState().startingCards.c1).toBe(true)
+        // Not "Starting…" until the real dispatch's confirm is answered; the
+        // stub never asks, so the card stays as it was.
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
         d.settle(true)
         await done
         expect(colOf("c1")).toBe("doing")
@@ -284,8 +286,9 @@ describe("moveOrStart", () => {
     it("starting clears as soon as the real dispatch puts the card in Doing, before the prompt is sent", async () => {
         useStore.getState().setBoardPref("p1", "autoStart", true)
         const done = useStore.getState().moveOrStart("c1", "doing")
-        expect(useStore.getState().startingCards.c1).toBe(true)
         await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        // The card under the dialog is unchanged while you decide.
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
         useConfirm.getState().answer(true)
         await vi.waitFor(() => expect(colOf("c1")).toBe("doing"))
         // Still waiting on the CLI's first byte, but no longer "Starting…" and
@@ -543,13 +546,14 @@ describe("one card, one agent", () => {
         expect(worktreeAdd).toHaveBeenCalledTimes(1)
     })
 
-    it("a card's Dispatch shows as starting while its dispatch is in flight, and clears after", async () => {
+    it("a card's Dispatch shows as starting once its confirm is answered, and clears after", async () => {
         const release = slowWorktree()
         const p = useStore.getState().dispatchBoardTask("c1", { worktree: true })
-        expect(useStore.getState().startingCards.c1).toBe(true)
         await vi.waitFor(() => expect(useConfirm.getState().current).not.toBeNull())
+        expect(useStore.getState().startingCards.c1).toBeUndefined()
         useConfirm.getState().answer(true)
         await vi.waitFor(() => expect(worktreeAdd).toHaveBeenCalledTimes(1))
+        expect(useStore.getState().startingCards.c1).toBe(true)
         release()
         await p
         expect(useStore.getState().startingCards.c1).toBeUndefined()
