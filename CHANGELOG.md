@@ -24,6 +24,21 @@
   (names, step titles, gates, triggers, routing rules) carry one too.
 - **A Settings section opens at its top**, not at the scroll offset the
   previous section was left at.
+- **A pipeline step whose agent was removed says so.** The step's agent
+  menu fell back to showing your first agent, a target the run would not
+  use. It now shows "Removed agent (id)" with a warning under the step, and
+  the run reports "its agent was removed" instead of "no session". Routing
+  rules and Default agent name a removed agent the same way.
+- **Settings copy that was untrue or internal.** The DevDeck MCP server has
+  its own heading above the per-project list, its switch is labelled "Serve
+  to agents" with the state beside it, and "Add to this project" is no
+  longer an accent fill and says why it is off (no token until the server
+  has run once). "Remove from project" now confirms. The device list only
+  points at a QR code when there is one, the Models copy names your real
+  first agent, the Resume-by-id placeholder is no longer clipped, and the
+  Default agent hint is plain English.
+- **Facts stopped spending the accent.** AI usage's BY AGENT / BY PROJECT
+  bars and the identifiers in Settings prose are ink, not accent.
 
 ## 0.26.1 - 2026-12-29
 

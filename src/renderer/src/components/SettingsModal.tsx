@@ -23,7 +23,7 @@ import { DECK_VIEWS } from "./ViewKeys"
 import type { McpServer } from "../../../preload/index"
 import { MCP_CATALOG, addServer } from "../mcpCatalog"
 import { hookHealth } from "../declaredSignal"
-import { type Pipeline, type PipelineStep, type PipelineTrigger, type BranchTarget, isRunnable, moveItem } from "../pipeline"
+import { type Pipeline, type PipelineStep, type PipelineTrigger, type BranchTarget, isRunnable, moveItem, stepAgentProblem } from "../pipeline"
 import { type RoutingRule, type RuleKind } from "../routing"
 
 /** Encode/decode a BranchTarget for a <select> value. "" = use the default. */
@@ -148,19 +148,42 @@ function DevdeckMcpBlock(): JSX.Element {
         )
         setTimeout(() => setNote(""), 5000)
     }
+    // Removing gave no feedback at all; it now answers like Add does.
+    const unregisterHere = async (): Promise<void> => {
+        if (!project) return
+        setErr("")
+        try {
+            await window.api.mcpsrv.unregister(project.path)
+            setNote(`Removed from ${project.name}/.mcp.json.`)
+            setTimeout(() => setNote(""), 5000)
+        } catch (e) {
+            setErr(`Couldn't remove it from ${project.name}/.mcp.json: ${(e as Error)?.message ?? e}`)
+        }
+    }
+    // Why Add is off, or null when it is on. The token is minted the first time
+    // the server is switched on, and the entry cannot be written without one.
+    const addReason: string | null = !project
+        ? "Select a project first"
+        : !mcpServer.token
+          ? "Turn the server on first - it has no token yet."
+          : null
 
     return (
         <div className="settings-block">
             <div className="settings-block-head">
-                <span className="section-label">DEVDECK AS AN MCP SERVER</span>
+                {/* The label names the setting; its state is a separate line.
+                    A label that WAS the state ("Off") left the box unnamed. */}
                 <label className="switch-row">
                     <input
                         type="checkbox"
                         checked={mcpServer.enabled}
                         onChange={(e) => void toggle(e.target.checked)}
                     />
-                    <span>{status.running ? `Running on 127.0.0.1:${status.port}` : "Off"}</span>
+                    <span>Serve to agents</span>
                 </label>
+                <span className="muted small" aria-live="polite">
+                    {status.running ? `Running on 127.0.0.1:${status.port}` : "Off"}
+                </span>
             </div>
             <p className="muted small">
                 Lets your agent CLI read what DevDeck can see, instead of asking you to copy it out.
@@ -197,22 +220,20 @@ function DevdeckMcpBlock(): JSX.Element {
                 </div>
             </div>
             <div className="row-inline">
+                {/* A ghost, not the accent fill: "Save .mcp.json" below is this
+                    section's act. aria-disabled, not disabled, so the reason it is
+                    off can still be hovered and read (DESIGN.md, Disabled controls). */}
                 <button
-                    className="accent"
-                    disabled={!project || !mcpServer.token}
-                    onClick={() => void registerHere()}
-                    data-tip={
-                        project
-                            ? `Write the devdeck entry into ${project.name}/.mcp.json`
-                            : "Select a project first"
-                    }
+                    aria-disabled={!addReason ? undefined : true}
+                    onClick={() => {
+                        if (!addReason) void registerHere()
+                    }}
+                    data-tip={addReason ?? `Write the devdeck entry into ${project?.name}/.mcp.json`}
                 >
                     Add to this project
                 </button>
                 {project && (
-                    <button onClick={() => void window.api.mcpsrv.unregister(project.path)}>
-                        Remove from project
-                    </button>
+                    <button onClick={() => void unregisterHere()}>Remove from project</button>
                 )}
             </div>
             {err && <p className="small err-text">{err}</p>}
@@ -329,10 +350,12 @@ function McpSection(): JSX.Element {
     if (!project) {
         return (
             <div className="settings-section">
-                <h3>MCP servers</h3>
                 {/* The DevDeck server itself isn't per-project, so it stays reachable
-                    here even with nothing selected — only registering it needs a project. */}
+                    here even with nothing selected — only registering it needs a project.
+                    Its own heading: under "MCP servers · {project}" it read as per-project. */}
+                <h3>DevDeck MCP server</h3>
                 <DevdeckMcpBlock />
+                <h3>MCP servers</h3>
                 <p className="muted">Select a project first - MCP servers are per-project.</p>
             </div>
         )
@@ -340,8 +363,9 @@ function McpSection(): JSX.Element {
 
     return (
         <div className="settings-section">
-            <h3>MCP servers · {project.name}</h3>
+            <h3>DevDeck MCP server</h3>
             <DevdeckMcpBlock />
+            <h3>MCP servers · {project.name}</h3>
             {servers.map((s, i) => (
                 <div key={i} className="git-account">
                     <div className="git-account-head">
@@ -956,6 +980,7 @@ function PipelinesSection(): JSX.Element {
                                     (typeof s2.onFail === "object" && s2.onFail.goto === st.id)
                             )
                             .map(({ idx }) => idx + 1)
+                        const agentProblem = stepAgentProblem(st.agentId, agents)
                         return (
                         <div key={st.id} className="pipe-step">
                             <div className="pipe-step-head">
@@ -981,6 +1006,16 @@ function PipelinesSection(): JSX.Element {
                                     value={st.agentId}
                                     onChange={(e) => updateStep(pi, si, { agentId: e.target.value })}
                                 >
+                                    {/* A target that is not in the list must still be the
+                                        selected option, or the select shows the first
+                                        agent - a target the run will not use. */}
+                                    {agentProblem && (
+                                        <option value={st.agentId} disabled>
+                                            {agentProblem === "removed"
+                                                ? `Removed agent (${st.agentId})`
+                                                : `${agents.find((a) => a.id === st.agentId)?.name ?? st.agentId} (normal mode)`}
+                                        </option>
+                                    )}
                                     {aiModeAgents(agents).map((a) => (
                                         <option key={a.id} value={a.id}>
                                             {a.name}
@@ -1005,6 +1040,13 @@ function PipelinesSection(): JSX.Element {
                                     ×
                                 </button>
                             </div>
+                            {agentProblem && (
+                                <p className="settings-hint warn" role="note">
+                                    {agentProblem === "removed"
+                                        ? "This step's agent no longer exists. Pick one, or the run stops here."
+                                        : "This step's agent is a normal-mode command, not an AI agent. Pick one, or the run stops here."}
+                                </p>
+                            )}
                             <textarea
                                 aria-label={`Step ${si + 1} prompt`}
                                 className="pipe-step-prompt"
@@ -1255,8 +1297,8 @@ function AgentsSection(): JSX.Element {
                                     <input
                                         id={`cmd-${i}-resume-by-id`}
                                         value={a.resumeIdArgs ?? ""}
-                                        placeholder="blank = can't resume by id (e.g. --resume {id})"
-                                        data-tip="Resumes ONE conversation by id. {id} is replaced with the session id. Leave blank if this CLI can't."
+                                        placeholder="e.g. --resume {id}"
+                                        data-tip="Resumes ONE conversation by id. {id} is replaced with the session id. Leave blank if this CLI can't - blank means DevDeck won't offer to resume by id."
                                         onChange={(e) => update(i, { resumeIdArgs: e.target.value })}
                                     />
                                     <label htmlFor={`cmd-${i}-badge`}>Badge</label>
@@ -1608,7 +1650,7 @@ function RoutingSection(): JSX.Element {
                                     {!aiAgentIds.has(r.agentId) && (
                                         <option value={r.agentId} disabled>
                                             {agents.find((a) => a.id === r.agentId)?.name ??
-                                                "(deleted agent)"}
+                                                `Removed agent (${r.agentId})`}
                                         </option>
                                     )}
                                     {aiAgents.map((a) => (
@@ -1668,7 +1710,7 @@ function RoutingSection(): JSX.Element {
                     <option value="">First AI agent preset</option>
                     {defaultAgentId && !aiAgentIds.has(defaultAgentId) && (
                         <option value={defaultAgentId} disabled>
-                            {agents.find((a) => a.id === defaultAgentId)?.name ?? "(deleted agent)"}
+                            {agents.find((a) => a.id === defaultAgentId)?.name ?? `Removed agent (${defaultAgentId})`}
                         </option>
                     )}
                     {aiAgents.map((a) => (
@@ -1686,10 +1728,9 @@ function RoutingSection(): JSX.Element {
                 </div>
             )}
             <p className="settings-hint">
-                Used when no rule matches (or none is configured). "First AI agent preset" is
-                today's original behavior - whichever AI-mode preset is first among the AI agents
-                in Startup commands above (a normal-mode preset there, like a dev server or build,
-                is never a candidate - routing only ever targets an AI-mode preset).
+                Used when no rule matches (or none is configured). First AI agent preset:
+                whichever AI agent is listed first in Startup commands. Normal-mode commands are
+                never picked.
             </p>
         </div>
     )
@@ -2464,8 +2505,11 @@ function RemoteSection(): JSX.Element {
             <div className="device-list">
                 {devices.length === 0 ? (
                     <p className="muted small">
-                        No devices are paired yet - turn on remote access and scan the QR code
-                        above with your phone to pair one.
+                        {/* The QR only exists while remote is on; "above" pointed
+                            at nothing when it was off. */}
+                        {remote.enabled
+                            ? "No devices are paired yet. Scan the QR code above with your phone to pair one."
+                            : "No devices are paired. Turn on Enable at the top to get a pairing link."}
                     </p>
                 ) : (
                     devices.map((d) => (

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import {
+    stepAgentProblem,
     isRunnable,
     runnableSteps,
     sessionPlan,
@@ -65,5 +66,28 @@ describe("moveItem", () => {
     it("is a no-op for out-of-range targets", () => {
         expect(moveItem(["a", "b"], 0, -1)).toEqual(["a", "b"])
         expect(moveItem(["a", "b"], 1, 5)).toEqual(["a", "b"])
+    })
+})
+
+describe("stepAgentProblem", () => {
+    const agents = [
+        { id: "fakea", runMode: "agent" },
+        { id: "devserver", runMode: "normal" },
+        { id: "legacy" } // presets saved before runMode existed are AI agents
+    ]
+
+    it("is null for an AI agent, including one with no runMode", () => {
+        expect(stepAgentProblem("fakea", agents)).toBeNull()
+        expect(stepAgentProblem("legacy", agents)).toBeNull()
+    })
+
+    // The scratch profile's case: steps seeded with "claude" and no such agent.
+    it("is 'removed' when the id names no agent", () => {
+        expect(stepAgentProblem("claude", agents)).toBe("removed")
+        expect(stepAgentProblem("claude", [])).toBe("removed")
+    })
+
+    it("is 'normal' for a fixed-command preset", () => {
+        expect(stepAgentProblem("devserver", agents)).toBe("normal")
     })
 })

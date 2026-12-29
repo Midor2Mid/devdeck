@@ -122,6 +122,23 @@ export function isRunnable(p: Pipeline): boolean {
     return !!p.name.trim() && p.steps.some((s) => s.prompt.trim().length > 0)
 }
 
+/**
+ * Why a step's agent cannot run it, or null when it can. "removed": the id names
+ * no agent at all (a preset deleted, or a profile seeded with one that was never
+ * there). "normal": the preset exists but is a fixed-command shell, not an AI
+ * agent, so it cannot take a prompt. The editor's <select> lists AI agents only
+ * and falls back to showing its FIRST option for any other value - so without
+ * this the editor named a target the run would never use.
+ */
+export function stepAgentProblem(
+    agentId: string,
+    agents: readonly { id: string; runMode?: string }[]
+): "removed" | "normal" | null {
+    const a = agents.find((x) => x.id === agentId)
+    if (!a) return "removed"
+    return a.runMode === "normal" ? "normal" : null
+}
+
 /** Drop empty steps (no prompt) - they would stall the runner waiting on nothing. */
 export function runnableSteps(p: Pipeline): PipelineStep[] {
     return p.steps.filter((s) => s.prompt.trim().length > 0)

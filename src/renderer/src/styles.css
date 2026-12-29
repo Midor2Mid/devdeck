@@ -2389,7 +2389,19 @@ button .ic,
 .settings-block code {
     font-family: var(--mono, monospace);
     font-size: var(--fs-label);
-    color: var(--accent-soft);
+    /* Identifiers to read, not to act on: ink, not accent (accent budget). */
+    color: var(--text);
+}
+/* A settings button that is off but must still say why carries aria-disabled
+   (hoverable, so its tip can be read) and needs button:disabled's form back,
+   with the hover brightening withdrawn. */
+.settings-block button[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.settings-block button[aria-disabled="true"]:hover {
+    border-color: var(--border);
+    color: var(--text);
 }
 /* Whether agent hooks are reaching DevDeck. Structure only - no colour of its
    own, because none of the three states it reports is a failure of DevDeck's:
@@ -6572,7 +6584,9 @@ kbd {
 .usage-bar-fill {
     height: 100%;
     border-radius: 5px;
-    background: var(--accent);
+    /* Shares of a count are facts, not acts: --muted, not the accent, which
+       made BY AGENT / BY PROJECT the largest accent area in the modal. */
+    background: var(--muted);
     min-width: 3px;
     transition: width 0.25s ease;
 }

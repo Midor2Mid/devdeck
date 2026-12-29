@@ -16,7 +16,7 @@ import {
     pruneNeverStarted
 } from "./layout"
 import type { PipelineRun, PipelineStepState } from "./pipeline"
-import { runnableSteps, sessionPlan, resolveTarget, failTarget, RUN_STEP_CAP } from "./pipeline"
+import { runnableSteps, sessionPlan, resolveTarget, failTarget, RUN_STEP_CAP, stepAgentProblem } from "./pipeline"
 import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
 import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
@@ -4026,7 +4026,18 @@ export const useStore = create<AppState>((set, get) => {
                     if (!plan.reuse || !termId) {
                         termId = get().newTab(step.agentId)
                         if (!termId) {
-                            setStep(i, { status: "failed", gateMsg: "no session" })
+                            // Say which: a step whose agent was removed is a
+                            // Settings fix, anything else is a launch that failed.
+                            const problem = stepAgentProblem(step.agentId, useSettings.getState().agents)
+                            setStep(i, {
+                                status: "failed",
+                                gateMsg:
+                                    problem === "removed"
+                                        ? "its agent was removed"
+                                        : problem === "normal"
+                                          ? "its agent is not an AI agent"
+                                          : "couldn't open a session"
+                            })
                             skipFrom(i + 1)
                             setRun({ status: "error" })
                             return

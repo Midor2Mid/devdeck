@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useSettings, type AgentPreset } from "../settings"
+import { useSettings, primaryAgentPreset, type AgentPreset } from "../settings"
 import { isModelId, launchModelOptions, MAX_MODELS, NO_MODEL_LABEL } from "../models"
 
 /**
@@ -14,6 +14,10 @@ export function ModelsYouUse(): JSX.Element {
     const models = useSettings((s) => s.models)
     const setModels = useSettings((s) => s.setModels)
     const [draft, setDraft] = useState("")
+    // The button's real label, not "Claude": it reads the first agent's name.
+    // Derived outside the selector - the selector returns the stable array.
+    const agents = useSettings((s) => s.agents)
+    const firstAgentName = primaryAgentPreset(agents)?.name ?? "agent"
     const id = draft.trim()
     const dup = models.includes(id)
     const full = models.length >= MAX_MODELS
@@ -37,7 +41,7 @@ export function ModelsYouUse(): JSX.Element {
             <h3>Models you use</h3>
             <p className="settings-hint" style={{ marginTop: -4 }}>
                 The choices in a launch&apos;s <b>Model</b> menu: the chevron beside the terminal
-                bar&apos;s <b>+ Claude</b> (your first agent&apos;s name), or the deck&apos;s <b>+</b>. Any id or alias your CLI accepts, e.g.{" "}
+                bar&apos;s <b>+ {firstAgentName}</b>, or the deck&apos;s <b>+</b>. Any id or alias your CLI accepts, e.g.{" "}
                 <code>opus</code> or <code>claude-opus-4-8</code>. What a session actually ran is
                 read from its transcript and shown on its deck key and Mission tile.
             </p>
