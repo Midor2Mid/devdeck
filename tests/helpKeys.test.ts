@@ -8,6 +8,7 @@ import { join } from "node:path"
  * glossary is mounted later, so it is always painted on top. The next Escape then closed the
  * shortcuts, the window nobody could see. The palette, search and review are mounted before both,
  * so their keys opened them behind either help window, with the typing going into the hidden box.
+ * Those three did the same to each other, and Escape could then not close the one left behind.
  *
  * App's key handler lives inside an effect, so this lifts the branches for these keys out of the
  * source and runs them against two stand-in stores.
@@ -22,7 +23,7 @@ function handler(): string {
     const helpers: string[] = []
     const found: string[] = []
     const visit = (n: ts.Node): void => {
-        if (ts.isFunctionDeclaration(n) && n.name?.text === "closeHelp") helpers.push(n.getText())
+        if (ts.isFunctionDeclaration(n) && ["closeHelp", "toggleWindow"].includes(n.name?.text ?? "")) helpers.push(n.getText())
         if (ts.isIfStatement(n) && BRANCHES.some((b) => b.test(n.expression.getText()))) {
             found.push(n.getText())
             return
@@ -115,6 +116,15 @@ describe.each([
     it("uncovers it when help was opened over it, rather than closing it unseen", () => {
         expect(press(only(win, "shortcuts"), keys)).toEqual(only(win))
         expect(press(only(win, "glossary"), keys)).toEqual(only(win))
+    })
+
+    it("replaces the other two, so none is left hidden behind it", () => {
+        const others = (["palette", "search", "review"] as const).filter((w) => w !== win)
+        for (const other of others) {
+            expect(press(only(other), keys)).toEqual(only(win))
+            expect(press(only(other, "shortcuts"), keys)).toEqual(only(win))
+        }
+        expect(press(only(...others), keys)).toEqual(only(win))
     })
 
     it("lets F1 open over it", () => {
