@@ -122,6 +122,20 @@ function EditorLoading(): JSX.Element {
     )
 }
 
+/**
+ * Close the help windows, which paint over the palette, search and review.
+ * Returns whether one was up: the key that called this then shows its own
+ * window rather than toggling one that was out of sight.
+ */
+function closeHelp(): boolean {
+    const g = useGlossary.getState()
+    const s = useStore.getState()
+    const wasOpen = g.open || s.shortcutsOpen
+    if (g.open) g.setOpen(false)
+    if (s.shortcutsOpen) s.setShortcutsOpen(false)
+    return wasOpen
+}
+
 export function App(): JSX.Element {
     // Slice selectors only — a whole-store subscription here would re-render
     // the entire app tree on every store mutation (pty status flips, drags…).
@@ -460,7 +474,7 @@ export function App(): JSX.Element {
                 e.preventDefault()
                 e.stopPropagation()
                 const s = useStore.getState()
-                s.setPaletteOpen(!s.paletteOpen)
+                s.setPaletteOpen(closeHelp() || !s.paletteOpen)
                 return
             }
             if (mod && e.shiftKey && e.code === "KeyF") {
@@ -470,7 +484,7 @@ export function App(): JSX.Element {
                 if (s.view === "terminal") return
                 e.preventDefault()
                 e.stopPropagation()
-                s.setSearchOpen(!s.searchOpen)
+                s.setSearchOpen(closeHelp() || !s.searchOpen)
                 return
             }
             if (mod && e.shiftKey && e.code === "KeyR") {
@@ -480,7 +494,7 @@ export function App(): JSX.Element {
                 if (s.view === "browser") return
                 e.preventDefault()
                 e.stopPropagation()
-                s.setReviewOpen(!s.reviewOpen)
+                s.setReviewOpen(closeHelp() || !s.reviewOpen)
                 return
             }
             // Ctrl+Shift+I — prompt composer. Handled here rather than in
@@ -565,7 +579,7 @@ export function App(): JSX.Element {
             if (mod && !e.shiftKey && e.key.toLowerCase() === "k") {
                 e.preventDefault()
                 const s = useStore.getState()
-                s.setPaletteOpen(!s.paletteOpen)
+                s.setPaletteOpen(closeHelp() || !s.paletteOpen)
                 return
             }
             // Ctrl+O — the folder dialog, in one keystroke. It is the first

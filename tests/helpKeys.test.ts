@@ -6,68 +6,118 @@ import { join } from "node:path"
 /**
  * F1 over the glossary opened the shortcuts BEHIND it: both windows share one z-index and the
  * glossary is mounted later, so it is always painted on top. The next Escape then closed the
- * shortcuts, the window nobody could see.
+ * shortcuts, the window nobody could see. The palette, search and review are mounted before both,
+ * so their keys opened them behind either help window, with the typing going into the hidden box.
  *
- * App's key handler lives inside an effect, so this lifts its F1 branches out of the source and
- * runs them against two stand-in stores.
+ * App's key handler lives inside an effect, so this lifts the branches for these keys out of the
+ * source and runs them against two stand-in stores.
  */
 const APP = join(__dirname, "..", "src", "renderer", "src", "App.tsx")
 
-function f1Branches(): string {
+/** The conditions of the branches under test, as App.tsx writes them. */
+const BRANCHES = [/\be\.key === "F1"/, /shiftKey && e\.code === "Key[PFR]"/, /!e\.shiftKey && e\.key\.toLowerCase\(\) === "k"/]
+
+function handler(): string {
     const src = ts.createSourceFile("App.tsx", readFileSync(APP, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const helpers: string[] = []
     const found: string[] = []
     const visit = (n: ts.Node): void => {
-        if (ts.isIfStatement(n) && /\be\.key === "F1"/.test(n.expression.getText())) {
+        if (ts.isFunctionDeclaration(n) && n.name?.text === "closeHelp") helpers.push(n.getText())
+        if (ts.isIfStatement(n) && BRANCHES.some((b) => b.test(n.expression.getText()))) {
             found.push(n.getText())
             return
         }
         ts.forEachChild(n, visit)
     }
     visit(src)
-    expect(found, "App.tsx should answer F1 and Shift+F1").toHaveLength(2)
-    return ts.transpile(found.join("\n"), { target: ts.ScriptTarget.ES2022 })
+    expect(found, "App.tsx should answer F1, Shift+F1, Ctrl+Shift+P/F/R and Ctrl+K").toHaveLength(6)
+    return ts.transpile([...helpers, ...found].join("\n"), { target: ts.ScriptTarget.ES2022 })
 }
 
-interface Open {
-    shortcuts: boolean
-    glossary: boolean
-}
+type Window = "shortcuts" | "glossary" | "palette" | "search" | "review"
+type Open = Record<Window, boolean>
 
-function press(open: Open, shiftKey = false): Open {
+const F1 = { code: "F1", key: "F1" }
+const SHIFT_F1 = { ...F1, shiftKey: true }
+
+function press(open: Open, keys: Partial<KeyboardEvent>): Open {
     const now = { ...open }
+    const set = (w: Window) => (v: boolean) => void (now[w] = v)
     const useStore = {
-        getState: () => ({ shortcutsOpen: now.shortcuts, setShortcutsOpen: (v: boolean) => void (now.shortcuts = v) })
+        getState: () => ({
+            view: "mission",
+            shortcutsOpen: now.shortcuts,
+            setShortcutsOpen: set("shortcuts"),
+            paletteOpen: now.palette,
+            setPaletteOpen: set("palette"),
+            searchOpen: now.search,
+            setSearchOpen: set("search"),
+            reviewOpen: now.review,
+            setReviewOpen: set("review")
+        })
     }
-    const useGlossary = { getState: () => ({ open: now.glossary, setOpen: (v: boolean) => void (now.glossary = v) }) }
-    const e = { code: "F1", key: "F1", shiftKey, preventDefault: () => {} }
-    new Function("e", "useStore", "useGlossary", f1Branches())(e, useStore, useGlossary)
+    const useGlossary = { getState: () => ({ open: now.glossary, setOpen: set("glossary") }) }
+    const e = { shiftKey: false, preventDefault: () => {}, stopPropagation: () => {}, ...keys }
+    new Function("e", "mod", "useStore", "useGlossary", handler())(e, !!keys.ctrlKey, useStore, useGlossary)
     return now
 }
 
-const none: Open = { shortcuts: false, glossary: false }
-const shortcuts: Open = { shortcuts: true, glossary: false }
-const glossary: Open = { shortcuts: false, glossary: true }
-const both: Open = { shortcuts: true, glossary: true }
+const only = (...up: Window[]): Open => ({
+    shortcuts: up.includes("shortcuts"),
+    glossary: up.includes("glossary"),
+    palette: up.includes("palette"),
+    search: up.includes("search"),
+    review: up.includes("review")
+})
+const none = only()
+const shortcuts = only("shortcuts")
+const glossary = only("glossary")
+const both = only("shortcuts", "glossary")
 
 describe("F1 always shows the shortcuts, never hides them behind the glossary", () => {
     it("opens and closes them with no glossary up", () => {
-        expect(press(none)).toEqual(shortcuts)
-        expect(press(shortcuts)).toEqual(none)
+        expect(press(none, F1)).toEqual(shortcuts)
+        expect(press(shortcuts, F1)).toEqual(none)
     })
 
     it("replaces an open glossary", () => {
-        expect(press(glossary)).toEqual(shortcuts)
+        expect(press(glossary, F1)).toEqual(shortcuts)
     })
 
     it("brings them back when the glossary was opened over them", () => {
-        expect(press(both)).toEqual(shortcuts)
+        expect(press(both, F1)).toEqual(shortcuts)
     })
 })
 
 describe("Shift+F1 toggles the glossary, which paints over the shortcuts", () => {
     it("opens, stacks and closes", () => {
-        expect(press(none, true)).toEqual(glossary)
-        expect(press(shortcuts, true)).toEqual(both)
-        expect(press(glossary, true)).toEqual(none)
+        expect(press(none, SHIFT_F1)).toEqual(glossary)
+        expect(press(shortcuts, SHIFT_F1)).toEqual(both)
+        expect(press(glossary, SHIFT_F1)).toEqual(none)
+    })
+})
+
+describe.each([
+    ["Ctrl+K", "palette", { ctrlKey: true, code: "KeyK", key: "k" }],
+    ["Ctrl+Shift+P", "palette", { ctrlKey: true, shiftKey: true, code: "KeyP", key: "P" }],
+    ["Ctrl+Shift+F", "search", { ctrlKey: true, shiftKey: true, code: "KeyF", key: "F" }],
+    ["Ctrl+Shift+R", "review", { ctrlKey: true, shiftKey: true, code: "KeyR", key: "R" }]
+] as const)("%s never opens the %s behind a help window", (_chord, win, keys) => {
+    it("opens and closes it with no help up", () => {
+        expect(press(none, keys)).toEqual(only(win))
+        expect(press(only(win), keys)).toEqual(none)
+    })
+
+    it("replaces whichever help windows are open", () => {
+        for (const help of [shortcuts, glossary, both]) expect(press(help, keys)).toEqual(only(win))
+    })
+
+    it("uncovers it when help was opened over it, rather than closing it unseen", () => {
+        expect(press(only(win, "shortcuts"), keys)).toEqual(only(win))
+        expect(press(only(win, "glossary"), keys)).toEqual(only(win))
+    })
+
+    it("lets F1 open over it", () => {
+        expect(press(only(win), F1)).toEqual(only(win, "shortcuts"))
     })
 })
