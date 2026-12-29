@@ -1,4 +1,3 @@
-import { useRef } from "react"
 import { glossaryTip } from "../glossary"
 import { useStore, type MainView } from "../store"
 import { useToasts } from "../toast"
@@ -60,10 +59,9 @@ export function ViewKeys(): JSX.Element {
     const projects = useStore((s) => s.projects)
     const addProject = useStore((s) => s.addProject)
     const pushToast = useToasts((s) => s.push)
-    const dismissToast = useToasts((s) => s.dismiss)
-    // At most one "nothing happened" toast on screen: four inert keys must not
-    // be able to stack four copies of the same sentence.
-    const lastToast = useRef<string | null>(null)
+    // At most one "nothing happened" toast on screen - the `no-project` key,
+    // shared with the Ctrl+1..5 chord in App.tsx, so neither five keys nor a
+    // click then a chord can stack copies of the same sentence.
     // With no project every view resolves to the same panel, so a live key
     // would be a control that visibly does nothing. NO key takes the accent
     // underline while off - nothing on screen may claim to be active.
@@ -116,8 +114,8 @@ export function ViewKeys(): JSX.Element {
                             // condition under which the deck's own empty
                             // control offers the folder dialog, so this offers
                             // the same act.
-                            if (lastToast.current) dismissToast(lastToast.current)
-                            lastToast.current = pushToast({
+                            pushToast({
+                                key: "no-project",
                                 text: `No project is open, so ${v.name} has nothing to show yet.`,
                                 actionLabel: "Open folder…",
                                 onAction: () => void addProject()

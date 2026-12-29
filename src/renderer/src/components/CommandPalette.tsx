@@ -21,6 +21,7 @@ import { projectContextMenu } from "../projectMenu"
 import { splitPathTail } from "../pathEllipsis"
 import { ProjectChip } from "./ProjectChip"
 import { StatusFlag } from "./StatusFlag"
+import { scopeCommands } from "../paletteScope"
 import { Icon } from "./Icon"
 import { trackIfAllowed } from "../track"
 import { UnreadMark } from "./UnreadMark"
@@ -149,6 +150,10 @@ export function CommandPalette(): JSX.Element {
         inputRef.current?.focus()
     }, [])
 
+    // A boolean, not the list: the commands only need to know whether any
+    // project exists, and a primitive keeps the memo below from rebuilding on
+    // every project edit.
+    const hasProjects = projects.length > 0
     const commands = useMemo<Command[]>(() => {
         const cmds: Command[] = []
         // Every deck view (derived from DECK_VIEWS so new views show up here),
@@ -277,8 +282,8 @@ export function CommandPalette(): JSX.Element {
         // Help -> About lives in the native menu, which is hidden until Alt;
         // this is the same facts' home inside the app.
         cmds.push({ id: "act:about", section: "Help", title: "About DevDeck - version and diagnostics", run: () => openSettings("about") })
-        return cmds
-    }, [agents, scan, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle])
+        return scopeCommands(cmds, hasProjects)
+    }, [agents, scan, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle, hasProjects])
 
     // Per-project session counts, derived in deck.ts. The attention count is a
     // NAG, so it excludes a session with no process behind it (`s.status`

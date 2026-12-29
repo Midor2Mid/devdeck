@@ -1732,7 +1732,14 @@ button .ic,
 /* The only accent on this screen. */
 .first-run button.accent {
     font-size: var(--fs-sm);
-    margin-bottom: var(--sp-xl);
+    margin-bottom: var(--sp-sm);
+}
+/* The second way in, under the one button: the window takes a dropped folder
+   (App.tsx's onDrop) and first run never said so. Muted, not a control. */
+.first-run-drop {
+    font-size: var(--fs-sm);
+    color: var(--muted);
+    margin: 0 0 var(--sp-xl);
 }
 .first-run-pre,
 .first-run-probe {

@@ -237,3 +237,19 @@ export function useRunConfig(path: string | undefined): RunConfig | null {
     }, [path])
     return cfg
 }
+
+/**
+ * Why the topbar's Run is off, in words a stranger can read (DESIGN.md,
+ * Disabled controls: the identity AND the reason).
+ *
+ * Three answers for three facts. With no project open the old sentence -
+ * "no dev or start script in package.json ... here" - described the contents
+ * of a folder nobody had opened, on the first Tab stop of an empty app
+ * (ux 2026-12-30 #5). A `missing` folder gets its own sentence; anything else
+ * is a claim about the folder DevDeck actually looked in.
+ */
+export function runOffReason(hasProject: boolean, folder: string | undefined): string {
+    if (!hasProject) return "Open a project first - Run starts its dev script."
+    if (folder === "missing") return "This project's folder isn't there right now."
+    return "Nothing to start: no dev or start script in package.json, and no .sln/.csproj or go.mod here. Other scripts are under Scripts in the bottom bar."
+}

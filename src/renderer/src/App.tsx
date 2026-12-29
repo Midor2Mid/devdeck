@@ -187,10 +187,6 @@ export function App(): JSX.Element {
     // window, so a boolean flipped on `dragleave` blinks off over each child.
     // Depth counting is the standard fix and it is why this is a ref, not state.
     const dragDepth = useRef(0)
-    // Holds the toast raised when a Ctrl+N chord is refused, so holding the
-    // chord down does not stack one toast per repeat.
-    const gateToast = useRef<string | null>(null)
-
     const onDrop = useCallback(
         (e: React.DragEvent): void => {
             dragDepth.current = 0
@@ -590,9 +586,10 @@ export function App(): JSX.Element {
                         // gives the same answer, because otherwise a stranger
                         // presses Ctrl+2 twice and concludes the app is broken
                         // when it is only empty.
-                        const t = useToasts.getState()
-                        if (gateToast.current) t.dismiss(gateToast.current)
-                        gateToast.current = t.push({
+                        // Keyed like the view keys' own answer, so a chord and
+                        // a click replace one toast instead of stacking two.
+                        useToasts.getState().push({
+                            key: "no-project",
                             text: `No project is open, so ${dv.name} has nothing to show yet.`,
                             actionLabel: "Open folder…",
                             onAction: () => void useStore.getState().addProject()

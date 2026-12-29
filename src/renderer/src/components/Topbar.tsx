@@ -1,7 +1,7 @@
 import { useStore } from "../store"
 import { useContextMenu } from "../contextmenu"
 import { projectContextMenu } from "../projectMenu"
-import { useRunConfig } from "../runProject"
+import { runOffReason, useRunConfig } from "../runProject"
 import { Enso } from "./Enso"
 import { Icon } from "./Icon"
 import { DECK_VIEWS } from "./ViewKeys"
@@ -46,10 +46,7 @@ export function Topbar(): JSX.Element {
      * earns the folder sentence - `unchecked` means we could not look, which
      * is not evidence about the folder.
      */
-    const runOff =
-        folder === "missing"
-            ? "This project's folder isn't there right now."
-            : "Nothing to start: no dev or start script in package.json, and no .sln/.csproj or go.mod here. Other scripts are under Scripts in the bottom bar."
+    const runOff = runOffReason(!!project, folder)
 
     /** Drop the project list under the name button. */
     const openSwitcher = (e: { currentTarget: HTMLElement }): void => {
@@ -85,6 +82,10 @@ export function Topbar(): JSX.Element {
                     data-tip={run ? `Run project · ${run.command}` : runOff}
                     data-tip-pos="bottom"
                     aria-label={run ? `Run project (${run.command})` : "Run - " + runOff}
+                    // Out of the Tab order with no project: it was the first stop
+                    // on an empty app, ahead of the one act there is. Still
+                    // hoverable, and still named, through aria-disabled.
+                    tabIndex={project ? undefined : -1}
                 >
                     <Icon name="play" size={12} />
                 </button>

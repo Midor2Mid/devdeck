@@ -35,6 +35,7 @@ export function NoProjects(): JSX.Element {
                 <button className="accent" onClick={() => void addProject()}>
                     Open folder…
                 </button>
+                <p className="first-run-drop">or drop a folder anywhere in this window</p>
                 <p className="first-run-pre">
                     DevDeck runs agent CLIs you install yourself — <code>claude</code>,{" "}
                     <code>codex</code>, <code>gemini</code>.
