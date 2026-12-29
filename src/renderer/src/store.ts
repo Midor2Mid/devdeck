@@ -3192,7 +3192,14 @@ export const useStore = create<AppState>((set, get) => {
                         return { ...t, column, endedAt }
                     }
                     if (column !== "done" && t.endedAt) {
-                        return { ...t, column, endedAt: undefined, cost: undefined, costTokens: undefined }
+                        return {
+                            ...t,
+                            column,
+                            endedAt: undefined,
+                            cost: undefined,
+                            costTokens: undefined,
+                            costUnpriced: undefined
+                        }
                     }
                     return { ...t, column }
                 })
@@ -3237,7 +3244,7 @@ export const useStore = create<AppState>((set, get) => {
             if (!b) return
             set((s) => ({
                 boardTasks: s.boardTasks.map((t) =>
-                    t.id === id ? { ...t, cost: b.cost, costTokens: b.tokens } : t
+                    t.id === id ? { ...t, cost: b.cost, costTokens: b.tokens, costUnpriced: b.unpriced } : t
                 )
             }))
             persist()
@@ -3526,6 +3533,7 @@ export const useStore = create<AppState>((set, get) => {
                                   endedAt: undefined,
                                   cost: undefined,
                                   costTokens: undefined,
+                                  costUnpriced: undefined,
                                   // The previous run's tally is not a claim about this one.
                                   activity: undefined
                               }

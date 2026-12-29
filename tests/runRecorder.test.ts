@@ -86,6 +86,29 @@ beforeEach(() => {
     useSettings.setState({ usageLog: [] })
 })
 
+describe("an unpriced card", () => {
+    it("is not a receipt when every token is from a model with no price", () => {
+        recorderFor(state()).recordCardRun(card({ cost: 0, costTokens: 900, costUnpriced: 900 }), 5000)
+
+        expect(appended[0]).toMatchObject({ cost: 0, exclusive: false, reason: "unpriced" })
+    })
+
+    it("is not a receipt when it was priced over no tokens at all", () => {
+        recorderFor(state()).recordCardRun(card({ cost: 0, costTokens: 0 }), 5000)
+
+        expect(appended[0]).toMatchObject({ exclusive: false, reason: "unpriced" })
+    })
+
+    // Some unpriced tokens leave a priced remainder: that part is still a
+    // receipt, as it is for a session.
+    it("stays a receipt when only part of it is unpriced", () => {
+        recorderFor(state()).recordCardRun(card({ cost: 0.42, costTokens: 1200, costUnpriced: 200 }), 5000)
+
+        expect(appended[0]).toMatchObject({ exclusive: true })
+        expect(appended[0].reason).toBeUndefined()
+    })
+})
+
 describe("exclusivity over a window", () => {
     // The boundary costInWindow actually draws: it keeps a transcript record when
     // `t >= from && t <= until`, so one written at the exact instant the previous

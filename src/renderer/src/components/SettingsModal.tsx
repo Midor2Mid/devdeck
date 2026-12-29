@@ -23,7 +23,7 @@ import { DECK_VIEWS } from "./ViewKeys"
 import type { McpServer } from "../../../preload/index"
 import { MCP_CATALOG, addServer } from "../mcpCatalog"
 import { hookHealth } from "../declaredSignal"
-import { type Pipeline, type PipelineStep, type PipelineTrigger, type BranchTarget, isRunnable, moveItem, stepAgentProblem } from "../pipeline"
+import { type Pipeline, type PipelineStep, type PipelineTrigger, type BranchTarget, isRunnable, moveItem, stepAgentProblem, defaultStepAgentId } from "../pipeline"
 import { type RoutingRule, type RuleKind } from "../routing"
 
 /** Encode/decode a BranchTarget for a <select> value. "" = use the default. */
@@ -920,7 +920,7 @@ function PipelinesSection(): JSX.Element {
             {
                 id: crypto.randomUUID(),
                 title: "Step " + (pipelines[pi].steps.length + 1),
-                agentId: agents[0]?.id ?? "claude",
+                agentId: defaultStepAgentId(agents),
                 prompt: "",
                 fresh: false
             }

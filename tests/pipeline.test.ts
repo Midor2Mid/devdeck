@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import {
     stepAgentProblem,
+    defaultStepAgentId,
     isRunnable,
     runnableSteps,
     sessionPlan,
@@ -89,5 +90,24 @@ describe("stepAgentProblem", () => {
 
     it("is 'normal' for a fixed-command preset", () => {
         expect(stepAgentProblem("devserver", agents)).toBe("normal")
+    })
+})
+
+describe("defaultStepAgentId", () => {
+    it("skips a normal-mode preset at the head of the list", () => {
+        const agents = [{ id: "dev", runMode: "normal" }, { id: "codex", runMode: "agent" }, { id: "claude" }]
+        expect(defaultStepAgentId(agents)).toBe("codex")
+        expect(stepAgentProblem(defaultStepAgentId(agents), agents)).toBeNull()
+    })
+
+    it("treats a preset with no runMode as an AI agent", () => {
+        expect(defaultStepAgentId([{ id: "claude" }])).toBe("claude")
+    })
+
+    it("falls back to the first preset, which the editor then warns about, when none is AI", () => {
+        const agents = [{ id: "dev", runMode: "normal" }]
+        expect(defaultStepAgentId(agents)).toBe("dev")
+        expect(stepAgentProblem("dev", agents)).toBe("normal")
+        expect(defaultStepAgentId([])).toBe("claude")
     })
 })

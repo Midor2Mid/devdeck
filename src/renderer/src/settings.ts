@@ -1306,7 +1306,10 @@ export const useSettings = create<SettingsState>((set, get) => {
             paintTheme(get().appearance)
             applyStyle(get().appearance.style)
             applyServer()
-            applyMcpServer()
+            // Not debounced: restored and auto-resumed Claude panes spawn right
+            // after load, and main reads the listener's status at spawn - a
+            // pane that beats a 300 ms timer starts without hooks.
+            doApplyMcpServer()
             applyTriggers()
             applyProxy()
             settingsApplied = true

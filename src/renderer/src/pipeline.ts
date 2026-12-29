@@ -139,6 +139,16 @@ export function stepAgentProblem(
     return a.runMode === "normal" ? "normal" : null
 }
 
+/**
+ * The agent a new step starts on: the first preset that can take a prompt. A
+ * normal-mode preset first in the list would otherwise be picked and the step
+ * born broken. With no AI preset at all, the first preset (or "claude") is used
+ * and the editor's stepAgentProblem warning says why it cannot run.
+ */
+export function defaultStepAgentId(agents: readonly { id: string; runMode?: string }[]): string {
+    return agents.find((a) => a.runMode !== "normal")?.id ?? agents[0]?.id ?? "claude"
+}
+
 /** Drop empty steps (no prompt) - they would stall the runner waiting on nothing. */
 export function runnableSteps(p: Pipeline): PipelineStep[] {
     return p.steps.filter((s) => s.prompt.trim().length > 0)

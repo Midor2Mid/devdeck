@@ -473,6 +473,36 @@ describe("card records", () => {
         })
     })
 
+    // Priced, but every token from a model with no price: the bucket's $0 is
+    // "not priced", and the card must carry that from refresh to record.
+    it("records a card whose tokens are all from unpriced models as unpriced", async () => {
+        stubApi({
+            usage: {
+                window: async (): Promise<Record<string, number | string>> => ({
+                    label: "",
+                    input: 800,
+                    output: 0,
+                    cacheRead: 0,
+                    cacheCreate: 0,
+                    tokens: 800,
+                    cost: 0,
+                    unpriced: 800
+                })
+            }
+        })
+        useStore.setState({
+            boardTasks: [{ ...dispatched, id: "t-model", cost: undefined, costTokens: undefined }],
+            termAgents: { "term-1": "claude" }
+        })
+
+        await useStore.getState().refreshTaskCost("t-model")
+        expect(useStore.getState().boardTasks[0]).toMatchObject({ cost: 0, costTokens: 800, costUnpriced: 800 })
+
+        useStore.getState().moveBoardTask("t-model", "done")
+
+        expect(appended[0]).toMatchObject({ cost: 0, tokens: 800, exclusive: false, reason: "unpriced" })
+    })
+
     // The project this card ran in has been removed and it had no worktree, so
     // there is no directory left to price it over. That is not evidence that
     // anyone shared it.

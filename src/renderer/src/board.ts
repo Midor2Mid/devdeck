@@ -51,6 +51,11 @@ export interface BoardTask {
     cost?: number
     costTokens?: number
     /**
+     * Of `costTokens`, those from a model DevDeck has no price for. When it is
+     * all of them, `cost` is a zero that means "not priced", not "free".
+     */
+    costUnpriced?: number
+    /**
      * The `dispatchedAt` of the run already written to the run ledger for this
      * card, or absent if none has been. Moving a card out of done clears its
      * endedAt and cost and lets it accrue again, so done → doing → done would

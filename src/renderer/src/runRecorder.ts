@@ -234,12 +234,16 @@ export function createRunRecorder(
             const startedAt = task.dispatchedAt ?? endedAt
             // A card the board never managed to price has no figure to vouch for;
             // that is a different thing to say than "it shared a directory".
+            // Priced over zero tokens (no transcript) or over tokens all from
+            // models with no price is the same "unpriced" a session gets, not a
+            // $0 receipt - so the card goes through the session's rule.
             const reason: RunExclusionReason | undefined =
-                // A card priced at zero over zero tokens found no transcript to
-                // price - the same "unpriced" a session gets, not a $0 receipt.
-                task.cost === undefined || (task.cost === 0 && !task.costTokens)
+                task.cost === undefined
                     ? "unpriced"
-                    : attributionReason(cwd, [task.termId ?? ""], startedAt, endedAt)
+                    : pricedReason(
+                          { tokens: task.costTokens ?? 0, unpriced: task.costUnpriced },
+                          attributionReason(cwd, [task.termId ?? ""], startedAt, endedAt)
+                      )
             writeRun({
                 id: newId(),
                 kind: "card",
