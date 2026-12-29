@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import QRCode from "qrcode"
 import {
     useSettings,
@@ -188,9 +188,9 @@ function DevdeckMcpBlock(): JSX.Element {
             <div className="form-grid">
                 <label htmlFor="mcp-port">Port</label>
                 <PortField id="mcp-port" value={mcpServer.port} onCommit={(port) => setMcpServer({ port })} />
-                <label>Token</label>
+                <label htmlFor="mcp-token">Token</label>
                 <div className="row-inline">
-                    <input value={mcpServer.token} readOnly placeholder="generated when enabled" />
+                    <input id="mcp-token" value={mcpServer.token} readOnly placeholder="generated when enabled" />
                     <button onClick={() => setMcpServer({ token: "" })} data-tip="Generate a new token">
                         Rotate
                     </button>
@@ -346,6 +346,7 @@ function McpSection(): JSX.Element {
                 <div key={i} className="git-account">
                     <div className="git-account-head">
                         <input
+                            aria-label="MCP server name"
                             className="git-label"
                             value={s.name}
                             placeholder="server-name"
@@ -356,18 +357,20 @@ function McpSection(): JSX.Element {
                         </button>
                     </div>
                     <div className="form-grid">
-                        <label>Command</label>
-                        <input value={s.command} onChange={(e) => update(i, { command: e.target.value })} />
-                        <label>Args</label>
+                        <label htmlFor={`mcpsrv-${i}-command`}>Command</label>
+                        <input id={`mcpsrv-${i}-command`} value={s.command} onChange={(e) => update(i, { command: e.target.value })} />
+                        <label htmlFor={`mcpsrv-${i}-args`}>Args</label>
                         <input
+                            id={`mcpsrv-${i}-args`}
                             value={s.args.join(" ")}
                             placeholder="-y @modelcontextprotocol/server-filesystem"
                             onChange={(e) =>
                                 update(i, { args: e.target.value.split(/\s+/).filter(Boolean) })
                             }
                         />
-                        <label>Env</label>
+                        <label htmlFor={`mcpsrv-${i}-env`}>Env</label>
                         <input
+                            id={`mcpsrv-${i}-env`}
                             value={Object.entries(s.env).map(([k, v]) => `${k}=${v}`).join(" ")}
                             placeholder="KEY=value KEY2=value2"
                             onChange={(e) => {
@@ -436,6 +439,7 @@ function SshSection(): JSX.Element {
                 <div key={p.id} className="git-account">
                     <div className="git-account-head">
                         <input
+                            aria-label="SSH host label"
                             className="git-label"
                             value={p.label}
                             placeholder="my-vps"
@@ -446,14 +450,15 @@ function SshSection(): JSX.Element {
                         </button>
                     </div>
                     <div className="form-grid">
-                        <label>User</label>
-                        <input value={p.user} onChange={(e) => update(i, { user: e.target.value })} />
-                        <label>Host</label>
-                        <input value={p.host} onChange={(e) => update(i, { host: e.target.value })} />
-                        <label>Port</label>
-                        <input value={p.port} onChange={(e) => update(i, { port: e.target.value })} />
-                        <label>Extra args</label>
+                        <label htmlFor={`ssh-${i}-user`}>User</label>
+                        <input id={`ssh-${i}-user`} value={p.user} onChange={(e) => update(i, { user: e.target.value })} />
+                        <label htmlFor={`ssh-${i}-host`}>Host</label>
+                        <input id={`ssh-${i}-host`} value={p.host} onChange={(e) => update(i, { host: e.target.value })} />
+                        <label htmlFor={`ssh-${i}-port`}>Port</label>
+                        <input id={`ssh-${i}-port`} value={p.port} onChange={(e) => update(i, { port: e.target.value })} />
+                        <label htmlFor={`ssh-${i}-extra-args`}>Extra args</label>
                         <input
+                            id={`ssh-${i}-extra-args`}
                             value={p.args}
                             placeholder="-i ~/.ssh/id_vps"
                             onChange={(e) => update(i, { args: e.target.value })}
@@ -546,6 +551,7 @@ function GitSection(): JSX.Element {
                 <div key={a.id} className="git-account">
                     <div className="git-account-head">
                         <input
+                            aria-label="Git account label"
                             className="git-label"
                             value={a.label}
                             placeholder="Work / Personal…"
@@ -556,31 +562,35 @@ function GitSection(): JSX.Element {
                         </button>
                     </div>
                     <div className="form-grid">
-                        <label>user.name</label>
-                        <input value={a.name} onChange={(e) => update(i, { name: e.target.value })} />
-                        <label>user.email</label>
-                        <input value={a.email} onChange={(e) => update(i, { email: e.target.value })} />
-                        <label>SSH command</label>
+                        <label htmlFor={`gitacct-${i}-user-name`}>user.name</label>
+                        <input id={`gitacct-${i}-user-name`} value={a.name} onChange={(e) => update(i, { name: e.target.value })} />
+                        <label htmlFor={`gitacct-${i}-user-email`}>user.email</label>
+                        <input id={`gitacct-${i}-user-email`} value={a.email} onChange={(e) => update(i, { email: e.target.value })} />
+                        <label htmlFor={`gitacct-${i}-ssh-command`}>SSH command</label>
                         <input
+                            id={`gitacct-${i}-ssh-command`}
                             value={a.sshCommand}
                             placeholder={'ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes'}
                             onChange={(e) => update(i, { sshCommand: e.target.value })}
                         />
-                        <label>HTTPS host</label>
+                        <label htmlFor={`gitacct-${i}-https-host`}>HTTPS host</label>
                         <input
+                            id={`gitacct-${i}-https-host`}
                             value={a.host ?? ""}
                             placeholder="github.com"
                             onChange={(e) => update(i, { host: e.target.value })}
                         />
-                        <label>HTTPS user</label>
+                        <label htmlFor={`gitacct-${i}-https-user`}>HTTPS user</label>
                         <input
+                            id={`gitacct-${i}-https-user`}
                             value={a.username ?? ""}
                             placeholder="x-access-token (GitHub ignores it)"
                             onChange={(e) => update(i, { username: e.target.value })}
                         />
-                        <label>Token (PAT)</label>
+                        <label htmlFor={`gitacct-${i}-token`}>Token (PAT)</label>
                         <div className="accent-controls">
                             <input
+                                id={`gitacct-${i}-token`}
                                 type="password"
                                 autoComplete="off"
                                 value={drafts[a.id] ?? ""}
@@ -646,6 +656,7 @@ function SnippetsSection(): JSX.Element {
                     <div className="snippet-head">
                         <span className="snippet-slash">/</span>
                         <input
+                            aria-label="Snippet name"
                             className="snippet-name"
                             value={sn.name}
                             onChange={(e) =>
@@ -657,6 +668,7 @@ function SnippetsSection(): JSX.Element {
                         </button>
                     </div>
                     <textarea
+                        aria-label="Snippet text"
                         className="snippet-body"
                         value={sn.body}
                         placeholder="The text inserted when you type /name"
@@ -705,6 +717,7 @@ function GateEditor({
         <div className="pipe-gate">
             <span className="pipe-gate-label">Gate</span>
             <select
+                aria-label="Gate type"
                 className="pipe-gate-mode"
                 value={g.mode}
                 onChange={(e) => patch({ mode: e.target.value as GateMode })}
@@ -718,6 +731,7 @@ function GateEditor({
             {g.mode !== "none" && (
                 <>
                     <input
+                        aria-label="Gate pattern"
                         className={
                             "pipe-gate-pattern" +
                             (g.mode === "command" || g.mode === "commandFails" ? " mono" : "")
@@ -742,6 +756,7 @@ function GateEditor({
                         />
                     </label>
                     <select
+                        aria-label="When the gate fails"
                         className="pipe-gate-onfail"
                         value={g.onFail}
                         onChange={(e) => patch({ onFail: e.target.value as StepGate["onFail"] })}
@@ -792,12 +807,14 @@ function TriggersEditor({ pipelines }: { pipelines: Pipeline[] }): JSX.Element {
                 <div key={t.id} className={"trigger-row" + (t.enabled ? " on" : "")}>
                     <label className="trigger-enable" data-tip="Enable this trigger">
                         <input
+                            aria-label="Enable this trigger"
                             type="checkbox"
                             checked={t.enabled}
                             onChange={(e) => update(i, { enabled: e.target.checked })}
                         />
                     </label>
                     <select
+                        aria-label="Trigger project"
                         className="trigger-project"
                         value={t.projectPath}
                         onChange={(e) => update(i, { projectPath: e.target.value })}
@@ -809,6 +826,7 @@ function TriggersEditor({ pipelines }: { pipelines: Pipeline[] }): JSX.Element {
                         ))}
                     </select>
                     <input
+                        aria-label="Files to watch (glob)"
                         className="trigger-glob"
                         value={t.glob}
                         placeholder="glob, e.g. src/**/*.cs (blank = any)"
@@ -816,6 +834,7 @@ function TriggersEditor({ pipelines }: { pipelines: Pipeline[] }): JSX.Element {
                     />
                     <span className="trigger-arrow">→</span>
                     <select
+                        aria-label="Pipeline to run"
                         className="trigger-pipeline"
                         value={t.pipelineId}
                         onChange={(e) => update(i, { pipelineId: e.target.value })}
@@ -828,6 +847,7 @@ function TriggersEditor({ pipelines }: { pipelines: Pipeline[] }): JSX.Element {
                     </select>
                     <label className="trigger-debounce" data-tip="Quiet period after the last change before firing">
                         <input
+                            aria-label="Quiet period (ms)"
                             type="number"
                             min={200}
                             step={100}
@@ -908,6 +928,7 @@ function PipelinesSection(): JSX.Element {
                 <div key={p.id} className="pipe-edit">
                     <div className="pipe-edit-head">
                         <input
+                            aria-label="Pipeline name"
                             className="pipe-name"
                             value={p.name}
                             onChange={(e) => updatePipe(pi, { name: e.target.value })}
@@ -940,6 +961,7 @@ function PipelinesSection(): JSX.Element {
                             <div className="pipe-step-head">
                                 <span className="pipe-step-num">{si + 1}</span>
                                 <input
+                                    aria-label={`Step ${si + 1} title`}
                                     className="pipe-step-title"
                                     value={st.title}
                                     placeholder="Step title"
@@ -954,6 +976,7 @@ function PipelinesSection(): JSX.Element {
                                     </span>
                                 )}
                                 <select
+                                    aria-label={`Step ${si + 1} agent`}
                                     className="pipe-step-agent"
                                     value={st.agentId}
                                     onChange={(e) => updateStep(pi, si, { agentId: e.target.value })}
@@ -983,6 +1006,7 @@ function PipelinesSection(): JSX.Element {
                                 </button>
                             </div>
                             <textarea
+                                aria-label={`Step ${si + 1} prompt`}
                                 className="pipe-step-prompt"
                                 value={st.prompt}
                                 placeholder="Prompt sent to the agent for this step"
@@ -1165,6 +1189,7 @@ function AgentsSection(): JSX.Element {
                                 </button>
                             </div>
                             <input
+                                aria-label="Icon"
                                 className="cmd-icon-input"
                                 value={a.icon}
                                 maxLength={2}
@@ -1173,6 +1198,7 @@ function AgentsSection(): JSX.Element {
                                 onChange={(e) => update(i, { icon: e.target.value })}
                             />
                             <input
+                                aria-label="Name"
                                 className="cmd-name-input"
                                 value={a.name}
                                 placeholder="Name"
@@ -1183,15 +1209,17 @@ function AgentsSection(): JSX.Element {
                             </button>
                         </div>
                         <div className="cmd-edit-grid">
-                            <label>Command</label>
+                            <label htmlFor={`cmd-${i}-command`}>Command</label>
                             <input
+                                id={`cmd-${i}-command`}
                                 className="cmd-command-input"
                                 value={a.command}
                                 placeholder={normal ? "npm run dev" : "claude"}
                                 onChange={(e) => update(i, { command: e.target.value })}
                             />
-                            <label>Category</label>
+                            <label htmlFor={`cmd-${i}-category`}>Category</label>
                             <input
+                                id={`cmd-${i}-category`}
                                 value={a.category}
                                 placeholder={normal ? "Dev Servers" : "AI Agents"}
                                 onChange={(e) => update(i, { category: e.target.value })}
@@ -1216,28 +1244,32 @@ function AgentsSection(): JSX.Element {
                             </span>
                             {!normal && (
                                 <>
-                                    <label>Resume</label>
+                                    <label htmlFor={`cmd-${i}-resume`}>Resume</label>
                                     <input
+                                        id={`cmd-${i}-resume`}
                                         value={a.resumeArgs}
                                         placeholder="--continue"
                                         onChange={(e) => update(i, { resumeArgs: e.target.value })}
                                     />
-                                    <label>Resume by id</label>
+                                    <label htmlFor={`cmd-${i}-resume-by-id`}>Resume by id</label>
                                     <input
+                                        id={`cmd-${i}-resume-by-id`}
                                         value={a.resumeIdArgs ?? ""}
                                         placeholder="blank = can't resume by id (e.g. --resume {id})"
                                         data-tip="Resumes ONE conversation by id. {id} is replaced with the session id. Leave blank if this CLI can't."
                                         onChange={(e) => update(i, { resumeIdArgs: e.target.value })}
                                     />
-                                    <label>Badge</label>
+                                    <label htmlFor={`cmd-${i}-badge`}>Badge</label>
                                     <input
+                                        id={`cmd-${i}-badge`}
                                         value={a.badge}
                                         onChange={(e) =>
                                             update(i, { badge: e.target.value.toUpperCase() })
                                         }
                                     />
-                                    <label>Key env var</label>
+                                    <label htmlFor={`cmd-${i}-key-env-var`}>Key env var</label>
                                     <input
+                                        id={`cmd-${i}-key-env-var`}
                                         value={a.apiKeyEnv}
                                         placeholder="ANTHROPIC_API_KEY"
                                         className={overridden ? "warn-field" : ""}
@@ -1308,8 +1340,9 @@ function AgentsSection(): JSX.Element {
                 )}
             </div>
             <div className="setting-row" style={{ marginTop: 18 }}>
-                <label>Quiet after (ms)</label>
+                <label htmlFor="set-quiet-after-ms">Quiet after (ms)</label>
                 <input
+                    id="set-quiet-after-ms"
                     type="number"
                     min={IDLE_MIN}
                     step={100}
@@ -1509,6 +1542,7 @@ function RoutingSection(): JSX.Element {
                         >
                             <div className="rule-row-grid">
                                 <input
+                                    aria-label="Rule enabled"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={r.enabled}
@@ -1516,6 +1550,7 @@ function RoutingSection(): JSX.Element {
                                     onChange={(e) => updateRule(i, { enabled: e.target.checked })}
                                 />
                                 <select
+                                    aria-label="Rule kind"
                                     className="rule-kind"
                                     value={r.kind}
                                     onChange={(e) => changeKind(i, e.target.value as RuleKind)}
@@ -1533,6 +1568,7 @@ function RoutingSection(): JSX.Element {
                                 )}
                                 {(r.kind === "title" || r.kind === "titleGlob") && (
                                     <input
+                                        aria-label="Rule pattern"
                                         className="rule-pattern"
                                         value={r.pattern}
                                         placeholder={r.kind === "titleGlob" ? "*login*" : "login"}
@@ -1546,6 +1582,7 @@ function RoutingSection(): JSX.Element {
                                 )}
                                 {r.kind === "project" && (
                                     <select
+                                        aria-label="Rule project"
                                         className="rule-pattern"
                                         value={r.pattern}
                                         onChange={(e) => updateRule(i, { pattern: e.target.value })}
@@ -1563,6 +1600,7 @@ function RoutingSection(): JSX.Element {
                                     </select>
                                 )}
                                 <select
+                                    aria-label="Rule agent"
                                     className="rule-agent"
                                     value={r.agentId}
                                     onChange={(e) => updateRule(i, { agentId: e.target.value })}
@@ -1625,8 +1663,8 @@ function RoutingSection(): JSX.Element {
             )}
 
             <div className="setting-row" style={{ marginTop: 18 }}>
-                <label>Default agent</label>
-                <select value={defaultAgentId} onChange={(e) => setDefaultAgentId(e.target.value)}>
+                <label htmlFor="set-default-agent">Default agent</label>
+                <select id="set-default-agent" value={defaultAgentId} onChange={(e) => setDefaultAgentId(e.target.value)}>
                     <option value="">First AI agent preset</option>
                     {defaultAgentId && !aiAgentIds.has(defaultAgentId) && (
                         <option value={defaultAgentId} disabled>
@@ -1795,7 +1833,7 @@ function NotificationsSection(): JSX.Element {
                 finishing a turn and waiting on you.
             </p>
             <div className="setting-row">
-                <label>Desktop notification (loud)</label>
+                <label htmlFor="set-desktop-notification-loud">Desktop notification (loud)</label>
                 {/* `checked` is the setting AND the capability, so this box
                     cannot read on while nothing is being delivered - which is
                     exactly what it did until 2026-09-10: the renderer's
@@ -1804,6 +1842,7 @@ function NotificationsSection(): JSX.Element {
                     sent from main, and this is the honest reading of whether
                     that can work here. */}
                 <input
+                    id="set-desktop-notification-loud"
                     type="checkbox"
                     className="checkbox"
                     checked={notifications.desktop && !unavailable}
@@ -1831,8 +1870,9 @@ function NotificationsSection(): JSX.Element {
                 </p>
             )}
             <div className="setting-row">
-                <label>Sound when an agent needs you (loud)</label>
+                <label htmlFor="set-sound-when-an-agent-needs-you-lo">Sound when an agent needs you (loud)</label>
                 <input
+                    id="set-sound-when-an-agent-needs-you-lo"
                     type="checkbox"
                     className="checkbox"
                     checked={notifications.sound}
@@ -1840,8 +1880,9 @@ function NotificationsSection(): JSX.Element {
                 />
             </div>
             <div className="setting-row">
-                <label>Sound when an agent finishes / is waiting (soft)</label>
+                <label htmlFor="set-sound-when-an-agent-finishes-is-">Sound when an agent finishes / is waiting (soft)</label>
                 <input
+                    id="set-sound-when-an-agent-finishes-is-"
                     type="checkbox"
                     className="checkbox"
                     checked={notifications.waitingSound}
@@ -1849,8 +1890,9 @@ function NotificationsSection(): JSX.Element {
                 />
             </div>
             <div className="setting-row">
-                <label>Desktop notification when an agent finishes while DevDeck isn&apos;t focused</label>
+                <label htmlFor="set-desktop-notification-when-an-age">Desktop notification when an agent finishes while DevDeck isn&apos;t focused</label>
                 <input
+                    id="set-desktop-notification-when-an-age"
                     type="checkbox"
                     className="checkbox"
                     checked={notifications.waitingDesktop}
@@ -2204,8 +2246,9 @@ function RemoteSection(): JSX.Element {
         <div className="settings-section">
             <h3>Remote access (mobile)</h3>
             <div className="setting-row">
-                <label>Enable</label>
+                <label htmlFor="set-remote-enable">Enable</label>
                 <input
+                    id="set-remote-enable"
                     type="checkbox"
                     className="checkbox"
                     checked={remote.enabled}
@@ -2294,8 +2337,9 @@ function RemoteSection(): JSX.Element {
                 </div>
             </div>
             <div className="setting-row">
-                <label>HTTPS (self-signed)</label>
+                <label htmlFor="set-https-self-signed">HTTPS (self-signed)</label>
                 <input
+                    id="set-https-self-signed"
                     type="checkbox"
                     className="checkbox"
                     checked={remote.tls && !viaTunnel}
@@ -2428,6 +2472,7 @@ function RemoteSection(): JSX.Element {
                         <div className="device-row" key={d.id}>
                             {editingId === d.id ? (
                                 <input
+                                    aria-label="Device name"
                                     className="device-name-input"
                                     autoFocus
                                     value={editingName}
@@ -2499,8 +2544,9 @@ function ProxySection(): JSX.Element {
         <div className="settings-section">
             <h3>Corporate proxy</h3>
             <div className="setting-row">
-                <label>Enable</label>
+                <label htmlFor="set-proxy-enable">Enable</label>
                 <input
+                    id="set-proxy-enable"
                     type="checkbox"
                     className="checkbox"
                     checked={proxy.enabled}
@@ -2508,8 +2554,9 @@ function ProxySection(): JSX.Element {
                 />
             </div>
             <div className="setting-row">
-                <label>Proxy URL</label>
+                <label htmlFor="set-proxy-url">Proxy URL</label>
                 <input
+                    id="set-proxy-url"
                     type="text"
                     placeholder="http://proxy.corp:8080"
                     value={proxy.url}
@@ -2517,8 +2564,9 @@ function ProxySection(): JSX.Element {
                 />
             </div>
             <div className="setting-row">
-                <label>No-proxy hosts</label>
+                <label htmlFor="set-no-proxy-hosts">No-proxy hosts</label>
                 <input
+                    id="set-no-proxy-hosts"
                     type="text"
                     placeholder="localhost,127.0.0.1,.internal"
                     value={proxy.noProxy}
@@ -2526,9 +2574,10 @@ function ProxySection(): JSX.Element {
                 />
             </div>
             <div className="setting-row">
-                <label>Extra CA cert</label>
+                <label htmlFor="set-extra-ca-cert">Extra CA cert</label>
                 <div className="accent-controls">
                     <input
+                        id="set-extra-ca-cert"
                         type="text"
                         placeholder="C:\path\to\corp-ca.pem"
                         value={proxy.caPath}
@@ -2579,6 +2628,13 @@ const SHORTCUTS = shortcutGroups(DECK_VIEWS.map((v) => v.name))
 export function SettingsModal(): JSX.Element {
     const s = useSettings()
     const [section, setSection] = useState<Section>("appearance")
+    // One scroller serves every section, so without this a section opened at
+    // the previous one's offset - partway down its second card, heading and
+    // intro off screen. Layout effect: reset before paint, no visible jump.
+    const contentRef = useRef<HTMLDivElement>(null)
+    useLayoutEffect(() => {
+        contentRef.current?.scrollTo(0, 0)
+    }, [section])
 
     // Honour a deep-link (e.g. the palette's "Edit pipelines…"), so a buried
     // section can be reached directly instead of hunting through the nav.
@@ -2612,7 +2668,7 @@ export function SettingsModal(): JSX.Element {
                     ))}
                 </div>
 
-                <div className="settings-content">
+                <div className="settings-content" ref={contentRef}>
                     <button className="settings-close" aria-label="Close" data-tip="Close (Esc)" onClick={s.closeSettings}>
                         ×
                     </button>
@@ -2634,8 +2690,8 @@ export function SettingsModal(): JSX.Element {
                                 {/* Under Match system the only choice left is which
                                     dark - Washi is the one light theme - so the
                                     row names that and offers only the dark cards. */}
-                                <label>{s.appearance.matchSystem ? "Dark theme" : "Theme"}</label>
-                                <div className="theme-cards">
+                                <label id="set-theme-label">{s.appearance.matchSystem ? "Dark theme" : "Theme"}</label>
+                                <div className="theme-cards" role="group" aria-labelledby="set-theme-label">
                                     {THEME_LIST.filter((t) => !s.appearance.matchSystem || t.mode === "dark").map((t) => {
                                         const on = s.appearance.matchSystem
                                             ? s.appearance.darkTheme === t.id
@@ -2681,8 +2737,8 @@ export function SettingsModal(): JSX.Element {
                                 </div>
                             )}
                             <div className="setting-row">
-                                <label>Style</label>
-                                <div className="style-cards">
+                                <label id="set-style-label">Style</label>
+                                <div className="style-cards" role="group" aria-labelledby="set-style-label">
                                     {STYLE_LIST.map((st) => (
                                         <button
                                             type="button"
@@ -2701,8 +2757,8 @@ export function SettingsModal(): JSX.Element {
                                 </div>
                             </div>
                             <div className="setting-row">
-                                <label>Accent color</label>
-                                <div className="accent-controls">
+                                <label id="set-accent-label">Accent color</label>
+                                <div className="accent-controls" role="group" aria-labelledby="set-accent-label">
                                     <input
                                         type="color"
                                         aria-label="Custom accent colour"
@@ -2755,8 +2811,9 @@ export function SettingsModal(): JSX.Element {
                         <div className="settings-section">
                             <h3>Terminal</h3>
                             <div className="setting-row">
-                                <label>Default shell</label>
+                                <label htmlFor="set-default-shell">Default shell</label>
                                 <select
+                                    id="set-default-shell"
                                     value={s.terminal.shell}
                                     onChange={(e) =>
                                         s.setTerminal({ shell: e.target.value as ShellKind })
@@ -2771,8 +2828,9 @@ export function SettingsModal(): JSX.Element {
                             </div>
                             {s.terminal.shell === "custom" && (
                                 <div className="setting-row">
-                                    <label>Shell path</label>
+                                    <label htmlFor="set-shell-path">Shell path</label>
                                     <input
+                                        id="set-shell-path"
                                         value={s.terminal.customShellPath}
                                         placeholder="C:\\path\\to\\shell.exe"
                                         onChange={(e) =>
@@ -2786,8 +2844,9 @@ export function SettingsModal(): JSX.Element {
                             </p>
                             {window.api.windowsBuild !== undefined && <GitBashPathRow />}
                             <div className="setting-row">
-                                <label>Font family</label>
+                                <label htmlFor="set-font-family">Font family</label>
                                 <input
+                                    id="set-font-family"
                                     value={s.terminal.fontFamily}
                                     onChange={(e) =>
                                         s.setTerminal({ fontFamily: e.target.value })
@@ -2795,8 +2854,9 @@ export function SettingsModal(): JSX.Element {
                                 />
                             </div>
                             <div className="setting-row">
-                                <label>Font size</label>
+                                <label htmlFor="set-term-font-size">Font size</label>
                                 <BoundedNumber
+                                    id="set-term-font-size"
                                     value={s.terminal.fontSize}
                                     min={FONT_SIZE_MIN}
                                     max={FONT_SIZE_MAX}
@@ -2804,8 +2864,9 @@ export function SettingsModal(): JSX.Element {
                                 />
                             </div>
                             <div className="setting-row">
-                                <label>Scrollback lines</label>
+                                <label htmlFor="set-scrollback-lines">Scrollback lines</label>
                                 <BoundedNumber
+                                    id="set-scrollback-lines"
                                     value={s.terminal.scrollback}
                                     min={SCROLLBACK_MIN}
                                     max={SCROLLBACK_MAX}
@@ -2819,8 +2880,9 @@ export function SettingsModal(): JSX.Element {
                                 open panes.
                             </p>
                             <div className="setting-row">
-                                <label>Resume agent conversations on launch</label>
+                                <label htmlFor="set-resume-agent-conversations-on-la">Resume agent conversations on launch</label>
                                 <input
+                                    id="set-resume-agent-conversations-on-la"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={s.terminal.autoResumeAgents}
@@ -2836,8 +2898,9 @@ export function SettingsModal(): JSX.Element {
                                 Resume / Start fresh card.
                             </p>
                             <div className="setting-row">
-                                <label>Keep shell output between runs</label>
+                                <label htmlFor="set-keep-shell-output-between-runs">Keep shell output between runs</label>
                                 <input
+                                    id="set-keep-shell-output-between-runs"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={s.terminal.persistShellOutput}
@@ -2856,8 +2919,9 @@ export function SettingsModal(): JSX.Element {
                                 Turning this off deletes everything saved.
                             </p>
                             <div className="setting-row">
-                                <label>Ctrl+C copies selected text</label>
+                                <label htmlFor="set-ctrl-c-copies-selected-text">Ctrl+C copies selected text</label>
                                 <input
+                                    id="set-ctrl-c-copies-selected-text"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={s.terminal.ctrlCCopies}
@@ -2872,8 +2936,9 @@ export function SettingsModal(): JSX.Element {
                                 copies.
                             </p>
                             <div className="setting-row">
-                                <label>Confirm multi-line paste</label>
+                                <label htmlFor="set-confirm-multi-line-paste">Confirm multi-line paste</label>
                                 <input
+                                    id="set-confirm-multi-line-paste"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={s.terminal.confirmMultilinePaste}
@@ -2894,8 +2959,9 @@ export function SettingsModal(): JSX.Element {
                         <div className="settings-section">
                             <h3>Editor</h3>
                             <div className="setting-row">
-                                <label>Font size</label>
+                                <label htmlFor="set-editor-font-size">Font size</label>
                                 <BoundedNumber
+                                    id="set-editor-font-size"
                                     value={s.editor.fontSize}
                                     min={FONT_SIZE_MIN}
                                     max={FONT_SIZE_MAX}
@@ -2903,8 +2969,9 @@ export function SettingsModal(): JSX.Element {
                                 />
                             </div>
                             <div className="setting-row">
-                                <label>Tab size</label>
+                                <label htmlFor="set-tab-size">Tab size</label>
                                 <BoundedNumber
+                                    id="set-tab-size"
                                     value={s.editor.tabSize}
                                     min={1}
                                     max={8}
@@ -2912,8 +2979,9 @@ export function SettingsModal(): JSX.Element {
                                 />
                             </div>
                             <div className="setting-row">
-                                <label>Word wrap</label>
+                                <label htmlFor="set-word-wrap">Word wrap</label>
                                 <input
+                                    id="set-word-wrap"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={s.editor.wordWrap}
@@ -2921,8 +2989,9 @@ export function SettingsModal(): JSX.Element {
                                 />
                             </div>
                             <div className="setting-row">
-                                <label>Minimap</label>
+                                <label htmlFor="set-minimap">Minimap</label>
                                 <input
+                                    id="set-minimap"
                                     type="checkbox"
                                     className="checkbox"
                                     checked={s.editor.minimap}

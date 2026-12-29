@@ -17,7 +17,8 @@ export function BoundedNumber({
     max,
     step,
     onCommit,
-    ariaLabel
+    ariaLabel,
+    id
 }: {
     value: number
     min: number
@@ -25,6 +26,8 @@ export function BoundedNumber({
     step?: number
     onCommit: (n: number) => void
     ariaLabel?: string
+    /** For a visible `<label htmlFor>`; prefer it to ariaLabel when a label exists. */
+    id?: string
 }): JSX.Element {
     const [draft, setDraft] = useState<string | null>(null)
     const commit = (): void => {
@@ -35,6 +38,7 @@ export function BoundedNumber({
     }
     return (
         <input
+            id={id}
             type="number"
             min={min}
             max={max}

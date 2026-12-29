@@ -18,6 +18,12 @@
   commit on blur or Enter, refuse anything outside 1024-65535 in words and
   keep the stored port. Main refuses an out-of-range port too, a bad saved
   port loads as the default, and MCP restarts are debounced like Remote's.
+- **Every Settings field has a name.** Labels are tied to their controls,
+  so clicking "Minimap" toggles it and a screen reader reads the setting
+  rather than "checkbox, checked"; the unlabelled fields in card rows
+  (names, step titles, gates, triggers, routing rules) carry one too.
+- **A Settings section opens at its top**, not at the scroll offset the
+  previous section was left at.
 
 ## 0.26.1 - 2026-12-29
 

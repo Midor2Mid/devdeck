@@ -99,7 +99,11 @@ export function PresetModelFields({
                 Default model
             </label>
             {preset.modelEnv ? (
-                <select value={preset.model} onChange={(e) => onPatch({ model: e.target.value })}>
+                <select
+                    aria-label="Default model"
+                    value={preset.model}
+                    onChange={(e) => onPatch({ model: e.target.value })}
+                >
                     {launchModelOptions(preset.model, models).map((o) => (
                         <option key={o.value} value={o.value}>
                             {o.label}
@@ -117,6 +121,7 @@ export function PresetModelFields({
                 Model env var
             </label>
             <input
+                aria-label="Model env var"
                 value={preset.modelEnv}
                 placeholder="blank = none"
                 onChange={(e) => onPatch({ modelEnv: e.target.value.trim() })}
