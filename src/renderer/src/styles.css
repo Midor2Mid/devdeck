@@ -3717,16 +3717,23 @@ button .ic,
 /* ---------- auth pane ---------- */
 
 /* ---------- Editor panel ---------- */
-/* Moved here from the deleted "API request tests / assertions" section, which
-   was the response-status pill's home: this rule is the editor's save/read
-   error line (EditorPanel.tsx) and is its only remaining user. */
-.resp-error {
-    padding: 14px;
-    color: var(--danger-ink);
-}
 .editor-panel {
     height: 100%;
     display: flex;
+}
+/* An open/save failure floats over the editor's foot instead of joining the
+   column: in the flow it moved the tabs 40px down and back on the next open. */
+.editor-main {
+    position: relative;
+}
+.notice-bar.editor-error {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    border-bottom: none;
+    border-top: 1px solid var(--border-soft);
 }
 .editor-tree {
     width: 250px;
@@ -3850,6 +3857,13 @@ button .ic,
     gap: 2px;
     overflow-x: auto;
     flex: 1;
+    /* As .term-tabs: the active tab is scrolled into view and the wheel scrolls
+       the strip, so the bar's only effect was to sit on the active tab's
+       underline line, where selection and overflow then shared one stroke. */
+    scrollbar-width: none;
+}
+.editor-tabs-scroll::-webkit-scrollbar {
+    display: none;
 }
 .send-claude {
     flex: none;

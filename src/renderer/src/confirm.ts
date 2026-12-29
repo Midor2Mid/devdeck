@@ -20,33 +20,44 @@ export interface ConfirmOptions {
      * answer it (security review S2, round 4).
      */
     deliberate?: boolean
+    /**
+     * A third, non-default answer between Cancel and confirm - the editor's
+     * "Discard" beside "Save and close". Only `choose` offers it; `ask` and
+     * `confirm` stay yes/no.
+     */
+    altLabel?: string
 }
 
+/** The three answers `choose` can give. A dismissal (Esc, backdrop, displacement) is "cancel". */
+export type ConfirmChoice = "confirm" | "alt" | "cancel"
+
 interface ConfirmRequest extends ConfirmOptions {
-    resolve: (ok: boolean) => void
+    resolve: (choice: ConfirmChoice) => void
 }
 
 interface ConfirmState {
     current: ConfirmRequest | null
     ask: (opts: ConfirmOptions) => Promise<boolean>
-    answer: (ok: boolean) => void
+    choose: (opts: ConfirmOptions) => Promise<ConfirmChoice>
+    answer: (ok: boolean | "alt") => void
 }
 
 export const useConfirm = create<ConfirmState>((set, get) => ({
     current: null,
-    ask: (opts) =>
-        new Promise<boolean>((resolve) => {
+    ask: (opts) => get().choose({ ...opts, altLabel: undefined }).then((c) => c === "confirm"),
+    choose: (opts) =>
+        new Promise<ConfirmChoice>((resolve) => {
             // A second ask displaces the first. Resolve the displaced request as
             // cancelled rather than dropping its resolver: a promise that never
             // settles leaves its awaiter suspended forever, so a caller that took
             // a lock before awaiting can permanently brick whatever it guards.
             const prev = get().current
-            if (prev) prev.resolve(false)
+            if (prev) prev.resolve("cancel")
             set({ current: { ...opts, resolve } })
         }),
     answer: (ok) => {
         const cur = get().current
-        if (cur) cur.resolve(ok)
+        if (cur) cur.resolve(ok === "alt" ? "alt" : ok ? "confirm" : "cancel")
         set({ current: null })
     }
 }))
@@ -54,6 +65,11 @@ export const useConfirm = create<ConfirmState>((set, get) => ({
 /** Await a yes/no confirmation. Resolves true if confirmed. */
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
     return useConfirm.getState().ask(opts)
+}
+
+/** Await one of three answers: confirm, the `altLabel` answer, or cancel. */
+export function choose(opts: ConfirmOptions & { altLabel: string }): Promise<ConfirmChoice> {
+    return useConfirm.getState().choose(opts)
 }
 
 /**

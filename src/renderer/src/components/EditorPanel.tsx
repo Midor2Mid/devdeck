@@ -24,6 +24,8 @@ import { Icon } from "./Icon"
 import { focusRoving, stripKey, treeKey } from "../roving"
 import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
 import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
+import { editorErrorText, joinBom, settleDirtyClose, splitBom } from "../editorFile"
+import { choose } from "../confirm"
 
 interface OpenFile {
     path: string
@@ -39,6 +41,8 @@ interface OpenFile {
     baseMtimeMs: number
     /** Data URL for image files, rendered as a preview instead of in Monaco. */
     image?: string
+    /** The file began with a UTF-8 BOM: kept out of the buffer, written back on save. */
+    bom?: boolean
 }
 
 // File extension → Monaco language id.
@@ -356,15 +360,16 @@ export function EditorPanel(): JSX.Element {
                     { path: entry.path, name: entry.name, content: "", dirty: false, baseMtimeMs: 0, image }
                 ])
             } else {
-                const { content, mtimeMs } = await window.api.fs.read(entry.path)
+                const read = await window.api.fs.read(entry.path)
+                const { text, bom } = splitBom(read.content)
                 setFiles((prev) => [
                     ...prev,
-                    { path: entry.path, name: entry.name, content, dirty: false, baseMtimeMs: mtimeMs }
+                    { path: entry.path, name: entry.name, content: text, dirty: false, baseMtimeMs: read.mtimeMs, bom }
                 ])
             }
             setActivePath(entry.path)
         } catch (e) {
-            setError(e instanceof Error ? e.message : String(e))
+            setError(editorErrorText(e, entry.name))
         }
     }
 
@@ -399,19 +404,21 @@ export function EditorPanel(): JSX.Element {
      * same bar, because a save that can only fail makes the editor unusable the
      * moment a formatter touches the file.
      */
-    const save = async (path: string, force = false): Promise<void> => {
+    /** Resolves whether the file is now saved (true also when nothing needed saving). */
+    const save = async (path: string, force = false): Promise<boolean> => {
         const file = files.find((f) => f.path === path)
-        if (!file || (!file.dirty && !force)) return
+        if (!file) return false
+        if (!file.dirty && !force) return true
         try {
-            await window.api.fs.write(file.path, file.content, force ? 0 : file.baseMtimeMs)
+            await window.api.fs.write(file.path, joinBom(file.content, file.bom), force ? 0 : file.baseMtimeMs)
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e)
             if (msg.includes(CHANGED_ON_DISK)) {
                 setConflict(path)
             } else {
-                setError(msg)
+                setError(editorErrorText(e, file.name))
             }
-            return
+            return false
         }
         setConflict(null)
         // Re-stat through a read so the next save is versioned against what we
@@ -426,24 +433,47 @@ export function EditorPanel(): JSX.Element {
             prev.map((f) => (f.path === path ? { ...f, dirty: false, baseMtimeMs: mtimeMs } : f))
         )
         setSavedTick((n) => n + 1)
+        return true
     }
 
     /** Discard the buffer and reopen the file as it now is on disk. */
     const reloadFromDisk = async (path: string): Promise<void> => {
         try {
             const { content, mtimeMs } = await window.api.fs.read(path)
+            const { text, bom } = splitBom(content)
             setFiles((prev) =>
                 prev.map((f) =>
-                    f.path === path ? { ...f, content, dirty: false, baseMtimeMs: mtimeMs } : f
+                    f.path === path ? { ...f, content: text, bom, dirty: false, baseMtimeMs: mtimeMs } : f
                 )
             )
             setConflict(null)
         } catch (e) {
-            setError(e instanceof Error ? e.message : String(e))
+            setError(editorErrorText(e))
         }
     }
 
-    const closeFile = (path: string): void => {
+    /**
+     * Close a tab - after asking, when it holds unsaved edits. The close button
+     * and the tablist's Delete both come here, so neither can drop edits.
+     */
+    const closeFile = async (path: string): Promise<void> => {
+        const file = files.find((f) => f.path === path)
+        if (!file) return
+        const ok = await settleDirtyClose(
+            file.dirty,
+            () =>
+                choose({
+                    title: `${file.name} has unsaved changes`,
+                    message: "Closing the tab without saving throws these edits away.",
+                    confirmLabel: "Save and close",
+                    altLabel: "Discard",
+                    // Opened by Delete on the strip: the next reflexive Enter
+                    // must not answer it.
+                    deliberate: true
+                }),
+            () => save(path)
+        )
+        if (!ok) return
         setSlots((m) =>
             updateSlot(m, projectId, (slot) => {
                 const next = slot.files.filter((f) => f.path !== path)
@@ -454,6 +484,17 @@ export function EditorPanel(): JSX.Element {
             })
         )
     }
+
+    // The opened (or arrowed-to) tab scrolls into view: with many tabs the strip
+    // overflows, and the file you just opened sat off its right edge.
+    const tabsRef = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+        tabsRef.current
+            // The whole tab, not its role="tab" button: the dot and the close
+            // sit outside the button, and "nearest" stopped short of them.
+            ?.querySelector(".editor-tab.active")
+            ?.scrollIntoView({ inline: "nearest", block: "nearest" })
+    }, [activePath, files.length])
 
     saveRef.current = () => {
         if (activePath) void save(activePath)
@@ -485,7 +526,25 @@ export function EditorPanel(): JSX.Element {
                 />
             </div>
             <div className="editor-main">
-                {error && <div className="resp-error">{error}</div>}
+                {/* The conflict bar's form, floated over the foot of the editor
+                    so a failed open does not shove the tabs and Monaco down and
+                    back up again: the file that failed was never shown, so the
+                    one underneath is still the one being read. */}
+                {error && (
+                    <div className="notice-bar editor-error" role="status">
+                        <Icon name="help" size={14} />
+                        <span className="notice-bar-text">{error}</span>
+                        <button
+                            type="button"
+                            className="notice-bar-action secondary"
+                            aria-label="Dismiss"
+                            data-tip="Dismiss"
+                            onClick={() => setError(null)}
+                        >
+                            <Icon name="close" size={12} />
+                        </button>
+                    </div>
+                )}
                 {conflict && (
                     <div className="notice-bar" role="status">
                         <Icon name="restart" size={14} />
@@ -516,9 +575,15 @@ export function EditorPanel(): JSX.Element {
                             closes. The close is a real button with a name, out
                             of the Tab order. */}
                         <div
+                            ref={tabsRef}
                             className="editor-tabs-scroll"
                             role="tablist"
                             aria-label="Open files"
+                            // A vertical wheel scrolls the strip sideways, with
+                            // its scrollbar hidden this is the mouse's way along.
+                            onWheel={(e) => {
+                                if (e.deltaY && !e.deltaX) e.currentTarget.scrollLeft += e.deltaY
+                            }}
                             onKeyDown={(e) => {
                                 const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button[role="tab"]')]
                                 const move = stripKey(e.key, items.indexOf(e.target as HTMLElement), items.length)
@@ -526,7 +591,7 @@ export function EditorPanel(): JSX.Element {
                                 e.preventDefault()
                                 if (move.kind === "focus") return focusRoving(items, move.index)
                                 const path = items[move.index].dataset.path
-                                if (path) closeFile(path)
+                                if (path) void closeFile(path)
                             }}
                         >
                         {files.map((f) => (
@@ -555,7 +620,7 @@ export function EditorPanel(): JSX.Element {
                                         tabIndex={-1}
                                         onClick={(e) => {
                                             e.stopPropagation()
-                                            closeFile(f.path)
+                                            void closeFile(f.path)
                                         }}
                                     >
                                         <Icon name="close" size={11} />
@@ -570,6 +635,14 @@ export function EditorPanel(): JSX.Element {
                                 data-tip="Scripts over 400 KB open with colours only: no error checking, hovers or completions. Loading them into TypeScript would hold over 100 MB."
                             >
                                 Large file: colours only
+                            </span>
+                        )}
+                        {active?.bom && (
+                            <span
+                                className="md-stats"
+                                data-tip="This file starts with a UTF-8 byte-order mark. It is hidden while you edit and written back when you save."
+                            >
+                                UTF-8 BOM
                             </span>
                         )}
                         {md && (

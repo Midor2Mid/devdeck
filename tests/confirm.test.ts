@@ -33,3 +33,28 @@ describe("enterAnswer", () => {
         expect(enterAnswer({ danger: true })).toBeNull()
     })
 })
+
+describe("choose (three answers)", () => {
+    it("resolves confirm, alt and cancel", async () => {
+        const a = useConfirm.getState().choose({ message: "?", altLabel: "Discard" })
+        useConfirm.getState().answer(true)
+        await expect(a).resolves.toBe("confirm")
+        const b = useConfirm.getState().choose({ message: "?", altLabel: "Discard" })
+        useConfirm.getState().answer("alt")
+        await expect(b).resolves.toBe("alt")
+        const c = useConfirm.getState().choose({ message: "?", altLabel: "Discard" })
+        useConfirm.getState().answer(false)
+        await expect(c).resolves.toBe("cancel")
+    })
+    it("a displaced choice is a cancel, never a discard", async () => {
+        const first = useConfirm.getState().choose({ message: "first", altLabel: "Discard" })
+        useConfirm.getState().ask({ message: "second" })
+        await expect(first).resolves.toBe("cancel")
+        useConfirm.getState().answer(false)
+    })
+    it("ask never shows the third button", () => {
+        void useConfirm.getState().ask({ message: "?", altLabel: "Discard" })
+        expect(useConfirm.getState().current?.altLabel).toBeUndefined()
+        useConfirm.getState().answer(false)
+    })
+})
