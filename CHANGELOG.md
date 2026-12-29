@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.4 - 2026-12-30
 
 - **An agent waiting on its helpers no longer reads as finished.** Claude ends
   its turn when it hands work to background sub-agents or a workflow and wakes
@@ -22,6 +22,10 @@
 - **No second notification a minute after every finish.** Claude's idle
   reminder was announced as "needs attention"; it is a reminder of a turn you
   were already told about.
+- **Typing over the shortcuts window (F1) stays in it.** It opened on top but
+  left focus behind, so keys went on into the palette, the search box or the
+  live terminal. It now takes focus, keeps Tab inside and gives focus back on
+  close, like every other dialog.
 
 ## 0.26.3 - 2026-12-29
 
