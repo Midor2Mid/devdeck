@@ -56,6 +56,7 @@ const THEME_LIST = Object.values(THEMES)
 const STYLE_LIST = Object.values(STYLES)
 import type { ServerStatus, UpdateStatus, BindMode, RemoteDevice, TunnelStatus } from "../../../preload/index"
 import { SECTIONS, isSection, settingById, type Section } from "../settingsIndex"
+import { FontFamilyNote } from "./FontFamilyNote"
 import { focusSettingRow } from "./settingTarget"
 
 /**
@@ -2874,6 +2875,7 @@ export function SettingsModal(): JSX.Element {
                                     }
                                 />
                             </div>
+                            <FontFamilyNote value={s.terminal.fontFamily} />
                             <div className="setting-row">
                                 <label htmlFor="set-term-font-size">Font size</label>
                                 <BoundedNumber

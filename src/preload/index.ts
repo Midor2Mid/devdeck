@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 import { windowsBuildOf, type SizeMark } from "../shared/ptySizeLog"
+import type { InstalledFonts } from "../shared/fontNames"
 // Type-only imports from main: erased at bundle time (isolatedModules + no
 // runtime value pulled in), so this doesn't drag main's Electron/native-module
 // side effects into the preload bundle. Importing the canonical shapes here -
@@ -1185,7 +1186,9 @@ const api = {
         /** Git for Windows' bash.exe as found on this machine, or null (none found / not Windows). */
         gitBash: (): Promise<string | null> => ipcRenderer.invoke("shell:gitBash"),
         /** Why a typed Git Bash path cannot be used, or null when it can. */
-        checkGitBash: (path: string): Promise<string | null> => ipcRenderer.invoke("shell:checkGitBash", path)
+        checkGitBash: (path: string): Promise<string | null> => ipcRenderer.invoke("shell:checkGitBash", path),
+        /** Font families registered with Windows (normalised), or unknown off Windows / when unreadable. */
+        fonts: (): Promise<InstalledFonts> => ipcRenderer.invoke("shell:fonts")
     },
     triggers: {
         apply: (list: PipelineTrigger[]): Promise<void> => ipcRenderer.invoke("triggers:apply", list),

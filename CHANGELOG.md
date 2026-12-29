@@ -12,6 +12,13 @@
   down, and it takes the cursor only when nothing above matched better than
   scattered letters (`term` still lands on Go to Terminal). Settings itself
   still has no search box.
+- **Settings says whether the terminal font is installed.** Under Font
+  family, one line: every font in the list is installed and which one
+  terminals use; which ones are not installed and what terminals fall back
+  to; that a generic family like `monospace` needs no check; or that DevDeck
+  couldn't check. Installed fonts are read from the Windows registry with
+  reg.exe (never PowerShell); off Windows the check reports that it couldn't
+  check. A missing font is still saved - it is a fact, not an error.
 
 ## 0.26.2 - 2026-12-29
 

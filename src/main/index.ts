@@ -63,6 +63,7 @@ import * as housekeeping from "./worktreeHousekeeping"
 import * as worktreeSize from "./worktreeSize"
 import * as touched from "./touchedFiles"
 import { removeWorktreeFolder } from "./worktreeRemove"
+import { installedFonts } from "./fonts"
 import { normDir } from "../shared/paths"
 import { runFsWorker } from "./fsWorker"
 import * as changes from "./changes"
@@ -1773,6 +1774,14 @@ function registerIpc(): void {
     ipcMain.handle("shell:checkGitBash", (e, p: unknown) => {
         if (!mainWindow || e.sender !== mainWindow.webContents) return "DevDeck couldn't check that path."
         return gitBashProblem(p)
+    })
+
+    // Font families Windows has registered, for the note under Settings'
+    // terminal Font family. Names only, from reg.exe; "unknown" off Windows or
+    // when the registry cannot be read. Main window only.
+    ipcMain.handle("shell:fonts", (e) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return { state: "unknown" }
+        return installedFonts()
     })
 
     // --- Open a URL in the system browser ---

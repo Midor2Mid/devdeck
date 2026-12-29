@@ -11,7 +11,7 @@ import { isLocalDrivePath } from "./gitBash"
  * is not a local drive path; callers then treat the tool as unavailable.
  */
 export function system32Exe(
-    name: "tasklist" | "netstat" | "taskkill",
+    name: "tasklist" | "netstat" | "taskkill" | "reg",
     env: NodeJS.ProcessEnv = process.env,
     platform: NodeJS.Platform = process.platform
 ): string | null {
