@@ -1329,6 +1329,32 @@ short surface must gain **nothing** — no bar, no fixed height, no dead space.
 Shrink-only (no `flex-grow` on the scrolling child) is what guarantees it: with
 the container sized by its content there is no free space to grow into.
 
+### Forced colours (Windows high contrast)
+
+Under `forced-colors: active` backgrounds and box-shadows are dropped, so every
+mark built from one is restated in system colours, in form:
+
+- **Selected = an inset 2px `Highlight` outline** - segments, tabs, view keys and
+  the focused pane alike. One idiom replaces underline, tint and ring.
+- **The deck key's stripe is kept**, painted `Highlight` with
+  `forced-color-adjust: none`.
+- **Status dots map onto system colours** and keep their shapes: filled
+  `CanvasText` (live), `CanvasText` ring (waiting), `Highlight` with a halo
+  (attention), `GrayText` (not running). Their rules carry `!important`, because
+  the skin rules they replace are more specific.
+
+Nothing else is restyled; the block touches no skin.
+
+### Smaller rules of honesty
+
+- **Pipeline bar stripe:** `--border-strong` by default; the accent only when
+  the run is blocked on you (waiting or paused - "waiting for you").
+- **Port fields:** a draft that is not a usable port is refused **in words**
+  ("isn't a port DevDeck can use. Kept 8787") and the stored port is kept -
+  never clamped to a port nobody typed.
+- **A run with no price reads "not priced"** - never `$0` and never a blank.
+  It is left out of the total, and its tip says why.
+
 ## Do's and Don'ts
 
 **Do**

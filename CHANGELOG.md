@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Claude panes restored at startup get their hooks again.** The local
+  listener started 300 ms after settings loaded, so a restored or
+  auto-resumed Claude pane could spawn before it was up and run without
+  hooks. It now starts as settings load.
 - **DevDeck starts about 0.2 s sooner.** The updater and the HTTPS certificate
   generator now load when first needed instead of at launch (they were ~170
   ms of the main process's ~270 ms of module loading).
@@ -16,12 +20,14 @@
   found none and was recorded as an exclusive $0 that paid into the total.
   It is now recorded as unpriced, the row reads "not priced", and a
   headline with nothing priced under it says the same. Records already
-  written that way are re-read as unpriced.
+  written that way are re-read as unpriced. A board card whose tokens are
+  all from a model with no price is recorded the same way.
 - **The Remote and MCP port fields only accept a usable port.** Remote
   saved 99999, and 0 from an emptied field; MCP snapped an empty field back
   to 8787 and restarted a running listener on every keystroke. Both now
   commit on blur or Enter, refuse anything outside 1024-65535 in words and
-  keep the stored port. Main refuses an out-of-range port too, a bad saved
+  keep the stored port. Esc with a draft cancels it instead of closing
+  Settings. Main refuses an out-of-range port too, a bad saved
   port loads as the default, and MCP restarts are debounced like Remote's.
 - **Every Settings field has a name.** Labels are tied to their controls,
   so clicking "Minimap" toggles it and a screen reader reads the setting
@@ -55,10 +61,13 @@
   at full strength and Approve stayed live under a status word one pixel
   wide. Now the list dims under "Not connected. This list is from 14:02 and
   may be out of date.", the terminal view shows a strip above the question,
-  and Approve/Deny are disabled until it reconnects.
+  and Approve/Deny, Send and the keys are disabled until it reconnects; a
+  key typed into the terminal meanwhile says "not sent" instead of
+  vanishing. The dated list stays until a fresh one arrives.
 - **The phone no longer says "No projects yet" while it is still loading**,
   and says "Not connected yet" when it never connected.
-- **Phone accessibility.** Pinch zoom works again, session rows are buttons
+- **Phone accessibility.** Pinch zoom works again (text fields are 16px, so
+  focusing one no longer zooms the page on iOS), session rows are buttons
   (reachable from a keyboard or switch), every icon-only key has a name,
   the attach button is an icon rather than an emoji, the status dots stop
   pulsing under reduced motion, and Approve keeps a border in high contrast.

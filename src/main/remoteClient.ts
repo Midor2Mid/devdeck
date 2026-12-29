@@ -70,8 +70,9 @@ export const CLIENT_HTML = `<!doctype html>
      Still clipped to its box, so it never paints over the decision card. */
   #term{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--bg3);padding:6px}
   #bar{display:flex;gap:6px;padding:8px;background:var(--bg2);border-top:1px solid var(--bd)}
-  #bar input{flex:1;background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:15px}
+  #bar input{flex:1;background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:16px}
   #bar button,.keys button{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px}
+  #bar button[disabled],.keys button[disabled]{opacity:.45}
   .keys{display:flex;gap:6px;padding:0 8px 8px;background:var(--bg2);overflow-x:auto;flex:none}
   .keys{scrollbar-width:none} .keys::-webkit-scrollbar{display:none}
   .keys button{flex:none;font-size:13px;color:var(--mu);min-width:40px;min-height:38px}
@@ -105,7 +106,7 @@ export const CLIENT_HTML = `<!doctype html>
   #f-content{min-height:52vh;font-family:monospace;font-size:13px}
   #f-editor{gap:8px}
   .ghost{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px 12px;flex:none}
-  select,textarea,input.f{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:15px;font-family:inherit}
+  select,textarea,input.f{background:var(--bg3);border:1px solid var(--bd);color:var(--tx);border-radius:8px;padding:10px;font-size:16px;font-family:inherit}
   input.f,textarea{width:100%}
   textarea{min-height:70px;font-family:monospace;font-size:13px}
   .lbl{font-size:11px;color:var(--mu);margin:8px 0 4px}
@@ -133,12 +134,13 @@ export const CLIENT_HTML = `<!doctype html>
   .badge.needs{color:var(--ac);border-color:var(--ac)!important}
   /* Offline. The socket is closed, so everything on screen is the last thing
      the desktop said - shown as that, not as now. The list dims under a line
-     saying how old it is, and the terminal view gets a strip that says answers
-     cannot be sent (the buttons are disabled with it). The header's status
-     word gives way to the strip rather than being squeezed to nothing. */
+     saying how old it is, and the terminal view gets a strip that says nothing
+     is sent (Send, the keys and the answers are disabled with it). The header
+     status stays: Send, paste and attach report there. body.offline is the
+     PRESENTATION and lasts until a fresh session list lands; the controls
+     follow the socket and come back on open (main refuses stale answers). */
   #offline{display:none;background:var(--bg3);border-top:1px solid var(--bd);border-bottom:1px solid var(--bd);color:var(--tx);font-size:13px;padding:6px 10px;flex:none}
   body.offline #offline{display:block}
-  body.offline.v-term #status{display:none}
   body.offline #list .sess{opacity:.55}
   .stale{padding:10px 12px;margin-bottom:8px;text-align:left;border:1px dashed var(--bd);border-radius:10px;color:var(--tx)}
   .attach-ic{display:block;width:18px;height:18px}
@@ -180,7 +182,7 @@ export const CLIENT_HTML = `<!doctype html>
   </div>
   <div id="term-view">
     <div id="term"></div>
-    <div id="offline" role="status">Not connected - retrying. Answers can't be sent until it reconnects.</div>
+    <div id="offline" role="status">Not connected - retrying. Nothing you type or answer is sent until it reconnects.</div>
     <div id="decision"></div>
     <div class="keys">
       <button data-mod="ctrl" title="Ctrl - applies to the next key">ctrl</button>
@@ -247,13 +249,20 @@ export const CLIENT_HTML = `<!doctype html>
   // arrived (null = never) - what an offline list says its age is. gotProjects:
   // the project list has arrived; until it has, an empty list is 'loading',
   // not 'you have no projects' (sessions and projects are separate messages).
-  var offline=false, lastListAt=null, gotProjects=false;
+  // stale: what is on screen predates the last disconnect. Set with offline,
+  // but cleared only when a fresh session list arrives - an open socket has
+  // not yet said anything new.
+  var offline=false, stale=false, lastListAt=null, gotProjects=false;
   function hhmm(t){ var d=new Date(t); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
   function setOffline(on){
-    offline=on; document.body.classList.toggle('offline',on);
+    offline=on;
+    if(on){ stale=true; document.body.classList.add('offline'); }
+    // Nothing reaches the desktop from a closed socket; say so in form too.
+    [].forEach.call(document.querySelectorAll('#send,#attach,#paste,.keys button'),function(b){ b.disabled=on; });
     if(!attachedId && listEl.style.display!=='none') renderList();
     renderDecision();
   }
+  function clearStale(){ stale=false; document.body.classList.remove('offline'); }
 
   // Ask for OS-notification permission on the first user gesture (browsers
   // require one). Notifications only fire on a secure context (https / Tailscale
@@ -326,7 +335,7 @@ export const CLIENT_HTML = `<!doctype html>
         openAwaited(m.sessions);
         m.sessions.forEach(function(s){ if(ks(s)==='attention' && prevStatus[s.termId]!=='attention') notifyAttention(s); });
         prevStatus={}; m.sessions.forEach(function(s){ prevStatus[s.termId]=ks(s); });
-        sessions = m.sessions; lastListAt=Date.now(); updateBadge(); if(!attachedId) renderList(); renderDecision();
+        sessions = m.sessions; lastListAt=Date.now(); clearStale(); updateBadge(); if(!attachedId) renderList(); renderDecision();
       }
       else if(m.t === 'new:res'){
         // The desktop refused (no agent set up, project gone): stop waiting and
@@ -391,7 +400,7 @@ export const CLIENT_HTML = `<!doctype html>
     projs.forEach(function(p){ if(!byProj[p.id]) byProj[p.id]={name:p.name,items:[]}; });
     var keys=Object.keys(byProj);
     // Offline, the list is the last one the desktop sent: say how old it is.
-    var html=offline&&lastListAt!==null?'<div class="stale" role="status">Not connected. This list is from '+hhmm(lastListAt)+' and may be out of date.</div>':'';
+    var html=stale&&lastListAt!==null?'<div class="stale" role="status">Not connected. This list is from '+hhmm(lastListAt)+' and may be out of date.</div>':'';
     if(!keys.length){
       // Three different states, three different sentences: never connected,
       // still loading, and genuinely no projects.
@@ -601,7 +610,7 @@ export const CLIENT_HTML = `<!doctype html>
       theme:{background:'#1b1a18',foreground:'#efe8da',cursor:'#d0965a'}});
     term.open(document.getElementById('term'));
     // Keys typed before the process exists would be dropped by the PC.
-    term.onData(function(d){ if(starting){ statusEl.textContent='still starting…'; return; } sendMsg({t:'input',id:id,data:applyMods(d)}); });
+    term.onData(function(d){ if(offline){ statusEl.textContent='not sent - reconnecting…'; return; } if(starting){ statusEl.textContent='still starting…'; return; } sendMsg({t:'input',id:id,data:applyMods(d)}); });
     attachedId=id; sendMsg({t:'attach',id:id});
     clearSubmit(); dnote=''; renderDecision();
     if(fitMode) setTimeout(fitToPhone,60);
@@ -616,6 +625,7 @@ export const CLIENT_HTML = `<!doctype html>
   document.getElementById('attach').onclick=function(){ if(attachedId) document.getElementById('file').click(); };
   document.getElementById('file').onchange=function(e){
     var f=e.target.files[0]; if(!f||!attachedId) return;
+    if(offline){ statusEl.textContent='not sent - reconnecting…'; e.target.value=''; return; }
     var r=new FileReader();
     r.onload=function(){ var b64=String(r.result).split(',')[1]||''; sendMsg({t:'upload',id:attachedId,name:f.name,data:b64}); statusEl.textContent='uploading '+f.name+'…'; };
     r.readAsDataURL(f); e.target.value='';

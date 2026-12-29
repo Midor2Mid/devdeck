@@ -6,10 +6,19 @@ import { CLIENT_HTML } from "../src/main/remoteClient"
 // was checked by loading the page in a browser over CDP.
 
 describe("phone client: offline is shown as offline", () => {
-    it("toggles body.offline from the socket's open and close", () => {
+    it("sets body.offline on close, and clears it only when a fresh list lands", () => {
         expect(CLIENT_HTML).toMatch(/ws\.onopen[\s\S]{0,120}setOffline\(false\)/)
         expect(CLIENT_HTML).toMatch(/ws\.onclose[\s\S]{0,700}setOffline\(true\)/)
-        expect(CLIENT_HTML).toContain("document.body.classList.toggle('offline',on)")
+        expect(CLIENT_HTML).toContain("if(on){ stale=true; document.body.classList.add('offline'); }")
+        // Not on open: an open socket has said nothing new yet.
+        expect(CLIENT_HTML).not.toContain("classList.toggle('offline',on)")
+        expect(CLIENT_HTML).toMatch(/sessions = m\.sessions; lastListAt=Date\.now\(\); clearStale\(\)/)
+    })
+
+    it("disables Send, attach, paste and the keys while the socket is closed", () => {
+        expect(CLIENT_HTML).toContain("querySelectorAll('#send,#attach,#paste,.keys button'),function(b){ b.disabled=on; }")
+        // A key typed into the terminal is not dropped in silence.
+        expect(CLIENT_HTML).toMatch(/term\.onData\(function\(d\)\{ if\(offline\)\{ statusEl\.textContent='not sent - reconnecting…'/)
     })
 
     it("dims the list under a line that says how old it is", () => {
@@ -22,10 +31,10 @@ describe("phone client: offline is shown as offline", () => {
         const strip = CLIENT_HTML.indexOf('<div id="offline"')
         expect(strip).toBeGreaterThan(-1)
         expect(strip).toBeLessThan(CLIENT_HTML.indexOf('<div id="decision"'))
-        expect(CLIENT_HTML).toContain("Answers can't be sent until it reconnects.")
+        expect(CLIENT_HTML).toContain("Nothing you type or answer is sent until it reconnects.")
         expect(CLIENT_HTML).toMatch(/submitting\|\|offline\?' disabled'/)
-        // The header word gives way to the strip in the terminal view.
-        expect(CLIENT_HTML).toMatch(/body\.offline\.v-term #status\{display:none\}/)
+        // The header status stays visible: Send, paste and attach report there.
+        expect(CLIENT_HTML).not.toMatch(/#status\{display:none\}/)
         expect(CLIENT_HTML).toMatch(/#status\{[^}]*min-width:9ch/)
     })
 })
@@ -47,6 +56,12 @@ describe("phone client: an empty list says which empty it is", () => {
 describe("phone client: accessibility", () => {
     it("allows pinch zoom", () => {
         expect(CLIENT_HTML).not.toMatch(/user-scalable=no|maximum-scale=1/)
+    })
+
+    // With zoom allowed, iOS zooms the page into any focused field under 16px.
+    it("sizes the text fields at 16px so focusing one does not zoom the page", () => {
+        expect(CLIENT_HTML).toMatch(/#bar input\{[^}]*font-size:16px/)
+        expect(CLIENT_HTML).toMatch(/select,textarea,input\.f\{[^}]*font-size:16px/)
     })
 
     it("renders session rows as buttons", () => {

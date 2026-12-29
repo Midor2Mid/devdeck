@@ -43,22 +43,32 @@ export function PortField({
                 aria-describedby={hintId}
                 aria-invalid={refused !== null || undefined}
                 value={draft ?? String(value)}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                    setDraft(e.target.value)
+                    // The refusal was about the text now being replaced.
+                    setRefused(null)
+                }}
                 onBlur={commit}
                 onKeyDown={(e) => {
                     if (e.key === "Enter") commit()
-                    else if (e.key === "Escape" && draft !== null) {
-                        // Only swallowed when there is a draft to drop;
-                        // otherwise Esc still closes Settings.
+                }}
+                // Capture, as the idle field in SettingsModal does: Modal's
+                // Escape is a native listener on a DOM ancestor and runs
+                // before React's bubble dispatch, so a bubble handler here
+                // closed Settings on top of the draft. Only swallowed when
+                // there is a draft to drop; otherwise Esc still closes.
+                onKeyDownCapture={(e) => {
+                    if (e.key === "Escape" && draft !== null) {
                         e.stopPropagation()
                         setDraft(null)
+                        setRefused(null)
                     }
                 }}
             />
-            <span id={hintId} className={"port-hint" + (refused !== null ? " warn" : "")}>
+            <span id={hintId} className={"port-hint" + (refused !== null ? " warn" : "")} aria-live="polite">
                 {refused !== null
                     ? `${refused ? `"${refused}"` : "An empty field"} isn't a port DevDeck can use. Kept ${value}; use ${PORT_MIN}-${PORT_MAX}.`
-                    : `${PORT_MIN}-${PORT_MAX}. Takes effect when you leave the field.`}
+                    : `${PORT_MIN}-${PORT_MAX}. Takes effect when you leave the field or press Enter.`}
             </span>
         </div>
     )

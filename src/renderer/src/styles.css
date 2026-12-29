@@ -8989,7 +8989,7 @@ button.swatch {
    Forced colours drops backgrounds and box-shadows, and nearly every "this one"
    marker here is one of the two: the document tab's and view key's underline,
    the segment tint, the focused pane's inset ring, the deck key's stripe, and
-   every status dot. Without this block Tabs and Grid looked identical, the
+   the `.tab-dot` status marks (tab, deck key, Mission). Without this block Tabs and Grid looked identical, the
    focused pane matched the others and the live/not-running marks vanished.
    System colours only, so the user's high-contrast palette decides the ink;
    form (outline, stripe, filled/ring/diamond/bar) carries the state as it does
@@ -9034,13 +9034,15 @@ button.swatch {
         forced-color-adjust: none;
         background: CanvasText !important;
     }
+    /* The ring too: `.deck-key.key-seen .tab-dot.status-waiting` (0,4,0)
+       repaints it in --muted otherwise. */
     .tab-dot.status-waiting {
         background: transparent !important;
-        box-shadow: inset 0 0 0 1.5px CanvasText;
+        box-shadow: inset 0 0 0 1.5px CanvasText !important;
     }
     .tab-dot.status-attention {
         background: Highlight !important;
-        box-shadow: 0 0 0 2px Canvas, 0 0 0 3px Highlight;
+        box-shadow: 0 0 0 2px Canvas, 0 0 0 3px Highlight !important;
     }
     .tab-dot.status-not-running {
         background: GrayText !important;

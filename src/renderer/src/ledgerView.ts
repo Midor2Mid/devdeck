@@ -49,8 +49,8 @@ export function readRun(run: RunRecord): RunRecord {
 
 /** The tip for a run DevDeck has no price for at all. */
 export const NOT_PRICED_TIP =
-    "DevDeck found no Claude Code transcript for this run, so it has no price for it. " +
-    "It is left out of the total."
+    "DevDeck has no price for this run - no Claude Code transcript was read for it, " +
+    "or its model has no price. It is left out of the total."
 
 /**
  * A row's cost text. An unpriced run reads "not priced" - never "$0" and never
