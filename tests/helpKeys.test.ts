@@ -1,7 +1,18 @@
-import { describe, it, expect } from "vitest"
+import { afterEach, describe, it, expect, vi } from "vitest"
 import ts from "typescript"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { ShortcutsModal } from "../src/renderer/src/components/ShortcutsModal"
+
+/** Effects collected from a render, and the element its refs point at (see "takes the typing"). */
+const rendered = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], el: null as unknown }))
+vi.mock("react", async (original) => ({
+    ...(await original<typeof import("react")>()),
+    useRef: (initial: unknown) => ({ current: initial === null ? rendered.el : initial }),
+    useEffect: (run: () => void) => void rendered.effects.push(run)
+}))
 
 /**
  * F1 over the glossary opened the shortcuts BEHIND it: both windows share one z-index and the
@@ -129,5 +140,69 @@ describe.each([
 
     it("lets F1 open over it", () => {
         expect(press(only(win), F1)).toEqual(only(win, "shortcuts"))
+    })
+})
+
+/**
+ * The shortcuts window never took focus, so what you typed went on into the palette, the search box
+ * or the live terminal behind it. A server render runs no effects, so this renders the real window,
+ * collects them, and runs them by hand against a stand-in document.
+ */
+describe("the shortcuts window takes the typing while it is open", () => {
+    afterEach(() => vi.unstubAllGlobals())
+
+    function open(): { html: string; focused: () => unknown; behind: object; dialog: object; tab: () => boolean; close: () => void } {
+        const doc = { activeElement: null as unknown, body: {} }
+        const keys: ((e: object) => void)[] = []
+        const node = (extra: object = {}): object => {
+            const self = { offsetParent: {}, tagName: "BUTTON", matches: () => false, getAttribute: () => null, focus: () => void (doc.activeElement = self), ...extra }
+            return self
+        }
+        const button = node()
+        const dialog = node({
+            querySelectorAll: () => [button],
+            addEventListener: (type: string, fn: (e: object) => void) => void (type === "keydown" && keys.push(fn)),
+            removeEventListener: () => {},
+            contains: (n: unknown) => n === button || n === dialog
+        })
+        const behind = node()
+        doc.activeElement = behind
+        vi.stubGlobal("document", doc)
+        vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} })
+        rendered.el = dialog
+        rendered.effects = []
+        const html = renderToStaticMarkup(createElement(ShortcutsModal, { onClose: () => {} }))
+        const undo = rendered.effects.map((run) => run())
+        return {
+            html,
+            focused: () => doc.activeElement,
+            behind,
+            dialog,
+            // Tab from the last control: true when the window keeps focus instead of letting it out.
+            tab: () => {
+                let kept = false
+                doc.activeElement = button
+                for (const fn of keys) fn({ key: "Tab", shiftKey: false, preventDefault: () => void (kept = true), stopPropagation: () => {} })
+                return kept && doc.activeElement === button
+            },
+            close: () => undo.forEach((fn) => fn?.())
+        }
+    }
+
+    it("focuses the window itself, not its Close button, which a typed space would press", () => {
+        const w = open()
+        expect(w.focused()).toBe(w.dialog)
+        expect(w.html).toMatch(/<div class="[^"]*\bshortcuts-modal\b[^"]*"[^>]* tabindex="-1"/)
+    })
+
+    it("keeps Tab inside", () => {
+        expect(open().tab()).toBe(true)
+    })
+
+    it("hands focus back to what was behind it on close", () => {
+        const w = open()
+        expect(w.focused()).toBe(w.dialog)
+        w.close()
+        expect(w.focused()).toBe(w.behind)
     })
 })

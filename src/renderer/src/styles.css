@@ -6114,6 +6114,10 @@ kbd {
     box-shadow: var(--elev-3);
     padding: 20px 22px;
 }
+/* The window takes focus so typing stops there; a container draws no ring. */
+.shortcuts-modal:focus-visible {
+    outline: none;
+}
 .shortcuts-head {
     display: flex;
     align-items: center;
