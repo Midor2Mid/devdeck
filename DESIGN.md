@@ -248,7 +248,10 @@ the largest accent spend in the app and stayed amber under a picked accent; and
 Slate's ANSI yellow, which *was* the accent, so every npm or git warning painted
 it (now a gold of its own, held ΔE ≥ 6 from each theme's **default** accent by
 `themeContrast.test.ts`; the gold and ochre presets are yellows by choice, and
-someone who picks one gets warnings in their accent's family); and `✓ Approve` **gains** the fill it should always have had. A Terminal frame
+someone who picks one gets warnings in their accent's family); the `.toast`
+frame (every toast, facts included, wore a 1px accent outline: now
+`--border-strong` on the style's `--radius`, and the accent stays on
+`.toast-action`); and `✓ Approve` **gains** the fill it should always have had. A Terminal frame
 now spends the accent on the three Tier-2 actives (document tab, deck key, view
 key), the Tier-3 marks that mean an agent is blocked on you, and the terminal's
 own cursor. Nothing else. The terminal and editor cursors take the **resolved**
@@ -260,6 +263,13 @@ honest answer is two fills. What the ceiling forbids is a fill that is not an
 act. `✕ Deny` stays a ghost with `--danger-ink` text (6.66 / 5.01 / 5.81 on
 `--bg-2`) — only one of two answers may be the fill, and destroying work is not
 the one to make easiest to hit.
+
+**A focused fill is ringed in `--text`.** The focus ring is Tier 3 ink, and
+around a Tier 1 fill of the same colour it reads as a slightly bigger button
+rather than as focus (Sumi's ring and fill were both `#d0965a`). On
+`button.accent` and `✓ Approve` the ring keeps its 2px shape and offset and
+takes `--text`, which separates from any accent a user can pick - the same
+answer the disabled deck views already use.
 
 **A user can pick their own accent**, so no rule above may depend on the shipped
 value. None does: every tier is a *form* first (a fill, a stripe, a glyph) and

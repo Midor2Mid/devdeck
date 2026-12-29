@@ -600,6 +600,20 @@ export function applyStyle(id: StyleId): void {
  * is what the store wrote, not what the user chose, so it follows the theme to
  * its current default.
  */
+/**
+ * The accent a saved appearance carries, or - when it carries none - the
+ * accent of the theme it DOES name.
+ *
+ * Loading spread the defaults under the saved object, so a profile with
+ * `theme: "sumi"` and no `accent` (an old one, or hand-edited) inherited the
+ * DEFAULT theme's accent: Sumi painted with Slate's amber (ux 2026-12-30,
+ * Skins caveat). Absent is not "the default theme's value"; it is "this
+ * theme's own".
+ */
+export function savedAccent(saved: { theme?: unknown; accent?: unknown } | undefined): string {
+    return typeof saved?.accent === "string" ? saved.accent : resolveTheme(saved?.theme).accent
+}
+
 export function migrateAppearance<T extends { theme: ThemeId; style: StyleId; accent?: string }>(appearance: T): T {
     const theme = resolveTheme(appearance.theme)
     const out = { ...appearance, theme: theme.id, style: resolveStyle(appearance.style).id }

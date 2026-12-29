@@ -5,6 +5,7 @@ import {
     resolveTheme,
     applyStyle,
     migrateAppearance,
+    savedAccent,
     migrateSystemMatch,
     nextAppearance,
     DEFAULT_DARK_THEME,
@@ -1203,7 +1204,11 @@ export const useSettings = create<SettingsState>((set, get) => {
                     // darkTheme from disk only, not DEFAULTS: when it was never
                     // saved, migrateSystemMatch seeds it from a dark current theme.
                     appearance: migrateSystemMatch({
-                        ...migrateAppearance({ ...DEFAULTS.appearance, ...raw.appearance }),
+                        ...migrateAppearance({
+                            ...DEFAULTS.appearance,
+                            ...raw.appearance,
+                            accent: savedAccent(raw.appearance)
+                        }),
                         darkTheme: raw.appearance?.darkTheme
                     }),
                     remote: {
