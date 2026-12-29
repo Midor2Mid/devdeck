@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **DevDeck starts about 0.2 s sooner.** The updater and the HTTPS certificate
+  generator now load when first needed instead of at launch (they were ~170
+  ms of the main process's ~270 ms of module loading).
+- **Closed split panes no longer stay in memory** (allotment 1.20.6: each
+  closed pane's DOM, ~80 KB, used to be retained until quit).
 - **Mission's Approve and Deny ignore a click that lands as their tile moves**,
   like the Live board's: one pair of buttons now serves both, re-armed for
   0.6 s when the tile's question or position changes (including moving
