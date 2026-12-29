@@ -3716,6 +3716,13 @@ button .ic,
 .tree-row:hover {
     background: var(--bg-2);
 }
+/* A tree row is focusable now (role="treeitem", roving tabindex). The global
+   ring is for buttons and inputs; a row inside a scrolling pane takes it inset,
+   so the panel's own edge cannot clip it. */
+.tree-row:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
 .tree-row .caret {
     width: 12px;
     display: inline-block;
@@ -3920,17 +3927,17 @@ button .ic,
     border-radius: 6px;
     overflow: hidden;
 }
-.md-modes span {
+.md-modes button {
     padding: 4px 10px;
     font-size: var(--fs-sm);
     color: var(--muted);
     cursor: pointer;
 }
-.md-modes span:hover {
+.md-modes button:hover {
     color: var(--text);
 }
 /* Same segment grammar as .cmd-mode-toggle — tint + weight. */
-.md-modes span.active {
+.md-modes button.active {
     background: var(--seg-tint);
     color: var(--text);
     font-weight: 600;
@@ -8091,7 +8098,9 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
    ============================================================ */
 button.deck-key,
 button.term-tab-hit,
+button.editor-tab-hit,
 button.tab-close,
+.md-modes button,
 button.swatch {
     border: none;
     font-family: inherit;
@@ -8104,7 +8113,8 @@ button.deck-key {
 }
 /* Chromeless hit area inside the .term-tab container — the container
    div keeps every existing tab visual, the button carries semantics. */
-button.term-tab-hit {
+button.term-tab-hit,
+button.editor-tab-hit {
     display: flex;
     align-items: center;
     padding: 0;
@@ -8126,6 +8136,16 @@ button.tab-close {
     background: none;
     line-height: 1;
     cursor: pointer;
+}
+/* The Markdown Edit / Split / Preview segment: real buttons now, chromeless,
+   with the segment's own padding re-asserted over [data-style] button rules. */
+.md-modes button {
+    padding: 4px 10px;
+    border-radius: 0;
+    background: none;
+}
+.md-modes button.active {
+    background: var(--seg-tint);
 }
 button.swatch {
     padding: 0;

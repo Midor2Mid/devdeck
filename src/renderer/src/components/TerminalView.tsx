@@ -17,6 +17,7 @@ import {
 import { firstLeaf, collectLeaves } from "../layout"
 import { tabDotStatus } from "../deck"
 import { useKeyStatus } from "../keyStatus"
+import { focusRoving, stripKey } from "../roving"
 import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
 import { confirm } from "../confirm"
@@ -708,7 +709,25 @@ export function TerminalView(): JSX.Element {
                         "term-tabs" + (stripOver.left ? " fade-left" : "") + (stripOver.right ? " fade-right" : "")
                     }
                     role="tablist"
+                    aria-label="Terminal tabs"
                     ref={tabsRef}
+                    // A roving tabindex: the strip is ONE Tab stop (the active
+                    // tab), and the arrows move within it, as `role="tab"`
+                    // promises. Delete closes the focused tab; the close
+                    // buttons are out of the Tab order, since Delete and the
+                    // context menu cover them. Focus moves without switching -
+                    // Enter or Space on the tab switches.
+                    onKeyDown={(e) => {
+                        if (e.target instanceof HTMLInputElement) return
+                        const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button[role="tab"]')]
+                        const move = stripKey(e.key, items.indexOf(e.target as HTMLElement), items.length)
+                        if (!move) return
+                        e.preventDefault()
+                        if (move.kind === "focus") return focusRoving(items, move.index)
+                        const id = items[move.index].closest<HTMLElement>("[data-tab-id]")?.dataset.tabId
+                        const tab = tabs.find((t) => t.id === id)
+                        if (tab) void closeTab(tab)
+                    }}
                     // A vertical wheel scrolls the strip sideways; it has no
                     // vertical scroll of its own to lose.
                     onWheel={(e) => {
@@ -831,6 +850,7 @@ export function TerminalView(): JSX.Element {
                                         type="button"
                                         role="tab"
                                         aria-selected={isActive}
+                                        tabIndex={isActive ? 0 : -1}
                                         className="term-tab-hit"
                                     >
                                         <span className="tab-title">{tab.name}</span>
@@ -849,7 +869,8 @@ export function TerminalView(): JSX.Element {
                                 <button
                                     type="button"
                                     className="tab-close"
-                                    aria-label="Close tab"
+                                    aria-label={`Close ${tab.name}`}
+                                    tabIndex={-1}
                                     data-tip="Close"
                                     onClick={(e) => {
                                         e.stopPropagation()

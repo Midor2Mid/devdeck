@@ -21,6 +21,7 @@ function isImage(name: string): boolean {
 import type { DirEntry } from "../../../preload/index"
 import { CHANGED_ON_DISK } from "../../../shared/fsErrors"
 import { Icon } from "./Icon"
+import { focusRoving, stripKey, treeKey } from "../roving"
 import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
 import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
 
@@ -43,16 +44,46 @@ interface OpenFile {
 // File extension → Monaco language id.
 
 
+/** Every row of a tree that is on screen, in reading order. */
+function treeRows(root: HTMLElement): HTMLElement[] {
+    return [...root.querySelectorAll<HTMLElement>('[role="treeitem"]')]
+}
+
+/**
+ * The tree's keyboard: the WAI-ARIA tree keys (`treeKey`) over the rows on
+ * screen. A row's own onClick already toggles a folder or opens a file, so
+ * toggle and open are a click on the row - one behaviour, two ways in.
+ */
+function onTreeKey(e: React.KeyboardEvent<HTMLElement>): void {
+    const rows = treeRows(e.currentTarget)
+    const index = rows.indexOf(e.target as HTMLElement)
+    const move = treeKey(
+        e.key,
+        rows.map((r) => ({
+            level: Number(r.getAttribute("aria-level")) || 1,
+            expanded: r.hasAttribute("aria-expanded") ? r.getAttribute("aria-expanded") === "true" : undefined
+        })),
+        index
+    )
+    if (!move) return
+    e.preventDefault()
+    if (move.kind === "focus") focusRoving(rows, move.index)
+    else rows[move.index].click()
+}
+
 function FileTree({
     dir,
     projectPath,
     onOpen,
-    changes
+    changes,
+    level = 1
 }: {
     dir: string
     projectPath: string
     onOpen: (entry: DirEntry) => void
     changes: TreeChanges
+    /** Depth, 1 at the project root - `aria-level`, and what Left steps out by. */
+    level?: number
 }): JSX.Element {
     const [entries, setEntries] = useState<DirEntry[]>([])
     /** null while reading; then whether the read worked. */
@@ -88,13 +119,33 @@ function FileTree({
         })
     }
 
+    // The root is the tree and the one Tab stop (its first row, until focus
+    // moves the stop); a nested level is a group inside it.
+    const root = level === 1
     return (
-        <div className="tree">
+        <div
+            className="tree"
+            role={root ? "tree" : "group"}
+            aria-label={root ? "Files" : undefined}
+            onKeyDown={root ? onTreeKey : undefined}
+            // Wherever focus lands - a click, an arrow - that row becomes the stop.
+            onFocus={
+                root
+                    ? (e) => {
+                          const rows = treeRows(e.currentTarget)
+                          const i = rows.indexOf(e.target as HTMLElement)
+                          if (i >= 0) for (const r of rows) r.tabIndex = r === e.target ? 0 : -1
+                      }
+                    : undefined
+            }
+        >
             {/* An empty or unreadable folder says so; a bare label read as a
                 tree still loading, or broken. */}
             {readOk === false && <div className="tree-empty">Couldn't read this folder.</div>}
             {readOk && entries.length === 0 && <div className="tree-empty">Empty folder</div>}
-            {entries.map((entry) => {
+            {entries.map((entry, i) => {
+                // Before focus has visited the tree, its first row is the stop.
+                const stop = root && i === 0 ? 0 : -1
                 // Paths match git's only when the project is the repo root,
                 // which is what the Changes window assumes too.
                 const rel = relKey(projectPath, entry.path)
@@ -102,7 +153,14 @@ function FileTree({
                 const ref = relPath(projectPath, entry.path) ?? entry.path.replace(/\\/g, "/")
                 return entry.isDir ? (
                     <div key={entry.path}>
-                        <div className="tree-row dir" onClick={() => toggle(entry.path)}>
+                        <div
+                            className="tree-row dir"
+                            role="treeitem"
+                            aria-level={level}
+                            aria-expanded={expanded.has(entry.path)}
+                            tabIndex={stop}
+                            onClick={() => toggle(entry.path)}
+                        >
                             <span className="caret">{expanded.has(entry.path) ? "▾" : "▸"}</span>
                             <span className="tree-name">{entry.name}</span>
                             {/* Collapsed folders would hide every marker inside them. */}
@@ -114,7 +172,13 @@ function FileTree({
                         </div>
                         {expanded.has(entry.path) && (
                             <div className="tree-children">
-                                <FileTree dir={entry.path} projectPath={projectPath} onOpen={onOpen} changes={changes} />
+                                <FileTree
+                                    dir={entry.path}
+                                    projectPath={projectPath}
+                                    onOpen={onOpen}
+                                    changes={changes}
+                                    level={level + 1}
+                                />
                             </div>
                         )}
                     </div>
@@ -122,6 +186,9 @@ function FileTree({
                     <div
                         key={entry.path}
                         className="tree-row file"
+                        role="treeitem"
+                        aria-level={level}
+                        tabIndex={stop}
                         onClick={() => onOpen(entry)}
                         draggable
                         data-tip="Drag onto an agent session to insert @path"
@@ -444,7 +511,24 @@ export function EditorPanel(): JSX.Element {
                 )}
                 {files.length > 0 && (
                     <div className="editor-tabs">
-                        <div className="editor-tabs-scroll">
+                        {/* A tablist with a roving tabindex, like the terminal
+                            strip: one Tab stop, arrows between files, Delete
+                            closes. The close is a real button with a name, out
+                            of the Tab order. */}
+                        <div
+                            className="editor-tabs-scroll"
+                            role="tablist"
+                            aria-label="Open files"
+                            onKeyDown={(e) => {
+                                const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button[role="tab"]')]
+                                const move = stripKey(e.key, items.indexOf(e.target as HTMLElement), items.length)
+                                if (!move) return
+                                e.preventDefault()
+                                if (move.kind === "focus") return focusRoving(items, move.index)
+                                const path = items[move.index].dataset.path
+                                if (path) closeFile(path)
+                            }}
+                        >
                         {files.map((f) => (
                             <div
                                 key={f.path}
@@ -452,18 +536,30 @@ export function EditorPanel(): JSX.Element {
                                 onClick={() => setActivePath(f.path)}
                                 data-tip={f.path}
                             >
-                                <span className="editor-tab-name">{f.name}</span>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    className="editor-tab-hit"
+                                    aria-selected={f.path === activePath}
+                                    tabIndex={f.path === activePath ? 0 : -1}
+                                    data-path={f.path}
+                                >
+                                    <span className="editor-tab-name">{f.name}</span>
+                                </button>
                                 <span className="editor-tab-state">
                                     {f.dirty ? "●" : ""}
-                                    <span
+                                    <button
+                                        type="button"
                                         className="tab-close"
+                                        aria-label={`Close ${f.name}`}
+                                        tabIndex={-1}
                                         onClick={(e) => {
                                             e.stopPropagation()
                                             closeFile(f.path)
                                         }}
                                     >
-                                        ×
-                                    </span>
+                                        <Icon name="close" size={11} />
+                                    </button>
                                 </span>
                             </div>
                         ))}
@@ -481,15 +577,17 @@ export function EditorPanel(): JSX.Element {
                                 <span className="md-stats">
                                     {stats.words} words · {stats.minutes} min
                                 </span>
-                                <div className="md-modes">
+                                <div className="md-modes" role="group" aria-label="Markdown view">
                                     {(["edit", "split", "preview"] as MdMode[]).map((m) => (
-                                        <span
+                                        <button
+                                            type="button"
                                             key={m}
                                             className={mdMode === m ? "active" : ""}
+                                            aria-pressed={mdMode === m}
                                             onClick={() => setMdMode(m)}
                                         >
                                             {m[0].toUpperCase() + m.slice(1)}
-                                        </span>
+                                        </button>
                                     ))}
                                 </div>
                             </div>
