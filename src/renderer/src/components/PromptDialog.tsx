@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react"
-import { useLayer } from "./usePopover"
+import { useLayer, useLayerEscape } from "./usePopover"
 import { layerBelow } from "../overlayStack"
 import { usePrompt } from "../prompt"
 
@@ -10,6 +10,7 @@ export function PromptDialog(): JSX.Element | null {
     const answer = usePrompt((s) => s.answer)
     const layerRef = useRef<HTMLDivElement>(null)
     const layer = useLayer(!!current, layerRef)
+    useLayerEscape(layer, !!current, () => answer(null))
 
     // Focus goes back to whatever asked: the Diff window's discard button, a
     // tab's close. Without this it fell to <body>, where no Escape reaches the
@@ -37,15 +38,6 @@ export function PromptDialog(): JSX.Element | null {
     useEffect(() => {
         setValue(current?.initialValue ?? "")
     }, [current])
-
-    useEffect(() => {
-        if (!current) return
-        const h = (e: KeyboardEvent): void => {
-            if (e.key === "Escape") answer(null)
-        }
-        window.addEventListener("keydown", h)
-        return () => window.removeEventListener("keydown", h)
-    }, [current, answer])
 
     if (!current) return null
 

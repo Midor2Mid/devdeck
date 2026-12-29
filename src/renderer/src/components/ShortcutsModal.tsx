@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react"
-import { useLayer } from "./usePopover"
+import { useRef } from "react"
+import { useLayer, useLayerEscape } from "./usePopover"
 import { DECK_VIEWS } from "./ViewKeys"
 import { shortcutGroups, keyParts } from "../shortcuts"
 import { ModalBoundary } from "./Modal"
@@ -23,14 +23,8 @@ export function ShortcutsModal({ onClose }: { onClose: () => void }): JSX.Elemen
 
 function ShortcutsBody({ onClose }: { onClose: () => void }): JSX.Element {
     const layerRef = useRef<HTMLDivElement>(null)
-    useLayer(true, layerRef)
-    useEffect(() => {
-        const h = (e: KeyboardEvent): void => {
-            if (e.key === "Escape") onClose()
-        }
-        window.addEventListener("keydown", h)
-        return () => window.removeEventListener("keydown", h)
-    }, [onClose])
+    const layer = useLayer(true, layerRef)
+    useLayerEscape(layer, true, onClose)
 
     return (
         <div className="switcher-backdrop" onMouseDown={onClose}>

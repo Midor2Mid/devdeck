@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
-import { useLayer } from "./usePopover"
-import { layerBelow } from "../overlayStack"
+import { useLayer, useLayerEscape } from "./usePopover"
+import { isTopLayer, layerBelow } from "../overlayStack"
 import { useConfirm, enterAnswer, focusCancel } from "../confirm"
 
 // Renders the active confirmation request (if any). Mount once in App.
@@ -9,6 +9,7 @@ export function ConfirmDialog(): JSX.Element | null {
     const answer = useConfirm((s) => s.answer)
     const layerRef = useRef<HTMLDivElement>(null)
     const layer = useLayer(!!current, layerRef)
+    useLayerEscape(layer, !!current, () => answer(false))
 
     // Focus goes back to whatever asked: the Diff window's discard button, a
     // tab's close. Without this it fell to <body>, where no Escape reaches the
@@ -34,12 +35,12 @@ export function ConfirmDialog(): JSX.Element | null {
     useEffect(() => {
         if (!current) return
         const h = (e: KeyboardEvent): void => {
-            if (e.key === "Escape") answer(false)
-            else if (e.key === "Enter" && enterAnswer(current)) answer(true)
+            // Not while something is open on top of the question.
+            if (e.key === "Enter" && isTopLayer(layer.current ?? 0) && enterAnswer(current)) answer(true)
         }
         window.addEventListener("keydown", h)
         return () => window.removeEventListener("keydown", h)
-    }, [current, answer])
+    }, [current, answer, layer])
 
     if (!current) return null
 

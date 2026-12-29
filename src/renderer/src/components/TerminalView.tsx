@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { layerCount } from "../overlayStack"
 import { useStore, SHELL } from "../store"
 import { shouldLaunch, launchFromChord } from "../launchGuard"
 import {
@@ -424,7 +425,8 @@ export function TerminalView(): JSX.Element {
         const handler = (e: KeyboardEvent): void => {
             const s = useStore.getState()
             if (s.view !== "terminal" || !s.activeId) return
-            if (findOpen && e.key === "Escape") {
+            // The find bar is not a layer: anything that is one takes Escape first.
+            if (findOpen && e.key === "Escape" && layerCount() === 0) {
                 setFindOpen(false)
                 return
             }

@@ -1,7 +1,8 @@
-import { useEffect } from "react"
+import { useRef } from "react"
 import { create } from "zustand"
 import { GLOSSARY } from "../glossary"
 import { ModalBoundary } from "./Modal"
+import { useLayer, useLayerEscape } from "./usePopover"
 
 /**
  * Open state for the glossary, kept out of the main store (like contextmenu.ts):
@@ -33,21 +34,23 @@ export function GlossaryLayer(): JSX.Element | null {
 // Same frame as the keyboard-shortcuts window: the two are the app's whole
 // built-in help, and they should read as a pair.
 function GlossaryBody({ onClose }: { onClose: () => void }): JSX.Element {
-    useEffect(() => {
-        const h = (e: KeyboardEvent): void => {
-            if (e.key === "Escape") onClose()
-        }
-        window.addEventListener("keydown", h)
-        return () => window.removeEventListener("keydown", h)
-    }, [onClose])
+    const layerRef = useRef<HTMLDivElement>(null)
+    const layer = useLayer(true, layerRef)
+    useLayerEscape(layer, true, onClose)
 
     return (
         <div className="switcher-backdrop" onMouseDown={onClose}>
-            <div className="shortcuts-modal" role="dialog" aria-label="What DevDeck's words mean" onMouseDown={(e) => e.stopPropagation()}>
+            <div
+                ref={layerRef}
+                className="shortcuts-modal"
+                role="dialog"
+                aria-label="What DevDeck's words mean"
+                onMouseDown={(e) => e.stopPropagation()}
+            >
                 <div className="shortcuts-head">
                     <h3>What the words mean</h3>
-                    {/* Focus moves into the window, so Esc reaches it even when a
-                        terminal had focus (xterm keeps its keydowns to itself). */}
+                    {/* Focus moves into the window, so the next keys do not go
+                        to a terminal behind it. */}
                     <button onClick={onClose} autoFocus>
                         Close
                     </button>

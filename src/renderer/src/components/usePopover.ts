@@ -23,6 +23,31 @@ export function useLayer(open: boolean, ref: RefObject<HTMLElement | null>): Ref
 }
 
 /**
+ * Close a `useLayer` surface on Escape, but only while it is the top layer.
+ *
+ * Capture phase, like `usePopover`: focus may still be in a window or terminal
+ * underneath, which would otherwise answer the key first. The event stops here
+ * because closing this layer makes the one below it the top before the next
+ * listener runs, and one Escape would then close both. An Escape somebody
+ * already took (App's Ctrl+Shift+K walk) is left alone.
+ */
+export function useLayerEscape(layer: RefObject<number>, open: boolean, onClose: () => void): void {
+    const closeRef = useRef(onClose)
+    closeRef.current = onClose
+    useEffect(() => {
+        if (!open) return
+        const onKey = (e: KeyboardEvent): void => {
+            if (e.key !== "Escape" || e.defaultPrevented || !isTopLayer(layer.current ?? 0)) return
+            e.preventDefault()
+            e.stopImmediatePropagation()
+            closeRef.current()
+        }
+        window.addEventListener("keydown", onKey, true)
+        return () => window.removeEventListener("keydown", onKey, true)
+    }, [open, layer])
+}
+
+/**
  * Stop the rest of the current press (its mousedown and click) from reaching
  * anything. Installed outside the popover's effect on purpose: closing the
  * popover runs that effect's cleanup before the mousedown is even dispatched,

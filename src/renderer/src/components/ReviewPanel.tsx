@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react"
-import { useLayer } from "./usePopover"
+import { useLayer, useLayerEscape } from "./usePopover"
 import { useStore } from "../store"
 import { DEFAULT_LENSES, lensesFor } from "../reviewLenses"
 
@@ -13,7 +13,8 @@ export function ReviewPanel(): JSX.Element {
     const activeProject = useStore((s) => s.projects.find((p) => p.id === s.activeId))
     const startReview = useStore((s) => s.startReview)
     const layerRef = useRef<HTMLDivElement>(null)
-    useLayer(true, layerRef)
+    const layer = useLayer(true, layerRef)
+    useLayerEscape(layer, true, () => close(false))
 
     const [selected, setSelected] = useState<Set<string>>(() => new Set(DEFAULT_LENSES))
     // `null` means "we do not know" — no project, or a read that failed. The
@@ -47,12 +48,7 @@ export function ReviewPanel(): JSX.Element {
             setChanges(null)
             setLoading(false)
         }
-        const h = (e: KeyboardEvent): void => {
-            if (e.key === "Escape") close(false)
-        }
-        window.addEventListener("keydown", h)
-        return () => window.removeEventListener("keydown", h)
-    }, [activeProject, close])
+    }, [activeProject])
 
     const toggle = (id: string): void =>
         setSelected((prev) => {

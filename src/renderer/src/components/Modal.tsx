@@ -105,6 +105,8 @@ export function Modal({
         const layer = openLayer(() => ref.current)
         const onKey = (e: KeyboardEvent): void => {
             if (e.key === "Escape") {
+                // Focus can still be in here with a window open on top.
+                if (!isTopLayer(layer)) return
                 e.stopPropagation()
                 onCloseRef.current()
                 return
