@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.3 - 2026-12-29
 
 - **Find any setting from Ctrl+K.** Typing in the palette now also lists
   Settings sections (`Settings: Terminal`) and individual settings
