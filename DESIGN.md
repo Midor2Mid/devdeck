@@ -1155,6 +1155,16 @@ above — nothing failed and no button destroys anything — it's a distinct axi
 `--dangerously-skip-permissions`) and `.bind-option.warn` (the "Local network"
 and "Auto (legacy)" remote-bind choices, next to the safe "Tailscale" option).
 
+The same stripe marks a risk stated **in a sentence** (`.settings-hint.risk`:
+2px `--danger` left stripe, `--text` ink): remote access can run commands on
+this machine, a link that travels unencrypted, a server still bound wider than
+chosen. **The stripe is the warning's form - never a `⚠` glyph.** U+26A0 is
+pictographic and falls back to colour emoji on Windows depending on the font,
+so it is neither on-system nor reliable. A risk note sits **where the decision
+is made** (directly under Enable), not at the end of the section it governs.
+A *condition* (notifications unavailable, a tunnel down) is not a risk and
+keeps `.settings-hint.warn`.
+
 ### Attribution marker
 
 A number that looks like money must say whether it is a **receipt** or an
@@ -1368,6 +1378,19 @@ mark built from one is restated in system colours, in form:
   the skin rules they replace are more specific.
 
 Nothing else is restyled; the block touches no skin.
+
+### Removing things: undo, or ask
+
+**A removal of something the user typed is undoable or asked about - never a
+silent one-click loss.** The default is *act, then offer Undo*: the item goes at
+once and a toast names it (`Removed pipeline "Deploy"`) with an `Undo` action
+(`removeWithUndo` in `listUndo.ts`; the Tasks board's delete is the same
+pattern). Undo restores into the list as it is *now*, at the old index, so
+edits made in the meantime survive. A blocking confirm is reserved for what
+Undo cannot restore: a Git account (its token is deleted from disk), an unsaved
+editor buffer. Closing a dirty editor tab asks **Save and close** (the one
+accent) / **Discard** / **Cancel**, focus starts on Cancel and Enter does not
+answer it; a refused save keeps the tab.
 
 ### Smaller rules of honesty
 

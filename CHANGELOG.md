@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+- **Closing an editor tab with unsaved edits asks first.** The close button
+  and Delete on the tab strip used to drop the edits silently. Now: Save and
+  close, Discard, or Cancel. A save that is refused keeps the tab open.
+- **Removing something in Settings can be undone.** Snippets, pipelines and
+  their steps, startup commands, SSH hosts, MCP servers, triggers and routing
+  rules are removed at once with an Undo in a toast, as on the Tasks board.
+  A Git account asks first, because its stored token cannot be restored.
+- **Editor errors read as sentences.** "Error invoking remote method
+  'fs:read'" is gone; a binary or over-2 MB file says what to do next. The
+  message floats over the foot of the editor with a dismiss button instead of
+  pushing the tabs down.
+- **The tab you open scrolls into view**, and the tab strip's scrollbar no
+  longer sits on the active tab's underline (the wheel scrolls the strip).
+- **Files with a UTF-8 byte-order mark open cleanly.** The mark is hidden while
+  you edit, written back on save, and shown as `UTF-8 BOM` beside the tabs.
+- **Ctrl+K no longer lists letters scattered across a long title** above the
+  real hit: `mcp` and `ssh` stop matching "Live board - every terminal...".
+  Acronyms (`tfs` for "Terminal font size") still match.
+- **Task card titles can be renamed from the keyboard** (Enter, Space or F2 on
+  the title). At 900 px the Dispatch button keeps its verb and lets the agent
+  name give way.
+- **Settings' section list is one Tab stop**; Up/Down/Home/End move between
+  sections.
+- **Warnings drop the `⚠` glyph** for the red risk stripe, and the remote-access
+  warning now sits under Enable instead of at the end of the section.
+- Smaller: pipeline step arrows and Run use the app's icons, the step agent
+  picker no longer clips "Removed agent", and proxy placeholders start "e.g."
+  so they do not read as saved values.
+
 ## 0.26.4 - 2026-12-30
 
 - **An agent waiting on its helpers no longer reads as finished.** Claude ends
