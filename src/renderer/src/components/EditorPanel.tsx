@@ -24,7 +24,7 @@ import { Icon } from "./Icon"
 import { focusRoving, stripKey, treeKey } from "../roving"
 import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
 import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
-import { editorErrorText, joinBom, settleDirtyClose, splitBom } from "../editorFile"
+import { editorErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../editorFile"
 import { choose } from "../confirm"
 
 interface OpenFile {
@@ -404,6 +404,11 @@ export function EditorPanel(): JSX.Element {
     useEffect(() => {
         revealPending()
     }, [activePath])
+    // A failure is about the file it names. Once another tab is in front it
+    // describes nothing on screen, so it goes rather than sitting over it.
+    useEffect(() => {
+        setError(null)
+    }, [activePath, projectId])
 
     const updateContent = (path: string, value: string): void => {
         setFiles((prev) =>
@@ -437,6 +442,8 @@ export function EditorPanel(): JSX.Element {
             return false
         }
         setConflict(null)
+        // A save that went through answers an earlier failure.
+        setError(null)
         // Re-stat through a read so the next save is versioned against what we
         // just wrote, not against the version this buffer was opened at.
         let mtimeMs = 0
@@ -479,7 +486,7 @@ export function EditorPanel(): JSX.Element {
             file.dirty,
             () =>
                 choose({
-                    title: `${file.name} has unsaved changes`,
+                    title: `${shortFileName(file.name)} has unsaved changes`,
                     message: "Closing the tab without saving throws these edits away.",
                     confirmLabel: "Save and close",
                     altLabel: "Discard",
@@ -501,8 +508,10 @@ export function EditorPanel(): JSX.Element {
         )
     }
 
-    // The opened (or arrowed-to) tab scrolls into view: with many tabs the strip
-    // overflows, and the file you just opened sat off its right edge.
+    // The active tab scrolls into view when it changes or a tab opens or
+    // closes: with many tabs the strip overflows, and the file you just opened
+    // sat off its right edge. An arrowed-to tab is not active yet; focus()
+    // brings its button in, which is the browser's doing, not this effect's.
     const tabsRef = useRef<HTMLDivElement>(null)
     useEffect(() => {
         tabsRef.current
@@ -511,6 +520,41 @@ export function EditorPanel(): JSX.Element {
             ?.querySelector(".editor-tab.active")
             ?.scrollIntoView({ inline: "nearest", block: "nearest" })
     }, [activePath, files.length])
+
+    // Which edges of the strip hide tabs. Its scrollbar is hidden, so the fade
+    // at that edge (shared with the terminal strip) is the only cue it scrolls.
+    const [tabsOver, setTabsOver] = useState({ left: false, right: false })
+    const hasTabs = files.length > 0
+    useEffect(() => {
+        const strip = tabsRef.current
+        if (!strip) return
+        const measure = (): void => {
+            const left = strip.scrollLeft > 1
+            const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1
+            setTabsOver((p) => (p.left === left && p.right === right ? p : { left, right }))
+        }
+        measure()
+        strip.addEventListener("scroll", measure, { passive: true })
+        const ro = new ResizeObserver(measure)
+        ro.observe(strip)
+        return () => {
+            strip.removeEventListener("scroll", measure)
+            ro.disconnect()
+        }
+    }, [hasTabs, files.length, activePath])
+
+    // While the failure bar floats over the editor's foot, the editor gives up
+    // that much height, so the last lines stay readable above it.
+    const errorRef = useRef<HTMLDivElement>(null)
+    const [errorH, setErrorH] = useState(0)
+    useEffect(() => {
+        const bar = errorRef.current
+        if (!bar) return setErrorH(0)
+        const ro = new ResizeObserver(() => setErrorH(bar.offsetHeight))
+        ro.observe(bar)
+        setErrorH(bar.offsetHeight)
+        return () => ro.disconnect()
+    }, [error])
 
     saveRef.current = () => {
         if (activePath) void save(activePath)
@@ -541,14 +585,17 @@ export function EditorPanel(): JSX.Element {
                     changes={treeChanges}
                 />
             </div>
-            <div className="editor-main">
+            <div
+                className="editor-main"
+                style={errorH ? ({ "--editor-error-h": `${errorH}px` } as React.CSSProperties) : undefined}
+            >
                 {/* The conflict bar's form, floated over the foot of the editor
                     so a failed open does not shove the tabs and Monaco down and
                     back up again: the file that failed was never shown, so the
                     one underneath is still the one being read. */}
                 {error && (
-                    <div className="notice-bar editor-error" role="status">
-                        <Icon name="help" size={14} />
+                    <div ref={errorRef} className="notice-bar editor-error failed" role="alert">
+                        <Icon name="alert" size={14} />
                         <span className="notice-bar-text">{error}</span>
                         <button
                             type="button"
@@ -592,7 +639,11 @@ export function EditorPanel(): JSX.Element {
                             of the Tab order. */}
                         <div
                             ref={tabsRef}
-                            className="editor-tabs-scroll"
+                            className={
+                                "editor-tabs-scroll" +
+                                (tabsOver.left ? " fade-left" : "") +
+                                (tabsOver.right ? " fade-right" : "")
+                            }
                             role="tablist"
                             aria-label="Open files"
                             // A vertical wheel scrolls the strip sideways, with

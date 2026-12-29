@@ -27,6 +27,7 @@ export type IconName =
     | "tabs"
     | "grid"
     | "layers"
+    | "alert"
     | "help"
     | "plus"
     | "user"
@@ -203,6 +204,14 @@ const P: Record<IconName, JSX.Element> = {
             <path d="M12 2 2 7l10 5 10-5-10-5Z" />
             <path d="m2 17 10 5 10-5" />
             <path d="m2 12 10 5 10-5" />
+        </>
+    ),
+    // A failure's glyph: a circle with a bar and a dot, never the U+26A0 emoji.
+    alert: (
+        <>
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
         </>
     ),
     help: (

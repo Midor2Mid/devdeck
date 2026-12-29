@@ -39,6 +39,17 @@ export function editorErrorText(err: unknown, name?: string): string {
 }
 
 /**
+ * A file name short enough for a dialog title: the middle goes, so both the
+ * start and the extension stay readable. Unchanged when it already fits. Pure.
+ */
+export function shortFileName(name: string, max = 40): string {
+    const chars = [...name]
+    if (chars.length <= max) return name
+    const tail = Math.min(12, Math.floor((max - 1) / 2))
+    return chars.slice(0, max - 1 - tail).join("") + "…" + chars.slice(chars.length - tail).join("")
+}
+
+/**
  * Whether a tab may close, asking first when it holds unsaved edits.
  *
  * Closing used to filter the tab out without reading `dirty`, so the one place

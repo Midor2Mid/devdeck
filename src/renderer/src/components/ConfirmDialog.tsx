@@ -53,7 +53,11 @@ export function ConfirmDialog(): JSX.Element | null {
                     <button autoFocus={focusCancel(current)} onClick={() => answer(false)}>
                         {current.cancelLabel ?? "Cancel"}
                     </button>
-                    {current.altLabel && <button onClick={() => answer("alt")}>{current.altLabel}</button>}
+                    {current.altLabel && (
+                        <button className="confirm-alt" onClick={() => answer("alt")}>
+                            {current.altLabel}
+                        </button>
+                    )}
                     <button
                         className={current.danger ? "danger-btn" : "accent"}
                         autoFocus={!focusCancel(current)}

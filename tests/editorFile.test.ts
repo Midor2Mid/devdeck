@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { editorErrorText, joinBom, settleDirtyClose, splitBom } from "../src/renderer/src/editorFile"
+import { editorErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../src/renderer/src/editorFile"
 
 describe("UTF-8 BOM round trip", () => {
     it("strips a leading BOM into a flag, and puts it back on save", () => {
@@ -62,5 +62,19 @@ describe("settleDirtyClose", () => {
     it("Save and close closes only when the save went through", async () => {
         expect(await settleDirtyClose(true, async () => "confirm", async () => true)).toBe(true)
         expect(await settleDirtyClose(true, async () => "confirm", async () => false)).toBe(false)
+    })
+})
+
+describe("shortFileName", () => {
+    it("leaves a name that fits alone", () => {
+        expect(shortFileName("index.ts")).toBe("index.ts")
+    })
+    it("cuts the middle of a long name, keeping its start and extension", () => {
+        const long = "a-very-long-component-name-that-goes-on-and-on.test.tsx"
+        const out = shortFileName(long)
+        expect([...out].length).toBe(40)
+        expect(out.startsWith("a-very-long")).toBe(true)
+        expect(out.endsWith(".test.tsx")).toBe(true)
+        expect(out).toContain("…")
     })
 })

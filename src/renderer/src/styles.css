@@ -3735,6 +3735,17 @@ button .ic,
     border-bottom: none;
     border-top: 1px solid var(--border-soft);
 }
+/* A failure, not a condition: the stripe takes the semantic --danger (an
+   operation failed) where a condition's stays --border-strong, with the alert
+   glyph for form. The bar itself keeps its ground - no red fill. */
+.notice-bar.failed {
+    border-left-color: var(--danger);
+}
+/* The editor yields the bar's measured height (EditorPanel publishes it) so
+   the last lines are not under it; no bar, no inset. */
+.editor-main > .editor-host {
+    padding-bottom: var(--editor-error-h, 0px);
+}
 .editor-tree {
     width: 250px;
     border-right: 1px solid var(--border-soft);
@@ -3858,8 +3869,10 @@ button .ic,
     overflow-x: auto;
     flex: 1;
     /* As .term-tabs: the active tab is scrolled into view and the wheel scrolls
-       the strip, so the bar's only effect was to sit on the active tab's
-       underline line, where selection and overflow then shared one stroke. */
+       the strip, and a hidden scrollbar is drawn as the fade at the edge that
+       hides tabs (the .fade-left / .fade-right rules with .term-tabs). The bar
+       had sat on the active tab's underline, where selection and overflow then
+       shared one stroke. */
     scrollbar-width: none;
 }
 .editor-tabs-scroll::-webkit-scrollbar {
@@ -6239,6 +6252,12 @@ kbd {
     width: 100%;
     margin-top: 12px;
 }
+/* The third answer (Discard): plain button chrome like Cancel, danger ink so
+   the one that throws work away reads as such without competing with the
+   accent's Save and close. */
+.confirm-actions .confirm-alt {
+    color: var(--danger-ink);
+}
 .danger-btn {
     background: var(--danger);
     border-color: var(--danger);
@@ -6290,6 +6309,15 @@ kbd {
     flex: 1;
     font-size: var(--fs-sm);
     color: var(--text);
+}
+/* Read by a screen reader, not drawn: the toast's "Press Ctrl+Z to undo". */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
 }
 .toast-close {
     color: var(--faint);
@@ -7532,7 +7560,11 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     word-break: break-word;
 }
 /* The title is a button (rename by keyboard) dressed as the text it was:
-   no chrome, no press-scale, the card's own ink. Focus keeps the global ring. */
+   no chrome, no press-scale, the card's own ink. Focus keeps the global ring.
+   The [data-style] twin lifts this to (0,2,1), above the styles' own
+   `[data-style] button` chrome (0,1,1); the plain one covers no-style.
+   Tracking and case are inherited, not reset: Modern Pro tracks its text and
+   a reset to `normal` made the title the one untracked line on the card. */
 button.board-card-title,
 [data-style] button.board-card-title {
     display: block;
@@ -7546,8 +7578,8 @@ button.board-card-title,
     font-weight: inherit;
     line-height: inherit;
     text-align: left;
-    text-transform: none;
-    letter-spacing: normal;
+    text-transform: inherit;
+    letter-spacing: inherit;
     cursor: default;
     box-shadow: none;
 }
@@ -9016,13 +9048,16 @@ button.swatch {
 }
 /* The strip scrolls with its scrollbar hidden, so it says so at the edge that
    hides tabs: a fade there, and the "+N" button listing what is out of view. */
-.term-tabs.fade-right {
+.term-tabs.fade-right,
+.editor-tabs-scroll.fade-right {
     mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
 }
-.term-tabs.fade-left {
+.term-tabs.fade-left,
+.editor-tabs-scroll.fade-left {
     mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
 }
-.term-tabs.fade-left.fade-right {
+.term-tabs.fade-left.fade-right,
+.editor-tabs-scroll.fade-left.fade-right {
     mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
 }
 .term-tabs-more {
