@@ -863,6 +863,12 @@ interface SettingsState extends AppSettings {
      */
     settingsFocus: string | null
     /**
+     * Bumped by every openSettings, so a deep link to the section the store
+     * already names still lands when the user has since moved the modal's
+     * nav (local state) elsewhere. Runtime-only.
+     */
+    settingsRequest: number
+    /**
      * The verbatim refusal reason from the last `server:start` attempt (e.g.
      * "No tailnet address found…"), or null when the last attempt succeeded /
      * none has run yet. Not persisted — this is transient UI state, not a
@@ -1086,6 +1092,7 @@ export const useSettings = create<SettingsState>((set, get) => {
         settingsOpen: false,
         settingsSection: null,
         settingsFocus: null,
+        settingsRequest: 0,
         remoteBindError: null,
         detectedGitBash: undefined,
         flush,
@@ -1518,8 +1525,15 @@ export const useSettings = create<SettingsState>((set, get) => {
         },
 
         openSettings: (section, focusId) =>
-            set({ settingsOpen: true, settingsSection: section ?? null, settingsFocus: focusId ?? null }),
-        closeSettings: () => set({ settingsOpen: false }),
+            set((st) => ({
+                settingsOpen: true,
+                settingsSection: section ?? null,
+                settingsFocus: focusId ?? null,
+                settingsRequest: st.settingsRequest + 1
+            })),
+        // A focus request outlives nothing: closed before it landed, it must
+        // not fire the next time Settings opens on that section.
+        closeSettings: () => set({ settingsOpen: false, settingsFocus: null }),
 
         resolveShell: (kind) => {
             const { shell, customShellPath } = get().terminal

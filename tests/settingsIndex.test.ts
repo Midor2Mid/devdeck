@@ -1,7 +1,15 @@
 import { describe, it, expect } from "vitest"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync, existsSync } from "node:fs"
 import { join } from "node:path"
-import { SECTIONS, SETTINGS, UNLISTED_SETTING_IDS, isSection, settingById } from "../src/renderer/src/settingsIndex"
+import {
+    SECTIONS,
+    SETTINGS,
+    UNLISTED_SETTING_IDS,
+    isSection,
+    settingById,
+    settingFocusStep
+} from "../src/renderer/src/settingsIndex"
+import { useSettings } from "../src/renderer/src/settings"
 import { paletteSettingRows, rankSettingRows } from "../src/renderer/src/settingsPalette"
 import { rankByTier, bestRowIndexDeferring } from "../src/renderer/src/paletteMatch"
 
@@ -12,19 +20,40 @@ import { rankByTier, bestRowIndexDeferring } from "../src/renderer/src/paletteMa
  * every static label there to be registered or deliberately unlisted.
  */
 const COMPONENTS = join(__dirname, "..", "src", "renderer", "src", "components")
-const FILES = ["SettingsModal.tsx", "IdeasSettingsSection.tsx", "TerminalSettingsFields.tsx", "AgentModelSettings.tsx"]
+// Every Settings component by name, not a hand list - a new `*Settings*.tsx`
+// section is scanned the day it exists. The import check below catches a
+// section file named otherwise.
+const FILES = readdirSync(COMPONENTS).filter((f) => /Settings.*\.tsx$/.test(f))
 const source = FILES.map((f) => readFileSync(join(COMPONENTS, f), "utf8")).join("\n")
 
-/** Every `<label htmlFor="x">…</label>` / `<label id="x">…</label>` with a literal id. */
+/**
+ * Every `<label … htmlFor="x" …>…</label>` / `<label … id="x" …>` with a
+ * literal id, wherever the attribute sits in the tag (after a className too).
+ */
 function labels(): Map<string, string> {
     const out = new Map<string, string>()
-    const re = /<label\s+(?:htmlFor|id)="([^"]+)"[^>]*>([\s\S]*?)<\/label>/g
+    const re = /<label\b[^>]*?\s(?:htmlFor|id)="([^"]+)"[^>]*>([\s\S]*?)<\/label>/g
     for (const m of source.matchAll(re)) out.set(m[1], m[2].replace(/&apos;/g, "'").replace(/\s+/g, " ").trim())
     return out
 }
 
 describe("settings registry", () => {
     const found = labels()
+
+    it("scans every component the modal imports that renders a label", () => {
+        expect(FILES).toContain("SettingsModal.tsx")
+        const modal = readFileSync(join(COMPONENTS, "SettingsModal.tsx"), "utf8")
+        const imported = [...modal.matchAll(/from "\.\/([A-Za-z]+)"/g)].map((m) => m[1] + ".tsx")
+        const withLabels = imported.filter(
+            (f) => existsSync(join(COMPONENTS, f)) && /<label\b/.test(readFileSync(join(COMPONENTS, f), "utf8"))
+        )
+        expect(withLabels.filter((f) => !FILES.includes(f)), "rename to *Settings*.tsx or widen FILES").toEqual([])
+    })
+
+    it("finds a label whose id is not its first attribute", () => {
+        const re = /<label\b[^>]*?\s(?:htmlFor|id)="([^"]+)"/
+        expect(re.exec('<label className="x" htmlFor="set-a">A</label>')?.[1]).toBe("set-a")
+    })
 
     it("finds the modal's labels (the scan itself works)", () => {
         expect(found.size).toBeGreaterThan(20)
@@ -76,7 +105,7 @@ describe("palette setting rows", () => {
         expect(rows[1].focusId).toBeUndefined()
         expect(rows.find((r) => r.focusId === "set-font-family")).toMatchObject({
             title: "Terminal font family",
-            meta: "Settings · Terminal"
+            meta: "Terminal"
         })
     })
 
@@ -101,6 +130,38 @@ describe("palette setting rows", () => {
         const rows = [{ hay: "Terminal font size" }, { hay: "Tab size" }]
         expect(rankSettingRows(rows, "tfs", 8)).toEqual([{ hay: "Terminal font size" }])
         expect(rankSettingRows(paletteSettingRows(true), "e", 3)).toHaveLength(3)
+    })
+})
+
+describe("settingFocusStep", () => {
+    it("is idle with nothing pending", () => {
+        expect(settingFocusStep(null, "editor")).toEqual({ kind: "idle" })
+    })
+    it("switches to the setting's own section when Settings shows another", () => {
+        // Settings open, user clicked Editor in the nav, then picked the font from Ctrl+K.
+        expect(settingFocusStep("set-font-family", "editor")).toEqual({ kind: "switch", section: "terminal" })
+    })
+    it("focuses once on the right section", () => {
+        expect(settingFocusStep("set-font-family", "terminal")).toEqual({ kind: "focus" })
+    })
+    it("drops an id the registry does not know, rather than keeping it pending", () => {
+        expect(settingFocusStep("no-such-setting", "terminal")).toEqual({ kind: "drop" })
+    })
+})
+
+describe("openSettings / closeSettings", () => {
+    it("every open is a new request, even to the same section", () => {
+        const st = useSettings.getState()
+        const before = st.settingsRequest
+        st.openSettings("terminal", "set-font-family")
+        st.openSettings("terminal", "set-font-family")
+        expect(useSettings.getState().settingsRequest).toBe(before + 2)
+        expect(useSettings.getState().settingsFocus).toBe("set-font-family")
+    })
+    it("closing drops a focus request that never landed", () => {
+        useSettings.getState().openSettings("terminal", "set-font-family")
+        useSettings.getState().closeSettings()
+        expect(useSettings.getState()).toMatchObject({ settingsOpen: false, settingsFocus: null })
     })
 })
 

@@ -637,9 +637,21 @@ rather than left to be discovered:
 | **Focused pane** in a split or the Grid | 2px full-strength accent **inset ring**; the other panes' terminals step back to 0.8 opacity (a second channel that does not depend on the accent's hue). A lone pane keeps the quiet 1px / 35% ring |
 | **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
 | **Selected list row** (the Changes file list, the palette) | 2px accent **inset left stripe** plus the `--bg-3` fill; the fill alone is hover |
+| **Setting reached from the palette** (a Settings form row, `.setting-target`) | 2px accent **inset left stripe only** - no fill, no radius: a form row is not a list row, and a filled block mid-form reads as hover. **One-shot**: set once on arrival, never re-applied by revisiting the section, and cleared on the next `pointerdown`, `keydown` or `wheel` inside Settings. Static (no flash), so it holds under reduced motion; forced colours restate it as a `Highlight` outline |
 | **Chosen card** (Settings theme/style) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner; Modern Pro restates the ring beside its card elevation |
 | **Chosen swatch** (project identity colour) | 2px `--text` **outline ring**, offset 2px; **dashed** when the colour is the automatic one. Keyboard focus keeps the accent ring, and a focused chosen swatch adds the `--text` ring one step further out |
 | **Current view with no key of its own** (none today) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`). Derived from `DECK_VIEWS`, so it is dormant while every view has a key and returns by itself if one is demoted |
+
+**The palette's Settings group.** Once something is typed, `Ctrl+K` lists a
+row per Settings section (`Settings: Terminal` - the prefix stays, because the
+title alone would read as a view) and a row per setting (`Terminal font family`,
+with just the section name, `Terminal`, as its meta - the group already says
+Settings). The group comes last, never ahead of sessions, projects or commands,
+and takes the cursor only when nothing above matched better than scattered
+letters. Picking a setting opens Settings at its section - switching to it even
+if Settings is already open elsewhere - focuses the control and sets the target
+mark above. Settings keeps no search box of its own: the palette is the one
+launcher.
 
 A segment needs *both* the tint and the weight. The tint alone cannot carry it:
 18% accent over Washi's ground is 1.2:1, and even a 100% accent fill is only
@@ -1215,6 +1227,18 @@ Section-level copy (the launcher's notice bar, the Settings hint) keys off
 whether PATH hydration succeeded — **not** off "every result is unknown".
 `unknown` has a second cause, a relative-path command, and an absolute path can
 resolve even when hydration failed.
+
+**The terminal font note** (Settings > Terminal > Font family) is the same idea
+for fonts: one plain `--faint` `.settings-hint` line saying which of the typed
+families Windows has and what terminals draw with. A missing font is a **fact,
+not a warning** - nothing has failed, xterm is drawing the next font in the
+list - so the line takes no colour, no icon and no pill, and the value **is still
+saved** (a marker is not a gate). It names what actually draws: the first entry,
+in list order, that is generic or installed (`monospace, Consolas` draws
+monospace). Three states, rendered three ways: before main answers, **no line**
+(not asked yet); a read that failed says why - not Windows, or the font list
+could not be read - and claims nothing about the fonts; a known answer states
+it. It follows the field after a ~300 ms pause, not per keystroke.
 
 ### Task board activity strip
 

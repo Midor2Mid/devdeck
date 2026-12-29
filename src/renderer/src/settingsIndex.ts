@@ -138,3 +138,25 @@ export function settingById(id: string): SettingEntry | undefined {
 export function isSection(v: string): v is Section {
     return SECTIONS.some((s) => s.key === v)
 }
+
+/**
+ * What the open Settings modal does about a pending palette focus request,
+ * given the section it is showing. Pure, so the "Settings was already open on
+ * another section" case is testable without a renderer:
+ *
+ * - `idle`: nothing pending.
+ * - `switch`: the setting lives elsewhere - go there first. The modal's nav
+ *   only sets local state, so the store's section may still name the one the
+ *   modal opened on; the request itself says where the setting is.
+ * - `focus`: on the right section - honour it (and clear it, one-shot).
+ * - `drop`: an id the registry does not know - clear it, so it cannot fire
+ *   later, unprompted, when some section happens to render.
+ */
+export type FocusStep = { kind: "idle" } | { kind: "switch"; section: Section } | { kind: "focus" } | { kind: "drop" }
+
+export function settingFocusStep(focusId: string | null, section: Section): FocusStep {
+    if (!focusId) return { kind: "idle" }
+    const target = settingById(focusId)?.section
+    if (!target) return { kind: "drop" }
+    return target === section ? { kind: "focus" } : { kind: "switch", section: target }
+}

@@ -55,7 +55,7 @@ import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./
 const THEME_LIST = Object.values(THEMES)
 const STYLE_LIST = Object.values(STYLES)
 import type { ServerStatus, UpdateStatus, BindMode, RemoteDevice, TunnelStatus } from "../../../preload/index"
-import { SECTIONS, isSection, settingById, type Section } from "../settingsIndex"
+import { SECTIONS, isSection, settingFocusStep, type Section } from "../settingsIndex"
 import { FontFamilyNote } from "./FontFamilyNote"
 import { focusSettingRow } from "./settingTarget"
 
@@ -2646,10 +2646,13 @@ export function SettingsModal(): JSX.Element {
 
     // Honour a deep-link (e.g. the palette's "Edit pipelines…"), so a buried
     // section can be reached directly instead of hunting through the nav.
+    // `request` re-runs it when the same section is asked for again after the
+    // nav (local state only) has moved elsewhere.
     const wanted = s.settingsSection
+    const request = s.settingsRequest
     useEffect(() => {
         if (wanted && isSection(wanted)) setSection(wanted)
-    }, [wanted])
+    }, [wanted, request])
 
     // A setting picked from the palette: once its section has rendered, scroll
     // to it, focus it and mark it (settingTarget.ts). One-shot - the request is
@@ -2658,8 +2661,13 @@ export function SettingsModal(): JSX.Element {
     const focusId = s.settingsFocus
     const unmark = useRef<(() => void) | null>(null)
     useEffect(() => {
-        if (!focusId || settingById(focusId)?.section !== section) return
+        const step = settingFocusStep(focusId, section)
+        if (step.kind === "idle") return
+        // The request names its own section, so a pick made while Settings
+        // was open on another one still lands (see settingFocusStep).
+        if (step.kind === "switch") return setSection(step.section)
         useSettings.setState({ settingsFocus: null })
+        if (step.kind === "drop" || !focusId) return
         unmark.current?.()
         unmark.current = focusSettingRow(focusId, contentRef.current)
     }, [focusId, section])

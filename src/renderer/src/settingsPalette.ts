@@ -6,7 +6,10 @@ export interface PaletteSetting {
     /** Unique among palette rows: `settings:<section>` or `setting:<dom id>`. */
     id: string
     title: string
-    /** Right of the title: where it lives. Null on a section's own row. */
+    /**
+     * Right of the title: the section it lives in. Null on a section's own row.
+     * Just the name - the palette's Settings group heading already says Settings.
+     */
     meta: string | null
     /** What the matcher reads: the title first, so a prefix match is on what is shown. */
     hay: string
@@ -35,7 +38,7 @@ export function paletteSettingRows(windows: boolean): PaletteSetting[] {
         return {
             id: "setting:" + s.id,
             title,
-            meta: "Settings · " + where,
+            meta: where,
             // The section name is searchable too ("notifications sound"),
             // after the title so it never decides a prefix match.
             hay: [title, where, s.keywords].filter(Boolean).join(" "),

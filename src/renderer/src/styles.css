@@ -4320,16 +4320,15 @@ button .ic,
     color: var(--muted);
     font-size: var(--fs-sm);
 }
-/* A setting reached from the palette wears the SELECTED LIST ROW marker - the
-   2px accent inset stripe plus the --bg-3 fill, the palette row's own form, so
-   the row you picked reads as the row you picked. Static: no flash, so it holds
-   under reduced motion; settingTarget.ts removes it on the next press, key or
-   wheel. Pulled out by --sp-sm on each side with the same padding back, so the
-   stripe clears the label and nothing in the row moves. */
+/* A setting reached from the palette wears the 2px accent inset stripe - the
+   selected list row's stripe WITHOUT its --bg-3 fill: a form row is not a list
+   row, and a filled block in the middle of a form reads as hover or as a
+   panel. Square-edged, since a stripe is an edge, not a shape. Static: no
+   flash, so it holds under reduced motion; settingTarget.ts removes it on the
+   next press, key or wheel. Pulled out by --sp-sm on each side with the same
+   padding back, so the stripe clears the label and nothing in the row moves. */
 .setting-row.setting-target {
-    background: var(--bg-3);
     box-shadow: inset 2px 0 0 var(--accent);
-    border-radius: var(--radius, 7px);
     margin-inline: calc(-1 * var(--sp-sm));
     padding-inline: var(--sp-sm);
 }
@@ -9023,6 +9022,11 @@ button.swatch {
        the whole tab takes the mark instead, so it reads as the tab. */
     .term-tab-hit[aria-selected="true"] {
         outline: none;
+    }
+    /* The setting picked from the palette: its stripe is a box-shadow. */
+    .setting-row.setting-target {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
     }
     /* The focused pane where there is a choice of panes: the ring is a
        box-shadow, so it becomes an outline. */
