@@ -164,3 +164,22 @@ export function buildOwnership(entries: OwnershipEntry[]): OwnershipMap {
     )
     return { files, conflicts: files.filter((f) => f.owners.length > 1).length }
 }
+
+/**
+ * Wrap a per-directory read so each distinct key is read once: every later call
+ * with the same key shares the first call's promise (and its rejection). Make a
+ * fresh one per poll - it never forgets, which is what a single tick wants and
+ * what a long-lived cache must not do. Exact strings: two spellings of one
+ * directory still read twice, as they did before this existed.
+ */
+export function oncePerKey<T>(read: (key: string) => Promise<T>): (key: string) => Promise<T> {
+    const seen = new Map<string, Promise<T>>()
+    return (key) => {
+        let p = seen.get(key)
+        if (!p) {
+            p = read(key)
+            seen.set(key, p)
+        }
+        return p
+    }
+}

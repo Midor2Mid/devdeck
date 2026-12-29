@@ -31,6 +31,9 @@
   language worker used to live until the window closed: about 160 MB left
   after closing one `.ts`, 230 MB after six. It now stops (about 100 MB) and
   starts again on the next open, whose first error marks take ~0.5 s.
+- **Mission reads git once per folder, not once per session.** Five agents
+  in one tree ran five identical `git status`es every 8 s; now one
+  (on a 17,000-file repo, 61-67 git calls per 30 s down to 29-35).
 - Smaller: pipeline step arrows and Run use the app's icons, the step agent
   picker no longer clips "Removed agent", and proxy placeholders start "e.g."
   so they do not read as saved values.

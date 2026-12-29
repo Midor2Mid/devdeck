@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { buildOwnership, holdersOf, holdersSummary } from "../src/renderer/src/ownership"
+import { buildOwnership, holdersOf, holdersSummary, oncePerKey } from "../src/renderer/src/ownership"
 
 /**
  * One session entry. `baseline` is the dirty set the session inherited when it
@@ -261,5 +261,35 @@ describe("holdersSummary", () => {
         const s = holdersSummary([h("claude 1", ["a", "b", "c", "d", "e"])])
         expect(s).toContain("+3 more")
         expect(s).toContain("5 uncommitted changes")
+    })
+})
+
+describe("oncePerKey", () => {
+    it("reads each distinct key once and fans the result out", async () => {
+        const calls: string[] = []
+        const read = oncePerKey(async (k) => {
+            calls.push(k)
+            return [k + "/a.ts"]
+        })
+        const got = await Promise.all(["D:/p", "D:/p", "D:/wt", "D:/p"].map(read))
+        expect(calls).toEqual(["D:/p", "D:/wt"])
+        expect(got).toEqual([["D:/p/a.ts"], ["D:/p/a.ts"], ["D:/wt/a.ts"], ["D:/p/a.ts"]])
+    })
+
+    it("shares a failure with every caller of that key, and only that key", async () => {
+        const read = oncePerKey(async (k) => {
+            if (k === "bad") throw new Error("index.lock")
+            return k
+        })
+        const got = await Promise.all(["bad", "ok", "bad"].map((k) => read(k).catch(() => null)))
+        expect(got).toEqual([null, "ok", null])
+    })
+
+    it("keeps different spellings of a directory as separate reads", async () => {
+        let n = 0
+        const read = oncePerKey(async () => ++n)
+        await read("D:/p")
+        await read("d:\\p")
+        expect(n).toBe(2)
     })
 })

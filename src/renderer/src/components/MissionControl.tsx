@@ -15,7 +15,7 @@ import {
     awaitedTermIds,
     promptFor
 } from "../missionTail"
-import { buildOwnership, type OwnershipMap } from "../ownership"
+import { buildOwnership, oncePerKey, type OwnershipMap } from "../ownership"
 import { baselineOf, nextChangedCounts } from "../agentSignals"
 import { exitCodeOf } from "../termExit"
 import { resolveTileState, tallySession, hasProcess } from "../tileState"
@@ -293,6 +293,12 @@ export function MissionControl(): JSX.Element {
         const fetchOwn = async (): Promise<void> => {
             if (document.hidden) return
             const st = useStore.getState()
+            // One read per directory per tick: sessions sharing a tree (the
+            // default, no worktrees) used to run identical `git status`es, two
+            // spawns each - 61-67 spawns per 30 s for five sessions in one
+            // 17k-file repo. Each session still maps the shared result itself,
+            // and a failed read is still null for every session that shares it.
+            const changes = oncePerKey((cwd) => window.api.git.changes(cwd))
             const entries = await Promise.all(
                 st.agentSessions().map(async (s) => ({
                     termId: s.termId,
@@ -310,13 +316,12 @@ export function MissionControl(): JSX.Element {
                     // per-session claim, so a session with 12 changed files could
                     // drop to CHANGED · 0 files (losing its Review button) for one
                     // poll and flip back 8 seconds later.
-                    files: await window.api.git
-                        // M6: through sessionCwd, not a second spelling of it.
-                        // `?? projectPath` and `|| projectPath` disagree for an
-                        // empty-string termCwd entry, so the conflict map could
-                        // read a different directory than the card evidence for
-                        // the same session - the mismatch b66a23e existed to end.
-                        .changes(st.sessionCwd(s.termId))
+                    // M6: through sessionCwd, not a second spelling of it.
+                    // `?? projectPath` and `|| projectPath` disagree for an
+                    // empty-string termCwd entry, so the conflict map could
+                    // read a different directory than the card evidence for
+                    // the same session - the mismatch b66a23e existed to end.
+                    files: await changes(st.sessionCwd(s.termId))
                         .then((cs) => cs.map((c) => c.path) as string[] | null)
                         .catch(() => null)
                 }))
