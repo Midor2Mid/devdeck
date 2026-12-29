@@ -57,6 +57,12 @@
   (reachable from a keyboard or switch), every icon-only key has a name,
   the attach button is an icon rather than an emoji, the status dots stop
   pulsing under reduced motion, and Approve keeps a border in high contrast.
+- **Windows high contrast keeps "which one" visible.** Under forced
+  colours the selected tab, Tabs/Grid, the active view key, the focused
+  pane and the deck key's stripe all disappeared, along with the status
+  dots. They now take a Highlight outline or stripe, and the dots keep
+  their filled / diamond / bar shapes in system colours. The six skins are
+  unchanged.
 
 ## 0.26.1 - 2026-12-29
 

@@ -8984,3 +8984,65 @@ button.swatch {
 .term-mount .xterm .scrollbar.vertical.active {
     opacity: 1;
 }
+
+/* ---------- Forced colours (Windows high contrast) ----------
+   Forced colours drops backgrounds and box-shadows, and nearly every "this one"
+   marker here is one of the two: the document tab's and view key's underline,
+   the segment tint, the focused pane's inset ring, the deck key's stripe, and
+   every status dot. Without this block Tabs and Grid looked identical, the
+   focused pane matched the others and the live/not-running marks vanished.
+   System colours only, so the user's high-contrast palette decides the ink;
+   form (outline, stripe, filled/ring/diamond/bar) carries the state as it does
+   in the six skins. Applies under forced colours only - no skin is touched. */
+@media (forced-colors: active) {
+    /* Selected segments, tabs and view keys: one idiom, an inset Highlight
+       outline, because underline and tint are both shadow/background. */
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    .term-tab.active,
+    .deck-view.on,
+    .deck-tool.on,
+    .ov-seg button.on {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+    /* The tab's hit button carries aria-selected but wraps only its label;
+       the whole tab takes the mark instead, so it reads as the tab. */
+    .term-tab-hit[aria-selected="true"] {
+        outline: none;
+    }
+    /* The focused pane where there is a choice of panes: the ring is a
+       box-shadow, so it becomes an outline. */
+    .pane-host.in-split > .term-pane.focused::after,
+    .grid-card .term-pane.focused::after {
+        box-shadow: none;
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+    /* The deck key's 3px stripe is a painted ::before; keep it painted. */
+    .deck-key.active::before {
+        forced-color-adjust: none;
+        background: Highlight;
+    }
+    /* Status marks keep their own colours under forced colours, mapped onto
+       system ones: the filled dot, the waiting diamond ring and the
+       not-running bar stay distinguishable by shape, which is what they were
+       designed to be read by. */
+    /* !important: the identity and shell rules above reach (0,3,0)-(0,5,0),
+       and none of their skin colours belongs in a high-contrast palette. */
+    .tab-dot {
+        forced-color-adjust: none;
+        background: CanvasText !important;
+    }
+    .tab-dot.status-waiting {
+        background: transparent !important;
+        box-shadow: inset 0 0 0 1.5px CanvasText;
+    }
+    .tab-dot.status-attention {
+        background: Highlight !important;
+        box-shadow: 0 0 0 2px Canvas, 0 0 0 3px Highlight;
+    }
+    .tab-dot.status-not-running {
+        background: GrayText !important;
+    }
+}
