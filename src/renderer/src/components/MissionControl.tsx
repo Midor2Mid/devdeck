@@ -17,12 +17,13 @@ import {
 import { buildOwnership, type OwnershipMap } from "../ownership"
 import { baselineOf, nextChangedCounts } from "../agentSignals"
 import { exitCodeOf } from "../termExit"
-import { resolveTileState, wantsYou, hasProcess } from "../tileState"
+import { resolveTileState, tallySession, hasProcess } from "../tileState"
 import { useKeyStatus } from "../keyStatus"
 import { declaredFor, saidLine, saidFullTip } from "../declaredSignal"
 import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
-import { missionSentence, missionSentenceTip, type SentenceAgent } from "../missionSentence"
+import { missionSentence, missionSentenceTip } from "../missionSentence"
+import { summarizeSessions } from "../sessionSummary"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
 import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
 import { viewOnOpenFromMission } from "../projectSwitcher"
@@ -402,37 +403,20 @@ export function MissionControl(): JSX.Element {
     // not keep its project off the list.
     const running = new Set(resolved.filter((r) => hasProcess(r.input, r.input.held)).map((r) => r.s.projectId))
     const atRest = quietProjects(projects, running)
-    // The same predicate the deck bar's flag reads (tileState's wantsYou) — see
-    // its doc comment for why this app cannot afford two counts for one
-    // question again.
-    //
-    // The headline sentence. "Running" is hasProcess - NOT `sessions.length`,
-    // which counts tabs and read "5 running" for five restored panes that had
-    // started nothing. "Waiting on you" is wantsYou (the deck flag's predicate,
-    // `seen` included), so the sentence and the flag cannot disagree about who
-    // wants you. It is DECLARED only when the agent stated the very state the
-    // tile paints over its hook (declaredFor's two gates); anything else -
-    // including a stall over an undeclared pane - is DevDeck's reading.
-    const headline: SentenceAgent[] = resolved
-        .filter((r) => hasProcess(r.input, r.input.held))
-        .map((r) => {
-            if (wantsYou(r.input, now, !!seen[r.s.termId])) {
-                const declaredHere = declaredFor(declared, r.s.termId, r.keyStatus) !== null
-                return { project: r.s.projectName, state: "waiting" as const, declared: declaredHere }
-            }
-            // Still waiting, but already looked at: wantsYou dims it (the deck
-            // flag's ruling) and the sentence must not then call it idle.
-            const seenWait = wantsYou(r.input, now, false)
-            return {
-                project: r.s.projectName,
-                state: seenWait
-                    ? ("seen" as const)
-                    : r.keyStatus === "working"
-                      ? ("working" as const)
-                      : ("idle" as const),
-                declared: false
-            }
-        })
+    // The headline sentence, from the same buckets the deck strip and the
+    // deck bar count (sessionSummary.ts): each tile through `tallySession`,
+    // i.e. `wantKind` with `seen` for whether it nags and `sessionVerdict` for
+    // what it is. "Running" is hasProcess - NOT `sessions.length`, which
+    // counts tabs. A hand-back is DECLARED only when the agent stated the very
+    // state the tile paints over its hook (declaredFor's two gates); anything
+    // else is DevDeck's reading of a quiet terminal and says "possibly".
+    const headline = summarizeSessions(
+        resolved.map((r) => ({
+            tally: tallySession(r.input, now, !!seen[r.s.termId]),
+            project: r.s.projectName,
+            declared: declaredFor(declared, r.s.termId, r.keyStatus) !== null
+        }))
+    )
 
     /**
      * The AGENTS empty state's one control — the only accent on this screen.

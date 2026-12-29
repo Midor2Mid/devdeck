@@ -41,6 +41,15 @@ export function setDecisions(snapshot: DecisionSnapshot): void {
     for (const [termId, d] of Object.entries(snapshot)) decisions.set(termId, d)
 }
 
+/**
+ * Does main hold a decision (a parsed prompt with Approve / Deny) for this
+ * session? Read by `keyStatusFor`, which is why it is a bare membership test:
+ * the status gate `promptFor` applies is the caller's to apply.
+ */
+export function hasDecision(termId: string): boolean {
+    return decisions.has(termId)
+}
+
 // Per-session OSC-scanning state. `open` is true while inside an OSC escape
 // whose terminator (BEL or ST) has not arrived yet. `pendingEsc` is true when
 // the chunk ended on a lone, unpaired ESC — pty chunks can split anywhere, so

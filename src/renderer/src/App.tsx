@@ -331,9 +331,18 @@ export function App(): JSX.Element {
     }, [])
 
     // Main's classification, straight into missionTail's module cache — no
-    // React state on this path: it fires per status flip and the tiles read it
-    // synchronously on their own 1s tick.
-    useEffect(() => window.api.decisions.onChanged(setDecisions), [])
+    // React state holds it: the tiles read it synchronously on their own 1s
+    // tick. The store gets only a repaint token, because a decision turns a
+    // `waiting` session into `attention` on the deck too (keyStatusFor), and
+    // the deck has no tick of its own.
+    useEffect(
+        () =>
+            window.api.decisions.onChanged((snap) => {
+                setDecisions(snap)
+                useStore.setState((st) => ({ decisionEpoch: st.decisionEpoch + 1 }))
+            }),
+        []
+    )
 
     // Main's transcript tally for a Task-board card; the store validates and persists it.
     useEffect(

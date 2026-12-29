@@ -65,7 +65,15 @@ import { recordExit, exitCodeOf, clearExit, recordNeverStarted, forgetCarry } fr
 import { ptyCreateOpts } from "./paneSpawn"
 import { nextLayoutName, cleanLayoutName, uniqueLayoutName } from "./layoutPresets"
 import { restoreTermModels } from "./models"
-import { hasProcess, wantKind, wantRank, type WantKind } from "./tileState"
+import {
+    hasProcess,
+    wantKind,
+    wantRank,
+    tallySession,
+    type WantKind,
+    type WantInput,
+    type SessionTally
+} from "./tileState"
 import { wantsYouBadgeDescription } from "./deck"
 import { agentInitCommand } from "./launchCommand"
 import { recordMru, previousProjectId, orderByMru } from "./projectMru"
@@ -665,6 +673,17 @@ interface AppState extends Persisted {
      */
     stallEpoch: number
     /**
+     * A repaint token for main's decision cache (missionTail's `decisions`),
+     * bumped by App.tsx each time a snapshot lands.
+     *
+     * A parsed prompt makes a session `attention` on every surface
+     * (`keyStatusFor`), and the decision can arrive after the status flip that
+     * repainted them. Without a store write the dot and the strip stayed
+     * `waiting` while the tile's chip, on its own 1s tick, said NEEDS YOU.
+     * Nothing reads the value.
+     */
+    decisionEpoch: number
+    /**
      * How many agent sessions want you right now.
      *
      * THE number - the deck bar's control renders it and the taskbar badge is
@@ -673,6 +692,14 @@ interface AppState extends Persisted {
      * disagreed (see `wantKinds`).
      */
     wantsCount: () => number
+    /**
+     * Every agent session's verdict and want, keyed by termId - what the deck
+     * strips summarise (sessionSummary.ts). The same facts and the same
+     * `wantKind` as `wantsCount`, so a strip's "needs you" and the bar's
+     * "want you" are one count split by project. Not reactive: callers
+     * subscribe to the slices it reads, as DeckWants does.
+     */
+    sessionTallies: () => Map<string, SessionTally>
     /**
      * Push the wants-you count to the Windows taskbar overlay badge.
      *
@@ -2376,30 +2403,43 @@ export const useStore = create<AppState>((set, get) => {
      * had closed, and `jumpToTerm` then returns silently while the caller has
      * already been told it moved.
      */
+    /**
+     * The facts `wantKind` and `tallySession` read for one session, or `null`
+     * when there is no process behind its tab. Shared by `wantKinds` and
+     * `sessionTallies`, so the bar's count and the strips' counts are read off
+     * one assembly.
+     */
+    const wantInputOf = (
+        sess: AnySession,
+        st: AppState,
+        awaited: ReadonlySet<string>
+    ): WantInput | null => {
+        const id = sess.termId
+        const exitCode = exitCodeOf(id)
+        const held = st.paneHold[id]
+        if (!hasProcess({ exitCode }, held)) return null
+        return {
+            status: sess.status,
+            prompt: promptFor(sess, sess.status),
+            exitCode,
+            lastAt: getLastAt(id),
+            awaited: awaited.has(id),
+            // "This tab is an agent", not "this agent is running" —
+            // `hasProcess` above is the other half.
+            alive: !!st.termAgents[id],
+            held
+        }
+    }
+
     const wantKinds = (now = Date.now()): Map<string, Want> => {
         const st = get()
         const awaited = awaitedTermIds(st.boardTasks, st.pipelineRun)
         const out = new Map<string, Want>()
         for (const sess of buildSessions(false)) {
             const id = sess.termId
-            const exitCode = exitCodeOf(id)
-            const held = st.paneHold[id]
-            if (!hasProcess({ exitCode }, held)) continue
-            const kind = wantKind(
-                {
-                    status: sess.status,
-                    prompt: promptFor(sess, sess.status),
-                    exitCode,
-                    lastAt: getLastAt(id),
-                    awaited: awaited.has(id),
-                    // "This tab is an agent", not "this agent is running" —
-                    // `hasProcess` above is the other half.
-                    alive: !!st.termAgents[id],
-                    held
-                },
-                now,
-                !!st.seen[id]
-            )
+            const input = wantInputOf(sess, st, awaited)
+            if (!input) continue
+            const kind = wantKind(input, now, !!st.seen[id])
             if (!kind) continue
             out.set(id, {
                 kind,
@@ -2610,7 +2650,25 @@ export const useStore = create<AppState>((set, get) => {
         },
         badgeState: null,
         stallEpoch: 0,
+        decisionEpoch: 0,
         wantsCount: () => wantKinds().size,
+        sessionTallies: () => {
+            const st = get()
+            const now = Date.now()
+            const awaited = awaitedTermIds(st.boardTasks, st.pipelineRun)
+            const out = new Map<string, SessionTally>()
+            for (const sess of buildSessions(false)) {
+                const input = wantInputOf(sess, st, awaited)
+                out.set(
+                    sess.termId,
+                    input
+                        ? tallySession(input, now, !!st.seen[sess.termId])
+                        : { verdict: "not-running", want: null }
+                )
+            }
+            armStallClock()
+            return out
+        },
         unreadByProject: () => {
             const st = get()
             // Built from the same `buildSessions` walk `wantKinds` uses, so

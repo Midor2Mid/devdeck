@@ -41,6 +41,7 @@
 
 import type { DeclaredSignal } from "../../shared/attention"
 import type { DeckKeyStatus } from "./deck"
+import { VERDICT_WORD } from "./sessionSummary"
 
 /**
  * The record that is the provenance of the status a surface is ABOUT TO PAINT,
@@ -149,10 +150,13 @@ export function saidFullTip(d: DeclaredSignal): string {
  * one state differently. Provenance adds a verb to the same words rather than a
  * fourth marker: `says it …` is the agent's statement, the bare form is
  * DevDeck's reading. `null` for every other status — the marker only ever ADDS.
+ *
+ * The words are `VERDICT_WORD`'s, the table the deck strip and Mission's
+ * sentence count in, so a head and a count cannot phrase one state two ways.
  */
 export function blockedWord(status: DeckKeyStatus, said: DeclaredSignal | null): string | null {
-    if (status === "attention") return said ? "says it needs you" : "needs you"
-    if (status === "waiting") return said ? "says it is waiting for you" : "waiting for you"
+    if (status === "attention") return said ? `says it ${VERDICT_WORD["needs-you"]}` : VERDICT_WORD["needs-you"]
+    if (status === "waiting") return said ? `says it is ${VERDICT_WORD.waiting}` : VERDICT_WORD.waiting
     return null
 }
 

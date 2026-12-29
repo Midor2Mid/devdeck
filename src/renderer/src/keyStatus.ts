@@ -2,6 +2,7 @@ import { useCallback } from "react"
 import { deckKeyStatus, type DeckKeyStatus } from "./deck"
 import { useStore, type AgentStatus } from "./store"
 import { exitCodeOf } from "./termExit"
+import { hasDecision } from "./missionTail"
 
 /**
  * What a session IS, for the surface about to say something about it.
@@ -44,7 +45,11 @@ export type KeyStatusOf = (s: { termId: string; status: AgentStatus }) => DeckKe
  */
 export function useKeyStatus(): KeyStatusOf {
     const paneHold = useStore((s) => s.paneHold)
-    return useCallback((s) => keyStatusFor(s, paneHold), [paneHold])
+    // A number, so a stable selector. Its change is what repaints a surface
+    // when main mints or withdraws a decision (see `keyStatusFor`).
+    const decisionEpoch = useStore((s) => s.decisionEpoch)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return useCallback((s) => keyStatusFor(s, paneHold), [paneHold, decisionEpoch])
 }
 
 /**
@@ -57,7 +62,15 @@ export function useKeyStatus(): KeyStatusOf {
 export function keyStatusFor(
     s: { termId: string; status: AgentStatus },
     paneHold: Readonly<Record<string, "resume" | "restart">>,
-    exitOf: (termId: string) => number | undefined = exitCodeOf
+    exitOf: (termId: string) => number | undefined = exitCodeOf,
+    decided: (termId: string) => boolean = hasDecision
 ): DeckKeyStatus {
-    return deckKeyStatus(s.status, exitOf(s.termId), paneHold[s.termId])
+    const status = deckKeyStatus(s.status, exitOf(s.termId), paneHold[s.termId])
+    // A live agent that finished a turn on a question main has parsed (a
+    // numbered menu, a y/n) IS asking: the tile's chip already said NEEDS YOU
+    // with Approve / Deny, while the dot 20px left of it, the deck key, the
+    // tab and the strip all said `waiting` (ux 2026-12-30 #1). Only `waiting`
+    // is raised - main mints decisions for `waiting` and `attention` alone,
+    // and a dead session cannot be asking (`deckKeyStatus` ran first).
+    return status === "waiting" && decided(s.termId) ? "attention" : status
 }

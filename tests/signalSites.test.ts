@@ -529,8 +529,10 @@ describe("no renderer surface paints a raw agent status", () => {
         // assembly now feeds the count, the taskbar badge and the jump, and -
         // unlike a component - it is reachable by a unit test
         // (tests/wantsAgree.test.ts).
-        const call = around("wantKind(", lines, 6, 22)
-        expect(call).toContain("exitCodeOf(id)")
+        // The facts moved into `wantInputOf` on 2026-12-30 so the strips'
+        // tallies (`sessionTallies`) read the same assembly as the count; the
+        // pin follows them there, and still checks the call passes `seen`.
+        const call = around("const wantInputOf", lines, 0, 26) + around("wantKind(", lines, 0, 1)
         expect(call).not.toContain("exitCode: undefined")
         expect(call).toContain("held")
         expect(call).not.toContain("held: undefined")
@@ -539,6 +541,10 @@ describe("no renderer surface paints a raw agent status", () => {
         expect(call).not.toContain("awaited: true")
         expect(call).toContain("alive: !!st.termAgents[id]")
         expect(call).toContain("!!st.seen[id]")
+        // The strips' tallies read the same facts and the same `seen`.
+        const tally = around("tallySession(", lines, 4, 2)
+        expect(tally).toContain("wantInputOf(sess, st, awaited)")
+        expect(tally).toContain("!!st.seen[sess.termId]")
         // The awaited set is what keeps a stall from marking everything, and it
         // has to come from the two things that can actually be waiting on a
         // session rather than from an empty Set.
@@ -549,8 +555,9 @@ describe("no renderer surface paints a raw agent status", () => {
         // Set at either is the same bug wearing two faces - the first marks
         // nothing stalled, the second never wakes up to notice that something
         // is, which is the defect this pass fixed.
+        // THREE since 2026-12-30: `sessionTallies` reads it for the strips.
         const derives = linesWith("awaitedTermIds(", lines)
-        expect(derives).toHaveLength(2)
+        expect(derives).toHaveLength(3)
         for (const at of derives) {
             const derive = lines[at - 1]
             expect(derive).toContain("boardTasks")
@@ -566,10 +573,14 @@ describe("no renderer surface paints a raw agent status", () => {
         // it builds a full tile input anyway (`changedCount` and the rest) and
         // reads `wantsYou` over it for its header - same function, same facts,
         // and tests/signalSites' tile-input pin above covers that wiring.
+        // Since 2026-12-30 Mission reads `tallySession` (wantKind plus the
+        // verdict) rather than `wantsYou`, and the store's `sessionTallies`
+        // does the same for the deck strips; both count as deriving the want.
         const callers = files.filter(
             (path) =>
                 (linesWith("wantsYou(", codeLines(path)).length > 0 ||
-                    linesWith("wantKind(", codeLines(path)).length > 0) &&
+                    linesWith("wantKind(", codeLines(path)).length > 0 ||
+                    linesWith("tallySession(", codeLines(path)).length > 0) &&
                 !path.endsWith("tileState.ts")
         )
         expect(callers.map(base).sort()).toEqual(["MissionControl.tsx", "store.ts"])

@@ -823,6 +823,12 @@ precedented on this same element: `attention`'s 3px halo has always painted
 6px gap. Contrast is unchanged by rotation — **14.91:1 Slate · 12.06:1
 Sumi · 14.25:1 Washi** on `--bg-2`.
 
+**A parsed prompt is a question.** `keyStatusFor` raises a live `waiting`
+session to `attention` when main holds a decision for it (a numbered menu, a
+y/n), because the tile's chip already says `NEEDS YOU` with Approve / Deny 20px
+away; the dot, the key's `!`, the tab and the strip used to keep saying
+`waiting`. A store token (`decisionEpoch`) repaints them when a decision lands.
+
 `not-running` is **derived, never stored**: `deckKeyStatus` (`deck.ts`) reads
 `hasProcess` — the same predicate behind Mission's "N running" count and its
 `NOT RUNNING` chip — so the deck cannot describe a session differently from the
@@ -1004,6 +1010,15 @@ session; this says how many want you across every project, off the same
   has no pending turn to open, so that is not a hypothetical case.
 - **Nothing here moves.** The deck's nag is the key edge; a second breathing
   thing on the same bar would be the additive mistake.
+- **The strip count and Mission's sentence are this number, split.** A project
+  strip says `1 needs you · 1 stalled · 1 waiting for you · 1 working` and
+  Mission says the same in a sentence; both are built by `summarizeSessions`
+  (`sessionSummary.ts`) over `tallySession`, the verdict plus `wantKind`, so
+  the strips' wants sum to the bar's count and a seen session drops out of all
+  three at once. "Possibly" appears only on a hand-back DevDeck inferred from
+  silence; a bell or a parsed prompt is the agent asking and is stated as a
+  fact. One frame once said `NEEDS YOU`, `3 waiting for you`, `three possibly
+  waiting on you` and `3 want you` about the same sessions.
 
 **No responsive collapse.** At five keys the bar cannot overflow the window's
 own 900px minimum (keys ~440 + wants ~110 + three tools 88 + 20 padding + 40 of

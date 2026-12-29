@@ -9,8 +9,8 @@ import { toast } from "../toast"
 import { useProbe } from "../useProbe"
 import { cardMark } from "../probeView"
 import { projectContextMenu } from "../projectMenu"
-import { stripSummary, type DeckStrip } from "../deck"
-import { useKeyStatus } from "../keyStatus"
+import { type DeckStrip } from "../deck"
+import { summarizeSessions, summaryLine } from "../sessionSummary"
 
 /** Stable empty list, so the probe is idle while the popover is closed. */
 const NO_PRESETS: never[] = []
@@ -42,10 +42,34 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
         if (strip.projectId === activeId) setPickOpen(true)
     }, [launchAsk, strip.projectId, activeId])
 
-    const keyStatusOf = useKeyStatus()
-    // "1 needs you · 2 working": the strip's own count, from the same status
-    // derivation each key paints with, so the two cannot disagree.
-    const summary = stripSummary(strip.keys.map((k) => keyStatusOf(k)))
+    // "1 needs you · 1 stalled · 2 working": this project's share of the deck
+    // bar's count, off the same assembly (`sessionTallies`, over `wantKind`),
+    // so the strip and the bar 40px apart cannot disagree. It used to count
+    // raw derived statuses, which ignored `seen` and called a stall "waiting
+    // for you". The store is not reactive, so these are the slices the
+    // tallies read - stable references, never a value built in a selector.
+    const seen = useStore((s) => s.seen)
+    const paneHold = useStore((s) => s.paneHold)
+    const boardTasks = useStore((s) => s.boardTasks)
+    const pipelineRun = useStore((s) => s.pipelineRun)
+    const stallEpoch = useStore((s) => s.stallEpoch)
+    const decisionEpoch = useStore((s) => s.decisionEpoch)
+    void seen
+    void paneHold
+    void boardTasks
+    void pipelineRun
+    void stallEpoch
+    void decisionEpoch
+    const sessionTallies = useStore((s) => s.sessionTallies)
+    const tallies = sessionTallies()
+    const summary = summaryLine(
+        summarizeSessions(
+            strip.keys.flatMap((k) => {
+                const tally = tallies.get(k.termId)
+                return tally ? [{ tally, project: strip.projectName, declared: false }] : []
+            })
+        )
+    )
     const project = projects.find((p) => p.id === strip.projectId)
     const isActive = strip.projectId === activeId
 

@@ -422,6 +422,52 @@ export function wantKind(i: WantInput, now: number, seen = false): WantKind | nu
 }
 
 /**
+ * What one session IS, in the words every summary of it uses.
+ *
+ * THE ONE CLASSIFICATION behind the deck strip's count, Mission's headline
+ * sentence and the deck bar's wants-you number (through `wantKind` above). In
+ * one frame those used to give four verdicts for one blocked session: the tile
+ * said NEEDS YOU because a prompt was parsed, the strip counted the raw status
+ * and said "waiting for you", the sentence said "possibly waiting", and the bar
+ * excluded it as seen. Each read different facts. They now all read this, and
+ * differ only in which verdicts they choose to count.
+ *
+ * `seen` is deliberately not an input, for the reason `wantsYou` gives: what a
+ * session IS may not depend on whether you looked at it. Counts apply `seen`
+ * on top (`tallySession`).
+ *
+ * Order is `wantKind`'s, extended with the two states that want nothing:
+ * no process, then a question (a bell or a parsed prompt - both are the agent
+ * asking, and neither is a guess), then a stall, then a hand-back, then work.
+ */
+export type Verdict = "not-running" | "needs-you" | "stalled" | "waiting" | "working" | "idle"
+
+export function sessionVerdict(i: WantInput, now: number): Verdict {
+    if (!hasProcess(i, i.held)) return "not-running"
+    if (i.status === "attention" || i.prompt) return "needs-you"
+    if (isStalled(i.lastAt, i.alive, i.awaited, now)) return "stalled"
+    if (i.status === "waiting") return "waiting"
+    return i.status === "working" ? "working" : "idle"
+}
+
+/** One session as every summary counts it: what it is, and whether it nags. */
+export interface SessionTally {
+    verdict: Verdict
+    /** `wantKind`'s answer - non-null exactly when the bar counts this session. */
+    want: WantKind | null
+}
+
+/**
+ * The pair the strip, the sentence and the bar are built from. `want` is
+ * `wantKind` itself rather than a re-derivation from the verdict, so the bar's
+ * number and the strip's cannot differ by one rule (a seen question that has
+ * also gone silent still nags, as a stall would).
+ */
+export function tallySession(i: WantInput, now: number, seen: boolean): SessionTally {
+    return { verdict: sessionVerdict(i, now), want: wantKind(i, now, seen) }
+}
+
+/**
  * Does this session want something from you?
  *
  * The ONE predicate behind every "who wants you" count in the frame — the deck
