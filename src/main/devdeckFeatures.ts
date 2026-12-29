@@ -62,8 +62,8 @@ export const FEATURE_AREAS: FeatureArea[] = [
         covers: { settings: ["notifications"] }
     },
     {
-        text: "Command palette (Ctrl+K) searching live sessions, projects and commands; prompt snippets; keyboard shortcuts sheet (F1).",
-        covers: { palette: ["Sessions", "Projects", "Commands", "Go to", "Actions", "Help"], settings: ["snippets", "shortcuts"] }
+        text: "Command palette (Ctrl+K) searching live sessions, projects, commands and individual settings (opens Settings at the setting); prompt snippets; keyboard shortcuts sheet (F1).",
+        covers: { palette: ["Sessions", "Projects", "Commands", "Settings", "Go to", "Actions", "Help"], settings: ["snippets", "shortcuts"] }
     },
     {
         text: "Agents: Claude Code, Codex and Gemini CLIs and custom presets, a default agent, a per-launch model choice from the models you use, the model each Claude session actually ran, skills and agent-definition discovery with a curated catalog, token and cost tracking per agent session, and an AI usage panel and activity log.",

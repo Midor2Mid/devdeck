@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Find any setting from Ctrl+K.** Typing in the palette now also lists
+  Settings sections (`Settings: Terminal`) and individual settings
+  (`Terminal font family`, with where it lives beside it). Picking one opens
+  Settings at that section, scrolls the row into view, focuses its control
+  and marks the row with the palette's selected-row stripe until you next
+  press a key, click or scroll. The Settings group comes last and only once
+  something is typed, so it never pushes sessions, projects or commands
+  down, and it takes the cursor only when nothing above matched better than
+  scattered letters (`term` still lands on Go to Terminal). Settings itself
+  still has no search box.
+
 ## 0.26.2 - 2026-12-29
 
 - **Claude panes restored at startup get their hooks again.** The local

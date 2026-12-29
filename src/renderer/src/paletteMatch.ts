@@ -123,3 +123,39 @@ export function bestRowIndex<T>(rows: readonly T[], q: string, hay: (r: T) => st
     })
     return best < 0 ? 0 : best
 }
+
+/**
+ * `bestRowIndex` for a list with a tail section that must not take the cursor
+ * from the rows above it on an ordinary query (the palette's Settings rows).
+ * A deferred row gets the cursor only when no other row matched better than
+ * scattered letters and it matched strictly better than they did - so `font`
+ * lands on "Terminal font family", while `term` stays on "Go to Terminal"
+ * even though "Terminal font family" starts with it.
+ */
+export function bestRowIndexDeferring<T>(
+    rows: readonly T[],
+    q: string,
+    hay: (r: T) => string,
+    deferred: (r: T) => boolean
+): number {
+    let main = -1
+    let mainTier = Infinity
+    let tail = -1
+    let tailTier = Infinity
+    rows.forEach((r, i) => {
+        const tier = matchTier(hay(r), q)
+        if (tier === null) return
+        if (deferred(r)) {
+            if (tier < tailTier) {
+                tailTier = tier
+                tail = i
+            }
+        } else if (tier < mainTier) {
+            mainTier = tier
+            main = i
+        }
+    })
+    if (main >= 0 && mainTier <= TIER_SUBSTRING) return main
+    if (tail >= 0 && tailTier < mainTier) return tail
+    return main >= 0 ? main : 0
+}

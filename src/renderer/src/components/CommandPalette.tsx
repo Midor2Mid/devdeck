@@ -14,7 +14,8 @@ import { declaredFor } from "../declaredSignal"
 import type { DeclaredSignal } from "../../../shared/attention"
 import { sessionDir, worktreeLeaf } from "../worktree"
 import { paletteEmpty } from "../probeView"
-import { bestRowIndex, filterMatches, rankByTier } from "../paletteMatch"
+import { bestRowIndexDeferring, filterMatches, rankByTier } from "../paletteMatch"
+import { paletteSettingRows, rankSettingRows, type PaletteSetting } from "../settingsPalette"
 import { pointerStep, type PointerAt } from "../hoverSelect"
 import { contextMenu } from "../contextmenu"
 import { projectContextMenu } from "../projectMenu"
@@ -78,9 +79,20 @@ import { plural } from "../plural"
  *     substring) is listed before a scattered-letters one; authored order holds
  *     inside each tier. Sessions and projects are filtered, never re-ranked.
  *
+ * A FOURTH SECTION, SETTINGS, follows COMMANDS, and only once something is
+ * typed: a row per Settings section, then a row per setting (settingsIndex.ts).
+ * It sits last and is capped, so it never pushes the other three down, and it
+ * takes the cursor only when nothing above matched better than scattered
+ * letters - `font` lands on "Terminal font family", `term` still lands on
+ * "Go to Terminal" (`bestRowIndexDeferring`). Settings has no search box of
+ * its own; this is where a setting is found (DESIGN.md: one launcher).
+ *
  * There is NO loading state and none may be built: every row is in-memory store
  * state and nothing here awaits IPC.
  */
+
+/** Most Settings rows one query lists. The section is last, so this is its tail. */
+const SETTINGS_CAP = 8
 
 interface Command {
     id: string
@@ -96,6 +108,7 @@ type Row =
     | { kind: "session"; id: string; hay: string; session: AnySession; run: () => void }
     | { kind: "project"; id: string; hay: string; project: Project; run: () => void }
     | { kind: "command"; id: string; hay: string; command: Command; run: () => void }
+    | { kind: "setting"; id: string; hay: string; setting: PaletteSetting; run: () => void }
 
 export function CommandPalette(): JSX.Element {
     const store = useStore()
@@ -330,6 +343,20 @@ export function CommandPalette(): JSX.Element {
         }))
     }, [projects, mru, store])
 
+    // Static data (the sections and the registry), so built once. Off Windows
+    // Git Bash path is not rendered, so it is not offered.
+    const settingRows = useMemo<Row[]>(
+        () =>
+            paletteSettingRows(window.api.windowsBuild !== undefined).map((r) => ({
+                kind: "setting" as const,
+                id: r.id,
+                hay: r.hay,
+                setting: r,
+                run: () => openSettings(r.section, r.focusId)
+            })),
+        [openSettings]
+    )
+
     const commandRows = useMemo<Row[]>(
         () =>
             commands.map((c) => ({
@@ -357,9 +384,12 @@ export function CommandPalette(): JSX.Element {
             // letters r-e-o-p-e-n scattered. The command list is long and every
             // kind shares one cap, so the slice lands on the section that can
             // afford it.
-            { label: "Commands", rows: rankByTier(commandRows, q, hay).slice(0, 100) }
+            { label: "Commands", rows: rankByTier(commandRows, q, hay).slice(0, 100) },
+            // Only for a typed query: with nothing typed this would be fifty
+            // rows of Settings under the list the palette was opened for.
+            { label: "Settings", rows: q.trim() ? rankSettingRows(settingRows, q, SETTINGS_CAP) : [] }
         ].filter((s) => s.rows.length > 0)
-    }, [sessionRows, projectRows, commandRows, q])
+    }, [sessionRows, projectRows, commandRows, settingRows, q])
 
     /** Every selectable row, in render order. Headers are not in here. */
     const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections])
@@ -391,7 +421,7 @@ export function CommandPalette(): JSX.Element {
         // Trimmed, as the matcher trims: a query of spaces filters nothing, so
         // it is the empty query and keeps the flip-back preselect.
         if (q.trim() !== "") {
-            setSel(bestRowIndex(rows, q, (r) => r.hay))
+            setSel(bestRowIndexDeferring(rows, q, (r) => r.hay, (r) => r.kind === "setting"))
             return
         }
         const prev = previousProjectId(mru, activeId)
@@ -547,6 +577,14 @@ export function CommandPalette(): JSX.Element {
                                                 unread={unread[r.project.id] ?? 0}
                                                 marker={folderMarker(folderStates[r.project.id])}
                                             />
+                                        )}
+                                        {r.kind === "setting" && (
+                                            <>
+                                                <span className="palette-title">{r.setting.title}</span>
+                                                {r.setting.meta && (
+                                                    <span className="palette-dim">{r.setting.meta}</span>
+                                                )}
+                                            </>
                                         )}
                                         {r.kind === "command" && (
                                             <>

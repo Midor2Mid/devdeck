@@ -55,47 +55,8 @@ import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./
 const THEME_LIST = Object.values(THEMES)
 const STYLE_LIST = Object.values(STYLES)
 import type { ServerStatus, UpdateStatus, BindMode, RemoteDevice, TunnelStatus } from "../../../preload/index"
-
-type Section =
-    | "appearance"
-    | "terminal"
-    | "editor"
-    | "agents"
-    | "ideas"
-    | "snippets"
-    | "pipelines"
-    | "git"
-    | "ssh"
-    | "mcp"
-    | "remote"
-    | "proxy"
-    | "notifications"
-    | "shortcuts"
-    | "about"
-
-/**
- * The nav, in groups: fifteen sections in one flat list read as a wall. Order
- * within a group is the order a section is reached for; a group heading is
- * drawn wherever the group changes, so the array stays the one source.
- */
-type SectionGroup = "Workspace" | "Agents" | "Connections" | "App"
-const SECTIONS: { key: Section; label: string; group: SectionGroup }[] = [
-    { key: "appearance", label: "Appearance", group: "Workspace" },
-    { key: "terminal", label: "Terminal", group: "Workspace" },
-    { key: "editor", label: "Editor", group: "Workspace" },
-    { key: "snippets", label: "Snippets", group: "Workspace" },
-    { key: "shortcuts", label: "Shortcuts", group: "Workspace" },
-    { key: "agents", label: "Startup commands", group: "Agents" },
-    { key: "ideas", label: "Ideas", group: "Agents" },
-    { key: "pipelines", label: "Pipelines", group: "Agents" },
-    { key: "git", label: "Git", group: "Connections" },
-    { key: "ssh", label: "SSH", group: "Connections" },
-    { key: "mcp", label: "MCP", group: "Connections" },
-    { key: "remote", label: "Remote (Mobile)", group: "Connections" },
-    { key: "proxy", label: "Proxy", group: "Connections" },
-    { key: "notifications", label: "Notifications", group: "App" },
-    { key: "about", label: "About", group: "App" }
-]
+import { SECTIONS, isSection, settingById, type Section } from "../settingsIndex"
+import { focusSettingRow } from "./settingTarget"
 
 /**
  * DevDeck's own MCP server. The inverse of the "→ Agent" buttons elsewhere in the
@@ -2686,8 +2647,22 @@ export function SettingsModal(): JSX.Element {
     // section can be reached directly instead of hunting through the nav.
     const wanted = s.settingsSection
     useEffect(() => {
-        if (wanted && SECTIONS.some((sec) => sec.key === wanted)) setSection(wanted as Section)
+        if (wanted && isSection(wanted)) setSection(wanted)
     }, [wanted])
+
+    // A setting picked from the palette: once its section has rendered, scroll
+    // to it, focus it and mark it (settingTarget.ts). One-shot - the request is
+    // cleared as it is honoured, so going to another section and back does not
+    // mark it again. Runs after the layout effect above has reset the scroll.
+    const focusId = s.settingsFocus
+    const unmark = useRef<(() => void) | null>(null)
+    useEffect(() => {
+        if (!focusId || settingById(focusId)?.section !== section) return
+        useSettings.setState({ settingsFocus: null })
+        unmark.current?.()
+        unmark.current = focusSettingRow(focusId, contentRef.current)
+    }, [focusId, section])
+    useEffect(() => () => unmark.current?.(), [])
 
     return (
         <Modal onClose={s.closeSettings} className="settings-modal" labelledBy="settings-modal-title">

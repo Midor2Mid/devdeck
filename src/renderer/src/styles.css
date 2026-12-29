@@ -4320,6 +4320,19 @@ button .ic,
     color: var(--muted);
     font-size: var(--fs-sm);
 }
+/* A setting reached from the palette wears the SELECTED LIST ROW marker - the
+   2px accent inset stripe plus the --bg-3 fill, the palette row's own form, so
+   the row you picked reads as the row you picked. Static: no flash, so it holds
+   under reduced motion; settingTarget.ts removes it on the next press, key or
+   wheel. Pulled out by --sp-sm on each side with the same padding back, so the
+   stripe clears the label and nothing in the row moves. */
+.setting-row.setting-target {
+    background: var(--bg-3);
+    box-shadow: inset 2px 0 0 var(--accent);
+    border-radius: var(--radius, 7px);
+    margin-inline: calc(-1 * var(--sp-sm));
+    padding-inline: var(--sp-sm);
+}
 .setting-row .checkbox {
     width: 16px;
     height: 16px;

@@ -857,6 +857,12 @@ interface SettingsState extends AppSettings {
     /** Section to land on when opening Settings (null = keep the last one). */
     settingsSection: string | null
     /**
+     * A setting to scroll to, focus and mark once its section is open - the
+     * control's DOM id from settingsIndex.ts (the palette's setting rows), or
+     * null. Runtime-only.
+     */
+    settingsFocus: string | null
+    /**
      * The verbatim refusal reason from the last `server:start` attempt (e.g.
      * "No tailnet address found…"), or null when the last attempt succeeded /
      * none has run yet. Not persisted — this is transient UI state, not a
@@ -918,7 +924,7 @@ interface SettingsState extends AppSettings {
     setModels: (models: string[]) => void
     setIdeas: (patch: Partial<IdeasSettings>) => void
     resetAll: () => void
-    openSettings: (section?: string) => void
+    openSettings: (section?: string, focusId?: string) => void
     closeSettings: () => void
     /**
      * Resolve the configured shell to a launchable file + args (Windows), or
@@ -1079,6 +1085,7 @@ export const useSettings = create<SettingsState>((set, get) => {
         listenerEpoch: 0,
         settingsOpen: false,
         settingsSection: null,
+        settingsFocus: null,
         remoteBindError: null,
         detectedGitBash: undefined,
         flush,
@@ -1510,7 +1517,8 @@ export const useSettings = create<SettingsState>((set, get) => {
             persist()
         },
 
-        openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
+        openSettings: (section, focusId) =>
+            set({ settingsOpen: true, settingsSection: section ?? null, settingsFocus: focusId ?? null }),
         closeSettings: () => set({ settingsOpen: false }),
 
         resolveShell: (kind) => {

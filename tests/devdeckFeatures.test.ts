@@ -29,7 +29,8 @@ function paletteGroups(): string[] {
     return [...out]
 }
 function settingsSections(): string[] {
-    const t = read("components/SettingsModal.tsx")
+    // The nav's list moved out of SettingsModal so the palette can read it too.
+    const t = read("settingsIndex.ts")
     const a = t.indexOf("const SECTIONS")
     expect(a, "SECTIONS moved").toBeGreaterThan(-1)
     const body = t.slice(a, t.indexOf("\n]", a))
