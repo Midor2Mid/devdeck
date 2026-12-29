@@ -67,22 +67,40 @@ function isSubsequence(t: string, q: string): boolean {
 
 /**
  * The query's characters in order among the text's word initials: `tfs` ->
- * "Terminal font size". An acronym is deliberate however far apart its words
- * sit, so it is exempt from the span cap.
+ * "Terminal font size". An acronym is exempt from the character span cap, but
+ * not from a word one: each typed initial may skip at most
+ * `MAX_SKIPPED_INITIALS` words after the previous one. Without it `bap` hit
+ * "Live board - every terminal across projects" (b, then a and p four words
+ * on), the same strewn-letter match the character cap exists to refuse.
  */
 function isInitials(t: string, q: string): boolean {
     if (!PLAIN_WORD.test(q)) return false
-    const initials = words(t)
-        .map((w) => w[0])
-        .join("")
-    let i = 0
-    for (const c of q) {
-        i = initials.indexOf(c, i)
-        if (i === -1) return false
-        i++
+    const initials = words(t).map((w) => [...w][0])
+    const chars = [...q]
+    // Try every start: the first occurrence of the first initial is not always
+    // the one with a tight run after it.
+    for (let start = initials.indexOf(chars[0]); start !== -1; start = initials.indexOf(chars[0], start + 1)) {
+        let prev = start
+        let ok = true
+        for (const c of chars.slice(1)) {
+            const next = initials.indexOf(c, prev + 1)
+            if (next === -1) return false
+            if (next - prev - 1 > MAX_SKIPPED_INITIALS) {
+                ok = false
+                break
+            }
+            prev = next
+        }
+        if (ok) return true
     }
-    return true
+    return false
 }
+
+/**
+ * Words an acronym may step over between two typed initials: `rtlcs` and `tfs`
+ * skip none, `gt` -> "Go to Terminal" skips one ("to").
+ */
+export const MAX_SKIPPED_INITIALS = 1
 
 /**
  * The widest window (last matched index minus first) a scattered match may

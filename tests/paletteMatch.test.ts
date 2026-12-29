@@ -176,6 +176,22 @@ describe("rankByTier over the real command list", () => {
         expect(matchTier("abcdefghijklm", "aem")).toBeNull() // span 12 > 11
     })
 
+    it("an acronym may skip at most one word between initials (review 0.27 #2)", () => {
+        // b-oard, then a-cross and p-rojects two and three words on: strewn, not an acronym.
+        expect(matchTier(COMMANDS[8], "bap")).toBeNull()
+        expect(matchTier("Live board - every terminal across projects", "bap")).toBeNull()
+        expect(rankByTier(COMMANDS, "bap", id)).not.toContain(COMMANDS[8])
+        // Adjacent initials, and one skipped word ("to"), still match.
+        expect(matchTier("Terminal font size", "tfs")).toBe(TIER_SUBSEQUENCE)
+        expect(matchTier("Go to Terminal", "gt")).not.toBeNull()
+        // Long words, so the character-span test cannot match these by itself.
+        const five = "axxxx bxxxx cxxxx dxxxx exxxx"
+        expect(matchTier(five, "ac")).toBe(TIER_SUBSEQUENCE) // skips one word
+        expect(matchTier(five, "ad")).toBeNull() // skips two
+        // A later start can be the tight one: the first `a` has no `c` near it.
+        expect(matchTier("axxxx qxxxx wxxxx zxxxx axxxx cxxxx", "ac")).toBe(TIER_SUBSEQUENCE)
+    })
+
     it("abbreviations keep working", () => {
         expect(top("gtt")).toBe("Go to Terminal")
         expect(top("gte")).toBe("Go to Terminal") // authored order breaks the tie with "Go to Editor"
