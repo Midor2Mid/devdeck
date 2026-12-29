@@ -142,6 +142,40 @@ describe("rankByTier over the real command list", () => {
         expect(rankByTier(COMMANDS, "", id)).toEqual(COMMANDS)
     })
 
+    it("scattered letters strewn across a long title no longer match (ux 2027-01-01 #5)", () => {
+        const live = COMMANDS[8]
+        // Each pair: the query, the strangers it used to list above the real hit.
+        expect(matchTier(live, "mcp")).toBeNull()
+        expect(matchTier("Zoom the focused pane", "mcp")).toBeNull()
+        // "Open prompt composer" keeps m-p-t-c-o-m-p inside 7 characters, a
+        // scatter tight enough to stay listed (last, after "Settings: MCP").
+        expect(matchTier("Open prompt composer", "mcp")).toBe(TIER_SUBSEQUENCE)
+        expect(matchTier("Diff — uncommitted changes in the active project", "mcp")).toBeNull()
+        expect(matchTier(live, "ssh")).toBeNull()
+        expect(matchTier("Review with agents… — reviewers read the diff (uses agent sessions)", "ssh")).toBeNull()
+        expect(matchTier("Keep shell output between runs", "hook")).toBeNull()
+        expect(matchTier("Keep shell output between runs", "tunnel")).toBeNull()
+        // `port` over "Style: Modern Pro (current)" spans 12 of an allowed 14,
+        // so the cap does not reach it; it stays a last-tier match.
+        expect(matchTier("Style: Modern Pro (current)", "port")).toBe(TIER_SUBSEQUENCE)
+        expect(rankByTier(COMMANDS, "mcp", id)).toEqual(["Open prompt composer"])
+        expect(rankByTier(COMMANDS, "ssh", id)).toEqual([])
+    })
+
+    it("the real hits for those queries still match", () => {
+        expect(matchTier("Settings: MCP", "mcp")).toBe(TIER_WORD_START)
+        expect(matchTier("Settings: SSH", "ssh")).toBe(TIER_WORD_START)
+        expect(matchTier("Remote access port", "port")).toBe(TIER_WORD_START)
+        expect(matchTier("Dev Tunnel sign-in", "tunnel")).toBe(TIER_WORD_START)
+    })
+
+    it("an acronym is exempt from the span cap; a tight scatter is inside it", () => {
+        expect(matchTier("Terminal font size", "tfs")).toBe(TIER_SUBSEQUENCE)
+        expect(matchTier("Reopen the last closed session", "rtlcs")).toBe(TIER_SUBSEQUENCE)
+        expect(matchTier("abcdefghijk", "aek")).toBe(TIER_SUBSEQUENCE) // span 10 <= 11
+        expect(matchTier("abcdefghijklm", "aem")).toBeNull() // span 12 > 11
+    })
+
     it("abbreviations keep working", () => {
         expect(top("gtt")).toBe("Go to Terminal")
         expect(top("gte")).toBe("Go to Terminal") // authored order breaks the tie with "Go to Editor"

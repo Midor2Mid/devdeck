@@ -7531,6 +7531,31 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     white-space: pre-wrap;
     word-break: break-word;
 }
+/* The title is a button (rename by keyboard) dressed as the text it was:
+   no chrome, no press-scale, the card's own ink. Focus keeps the global ring. */
+button.board-card-title,
+[data-style] button.board-card-title {
+    display: block;
+    width: 100%;
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: none;
+    color: var(--text);
+    font-family: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    text-align: left;
+    text-transform: none;
+    letter-spacing: normal;
+    cursor: default;
+    box-shadow: none;
+}
+button.board-card-title:hover,
+button.board-card-title:active {
+    background: none;
+    transform: none;
+}
 .board-card-rename {
     font-size: var(--fs-body);
     font-family: inherit;
@@ -7646,12 +7671,22 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     position: relative;
     min-width: 0;
 }
-/* The agent's name ellipsises before the foot would wrap; the tip says it whole. */
+/* The agent's name ellipsises before the foot would wrap. Only the name: the
+   whole label used to truncate from the right, so at 900px the verb went first
+   and the card read "Dispat…" (ux 2027-01-01 #6). */
 .board-dispatch > .board-btn:first-child {
+    display: inline-flex;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+}
+.board-dispatch-verb {
+    flex: none;
+}
+.board-dispatch-agent {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .board-dispatch-caret {
     padding: 1px 5px;

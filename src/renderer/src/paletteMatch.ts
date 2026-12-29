@@ -36,14 +36,62 @@ function words(t: string): string[] {
 /** A query word the word-start tier can judge: letters, marks and digits only. */
 const PLAIN_WORD = /^[\p{L}\p{M}\p{N}]+$/u
 
+/**
+ * The query's characters in order within a window of the text no wider than
+ * `maxSubsequenceSpan(q)`. Without the cap a 3-4 letter query found its letters
+ * somewhere in any 70-character title, so `mcp` listed "Live board - every
+ * terminal across projects..." and three more strangers above "Settings: MCP"
+ * (ux 2027-01-01 #5). Every start of the first character is tried, because
+ * the leftmost match is not always the tightest.
+ */
 function isSubsequence(t: string, q: string): boolean {
+    const chars = [...q]
+    if (!chars.length) return true
+    const cap = maxSubsequenceSpan(q)
+    for (let start = t.indexOf(chars[0]); start !== -1; start = t.indexOf(chars[0], start + 1)) {
+        let i = start + 1
+        let ok = true
+        for (const c of chars.slice(1)) {
+            i = t.indexOf(c, i)
+            if (i === -1) return false
+            if (i - start > cap) {
+                ok = false
+                break
+            }
+            i++
+        }
+        if (ok) return true
+    }
+    return false
+}
+
+/**
+ * The query's characters in order among the text's word initials: `tfs` ->
+ * "Terminal font size". An acronym is deliberate however far apart its words
+ * sit, so it is exempt from the span cap.
+ */
+function isInitials(t: string, q: string): boolean {
+    if (!PLAIN_WORD.test(q)) return false
+    const initials = words(t)
+        .map((w) => w[0])
+        .join("")
     let i = 0
     for (const c of q) {
-        i = t.indexOf(c, i)
+        i = initials.indexOf(c, i)
         if (i === -1) return false
         i++
     }
     return true
+}
+
+/**
+ * The widest window (last matched index minus first) a scattered match may
+ * span: three characters per typed one, plus two. Keeps `gtt` -> "Go to
+ * Terminal" (span 6) and `reopen` -> "Reopen the..." while refusing letters
+ * strewn across a sentence.
+ */
+export function maxSubsequenceSpan(q: string): number {
+    return [...q].length * 3 + 2
 }
 
 /**
@@ -77,7 +125,7 @@ export function matchTier(text: string, q: string): MatchTier | null {
     if (t.includes(query)) return TIER_SUBSTRING
     // The subsequence test keeps the raw query (spaces included) so a typed
     // space still has to be a space somewhere in the text, as it always did.
-    if (isSubsequence(t, q.toLowerCase())) return TIER_SUBSEQUENCE
+    if (isSubsequence(t, q.toLowerCase()) || isInitials(t, query)) return TIER_SUBSEQUENCE
     return null
 }
 

@@ -139,7 +139,9 @@ function CardDispatch({
                 disabled={noAiAgents}
                 onClick={() => void dispatchBoardTask(task.id, { worktree })}
             >
-                Dispatch{resolvedAgent ? ` · ${resolvedAgent.name}` : ""}
+                {/* The verb holds; only the agent's name gives way at 900px. */}
+                <span className="board-dispatch-verb">Dispatch</span>
+                {resolvedAgent && <span className="board-dispatch-agent">&nbsp;· {resolvedAgent.name}</span>}
             </button>
             <button
                 ref={caretRef}
@@ -317,6 +319,15 @@ export function TaskBoard(): JSX.Element {
         if (renaming) renameBoardTask(renaming.id, renaming.text)
         setRenaming(null)
     }
+    // A rename begun from the keyboard hands focus back to the title it came
+    // from; without this it fell to <body> when the field unmounted.
+    const refocusTitle = useRef<string | null>(null)
+    useEffect(() => {
+        if (renaming || !refocusTitle.current) return
+        const id = refocusTitle.current
+        refocusTitle.current = null
+        document.querySelector<HTMLElement>(`.board-card-title[data-task="${CSS.escape(id)}"]`)?.focus()
+    }, [renaming])
     // One click deleted a card for good, next to the `›` it is easy to miss
     // for (audit2 CONTROLS-7). Same promise as a closed terminal: Undo.
     const deleteCard = (id: string): void => {
@@ -493,18 +504,45 @@ export function TaskBoard(): JSX.Element {
                                                 onChange={(e) => setRenaming({ id: t.id, text: e.target.value })}
                                                 onBlur={commitRename}
                                                 onKeyDown={(e) => {
-                                                    if (e.key === "Enter") commitRename()
-                                                    if (e.key === "Escape") setRenaming(null)
+                                                    if (e.key === "Enter") {
+                                                        // Focus returns to the title button during this
+                                                        // keydown; without this the same Enter would then
+                                                        // activate it and reopen the rename.
+                                                        e.preventDefault()
+                                                        refocusTitle.current = t.id
+                                                        commitRename()
+                                                    }
+                                                    if (e.key === "Escape") {
+                                                        // Not the board's or a modal's Escape too.
+                                                        e.stopPropagation()
+                                                        refocusTitle.current = t.id
+                                                        setRenaming(null)
+                                                    }
                                                 }}
                                             />
                                         ) : (
-                                            <div
+                                            // A button, so the keyboard reaches it: Enter, Space or
+                                            // F2 renames. A mouse click does nothing (detail > 0) -
+                                            // a single click renaming would fire on every card grab
+                                            // - and a double-click renames, as it always did.
+                                            <button
+                                                type="button"
                                                 className="board-card-title"
-                                                data-tip="Double-click to edit"
+                                                data-task={t.id}
+                                                data-tip="Double-click, or Enter, to rename"
+                                                onClick={(e) => {
+                                                    if (e.detail === 0) setRenaming({ id: t.id, text: t.title })
+                                                }}
+                                                onKeyDown={(e) => {
+                                                    if (e.key === "F2") {
+                                                        e.preventDefault()
+                                                        setRenaming({ id: t.id, text: t.title })
+                                                    }
+                                                }}
                                                 onDoubleClick={() => setRenaming({ id: t.id, text: t.title })}
                                             >
                                                 {t.title}
-                                            </div>
+                                            </button>
                                         )}
                                         {t.column === "todo" && !t.dispatchedAt && failedStarts[t.id] && !starting && (
                                             <div className="board-activity-note">

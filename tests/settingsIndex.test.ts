@@ -122,8 +122,9 @@ describe("palette setting rows", () => {
     it("drops scattered-letter matches when a row matched properly", () => {
         const ids = rankSettingRows(paletteSettingRows(true), "font", 8).map((r) => r.focusId)
         expect(ids).toEqual(["set-font-family", "set-term-font-size", "set-editor-font-size"])
-        // "Default agent" reaches f..o..n..t only scattered.
-        expect(rankByTier(paletteSettingRows(true), "font", (r) => r.hay).some((r) => r.focusId === "set-default-agent")).toBe(true)
+        // "Default agent" reaches f..o..n..t only strewn across its words, which
+        // the subsequence span cap now refuses outright (ux 2027-01-01 #5).
+        expect(rankByTier(paletteSettingRows(true), "font", (r) => r.hay).some((r) => r.focusId === "set-default-agent")).toBe(false)
     })
 
     it("keeps scattered-letter matches when nothing matched better, and caps", () => {
