@@ -72,6 +72,24 @@ export const HOOK_PATH = "/hook"
  */
 export const SESSION_HEADER = "x-devdeck-session"
 
+/**
+ * What a `Stop` says is still running after the turn ended, as task ids.
+ *
+ * Claude Code ends its turn when it hands work to the background, and wakes
+ * itself when that work reports back. So a `Stop` is only the end if nothing
+ * that will wake it is left. Three groups, because they answer that differently:
+ *  - `helpers` (sub-agents, workflows) always end and always report back;
+ *  - `commands` (background shells) might be a test run or a dev server, and
+ *    nothing here can tell which;
+ *  - `others` (monitors, teammates, MCP tasks, types this build has never heard
+ *    of) are likewise counted and not interpreted.
+ */
+export interface BackgroundWork {
+    helpers: string[]
+    commands: string[]
+    others: string[]
+}
+
 /** What an agent can say about itself. A strict subset of `AgentStatus`. */
 export type DeclaredState = "attention" | "waiting" | "working"
 
@@ -125,6 +143,11 @@ export interface DeclaredSignal {
     transcriptPath?: string
     /** The cwd the CLI reported, cleaned. Used for the fallback match. */
     cwd?: string
+    /**
+     * `Stop` only: what is still running. Absent when the CLI did not say
+     * (before 2.1.145), which is not the same as three empty lists.
+     */
+    background?: BackgroundWork
 }
 
 /**
@@ -162,7 +185,10 @@ export const HOOK_EVENT_STATES: Record<string, DeclaredState | null> = {
  */
 export const NOTIFICATION_STATES: Record<string, DeclaredState | null> = {
     permission_prompt: "attention",
-    idle_prompt: "attention",
+    // A reminder of a `Stop`, not a question: "finished about 60 seconds ago and
+    // you haven't typed since". As `attention` it raised a second, louder notice
+    // for every turn the user was away for.
+    idle_prompt: "waiting",
     agent_needs_input: "attention",
     elicitation_dialog: "attention",
     elicitation_url_dialog: "attention",
@@ -320,10 +346,35 @@ function cleanPath(v: unknown): string | undefined {
     return /^([A-Za-z]:[\\/]|\\\\|\/)/.test(t) ? t : undefined
 }
 
+/** Background task types that always end and always wake the agent when they do. */
+const HELPER_TYPES: readonly string[] = ["subagent", "workflow"]
+/** A listed task in one of these is over; the list is meant to hold only live ones. */
+const OVER_STATUSES: readonly string[] = ["completed", "failed", "killed", "stopped", "cancelled"]
+/** More background tasks than this is a mistake or abuse, not a real fan-out. */
+export const MAX_BACKGROUND_TASKS = 64
+
+/** `background_tasks` as ids by group, or undefined when the CLI did not send a list. */
+function cleanBackground(v: unknown): BackgroundWork | undefined {
+    if (!Array.isArray(v)) return undefined
+    const out: BackgroundWork = { helpers: [], commands: [], others: [] }
+    v.slice(0, MAX_BACKGROUND_TASKS).forEach((raw: unknown, i) => {
+        if (!raw || typeof raw !== "object") return
+        const t = raw as Record<string, unknown>
+        if (typeof t.status === "string" && OVER_STATUSES.includes(t.status)) return
+        // An unusable id still counts: the number shown is what must be right.
+        const id = cleanId(t.id) ?? `#${i}`
+        if (typeof t.type === "string" && HELPER_TYPES.includes(t.type)) out.helpers.push(id)
+        else if (t.type === "shell") out.commands.push(id)
+        else out.others.push(id)
+    })
+    return out
+}
+
 /** A validated hook, minus the correlation main has yet to do. */
 export interface ParsedHook {
     state: DeclaredState
     event: string
+    background?: BackgroundWork
     message?: string
     sessionId?: string
     transcriptPath?: string
@@ -447,6 +498,10 @@ export function parseHook(raw: unknown): ParseResult {
                 clean(b.last_assistant_message, MAX_MESSAGE) ??
                 clean(b.user_input, MAX_MESSAGE),
             transcriptPath: cleanPath(b.transcript_path),
+            // The state stays `waiting` here even with helpers running: what
+            // that means for a pane is decided once, in the renderer
+            // (hookProgress.ts), where a hook's proof of its pane is known.
+            background: event === "Stop" ? cleanBackground(b.background_tasks) : undefined,
             declaredSession: cleanId(b.devdeck_session)
         }
     }

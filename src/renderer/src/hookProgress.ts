@@ -18,7 +18,7 @@
  *
  * Pure and store-free, so every rule is a node test (tests/hookProgress.test.ts).
  */
-import type { DeclaredSignal, HookFact } from "../../shared/attention"
+import type { BackgroundWork, DeclaredSignal, HookFact } from "../../shared/attention"
 import type { DeckKeyStatus } from "./deck"
 import { saidTip } from "./declaredSignal"
 
@@ -41,7 +41,30 @@ export interface HookedPane {
     stops: number
     /** Sub-agents the CLI said started and has not yet said stopped. */
     subagents: string[]
+    /**
+     * What the last `Stop` left running, minus helpers that have ended since.
+     * Gone when the next turn starts: that turn's own `Stop` brings a new list.
+     */
+    background?: BackgroundWork & {
+        /** Every helper has ended and the agent has not picked up the result yet. */
+        settling?: boolean
+    }
+    /**
+     * Sub-agents that have ended. A `Stop` can still list one that ended just
+     * before it (the CLI's own `SubagentStop` lists itself as running), and
+     * waiting on that one would be waiting for an event already received.
+     */
+    ended?: string[]
 }
+
+/**
+ * How long after the last helper ends the agent has to pick up its result
+ * (0.4 s on the real CLI) before its earlier `Stop` is taken as the finish.
+ */
+export const HELPER_SETTLE_MS = 10_000
+
+/** Helpers with no output and no hook for this long are no longer believed. */
+export const HELPER_SILENCE_MS = 30 * 60_000
 
 /** A hooked pipeline step with no Stop ends after this much unbroken quiet. */
 export const HOOKED_QUIET_FALLBACK_MS = 10 * 60_000
@@ -66,10 +89,71 @@ export function proven(matchedBy: DeclaredSignal["matchedBy"]): boolean {
     return matchedBy === "session-token"
 }
 
+/**
+ * Is this agent only between turns, with helpers that will wake it?
+ *
+ * THE RULE behind "still working": while this is true a hand-back is not one -
+ * no Review, no finished pipeline step, no "waiting for you". Commands do not
+ * count: a dev server never ends, and guessing is what this replaces.
+ */
+export function helpersPending(h: HookedPane | undefined): boolean {
+    return !!h?.background && (h.background.helpers.length > 0 || !!h.background.settling)
+}
+
+/** What is running that may or may not end: ids, for `WaitingNotices`. */
+export function runningTasks(h: HookedPane | undefined): string[] {
+    return h?.background ? [...h.background.commands, ...h.background.others] : []
+}
+
+/** The background record after a `Stop`: its list, minus helpers known to be over. */
+function afterStop(h: HookedPane, b: BackgroundWork): HookedPane {
+    const helpers = b.helpers.filter((id) => !h.ended?.includes(id))
+    const settling = helpers.length === 0 && b.helpers.length > 0
+    // The list is the CLI's own count at this instant, so it also corrects a
+    // running count left high by a `SubagentStop` that never arrived.
+    return { ...h, subagents: helpers, background: { ...b, helpers, ...(settling ? { settling } : {}) } }
+}
+
 /** Fold one declaration into the pane's record. Callers pass proven signals only. */
 export function applyDeclared(prev: HookedPane | undefined, s: DeclaredSignal, epoch: number): HookedPane {
-    const h = current(prev, epoch) ?? fresh(epoch)
+    let h = current(prev, epoch) ?? fresh(epoch)
+    if (s.event === "Stop") h = s.background ? afterStop(h, s.background) : { ...h, background: undefined }
+    else if (s.state === "working") h = { ...h, background: undefined }
+    // A hand-back with helpers pending is recorded as what it is: still working.
+    if (s.state === "waiting" && helpersPending(h)) return { ...h, last: { ...s, state: "working" } }
     return { ...h, last: s, stops: s.event === "Stop" ? h.stops + 1 : h.stops }
+}
+
+/** Stop waiting on the helpers: they are over, or can no longer be believed. */
+export function releaseHelpers(h: HookedPane): HookedPane {
+    if (!h.background) return h
+    const { commands, others } = h.background
+    return { ...h, subagents: [], background: { helpers: [], commands, others } }
+}
+
+const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`
+
+/** "2 helpers, 1 command" - the parts of `background` that have anything in them. */
+function runningParts(b: BackgroundWork, helpers = b.helpers.length): string {
+    return [
+        helpers ? count(helpers, "helper") : "",
+        b.commands.length ? count(b.commands.length, "command") : "",
+        b.others.length ? count(b.others.length, "background task") : ""
+    ]
+        .filter(Boolean)
+        .join(", ")
+}
+
+/**
+ * The line a session shows about work it left running, or null for none.
+ * "still working" only for helpers; a command is counted and nothing more.
+ */
+export function backgroundLine(h: HookedPane | undefined): string | null {
+    if (!h?.background) return null
+    const parts = runningParts(h.background)
+    if (h.background.helpers.length) return `still working: ${parts} running`
+    if (h.background.settling) return "still working: helpers just finished"
+    return parts ? `${parts} running` : null
 }
 
 /**
@@ -82,7 +166,7 @@ export function applyDeclared(prev: HookedPane | undefined, s: DeclaredSignal, e
  */
 export function applyFact(prev: HookedPane | undefined, f: HookFact, epoch: number): HookedPane {
     const was = current(prev, epoch)
-    const h = was ?? fresh(epoch)
+    const h = noteEnded(was ?? fresh(epoch), f)
     if (f.kind === "subagent-start") {
         const id = f.subagentId ?? `#${f.at}:${h.subagents.length}`
         if (h.subagents.includes(id)) return h
@@ -96,7 +180,21 @@ export function applyFact(prev: HookedPane | undefined, f: HookFact, epoch: numb
     }
     // session-start: proof of hooking, nothing to fold. A fresh session is a
     // fresh run, so sub-agents of a previous one are not carried into it.
-    return was ? { ...h, subagents: [] } : h
+    return was ? { ...h, subagents: [], background: undefined, ended: undefined } : h
+}
+
+/** Keep `ended` and the list a `Stop` left in step with one sub-agent event. */
+function noteEnded(h: HookedPane, f: HookFact): HookedPane {
+    const id = f.subagentId
+    if (f.kind === "session-start" || !id) return h
+    const others = (h.ended ?? []).filter((x) => x !== id)
+    // Started again under the same id: a resumed sub-agent is running.
+    if (f.kind === "subagent-start") return others.length === (h.ended ?? []).length ? h : { ...h, ended: others }
+    const ended = [...others, id].slice(-MAX_TRACKED_SUBAGENTS)
+    const b = h.background
+    if (!b?.helpers.includes(id)) return { ...h, ended }
+    const helpers = b.helpers.filter((x) => x !== id)
+    return { ...h, ended, background: { ...b, helpers, ...(helpers.length === 0 ? { settling: true } : {}) } }
 }
 
 /** What a card says about its hooked agent. */
@@ -132,12 +230,12 @@ export function cardProgress(
     const parts: string[] = []
     const last = h.last && h.last.matchedBy !== "none" && !actedSince ? h.last : undefined
     if (last) parts.push(STATE_WORDS[last.state])
-    const n = h.subagents.length
-    if (n > 0) parts.push(`${n} sub-agent${n === 1 ? "" : "s"} running`)
+    const running = runningParts(h.background ?? { helpers: [], commands: [], others: [] }, h.subagents.length)
+    if (running) parts.push(`${running} running`)
     if (parts.length === 0) return null
     const tip = last
         ? saidTip(last)
-        : "The agent reported its sub-agents itself, over the hook — DevDeck did not read it off the terminal."
+        : "The agent reported what it has running itself, over the hook — DevDeck did not read it off the terminal."
     return { text: parts.join(" · "), tip }
 }
 

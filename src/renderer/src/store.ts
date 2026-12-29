@@ -97,7 +97,18 @@ import { canCheckBusy, okToClose } from "./closeGuard"
 import { trackIfAllowed } from "./track"
 import { cleanLine } from "../../shared/safeText"
 import { withInitialPrompt, launchShellOf, cardLaunchPrompt } from "../../shared/launchPrompt"
-import { applyDeclared, applyFact, stepFinished, proven, type HookedPane } from "./hookProgress"
+import {
+    applyDeclared,
+    applyFact,
+    helpersPending,
+    HELPER_SETTLE_MS,
+    HELPER_SILENCE_MS,
+    proven,
+    releaseHelpers,
+    runningTasks,
+    stepFinished,
+    type HookedPane
+} from "./hookProgress"
 import { isClaudeCommand } from "../../shared/hookLaunch"
 import { askHooksConsentNow, shouldAskHooksConsent } from "./hooksConsent"
 import { routeAgent } from "./routing"
@@ -591,6 +602,11 @@ interface AppState extends Persisted {
      */
     isHooked: (termId: string) => boolean
     /**
+     * Has this agent ended its turn with helpers still running that will wake
+     * it? It is working, whatever its terminal looks like (`helpersPending`).
+     */
+    awaitsHelpers: (termId: string) => boolean
+    /**
      * Sessions whose current state you have already looked at or acted on.
      *
      * An ACKNOWLEDGEMENT axis, not a state: `waiting` stays `waiting` whether
@@ -919,6 +935,8 @@ function newId(): string {
 }
 
 const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
+/** One per pane waiting on its helpers: see `watchHelpers`. */
+const helperTimers = new Map<string, ReturnType<typeof setTimeout>>()
 // When each agent entered a wants-you state (waiting/attention), for "jump to
 // the oldest one that wants you".
 const pendingSince = new Map<string, number>()
@@ -1435,6 +1453,9 @@ export const useStore = create<AppState>((set, get) => {
         // goes through is why a new inference site cannot be added that forgets
         // it - the same argument as the one gate in `onPtyData`.
         if (source === "inferred" && declaredHold(termId)) return
+        // Nor may silence end a turn the agent said its helpers will resume.
+        // Only `waiting`: output is still work, and a question still a question.
+        if (source === "inferred" && status === "waiting" && get().awaitsHelpers(termId)) return
         // Reaching here on an inferred write means any declaration is SPENT -
         // the user answered it - so DevDeck's own reading is now the freshest
         // thing known about this session and the record goes with the status it
@@ -1625,7 +1646,7 @@ export const useStore = create<AppState>((set, get) => {
     // one desktop notification per session per absence (waitingNotice.ts).
     const waitingNotices = new WaitingNotices()
     let waitingFocusHooked = false
-    const notifyWaiting = (termId: string): void => {
+    const notifyWaiting = (termId: string, quiet?: { helpers: string[]; body: string }): void => {
         const cfg = useSettings.getState().notifications
         if (cfg.waitingSound) beep()
         if (typeof window === "undefined" || typeof document === "undefined") return
@@ -1633,9 +1654,15 @@ export const useStore = create<AppState>((set, get) => {
             window.addEventListener("focus", () => waitingNotices.reset())
             waitingFocusHooked = true
         }
-        if (!waitingNotices.shouldNotify(termId, !!cfg.waitingDesktop, document.hasFocus())) return
+        // `quiet`: helpers DevDeck stopped believing in. They count as running,
+        // so this notice does not use up the one for a finish that still comes.
+        const running = [
+            ...(quiet?.helpers ?? []),
+            ...(get().isHooked(termId) ? runningTasks(get().hooked[termId]) : [])
+        ]
+        if (!waitingNotices.shouldNotify(termId, !!cfg.waitingDesktop, document.hasFocus(), running)) return
         window.api.notify
-            ?.attention({ termId, body: waitingText(labelForTerm(termId)) })
+            ?.attention({ termId, body: quiet?.body ?? waitingText(labelForTerm(termId), running.length) })
             .then((st) => set({ notifyState: st }))
             .catch(() => undefined)
     }
@@ -2032,7 +2059,9 @@ export const useStore = create<AppState>((set, get) => {
         // see the paragraph above for why replayed bytes must not touch this
         // state at all.
         const bell = !replay && hasBell(id, data)
-        if (bell && !declaredHold(id)) {
+        // An agent waiting on its helpers rang for the end of its turn, not for
+        // you - unless there is a prompt on its screen to answer.
+        if (bell && !declaredHold(id) && (!get().awaitsHelpers(id) || promptOnScreen(id))) {
             const was = get().agentStatus[id]
             // A new question, whatever we sent the last one. Tied to the bell
             // rather than to the status transition on purpose: a second bell on
@@ -2146,7 +2175,15 @@ export const useStore = create<AppState>((set, get) => {
                     // grace and every glance after it would blip.
                     const spoke = spokeSinceHandback.delete(id)
                     const wasWorking = get().agentStatus[id] === "working"
-                    if (wasWorking) {
+                    if (wasWorking && get().awaitsHelpers(id)) {
+                        // Quiet because its helpers are doing the work. The one
+                        // thing that quiet can still hide is a prompt no hook
+                        // reported, and questions always get through.
+                        if (promptOnScreen(id)) {
+                            setStatus(id, "attention")
+                            raiseAttention(id, isVisible(id))
+                        }
+                    } else if (wasWorking) {
                         // It has gone quiet. That is true whether or not anyone is
                         // looking, so it is recorded either way - the ternary here
                         // destroyed the state by observing it. Only the soft signal
@@ -2286,7 +2323,77 @@ export const useStore = create<AppState>((set, get) => {
         persist()
     }
 
+    /**
+     * A prompt that appeared after the turn ended and is still unanswered, read
+     * off the screen. One already there when it ended (`screenAt`) was answered:
+     * the agent went on to finish its turn.
+     */
+    const promptOnScreen = (termId: string): boolean => {
+        if (actedOn.has(termId)) return false
+        const asked = detectApproval(getFullTail(termId, 16))
+        return !!asked && asked.question !== detectApproval(screenAt.get(termId) ?? "")?.question
+    }
+
+    const clearHelperTimer = (termId: string): void => {
+        const t = helperTimers.get(termId)
+        if (t) clearTimeout(t)
+        helperTimers.delete(termId)
+    }
+
+    /**
+     * (Re)start the clock on a pane that is waiting for its helpers, or stop it
+     * when it no longer is. Called on every hook, so each one renews the wait.
+     *
+     * "Still working" is a claim that needs an end that does not depend on an
+     * event arriving: a lost hook would otherwise leave a pane working for ever
+     * and the user never told, which is worse than the early notice it replaces.
+     */
+    const watchHelpers = (termId: string): void => {
+        clearHelperTimer(termId)
+        const h = get().hooked[termId]
+        if (!helpersPending(h)) return
+        // Not hooked any more (the listener restarted): no event can arrive.
+        const soon = !!h.background?.settling || !get().isHooked(termId)
+        const arm = (ms: number): void => {
+            helperTimers.set(termId, setTimeout(expire, ms))
+        }
+        const expire = (): void => {
+            helperTimers.delete(termId)
+            const quietFor = Date.now() - (getLastAt(termId) ?? 0)
+            if (!soon && quietFor < HELPER_SILENCE_MS) return arm(HELPER_SILENCE_MS - quietFor)
+            giveUpOnHelpers(termId, !!h.background?.settling)
+        }
+        arm(soon ? HELPER_SETTLE_MS : HELPER_SILENCE_MS)
+    }
+
+    /**
+     * The wait is over without the agent saying so. `finished`: its helpers all
+     * ended and it did not start again, so the `Stop` that was held back was the
+     * real one. Otherwise nobody knows, and the notice says only what was seen.
+     */
+    const giveUpOnHelpers = (termId: string, finished: boolean): void => {
+        const heard = get().isHooked(termId)
+        const before = get().hooked[termId]
+        const h = releaseHelpers(before)
+        set((s) => ({ hooked: { ...s.hooked, [termId]: finished ? { ...h, stops: h.stops + 1 } : h } }))
+        if (finished && heard) fileCardOnStop(termId)
+        if (get().agentStatus[termId] !== "working") return
+        setStatus(termId, "waiting")
+        if (!heard || isVisible(termId)) return
+        const minutes = Math.round(HELPER_SILENCE_MS / 60_000)
+        notifyWaiting(
+            termId,
+            finished
+                ? undefined
+                : {
+                      helpers: before.background?.helpers ?? [],
+                      body: `${labelForTerm(termId)} has been quiet for ${minutes} minutes with helpers running`
+                  }
+        )
+    }
+
     const forget = (termId: string): void => {
+        clearHelperTimer(termId)
         const t = idleTimers.get(termId)
         if (t) clearTimeout(t)
         idleTimers.delete(termId)
@@ -2447,7 +2554,8 @@ export const useStore = create<AppState>((set, get) => {
             prompt: promptFor(sess, sess.status),
             exitCode,
             lastAt: getLastAt(id),
-            awaited: awaited.has(id),
+            // Helpers are why it is silent, so the silence is not a stall.
+            awaited: awaited.has(id) && !st.awaitsHelpers(id),
             // "This tab is an agent", not "this agent is running" —
             // `hasProcess` above is the other half.
             alive: !!st.termAgents[id],
@@ -2807,6 +2915,7 @@ export const useStore = create<AppState>((set, get) => {
                     if (stale) return
                     // A dead process runs no sub-agents and will send no Stop;
                     // a respawn in this id re-hooks with its own SessionStart.
+                    clearHelperTimer(id)
                     if (get().hooked[id]) set((s) => ({ hooked: omit(s.hooked, id) }))
                     // The corpse's output is not what a respawn in this id will say.
                     liveTails.delete(id)
@@ -2833,6 +2942,7 @@ export const useStore = create<AppState>((set, get) => {
                 // says so (security review S3).
                 useSettings.subscribe((now, before) => {
                     if (now.listenerEpoch === before.listenerEpoch) return
+                    for (const id of Object.keys(get().hooked)) watchHelpers(id)
                     const live = get().termAgents
                     const stale = Object.entries(get().hooked).filter(
                         ([id, h]) => h.epoch === before.listenerEpoch && !!live[id]
@@ -4356,7 +4466,10 @@ export const useStore = create<AppState>((set, get) => {
             if (!proven(fact.matchedBy) || !isClaudePane(fact.termId)) return
             const epoch = useSettings.getState().listenerEpoch
             set((st) => ({ hooked: { ...st.hooked, [fact.termId]: applyFact(st.hooked[fact.termId], fact, epoch) } }))
+            watchHelpers(fact.termId)
         },
+
+        awaitsHelpers: (termId) => helpersPending(get().hooked[termId]) && get().isHooked(termId),
 
         isHooked: (termId) => {
             const h = get().hooked[termId]
@@ -4397,8 +4510,9 @@ export const useStore = create<AppState>((set, get) => {
          * an agent session on the strength of a hook is a product decision and
          * a component change, neither of which belongs here.
          */
-        noteDeclared: (signal) => {
-            const { termId } = signal
+        noteDeclared: (said) => {
+            const { termId } = said
+            let signal = said
             if (!termId || !isAgentId(get().agentOf(termId))) {
                 // NEVER SILENT. A hook that fires and lands nowhere is the
                 // worst failure this feature has - the user believes they are
@@ -4424,6 +4538,16 @@ export const useStore = create<AppState>((set, get) => {
             // DevDeck's hooks. A hook on the shared token can name any pane, so
             // it paints the status below and nothing more (security review S1).
             const counts = proven(signal.matchedBy) && isClaudePane(termId)
+            // A pane with hand-written hooks too sends every event twice. The
+            // unproven copy of "ended, helpers running" may not paint an ending
+            // over (or just ahead of) the proven one, which is what decides.
+            if (
+                !counts &&
+                signal.state === "waiting" &&
+                get().isHooked(termId) &&
+                (get().awaitsHelpers(termId) || !!signal.background?.helpers.length)
+            )
+                return
             const epoch = useSettings.getState().listenerEpoch
             set((st) => ({
                 declared: { ...st.declared, [termId]: signal },
@@ -4431,11 +4555,26 @@ export const useStore = create<AppState>((set, get) => {
                     ? { ...st.hooked, [termId]: applyDeclared(st.hooked[termId], signal, epoch) }
                     : st.hooked
             }))
+            if (counts) {
+                watchHelpers(termId)
+                // A hand-back with helpers still running is not one: the agent
+                // is woken when they report. Everything below reads the state
+                // it is really in, so no card moves and nobody is called back.
+                if (signal.state === "waiting" && get().awaitsHelpers(termId)) {
+                    signal = { ...signal, state: "working" }
+                    // The turn did end, so what is on screen from here on is
+                    // unanswered (`promptOnScreen`), whatever was typed before.
+                    actedOn.delete(termId)
+                    screenAt.set(termId, getFullTail(termId, 16))
+                    set((st) => ({ declared: { ...st.declared, [termId]: signal } }))
+                }
+            }
+            const working = signal.state === "working"
             // A declared `Stop` is the end of the turn, stated: the card leaves
             // Doing for Review now, not after the quiet timer's guess. Only
             // `Stop` - a `Notification` hand-back (`agent_completed`) is about a
             // background agent, and `attention` is a question mid-turn.
-            if (signal.event === "Stop" && counts) fileCardOnStop(termId)
+            if (signal.event === "Stop" && counts && !working) fileCardOnStop(termId)
             // `declared` is set FIRST so the hold is already standing when the
             // agent's next byte arrives - a chunk racing a declaration must not
             // find the gate open.

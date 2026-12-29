@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- **An agent waiting on its helpers no longer reads as finished.** Claude ends
+  its turn when it hands work to background sub-agents or a workflow and wakes
+  itself when they report. DevDeck took that for the end: "finished and is
+  waiting for you", the card in Review, the pipeline step done - and then no
+  notification at the real finish. It now stays working, the pane says
+  `still working: 2 helpers running` (also on Mission's tile, the Board card
+  and the deck key's tooltip), and you are notified once, at the real finish.
+  Questions still come straight through. If the helpers end and the agent
+  never picks it up, or nothing is heard for 30 minutes, DevDeck says so
+  instead of claiming work for ever. Claude panes with DevDeck's hooks only,
+  Claude Code 2.1.145 or later.
+- **A turn that ends with a background command running says so.** The pane
+  shows `1 command running` and the notification reads "ended its turn - 1 task
+  still running", because a dev server and a test run look the same from here.
+  You are notified again when that command ends and the agent finishes.
+- **"Install when agents are done" waits for helpers too.** It could restart
+  DevDeck, and kill them, between an agent's turn and its helpers' reports.
+- **No second notification a minute after every finish.** Claude's idle
+  reminder was announced as "needs attention"; it is a reminder of a turn you
+  were already told about.
+
 ## 0.26.3 - 2026-12-29
 
 - **Find any setting from Ctrl+K.** Typing in the palette now also lists

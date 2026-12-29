@@ -95,14 +95,14 @@ describe("what a card says", () => {
 
     it("adds the running sub-agents", () => {
         const p = cardProgress(hooked({ last: sig(), subagents: ["a", "b"] }), "working", false)
-        expect(p?.text).toBe("Agent says it's working · 2 sub-agents running")
-        expect(cardProgress(hooked({ subagents: ["a"] }), "working", false)?.text).toBe("1 sub-agent running")
+        expect(p?.text).toBe("Agent says it's working · 2 helpers running")
+        expect(cardProgress(hooked({ subagents: ["a"] }), "working", false)?.text).toBe("1 helper running")
     })
 
     it("never shows a guess as declared: an act since the statement withdraws it", () => {
         expect(cardProgress(hooked({ last: sig({ state: "attention" }) }), "working", true)).toBeNull()
         // The sub-agent tally is still a tally of statements.
-        expect(cardProgress(hooked({ last: sig(), subagents: ["a"] }), "working", true)?.text).toBe("1 sub-agent running")
+        expect(cardProgress(hooked({ last: sig(), subagents: ["a"] }), "working", true)?.text).toBe("1 helper running")
     })
 
     it("yields to a dead process", () => {

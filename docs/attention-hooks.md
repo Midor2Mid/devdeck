@@ -26,6 +26,12 @@ You do not have to do this. Without it, everything works as before.
 > pane. A hook on the shared token updates the pane's status and nothing more:
 > it never moves a Board card or ends a pipeline step.
 >
+> A `Stop` that lists sub-agents or workflows still running
+> (`background_tasks`, Claude Code 2.1.145 or later) is not treated as an
+> ending: the pane keeps reading as working and says what is running. That too
+> needs DevDeck's own hooks. Background commands are only counted, since
+> DevDeck cannot tell a dev server from a test run.
+>
 > That credential changes every time the local server starts. If you stop the
 > server or change its port, running Claude panes cannot report again until you
 > restart them, and DevDeck tells you how many are affected.

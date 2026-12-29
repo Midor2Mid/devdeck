@@ -21,6 +21,7 @@ import { exitCodeOf } from "../termExit"
 import { resolveTileState, tallySession, hasProcess } from "../tileState"
 import { useKeyStatus } from "../keyStatus"
 import { declaredFor, saidLine, saidFullTip } from "../declaredSignal"
+import { backgroundLine } from "../hookProgress"
 import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip } from "../missionSentence"
@@ -82,6 +83,9 @@ export function MissionControl(): JSX.Element {
     // the zustand trap in keyStatus.ts). Absence means DevDeck worked the status
     // out from pty bytes; a record means the agent stated it.
     const declared = useStore((s) => s.declared)
+    const hooked = useStore((s) => s.hooked)
+    const isHooked = useStore((s) => s.isHooked)
+    const awaitsHelpers = useStore((s) => s.awaitsHelpers)
     // Keystroke answers already sent, so a tile can say so instead of offering
     // the same button again. A stable slice, like `seen`.
     const answered = useStore((s) => s.answered)
@@ -399,7 +403,7 @@ export function MissionControl(): JSX.Element {
             // entry is `undefined` - a session nobody has polled yet - and that
             // is a quieter fact than `null`, which means a poll ran and failed.
             changedCount: changedBySession[s.termId],
-            awaited: awaited.has(s.termId),
+            awaited: awaited.has(s.termId) && !awaitsHelpers(s.termId),
             alive: !!termAgents[s.termId],
             // The tile is now asked the same question the header's "N running"
             // already asked: is there a process behind this tab? A restored
@@ -566,6 +570,13 @@ export function MissionControl(): JSX.Element {
                             // declaredFor, which is what stops "the agent said
                             // so" appearing over a process that has since died.
                             const said = declaredFor(declared, s.termId, keyStatus)
+                            // What it left running, on the same line as what it
+                            // said, so the tile keeps its height.
+                            const background =
+                                keyStatus !== "not-running" && isHooked(s.termId)
+                                    ? backgroundLine(hooked[s.termId])
+                                    : null
+                            const spoken = [background, said && saidLine(said)].filter(Boolean).join(" · ")
                             const hasDraft = !!(drafts[s.termId] ?? "").trim()
                             const canReply =
                                 st.actions.includes("reply") ||
@@ -599,7 +610,7 @@ export function MissionControl(): JSX.Element {
                                                 // already announced - but only if
                                                 // it is in the label that stands in
                                                 // for everything on the tile.
-                                                said && saidLine(said),
+                                                spoken,
                                                 st.detail
                                             ]
                                                 .filter(Boolean)
@@ -661,9 +672,12 @@ export function MissionControl(): JSX.Element {
                                         No mark, no accent, no new token: the
                                         quotation marks are the form channel and
                                         the verb "said" is the signal. */}
-                                    {said && (
-                                        <div className="mtile-said" data-tip={saidFullTip(said)}>
-                                            {saidLine(said)}
+                                    {spoken && (
+                                        <div
+                                            className="mtile-said"
+                                            data-tip={[background, said && saidFullTip(said)].filter(Boolean).join("\n")}
+                                        >
+                                            {spoken}
                                         </div>
                                     )}
                                     {st.kind === "needs-you" && st.detail && (

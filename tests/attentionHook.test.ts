@@ -332,12 +332,13 @@ describe("what each event declares", () => {
         return emitted[0]?.state
     }
 
-    it("maps a permission prompt and an idle prompt to attention", async () => {
+    it("maps a permission prompt to attention and the idle reminder to waiting", async () => {
         expect(await declaredBy(claudeHook({ notification_type: "permission_prompt" }))).toBe(
             "attention"
         )
+        // Not a question: "finished about 60 s ago and you have not typed since".
         expect(await declaredBy(claudeHook({ notification_type: "idle_prompt" }))).toBe(
-            "attention"
+            "waiting"
         )
         expect(await declaredBy(claudeHook({ notification_type: "agent_needs_input" }))).toBe(
             "attention"

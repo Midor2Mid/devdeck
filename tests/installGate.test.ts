@@ -81,6 +81,19 @@ describe("installGate", () => {
         expect(installs).toBe(0)
     })
 
+    it("a Stop that leaves helpers running is not done; the one after they report is", () => {
+        sessions = [{ id: "t1", agentId: "claude", spawnedAt: 100 }]
+        const g = make()
+        const background = { helpers: ["a1"], commands: [], others: [] }
+        g.noteSignal({ ...sig("t1", "Stop", "waiting", 200), background })
+        g.wait()
+        vi.advanceTimersByTime(60_000)
+        expect(installs).toBe(0)
+        g.noteSignal({ ...sig("t1", "Stop", "waiting", 300), background: { ...background, helpers: [] } })
+        vi.advanceTimersByTime(5000)
+        expect(installs).toBe(1)
+    })
+
     it("a Notification after Stop (idle prompt) keeps it done; one mid-turn keeps it busy", () => {
         sessions = [
             { id: "done", agentId: "a", spawnedAt: 100 },

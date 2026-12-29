@@ -6,6 +6,7 @@ import { deckKeyStatusLabel } from "../deck"
 import { useKeyStatus } from "../keyStatus"
 import { getTail } from "../missionTail"
 import { declaredFor, saidTip } from "../declaredSignal"
+import { backgroundLine } from "../hookProgress"
 import { sessionDir, worktreeLeaf } from "../worktree"
 import { useSettings } from "../settings"
 import { contextMenu } from "../contextmenu"
@@ -31,6 +32,7 @@ export function AgentKey({
     // `declaredFor`. It changes the TOOLTIP and nothing else on this surface;
     // see the tip below for why.
     const declared = useStore((s) => s.declared)
+    const background = useStore((s) => (s.isHooked(session.termId) ? backgroundLine(s.hooked[session.termId]) : null))
     // A stable slice; the leaf is derived below, outside the selector.
     const termCwd = useStore((s) => s.termCwd)
     const dragPayload = useStore((s) => s.dragPayload)
@@ -123,6 +125,7 @@ export function AgentKey({
     const tip = dragPayload
         ? "Drop to insert into this session"
         : `${session.sessionName} · ${session.projectName} - ${deckKeyStatusLabel(keyStatus)}` +
+          (background ? `\n${background}` : "") +
           (model ? `\n${model}` : "") +
           (leaf ? `\nworktree · ${leaf}` : "") +
           (said ? `\n${saidTip(said)}` : "") +

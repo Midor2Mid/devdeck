@@ -3135,13 +3135,17 @@ button .ic,
     font-size: var(--fs-sm);
     pointer-events: none;
 }
+/* `.term-background` shares the box below: what a hooked agent said it left
+   running. No dashed rule, because it is stated and not inferred, and full text
+   ink, because it contradicts what the idle prompt under it seems to say. */
 /* An INFERRED resume: a small label on the pane's top edge, not a full-pane
    overlay. Marked the way every qualified value is (DESIGN.md "Attribution
    marker"): a leading `~` and a 1px DASHED rule in --muted, never accent. The
    rule sits on the TEXT, not the box, so it reads as an underline of the claim.
    Background is the terminal ground so it stays legible over output; it ignores
    the pointer and sits below the card/dead-bar overlays. */
-.term-inferred {
+.term-inferred,
+.term-background {
     position: absolute;
     top: 6px;
     right: 10px;
@@ -3151,6 +3155,10 @@ button .ic,
     color: var(--muted);
     font-size: var(--fs-sm);
     pointer-events: none;
+}
+.term-background {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
 }
 .term-inferred-text {
     border-bottom: 1px dashed var(--muted);

@@ -328,7 +328,8 @@ export function ingest(raw: unknown, headerSession: string, proven: string | nul
         message: parsed.hook.message,
         sessionId: parsed.hook.sessionId,
         transcriptPath: parsed.hook.transcriptPath,
-        cwd: parsed.hook.cwd
+        cwd: parsed.hook.cwd,
+        background: parsed.hook.background
     })
     return termId ? "accepted" : "unmatched"
 }

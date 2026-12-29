@@ -243,7 +243,7 @@ describe("the stall marker is still gated on expectation", () => {
     // call site itself, which now just reads `resolveTileState(input, now)`.
     it("builds the tile-state input from the awaited set, the exit code and the changed count - not constants", () => {
         const input = callSite("const input = {", mission, 10)
-        expect(input).toContain("awaited: awaited.has(s.termId)")
+        expect(input).toContain("awaited: awaited.has(s.termId) && !awaitsHelpers(s.termId)")
         // A constant in any of these positions type-checks and leaves the
         // suite green - the exact failure mode this file exists to catch.
         // `awaited: true` restores I1's stalled-everything regression;

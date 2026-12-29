@@ -4,7 +4,8 @@
  *
  * WHAT "DONE" MEANS. An agent session is done when its CLI has DECLARED the end
  * of a turn — a `Stop` hook signal (`shared/attention.ts`) — and has declared
- * nothing that means "working" since. It is never inferred from a quiet pty:
+ * nothing that means "working" since. A `Stop` that lists helpers still running
+ * is not the end of the work and does not count. It is never inferred from a quiet pty:
  * silence is what a long tool call, a slow model and a hung network all look
  * like, and installing on a guess is the exact kill this gate exists to stop.
  * The cost of that strictness is real and stated in the dialog: an agent that
@@ -157,7 +158,10 @@ export function createInstallGate(deps: InstallGateDeps): InstallGate {
             // Stop is the only "done" evidence. A Notification (permission
             // prompt mid-turn, or idle_prompt after a Stop) changes nothing
             // either way; only "working" revokes a Stop.
-            if (s.event === "Stop") ev.stopAt = Math.max(ev.stopAt, s.at)
+            // A Stop that leaves helpers running is not one: they wake the agent
+            // when they report, and installing now would kill them.
+            if (s.event === "Stop" && s.background?.helpers.length) ev.workingAt = Math.max(ev.workingAt, s.at)
+            else if (s.event === "Stop") ev.stopAt = Math.max(ev.stopAt, s.at)
             else if (s.state === "working") ev.workingAt = Math.max(ev.workingAt, s.at)
             evidence.set(s.termId, ev)
             check()

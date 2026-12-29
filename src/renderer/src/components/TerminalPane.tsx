@@ -11,6 +11,7 @@ import { useSettings, startingLabel, resumeByIdCommand, settingsLoaded } from ".
 import { heldByOther, type ResumePlan, type ClaimedConversation } from "../resumePlan"
 import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
+import { backgroundLine } from "../hookProgress"
 import { THEMES, xtermThemeFor } from "../themes"
 import {
     exitCodeOf,
@@ -229,6 +230,8 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         isWindows: IS_WINDOWS
     })
     const releaseHold = useStore((s) => s.releaseHold)
+    // A string or null, so a stable selector.
+    const background = useStore((s) => (s.isHooked(termId) ? backgroundLine(s.hooked[termId]) : null))
     // The stable slice (the store's own object), never a derived array/object in
     // the selector - a fresh value per call spins the render loop forever. The
     // card derives "which candidate is held by another pane" from it below.
@@ -1233,7 +1236,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                     {startNotice === "slow" ? "Still starting" : "Starting"} {startName}…
                 </div>
             )}
-            {!hold && inferred && (
+            {/* What the agent left running when it ended its turn. Said here
+                because this is where its prompt sits looking finished. */}
+            {!hold && background && (
+                <div className="term-background" role="status">
+                    {background}
+                </div>
+            )}
+            {!hold && inferred && !background && (
                 <div className="term-inferred" role="status">
                     <span className="term-inferred-text">
                         <span aria-hidden="true">~</span> resumed the most recent conversation here
