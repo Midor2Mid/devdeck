@@ -20,6 +20,7 @@ import type { PipelineRun } from "./pipeline"
 import { sameDir } from "../../shared/paths"
 import { useSettings, type UsageEvent } from "./settings"
 import type { RunExclusionReason, RunRecord } from "../../main/ledger"
+import { pricedReason } from "./ledgerView"
 
 /**
  * Exactly the slice of the store the recorder reads. Narrow on purpose: it is
@@ -234,7 +235,9 @@ export function createRunRecorder(
             // A card the board never managed to price has no figure to vouch for;
             // that is a different thing to say than "it shared a directory".
             const reason: RunExclusionReason | undefined =
-                task.cost === undefined
+                // A card priced at zero over zero tokens found no transcript to
+                // price - the same "unpriced" a session gets, not a $0 receipt.
+                task.cost === undefined || (task.cost === 0 && !task.costTokens)
                     ? "unpriced"
                     : attributionReason(cwd, [task.termId ?? ""], startedAt, endedAt)
             writeRun({
@@ -304,6 +307,9 @@ export function createRunRecorder(
                     const bucket = cwd
                         ? await window.api.usage.window(cwd, startedAt, endedAt).catch(() => null)
                         : null
+                    // A bucket of zero tokens is an agent that wrote no Claude
+                    // Code transcript: no price, not a $0 receipt.
+                    const priced = pricedReason(bucket, shared)
                     writeRun({
                         id: newId(),
                         kind: "pipeline",
@@ -320,8 +326,8 @@ export function createRunRecorder(
                         // never let that zero into a total, and say which of the
                         // two things went wrong rather than blaming a sharer that
                         // may not exist.
-                        exclusive: !!bucket && shared === undefined,
-                        reason: !bucket ? "unpriced" : shared,
+                        exclusive: priced === undefined,
+                        reason: priced,
                         outcome
                     })
                 } catch (err) {
@@ -413,6 +419,9 @@ export function createRunRecorder(
                     const bucket = cwd
                         ? await window.api.usage.window(cwd, startedAt, endedAt).catch(() => null)
                         : null
+                    // A bucket of zero tokens is an agent that wrote no Claude
+                    // Code transcript: no price, not a $0 receipt.
+                    const priced = pricedReason(bucket, shared)
                     writeRun({
                         id: newId(),
                         kind: "session",
@@ -429,8 +438,8 @@ export function createRunRecorder(
                         cost: bucket?.cost ?? 0,
                         tokens: bucket?.tokens ?? 0,
                         // Same rule as a pipeline: an unread price is not a receipt.
-                        exclusive: !!bucket && shared === undefined,
-                        reason: !bucket ? "unpriced" : shared
+                        exclusive: priced === undefined,
+                        reason: priced
                     })
                 } catch (err) {
                     console.error("[ledger] failed to price a session:", err)

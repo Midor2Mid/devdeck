@@ -264,6 +264,53 @@ describe("session windows", () => {
     })
 })
 
+describe("a run with nothing to price", () => {
+    // An agent that writes no Claude Code transcript (Codex, Gemini, a shell
+    // agent) prices to zero tokens. That is "we could not find out", and it was
+    // recorded as an exclusive $0 that paid into the total.
+    const live = state({
+        termAgents: { "term-9": "fakeb" },
+        termCwd: { "term-9": "D:/p1" },
+        agentSessions: () => []
+    })
+
+    function zeroBucket(extra: Record<string, number> = {}): void {
+        ;(window as unknown as { api: { usage: unknown } }).api.usage = {
+            window: async () => ({ cost: 0, tokens: 0, ...extra })
+        }
+    }
+
+    it("records a zero-token session as unpriced, never as an exclusive $0", async () => {
+        zeroBucket()
+        useSettings.setState({
+            usageLog: [{ id: "term-9", agentId: "fakeb", projectId: "p1", cwd: "D:/p1", startedAt: 1000 }]
+        })
+
+        recorderFor(live).recordSessionRun("term-9", "fakeb")
+
+        await vi.waitFor(() => expect(appended).toHaveLength(1))
+        expect(appended[0]).toMatchObject({ exclusive: false, reason: "unpriced", tokens: 0 })
+    })
+
+    it("records a bucket whose every token has no price as unpriced", async () => {
+        zeroBucket({ tokens: 300, unpriced: 300 })
+        useSettings.setState({
+            usageLog: [{ id: "term-9", agentId: "fakeb", projectId: "p1", cwd: "D:/p1", startedAt: 1000 }]
+        })
+
+        recorderFor(live).recordSessionRun("term-9", "fakeb")
+
+        await vi.waitFor(() => expect(appended).toHaveLength(1))
+        expect(appended[0]).toMatchObject({ exclusive: false, reason: "unpriced" })
+    })
+
+    it("records a card priced at zero over zero tokens as unpriced", () => {
+        recorderFor(state()).recordCardRun(card({ cost: 0, costTokens: 0 }), 5000)
+
+        expect(appended[0]).toMatchObject({ exclusive: false, reason: "unpriced" })
+    })
+})
+
 describe("a write site that fails", () => {
     // writeRun (runRecorder.ts) swallows the bridge's throw internally, so
     // recordCardRun never actually observes it - which means this cannot tell

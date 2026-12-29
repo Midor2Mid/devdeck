@@ -6,9 +6,11 @@ import { Modal } from "./Modal"
 import { useSettings, type UsageEvent } from "../settings"
 import {
     filterRuns,
-    formatCostExact,
     formatDuration,
     runTotals,
+    readRun,
+    runCostText,
+    NOT_PRICED_TIP,
     runsSentence,
     RUN_READ_LIMIT,
     type RunHistory
@@ -88,7 +90,10 @@ const NO_REASON_TIP =
     "reasons being tracked - so it cannot be vouched for. It is left out of the " +
     "total rather than guessed at."
 
-function exclusionTip(reason?: RunExclusionReason): string {
+function exclusionTip(run: RunRecord): string {
+    const reason: RunExclusionReason | undefined = run.reason
+    // No figure at all is its own, sharper sentence than "no cost to vouch for".
+    if (reason === "unpriced" && !(run.cost > 0)) return NOT_PRICED_TIP
     if (reason === "shared") return SHARED_TIP
     if (reason === "unpriced") return UNPRICED_TIP
     if (reason === "unknown") return UNKNOWN_TIP
@@ -168,7 +173,9 @@ export function UsagePanel(): JSX.Element {
         window.api.ledger
             .read(RUN_READ_LIMIT)
             .then((r) => {
-                setRuns(r)
+                // Old records stored an unpriced run as an exclusive $0;
+                // re-read them as unpriced so that zero never pays into the total.
+                setRuns(r.map(readRun))
                 setRunsFailed(false)
             })
             .catch(() => setRunsFailed(true))
@@ -465,11 +472,12 @@ export function UsagePanel(): JSX.Element {
                                                 className={
                                                     "usage-run-cost" + (r.exclusive ? "" : " approx")
                                                 }
-                                                data-tip={r.exclusive ? undefined : exclusionTip(r.reason)}
+                                                data-tip={r.exclusive ? undefined : exclusionTip(r)}
                                             >
                                                 {/* Exact cents, like the total above them: a run row
-                                                    and the figure it pays into must agree. */}
-                                                {(r.exclusive ? "" : "~") + formatCostExact(r.cost)}
+                                                    and the figure it pays into must agree. An
+                                                    unpriced run has no figure: "not priced". */}
+                                                {runCostText(r).text}
                                             </span>
                                         </div>
                                         <div className="usage-run-meta">

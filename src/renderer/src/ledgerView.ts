@@ -13,8 +13,54 @@
  * reports which kind of not-a-receipt each one was.
  */
 
-import type { RunKind, RunRecord } from "../../main/ledger"
+import type { RunExclusionReason, RunKind, RunRecord } from "../../main/ledger"
 import { costFloor } from "./board"
+
+/**
+ * Why a freshly priced run is not a receipt, or `undefined` when it is one.
+ *
+ * Pricing sums Claude Code transcripts under the run's directory, so an agent
+ * that writes none (Codex, Gemini, any shell agent) comes back as a bucket of
+ * zero tokens. That is "we could not find out", not "it cost nothing", and it
+ * used to be recorded as an exclusive $0 that paid into the total. Same for a
+ * bucket whose every token is from a model with no price.
+ */
+export function pricedReason(
+    bucket: { tokens: number; unpriced?: number } | null | undefined,
+    shared: RunExclusionReason | undefined
+): RunExclusionReason | undefined {
+    if (!bucket || !(bucket.tokens > 0)) return "unpriced"
+    if ((bucket.unpriced ?? 0) >= bucket.tokens) return "unpriced"
+    return shared
+}
+
+/**
+ * A record as the panel should read it. Records written before `pricedReason`
+ * existed carry an exclusive zero-token $0 for an unpriced run; at read time
+ * that is re-read as unpriced, so the old lie stops paying into the total
+ * without rewriting the ledger file. Returns the same object when nothing
+ * changes.
+ */
+export function readRun(run: RunRecord): RunRecord {
+    if (run.exclusive && run.tokens === 0 && run.cost === 0)
+        return { ...run, exclusive: false, reason: "unpriced" }
+    return run
+}
+
+/** The tip for a run DevDeck has no price for at all. */
+export const NOT_PRICED_TIP =
+    "DevDeck found no Claude Code transcript for this run, so it has no price for it. " +
+    "It is left out of the total."
+
+/**
+ * A row's cost text. An unpriced run reads "not priced" - never "$0" and never
+ * "~$0", both of which state a figure DevDeck does not have. A run with a
+ * figure that is not a receipt (shared, unknown) keeps its "~" attribution.
+ */
+export function runCostText(run: RunRecord): { text: string; approx: boolean } {
+    if (run.reason === "unpriced" && !(run.cost > 0)) return { text: "not priced", approx: true }
+    return { text: (run.exclusive ? "" : "~") + formatCostExact(run.cost), approx: !run.exclusive }
+}
 
 /**
  * Money for the Runs section: the floor is `board.costFloor`, shared with every
@@ -170,7 +216,12 @@ export function runsSentence(
     return {
         count: shown,
         unit: shown === 1 ? "run" : "runs",
-        cost: formatCostExact(totals.cost),
+        // Nothing counted and nothing on screen had a price at all: a "$0"
+        // headline would be the one figure the rows below refuse to state.
+        cost:
+            totals.counted === 0 && totals.excluded > 0 && totals.excludedUnpriced === totals.excluded
+                ? "not priced"
+                : formatCostExact(totals.cost),
         why
     }
 }

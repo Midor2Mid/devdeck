@@ -6,6 +6,12 @@
   like the Live board's: one pair of buttons now serves both, re-armed for
   0.6 s when the tile's question or position changes (including moving
   between Live board groups).
+- **A run DevDeck could not price says "not priced", not "$0".** Pricing
+  reads Claude Code transcripts, so a Codex, Gemini or shell-agent session
+  found none and was recorded as an exclusive $0 that paid into the total.
+  It is now recorded as unpriced, the row reads "not priced", and a
+  headline with nothing priced under it says the same. Records already
+  written that way are re-read as unpriced.
 
 ## 0.26.1 - 2026-12-29
 

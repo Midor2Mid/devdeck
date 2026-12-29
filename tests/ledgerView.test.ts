@@ -5,6 +5,9 @@ import {
     formatCostExact,
     formatDuration,
     runsSentence,
+    pricedReason,
+    readRun,
+    runCostText,
     type RunTotals
 } from "../src/renderer/src/ledgerView"
 // The board's compact rendering of the same money, asserted alongside the
@@ -20,6 +23,57 @@ function rec(over: Partial<RunRecord> = {}): RunRecord {
         agentIds: ["claude"], cost: 0.42, tokens: 1234, exclusive: true, ...over
     }
 }
+
+describe("pricedReason", () => {
+    it("is unpriced with no bucket, or a bucket of zero tokens", () => {
+        expect(pricedReason(null, undefined)).toBe("unpriced")
+        expect(pricedReason(undefined, "shared")).toBe("unpriced")
+        expect(pricedReason({ tokens: 0 }, undefined)).toBe("unpriced")
+        // Unpriced outranks shared: there is no figure to attribute.
+        expect(pricedReason({ tokens: 0 }, "shared")).toBe("unpriced")
+    })
+
+    it("is unpriced when every token is from a model with no price", () => {
+        expect(pricedReason({ tokens: 50, unpriced: 50 }, undefined)).toBe("unpriced")
+    })
+
+    it("passes the attribution reason through for a real price", () => {
+        expect(pricedReason({ tokens: 50 }, undefined)).toBeUndefined()
+        expect(pricedReason({ tokens: 50, unpriced: 10 }, "shared")).toBe("shared")
+    })
+})
+
+describe("readRun", () => {
+    it("re-reads an old exclusive zero-token $0 as unpriced", () => {
+        const r = readRun(rec({ cost: 0, tokens: 0, exclusive: true }))
+        expect(r).toMatchObject({ exclusive: false, reason: "unpriced" })
+    })
+
+    it("leaves a priced record untouched (same object)", () => {
+        const priced = rec()
+        expect(readRun(priced)).toBe(priced)
+        const shared = rec({ cost: 0, tokens: 0, exclusive: false, reason: "shared" })
+        expect(readRun(shared)).toBe(shared)
+    })
+
+    it("keeps an old $0 out of the total", () => {
+        const t = runTotals([rec(), rec({ id: "r2", cost: 0, tokens: 0 })].map(readRun))
+        expect(t).toMatchObject({ counted: 1, excluded: 1, excludedUnpriced: 1 })
+    })
+})
+
+describe("runCostText", () => {
+    it("says 'not priced' for an unpriced run, never $0", () => {
+        const r = runCostText(rec({ cost: 0, tokens: 0, exclusive: false, reason: "unpriced" }))
+        expect(r.text).toBe("not priced")
+        expect(r.text).not.toMatch(/\$/)
+    })
+
+    it("keeps the ~ attribution for a shared run and nothing for a receipt", () => {
+        expect(runCostText(rec({ exclusive: false, reason: "shared" })).text).toBe("~$0.42")
+        expect(runCostText(rec()).text).toBe("$0.42")
+    })
+})
 
 describe("runTotals", () => {
     it("sums only exclusive runs and reports the exclusions", () => {
@@ -132,6 +186,12 @@ describe("runsSentence", () => {
         expect(s.unit).toBe("runs")
         expect(s.cost).toBe("$4.18")
         expect(s.why).toBe("3 excluded from the total (shared a project with another session)")
+    })
+
+    it("says 'not priced', not $0, when no row on screen had a price", () => {
+        const s = runsSentence(totals({ excluded: 1, excludedUnpriced: 1 }), 1, "some")
+        expect(s.cost).toBe("not priced")
+        expect(s.why).toBe("1 excluded from the total (had no cost to vouch for)")
     })
 
     it("says $0 and why when every row on screen is an attribution", () => {
