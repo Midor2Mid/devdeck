@@ -1002,6 +1002,8 @@ function PipelinesSection(): JSX.Element {
                                 )}
                                 <select
                                     aria-label={`Step ${si + 1} agent`}
+                                    // The select is narrow enough to clip "Removed agent (id)".
+                                    data-tip={agentProblem === "removed" ? `Removed agent (${st.agentId})` : undefined}
                                     className="pipe-step-agent"
                                     value={st.agentId}
                                     onChange={(e) => updateStep(pi, si, { agentId: e.target.value })}

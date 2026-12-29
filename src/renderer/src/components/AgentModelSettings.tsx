@@ -188,6 +188,7 @@ export function PresetKeyRow({
                     <span className="ai-key-input">
                         <input
                             type="password"
+                            aria-label={`API key for ${preset.name || "this agent"}`}
                             value={draft}
                             placeholder={preset.apiKeyEnv ? "paste key… (optional)" : "set a key env var first"}
                             disabled={!preset.apiKeyEnv}
