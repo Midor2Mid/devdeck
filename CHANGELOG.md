@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.26.2 - 2026-12-29
 
 - **Claude panes restored at startup get their hooks again.** The local
   listener started 300 ms after settings loaded, so a restored or
