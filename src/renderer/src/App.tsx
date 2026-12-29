@@ -41,6 +41,7 @@ import { ChangesModal } from "./components/ChangesModal"
 import { PrModal } from "./components/PrModal"
 import { Toasts } from "./components/Toasts"
 import { ShortcutsModal } from "./components/ShortcutsModal"
+import { toggleWindow } from "./appWindows"
 import { GlossaryLayer, useGlossary } from "./components/GlossaryModal"
 import { ConfirmDialog } from "./components/ConfirmDialog"
 import { PromptDialog } from "./components/PromptDialog"
@@ -120,37 +121,6 @@ function EditorLoading(): JSX.Element {
             </div>
         </div>
     )
-}
-
-/**
- * Close the help windows, which paint over the palette, search and review.
- * Returns whether one was up: the key that called this then shows its own
- * window rather than toggling one that was out of sight.
- */
-function closeHelp(): boolean {
-    const g = useGlossary.getState()
-    const s = useStore.getState()
-    const wasOpen = g.open || s.shortcutsOpen
-    if (g.open) g.setOpen(false)
-    if (s.shortcutsOpen) s.setShortcutsOpen(false)
-    return wasOpen
-}
-
-/**
- * Open the palette, search or review from its key, or close it if it is the
- * one showing. Opening one closes the other two: they share a z-index and
- * paint in mount order, and none hands focus to another, so two at once left
- * the typing in a hidden box and one that Escape could not close.
- */
-function toggleWindow(win: "palette" | "search" | "review"): void {
-    const covered = closeHelp()
-    const s = useStore.getState()
-    if (win !== "palette" && s.paletteOpen) s.setPaletteOpen(false)
-    if (win !== "search" && s.searchOpen) s.setSearchOpen(false)
-    if (win !== "review" && s.reviewOpen) s.setReviewOpen(false)
-    if (win === "palette") s.setPaletteOpen(covered || !s.paletteOpen)
-    if (win === "search") s.setSearchOpen(covered || !s.searchOpen)
-    if (win === "review") s.setReviewOpen(covered || !s.reviewOpen)
 }
 
 export function App(): JSX.Element {

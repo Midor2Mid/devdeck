@@ -17,6 +17,7 @@ import {
 import { firstLeaf, collectLeaves } from "../layout"
 import { tabDotStatus } from "../deck"
 import { useKeyStatus } from "../keyStatus"
+import { closeWindows } from "../appWindows"
 import { focusRoving, stripKey } from "../roving"
 import { sessionIndexOrder, validZoom } from "../paneNav"
 import { isRunnable } from "../pipeline"
@@ -179,6 +180,9 @@ export function TerminalView(): JSX.Element {
     const [editingId, setEditingId] = useState<string | null>(null)
     const [draft, setDraft] = useState("")
     const [findOpen, setFindOpen] = useState(false)
+    // Bumped when the key uncovers a bar that was already open, so it takes
+    // focus again: `findOpen` has not changed by then.
+    const [findAsk, setFindAsk] = useState(0)
     const [query, setQuery] = useState("")
     // What the last search found: undefined before one ran, else the count and
     // which match is current (-1 when xterm did not say). "No matches" is a
@@ -459,7 +463,12 @@ export function TerminalView(): JSX.Element {
                 Minus: () => requestSplit("col", SHELL),
                 BracketRight: () => s.cycleTab(1),
                 BracketLeft: () => s.cycleTab(-1),
-                KeyF: () => setFindOpen((v) => !v)
+                KeyF: () => {
+                    // The bar sits in the page, under any of these windows.
+                    const covered = closeWindows()
+                    setFindOpen((v) => covered || !v)
+                    if (covered) setFindAsk((n) => n + 1)
+                }
                 // Ctrl+Shift+I (composer) lives in App.tsx instead: this handler
                 // early-returns outside Terminal view, which made the chord dead
                 // everywhere else even though the launcher, shortcuts overlay and
@@ -508,7 +517,7 @@ export function TerminalView(): JSX.Element {
             setFindResult(undefined)
             for (const h of paneRegistry.values()) h.search.clearDecorations()
         }
-    }, [findOpen])
+    }, [findOpen, findAsk])
 
     // Keep the active tab on screen: Ctrl+Shift+T nine times used to leave the
     // new tab 750px past the strip's edge with scrollLeft still 0 (TERMINAL-8).
