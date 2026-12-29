@@ -682,6 +682,11 @@ button .ic,
     padding: 10px 2px;
     font-size: var(--fs-body);
 }
+/* A count shown from an earlier read while this mount re-reads it: the fact
+   stays, and the suffix says how fresh it is. --faint, the quietest ink. */
+.mission-stale {
+    color: var(--faint);
+}
 .mission-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -2886,6 +2891,11 @@ button .ic,
 .ov-main-proj { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--faint);
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-main-actions { margin-left: auto; }
+/* The focused session's Approve / Deny, under its head. Empty (and so no box at
+   all) when there is no prompt and no answer in flight - `:empty` because
+   ApprovalActions renders nothing then. */
+.ov-main-approve { flex: none; padding: 0 12px 10px; background: var(--bg); border-bottom: 1px solid var(--border-soft); }
+.ov-main-approve:empty { display: none; }
 .ov-main-body { position: relative; flex: 1; min-height: 0; }
 .ov-rail { width: 280px; flex: none; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
 .ov-rail-title { font-size: var(--fs-micro); letter-spacing: 1px; text-transform: uppercase; color: var(--faint); padding: 2px; }

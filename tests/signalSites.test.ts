@@ -664,11 +664,12 @@ const OVERVIEW = src("../src/renderer/src/components/OverviewView.tsx")
 describe("both Overview surfaces mount the approval block on the same terms", () => {
     const overview = codeLines(OVERVIEW)
 
-    it("renders ApprovalActions at both call sites, neither of them guarded", () => {
+    it("renders ApprovalActions at every call site, none of them guarded", () => {
         const sites = linesWith("<ApprovalActions", overview)
-        // The rail row and the grid card. A third surface offering these
-        // buttons would need the same treatment, so the count is pinned too.
-        expect(sites).toHaveLength(2)
+        // The rail row, the grid card and (since 2026-12-30) the Focus
+        // header. A fourth surface offering these buttons would need the same
+        // treatment, so the count is pinned too.
+        expect(sites).toHaveLength(3)
         for (const line of sites) {
             const window = overview.slice(Math.max(0, line - 3), line).join("\n")
             expect(window, "guarded call site at line " + line).not.toContain("approval &&")

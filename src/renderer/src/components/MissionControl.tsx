@@ -24,6 +24,7 @@ import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip } from "../missionSentence"
 import { summarizeSessions } from "../sessionSummary"
+import { changesView, rememberChanges, rememberedChanges } from "../missionChanges"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
 import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
 import { viewOnOpenFromMission } from "../projectSwitcher"
@@ -150,7 +151,17 @@ export function MissionControl(): JSX.Element {
     // Per-project uncommitted-change counts for the review queue. `null` for a
     // project whose count could not be read — the queue says so instead of
     // dropping the row, which read as "this one is clean".
-    const [changes, setChanges] = useState<Record<string, number | null>>({})
+    //
+    // Seeded from the last answers Mission had (`rememberedChanges`), so a
+    // remount shows what was known, marked as rechecking, rather than going
+    // back to "Checking…". `fresh` is which projects this mount has re-read.
+    const [changes, setChanges] = useState<Record<string, number | null>>(rememberedChanges)
+    const [fresh, setFresh] = useState<Record<string, true>>({})
+    const answer = (id: string, n: number | null): void => {
+        rememberChanges(id, n)
+        setChanges((prev) => ({ ...prev, [id]: n }))
+        setFresh((prev) => (prev[id] ? prev : { ...prev, [id]: true }))
+    }
     useEffect(() => {
         if (view !== "mission") return
         let on = true
@@ -165,11 +176,11 @@ export function MissionControl(): JSX.Element {
                     // that does not resolve). `g.isRepo ? g.changes : 0` threw the
                     // null away, because a missing folder is ALSO isRepo:false,
                     // and reported 0 uncommitted changes for a folder that is gone.
-                    .then((g) => on && setChanges((prev) => ({ ...prev, [p.id]: g.changes })))
+                    .then((g) => on && answer(p.id, g.changes))
                     // The IPC itself failing is the same unknown as a failed
                     // `git status` inside it — record it, don't leave the row
                     // showing the last number as though it were current.
-                    .catch(() => on && setChanges((prev) => ({ ...prev, [p.id]: null })))
+                    .catch(() => on && answer(p.id, null))
             }
         }
         fetchAll()
@@ -347,7 +358,7 @@ export function MissionControl(): JSX.Element {
     // repo mid-rebase or holding an index.lock was reported as reviewed.
     // `undefined` (not polled yet) is still excluded: that is a gap of one
     // interval on mount, not an answer.
-    const reviewRows = projects.filter((p) => p.id in changes && changes[p.id] !== 0)
+    const review = changesView(projects, changes, fresh)
 
     // A project row's name opens that project. The rows looked like a project
     // list and did nothing (audit2 NEWUSER-4).
@@ -741,15 +752,20 @@ export function MissionControl(): JSX.Element {
                         AI-written work alike, because git cannot tell them apart. */}
                     <span className="muted small">hand-written and agent-written alike</span>
                 </div>
-                {reviewRows.length === 0 && projects.some((p) => !(p.id in changes)) ? (
-                    // Not polled yet is unknown, not zero: saying "no changes"
+                {review.kind === "checking" ? (
+                    // Never answered is unknown, not zero: saying "no changes"
                     // before git has answered was a false claim on every launch.
                     <div className="muted mission-empty">Checking your projects for changes…</div>
-                ) : reviewRows.length === 0 ? (
-                    <div className="muted mission-empty">No uncommitted changes across your projects.</div>
+                ) : review.kind === "none" ? (
+                    <div className="muted mission-empty">
+                        No uncommitted changes across your projects.
+                        {review.rechecking && <span className="mission-stale"> · rechecking…</span>}
+                    </div>
                 ) : (
                     <div className="mission-review">
-                        {reviewRows.map((p) => (
+                        {review.rows.map((row) => {
+                            const p = projects.find((x) => x.id === row.id)!
+                            return (
                             <div key={p.id} className="mission-review-row">
                                 <button
                                     className="mission-review-proj mission-proj-open"
@@ -759,9 +775,8 @@ export function MissionControl(): JSX.Element {
                                     {p.name}
                                 </button>
                                 <span className="muted small">
-                                    {changes[p.id] === null
-                                        ? "couldn't check for changes"
-                                        : `${changes[p.id]} changed file${changes[p.id] === 1 ? "" : "s"}`}
+                                    {row.text}
+                                    {row.rechecking && <span className="mission-stale"> · rechecking…</span>}
                                 </span>
                                 <div className="mission-review-actions">
                                     <button onClick={() => openChanges(p.path, p.name)}>Diff</button>
@@ -772,7 +787,8 @@ export function MissionControl(): JSX.Element {
                                     </button>
                                 </div>
                             </div>
-                        ))}
+                            )
+                        })}
                     </div>
                 )}
             </div>

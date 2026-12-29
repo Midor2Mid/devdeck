@@ -360,6 +360,19 @@ export function OverviewView(): JSX.Element {
                                 </button>
                             </span>
                         </div>
+                        {/* The focused session's answer, where its question is. Focus
+                            put an asking session at 70% width with the question,
+                            the menu and `! needs you`, and offered no answer -
+                            the board the palette sells as "approve or deny
+                            without opening one" made you switch to Cards for it
+                            (ux 2026-12-30 #8). The same component as the cards
+                            and the rail, so the sent row and its window agree. */}
+                        <div className="ov-main-approve">
+                            <ApprovalActions
+                                termId={focused.termId}
+                                prompt={promptFor(focused, keyStatusOf(focused))}
+                            />
+                        </div>
                         <div className="ov-main-body">
                             <SplitView
                                 node={{ kind: "leaf", termId: focused.termId }}
