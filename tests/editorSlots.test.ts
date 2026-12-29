@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isBigScript, openPaths, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
+import { isBigScript, openPaths, scriptWorkerStep, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
 
 describe("editor slots per project", () => {
     it("starts every project with nothing open", () => {
@@ -40,5 +40,23 @@ describe("isBigScript", () => {
         expect(isBigScript("a.mjs", 500_000)).toBe(true)
         expect(isBigScript("a.tsx", 1000)).toBe(false)
         expect(isBigScript("a.log", 2_000_000)).toBe(false)
+    })
+})
+
+describe("scriptWorkerStep", () => {
+    it("stops the worker only on the step to no TS/JS model", () => {
+        expect(scriptWorkerStep(true, ["markdown"])).toEqual({ live: false, stop: true })
+        expect(scriptWorkerStep(true, [])).toEqual({ live: false, stop: true })
+    })
+
+    it("does not stop again while nothing changed, nor while a script is open", () => {
+        expect(scriptWorkerStep(false, ["markdown"])).toEqual({ live: false, stop: false })
+        expect(scriptWorkerStep(false, [])).toEqual({ live: false, stop: false })
+        expect(scriptWorkerStep(true, ["typescript"])).toEqual({ live: true, stop: false })
+        expect(scriptWorkerStep(false, ["javascript", "json"])).toEqual({ live: true, stop: false })
+    })
+
+    it("ignores the colour-only big-script ids, which never reach the worker", () => {
+        expect(scriptWorkerStep(true, ["typescript-large", "javascript-large"])).toEqual({ live: false, stop: true })
     })
 })

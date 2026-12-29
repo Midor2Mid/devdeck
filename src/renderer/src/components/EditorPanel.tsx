@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
-import { isBigScript, openPaths, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
+import { isBigScript, openPaths, scriptWorkerStep, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
 import Editor, { type OnMount } from "@monaco-editor/react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -314,6 +314,8 @@ export function EditorPanel(): JSX.Element {
     // Free the model of every file closed in all projects (see staleModels).
     // Measured: closing every tab left the renderer at 312MB, GC included.
     const openKey = openPaths(slots).join("\n")
+    // Whether a model still fed the TS/JS worker at the last pass below.
+    const scriptsLiveRef = useRef(false)
     useEffect(() => {
         const m = monacoRef.current
         if (!m) return
@@ -322,6 +324,20 @@ export function EditorPanel(): JSX.Element {
         const open = openKey ? openKey.split("\n") : []
         for (const s of staleModels(models, open, (p) => m.Uri.parse(p).toString(), current)) {
             s.model.dispose()
+        }
+        // Freeing the models does not free the TypeScript worker: Monaco 0.52
+        // has no idle stop and keeps it until the window closes. Measured: the
+        // renderer sat at 160 MB after closing one .ts (77 before any) and 232 MB
+        // after six. Re-setting the defaults to themselves fires onDidChange, and
+        // Monaco's only reaction to that is to terminate the worker; the next
+        // .ts/.js open starts a new one. TS and JS are separate workers, so both.
+        const langs = m.editor.getModels().filter((x) => !x.isDisposed()).map((x) => x.getLanguageId())
+        const step = scriptWorkerStep(scriptsLiveRef.current, langs)
+        scriptsLiveRef.current = step.live
+        if (step.stop) {
+            for (const d of [m.languages.typescript.typescriptDefaults, m.languages.typescript.javascriptDefaults]) {
+                d.setCompilerOptions(d.getCompilerOptions())
+            }
         }
     }, [openKey])
     const revealLineRef = useRef<number | null>(null)

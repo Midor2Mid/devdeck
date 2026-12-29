@@ -74,3 +74,19 @@ export const BIG_SCRIPT_CHARS = 400_000
 export function isBigScript(name: string, chars: number): boolean {
     return chars > BIG_SCRIPT_CHARS && /\.(m|c)?(t|j)sx?$/i.test(name)
 }
+
+/**
+ * Language ids whose models feed Monaco's TypeScript worker. The colour-only
+ * big-script ids (LARGE_TS / LARGE_JS) never reach it, so they do not count.
+ */
+const WORKER_LANGS = new Set(["typescript", "javascript"])
+
+/**
+ * Whether to stop the TS/JS worker now: true only on the step from "some model
+ * uses it" to "none does", so a run of closes with no script among them does
+ * not keep restarting nothing. `live` is what to remember for the next call. Pure.
+ */
+export function scriptWorkerStep(wasLive: boolean, languages: string[]): { live: boolean; stop: boolean } {
+    const live = languages.some((l) => WORKER_LANGS.has(l))
+    return { live, stop: wasLive && !live }
+}

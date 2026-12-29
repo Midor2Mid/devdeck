@@ -27,6 +27,10 @@
   sections.
 - **Warnings drop the `⚠` glyph** for the red risk stripe, and the remote-access
   warning now sits under Enable instead of at the end of the section.
+- **Closing the last TypeScript or JavaScript file frees its memory.** The
+  language worker used to live until the window closed: about 160 MB left
+  after closing one `.ts`, 230 MB after six. It now stops (about 100 MB) and
+  starts again on the next open, whose first error marks take ~0.5 s.
 - Smaller: pipeline step arrows and Run use the app's icons, the step agent
   picker no longer clips "Removed agent", and proxy placeholders start "e.g."
   so they do not read as saved values.
