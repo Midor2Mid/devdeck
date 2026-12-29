@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from "electron"
-import { autoUpdater } from "electron-updater"
+import type { AppUpdater } from "electron-updater"
 
 // Auto-update via electron-updater + the GitHub release feed (configured in
 // package.json build.publish). autoDownload is off: we surface an available
@@ -11,14 +11,31 @@ import { autoUpdater } from "electron-updater"
 
 type Send = (channel: string, payload?: unknown) => void
 
-let wired = false
+// electron-updater is loaded on first use, not at launch: its require costs
+// ~62 ms of main-process startup (perf-2026-12-31.md), and the first check
+// runs 4 s after the window is up.
+let loaded: AppUpdater | undefined
+let send: Send = () => undefined
+
+async function autoUpdater(): Promise<AppUpdater> {
+    if (!loaded) {
+        // A CommonJS package whose `autoUpdater` is a getter: Node's import()
+        // namespace does not carry it (cjs-module-lexer cannot see getters), so
+        // it is read off `default`, which is the module's real exports object.
+        const m = (await import("electron-updater")) as unknown as { autoUpdater?: AppUpdater; default?: { autoUpdater: AppUpdater } }
+        const u = m.autoUpdater ?? m.default?.autoUpdater
+        if (!u) throw new Error("electron-updater did not load")
+        wire(u)
+        loaded = u
+    }
+    return loaded
+}
+
 // The version last downloaded, so a cancelled "install when agents are done"
 // can put the renderer back to "ready" with the right version on it.
 let readyVersion: string | undefined
 
-function wire(send: Send): void {
-    if (wired) return
-    wired = true
+function wire(autoUpdater: AppUpdater): void {
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.on("checking-for-update", () => send("update:status", { state: "checking" }))
@@ -39,10 +56,10 @@ function wire(send: Send): void {
 }
 
 export function initUpdater(getWindow: () => BrowserWindow | null): void {
-    wire((channel, payload) => {
+    send = (channel, payload) => {
         const w = getWindow()
         if (w && !w.isDestroyed()) w.webContents.send(channel, payload)
-    })
+    }
 }
 
 export async function check(): Promise<{ ok: boolean; error?: string }> {
@@ -50,7 +67,7 @@ export async function check(): Promise<{ ok: boolean; error?: string }> {
         return { ok: false, error: "Updates only work in the installed app." }
     }
     try {
-        await autoUpdater.checkForUpdates()
+        await (await autoUpdater()).checkForUpdates()
         return { ok: true }
     } catch (e) {
         return { ok: false, error: String((e as Error)?.message ?? e) }
@@ -59,7 +76,7 @@ export async function check(): Promise<{ ok: boolean; error?: string }> {
 
 export async function download(): Promise<{ ok: boolean; error?: string }> {
     try {
-        await autoUpdater.downloadUpdate()
+        await (await autoUpdater()).downloadUpdate()
         return { ok: true }
     } catch (e) {
         return { ok: false, error: String((e as Error)?.message ?? e) }
@@ -79,5 +96,6 @@ export function downloadedVersion(): string | undefined {
  * `installFlow` (via index.ts), which asks first; this is only the act.
  */
 export function install(): void {
-    autoUpdater.quitAndInstall()
+    // Only reachable once an update downloaded, which loaded the module.
+    loaded?.quitAndInstall()
 }

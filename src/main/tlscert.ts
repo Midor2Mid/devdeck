@@ -2,7 +2,6 @@ import { app } from "electron"
 import { join } from "path"
 import { readFileSync, existsSync } from "fs"
 import { atomicWrite } from "./atomic"
-import { generate } from "selfsigned"
 
 // A long-lived self-signed cert/key for the remote server's HTTPS/WSS option.
 // Cached in userData and reused as long as it still covers the current LAN /
@@ -45,6 +44,9 @@ export async function getCert(ips: string[]): Promise<{ key: string; cert: strin
         { type: 7 as const, ip: "127.0.0.1" },
         ...ips.map((ip) => ({ type: 7 as const, ip }))
     ]
+    // Loaded here, not at the top: selfsigned (node-forge) costs ~108 ms of
+    // main-process startup and is only needed the first time a cert is made.
+    const { generate } = await import("selfsigned")
     const pems = await generate([{ name: "commonName", value: "DevDeck Remote" }], {
         keySize: 2048,
         algorithm: "sha256",
