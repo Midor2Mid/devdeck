@@ -3129,7 +3129,7 @@ button .ic,
     background: var(--bg-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg, 12px);
-    box-shadow: var(--elev-2, 0 8px 24px -8px rgba(0, 0, 0, 0.5));
+    box-shadow: var(--elev-2);
 }
 .resume-title {
     font-weight: 600;
