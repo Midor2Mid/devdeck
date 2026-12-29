@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest"
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
+import { beforeAll, describe, it, expect } from "vitest"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeWorktreeFolder } from "../src/main/worktreeRemove"
@@ -16,18 +16,37 @@ const target = (): string => {
     return t
 }
 
-const worktree = (): { d: string; wt: string } => {
-    const d = tempRepo()
+/**
+ * Built by git once, then copied for each test: a copy costs no git process,
+ * where building one took three, and on a busy machine those went past the
+ * limit. Copied, not shared: every check reads the status of ALL the repo's
+ * worktrees, so in a shared repo each test also paid for the earlier ones'.
+ */
+let template = ""
+const worktree = (...opts: string[]): { d: string; wt: string } => {
+    // Inside the template's own parent, so the path keeps git's spelling (see tempRepo).
+    const d = mkdtempSync(template + "-")
+    cpSync(template, d, { recursive: true })
     const wt = d + ".wt"
-    g(d, "worktree", "add", "-q", "-b", "feat", wt)
+    g(d, "worktree", "add", "-q", ...opts, "-b", "feat", wt)
     return { d, wt }
 }
+
+/** Above the 8 s the app itself gives a single git call (worktrees.ts), so git's answer decides. */
+const REAL_GIT_MS = 20_000
 
 /**
  * The regressions for the Critical and its race: git's recursive delete
  * follows a junction and empties its target. Real git, real junctions.
  */
-describe.runIf(process.platform === "win32")("removal never empties a junction's target (real git)", () => {
+describe.runIf(process.platform === "win32")("removal never empties a junction's target (real git)", { timeout: REAL_GIT_MS }, () => {
+    beforeAll(() => {
+        template = tempRepo()
+        writeFileSync(join(template, "a.txt"), "a")
+        g(template, "add", "a.txt")
+        g(template, "commit", "-q", "-m", "a")
+    }, REAL_GIT_MS)
+
     it("one click removes the worktree and clears git's record; the target survives", async () => {
         const { d, wt } = worktree()
         const t = target()
@@ -80,12 +99,7 @@ describe.runIf(process.platform === "win32")("removal never empties a junction's
     })
 
     it("a worktree the user locked is not deleted by either door, and stays locked", async () => {
-        const { d, wt } = worktree()
-        writeFileSync(join(wt, "a.txt"), "a")
-        g(wt, "add", "a.txt")
-        g(wt, "commit", "-q", "-m", "a")
-        g(d, "merge", "-q", "feat")
-        g(d, "worktree", "lock", "--reason", "on purpose", wt)
+        const { d, wt } = worktree("--lock", "--reason", "on purpose")
         const one = await removeMergedWorktree(d, wt, () => [], remover)
         expect(one.ok).toBe(false)
         expect(one.error).toBe("Locked in git: on purpose. Unlock it with git worktree unlock to remove it.")
