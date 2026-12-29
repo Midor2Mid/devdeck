@@ -39,6 +39,12 @@
   Default agent hint is plain English.
 - **Facts stopped spending the accent.** AI usage's BY AGENT / BY PROJECT
   bars and the identifiers in Settings prose are ink, not accent.
+- **The pipeline bar tells running from blocked.** Its stripe, icon,
+  progress and gate note were all accent whether the run was working or
+  waiting on you; a running pipeline is now drawn in ink, and the accent
+  stripe plus "waiting for you" mark a checkpoint. The step timeline opens
+  from a real button (keyboard-reachable), its marks are icons rather than
+  Unicode glyphs, and Stop / Continue are capitalised.
 
 ## 0.26.1 - 2026-12-29
 

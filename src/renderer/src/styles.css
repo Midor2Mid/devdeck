@@ -5346,12 +5346,15 @@ input.browser-url:focus-visible {
     padding: 10px 14px;
     background: var(--bg-2);
     border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
+    /* The stripe is the state channel. A run that is simply running is a fact
+       (--border-strong); the accent is spent only when it is blocked on you. */
+    border-left: 3px solid var(--border-strong);
     border-radius: 10px;
     box-shadow: var(--elev-3);
     animation: toast-in 0.18s var(--ease-out);
 }
-.pipeline-bar.k-waiting {
+.pipeline-bar.k-waiting,
+.pipeline-bar.k-paused {
     border-left-color: var(--accent);
 }
 .pipeline-bar.k-done {
@@ -5362,9 +5365,16 @@ input.browser-url:focus-visible {
     border-left-color: var(--danger);
 }
 .pipeline-icon {
-    color: var(--accent);
-    font-size: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    border: none;
+    color: var(--muted);
     cursor: pointer;
+}
+.pipeline-icon:hover {
+    color: var(--text);
 }
 .pipeline-info {
     flex: 1;
@@ -5389,8 +5399,12 @@ input.browser-url:focus-visible {
     letter-spacing: 0.5px;
     color: var(--muted);
 }
-.pipeline-status.s-waiting {
-    color: var(--accent);
+/* Blocked on you: the word in --text at 600, as on Overview's heads; the
+   accent is the bar's stripe, not spent twice. */
+.pipeline-status.s-waiting,
+.pipeline-status.s-paused {
+    color: var(--text);
+    font-weight: 600;
 }
 .pipeline-status.s-done {
     color: var(--ok-ink);
@@ -5415,7 +5429,7 @@ input.browser-url:focus-visible {
 }
 .pipeline-progress-fill {
     height: 100%;
-    background: var(--accent);
+    background: var(--muted);
     width: 100%;
     transform-origin: left;
     transition: transform 0.3s linear;
@@ -5556,7 +5570,7 @@ input.browser-url:focus-visible {
     opacity: 0.85;
 }
 .pipeline-gate {
-    color: var(--accent-soft);
+    color: var(--muted);
 }
 .pipeline-steps {
     margin-top: 8px;
@@ -5575,15 +5589,15 @@ input.browser-url:focus-visible {
     padding: 2px 0;
 }
 .pipeline-step-icon {
+    display: inline-flex;
     width: 12px;
-    text-align: center;
     flex: none;
 }
 .pipeline-step-row.st-running {
     color: var(--text);
 }
 .pipeline-step-row.st-running .pipeline-step-icon {
-    color: var(--accent);
+    color: var(--text);
 }
 .pipeline-step-row.st-done .pipeline-step-icon {
     color: var(--ok-ink);
