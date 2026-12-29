@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Closing a terminal no longer leaves a process behind.** Every closed pane
+  left its `conhost.exe` running until DevDeck quit (60 closes: 63 strays,
+  ~0.85 MB private each). The pane is now killed before its process tree is
+  walked, and child processes a pane started (a dev server, a `ping -t`) are
+  still ended with it - checked in 20 of 20 rounds.
 - **Approve and Deny on the desktop answer only the question you saw.** They
   used to type their keys straight into the agent, so an answer drawn from a
   screen up to a second old could land on the next question. They now go

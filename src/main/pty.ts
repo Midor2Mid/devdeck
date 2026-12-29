@@ -777,13 +777,13 @@ export function liveSessions(): { id: string; cwd: string; agentId?: string }[] 
  * bind. `taskkill /T` walks the tree; `/F` is needed because a detached child
  * has no console to receive a polite request on.
  *
- * It must be **synchronous**. An async `spawn` loses the race with the
- * `proc.kill()` on the next line: the shell dies first, its detached children
+ * It must be **synchronous**, right after `proc.kill()` (killEntry). An async
+ * `spawn` loses the race with the conpty teardown that kill starts: the shell dies first, its detached children
  * are re-parented, and `taskkill /T` then walks a tree that no longer contains
  * them - which is exactly the leak this is here to stop. Measured, not assumed.
  *
  * Best-effort otherwise: a failed or missing `taskkill` costs nothing, because
- * `proc.kill()` still runs. `pid` is 0 for the first moment after spawn (the
+ * `proc.kill()` already ran. `pid` is 0 for the first moment after spawn (the
  * conpty handshake is async), and a 0 must never be passed to `taskkill /T`.
  */
 function reapTree(proc: nodePty.IPty): void {
@@ -806,12 +806,20 @@ function reapTree(proc: nodePty.IPty): void {
 function killEntry(e: Live): void {
     // Before the kill, so no queued chunk is written into a dying process.
     e.input.close()
-    reapTree(e.proc)
+    // proc.kill() FIRST, then the tree. The other order leaked one conhost.exe
+    // per closed pane until DevDeck quit (60 closes: 12 -> 75 conhost, ~0.85 MB
+    // private each): taskkill killed the shell, so node-pty's kill found nothing
+    // to close and never tore the pseudo-console down. node-pty's kill only
+    // starts the conpty teardown, so the shell is still alive when the
+    // synchronous taskkill below walks its tree - a `ping -t` grandchild was
+    // killed in every measured round (perf-2026-12-30.md, and 20 more rounds
+    // before this landed).
     try {
         e.proc.kill()
     } catch {
         /* already dead */
     }
+    reapTree(e.proc)
 }
 
 export function killPty(id: string): void {
