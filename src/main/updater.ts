@@ -17,18 +17,26 @@ type Send = (channel: string, payload?: unknown) => void
 let loaded: AppUpdater | undefined
 let send: Send = () => undefined
 
-async function autoUpdater(): Promise<AppUpdater> {
-    if (!loaded) {
+let loading: Promise<AppUpdater> | undefined
+
+// One load, however many callers race it: the 4 s auto-check and a click on
+// "Check for updates" can both arrive while the import is in flight, and two
+// wire() calls would send every update:status twice for the whole session.
+function autoUpdater(): Promise<AppUpdater> {
+    loading ??= (async () => {
         // A CommonJS package whose `autoUpdater` is a getter: Node's import()
         // namespace does not carry it (cjs-module-lexer cannot see getters), so
         // it is read off `default`, which is the module's real exports object.
         const m = (await import("electron-updater")) as unknown as { autoUpdater?: AppUpdater; default?: { autoUpdater: AppUpdater } }
-        const u = m.autoUpdater ?? m.default?.autoUpdater
+        const u = m.default?.autoUpdater ?? m.autoUpdater
         if (!u) throw new Error("electron-updater did not load")
         wire(u)
         loaded = u
-    }
-    return loaded
+        return u
+    })()
+    // A failed load is not cached: the next call tries again.
+    loading.catch(() => (loading = undefined))
+    return loading
 }
 
 // The version last downloaded, so a cancelled "install when agents are done"
