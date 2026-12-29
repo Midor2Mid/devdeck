@@ -39,6 +39,15 @@ function stubApi(): void {
             }
         },
         api: {
+            // Main's decision gate, passing: these suites test what the store does
+            // around an accepted answer. tests/decisionAnswer.test.ts tests the gate.
+            decisions: {
+                onChanged: (): (() => void) => (): void => undefined,
+                answer: async (termId: string, _id: string, data: string): Promise<{ ok: true }> => {
+                    ;(globalThis as unknown as { window: { api: { pty: { input: (t: string, d: string) => void } } } }).window.api.pty.input(termId, data)
+                    return { ok: true }
+                }
+            },
             pty: {
                 onData: (fn: (e: { id: string; data: string; replay?: boolean }) => void): (() => void) => {
                     ptyData = fn
@@ -157,7 +166,7 @@ describe("a replayed chunk is not an event", () => {
         const afterwards = "ok, editing store.ts" + CRLF
         ptyData({ id: TERM, data: answered })
         expect(useStore.getState().agentStatus[TERM]).toBe("attention")
-        useStore.getState().respondApproval(TERM, "y" + CR)
+        await useStore.getState().respondApproval(TERM, "y" + CR, "d1")
         ptyData({ id: TERM, data: afterwards })
         expect(useStore.getState().agentStatus[TERM]).toBe("working")
         await vi.advanceTimersByTimeAsync(200)

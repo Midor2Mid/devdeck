@@ -694,7 +694,7 @@ export function MissionControl(): JSX.Element {
                                                             className="ov-approve-yes"
                                                             data-tip="Send Yes to the agent"
                                                             onClick={() =>
-                                                                respondApproval(s.termId, prompt.approve)
+                                                                respondApproval(s.termId, prompt.approve, prompt.decisionId)
                                                             }
                                                         >
                                                             ✓ Approve
@@ -703,7 +703,7 @@ export function MissionControl(): JSX.Element {
                                                             className="ov-approve-no"
                                                             data-tip="Reject this action"
                                                             onClick={() =>
-                                                                respondApproval(s.termId, prompt.deny)
+                                                                respondApproval(s.termId, prompt.deny, prompt.decisionId)
                                                             }
                                                         >
                                                             ✕ Deny

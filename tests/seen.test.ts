@@ -18,6 +18,15 @@ const inputs: { termId: string; data: string }[] = []
 function stubApi(): void {
     ;(globalThis as unknown as { window: unknown }).window = {
         api: {
+            // Main's decision gate, passing: these suites test what the store does
+            // around an accepted answer. tests/decisionAnswer.test.ts tests the gate.
+            decisions: {
+                onChanged: (): (() => void) => (): void => undefined,
+                answer: async (termId: string, _id: string, data: string): Promise<{ ok: true }> => {
+                    ;(globalThis as unknown as { window: { api: { pty: { input: (t: string, d: string) => void } } } }).window.api.pty.input(termId, data)
+                    return { ok: true }
+                }
+            },
             pty: {
                 onData: (): (() => void) => (): void => undefined,
                 onExit: (): (() => void) => (): void => undefined,
@@ -80,10 +89,10 @@ describe("the acknowledgement axis", () => {
         expect(useStore.getState().seen.t1).toBe(true)
     })
 
-    it("marks a session seen when you answer its prompt", () => {
+    it("marks a session seen when you answer its prompt", async () => {
         seedAgentSession()
 
-        useStore.getState().respondApproval("t1", "1")
+        await useStore.getState().respondApproval("t1", "1", "d1")
 
         expect(useStore.getState().seen.t1).toBe(true)
         // And the answer still went to the terminal - acknowledging is a side
@@ -281,10 +290,10 @@ describe("answering a prompt says so", () => {
         useStore.setState({ answered: {} })
     })
 
-    it("records what was sent, and to which session", () => {
+    it("records what was sent, and to which session", async () => {
         seedAgentSession()
 
-        useStore.getState().respondApproval("t1", "y\r")
+        await useStore.getState().respondApproval("t1", "y\r", "d1")
 
         expect(useStore.getState().answered.t1?.keys).toBe("y\r")
         expect(useStore.getState().answered.t1?.at).toBeGreaterThan(0)
@@ -292,10 +301,10 @@ describe("answering a prompt says so", () => {
         expect(inputs).toEqual([{ termId: "t1", data: "y\r" }])
     })
 
-    it("raises a transient confirmation naming the keys and the session", () => {
+    it("raises a transient confirmation naming the keys and the session", async () => {
         seedAgentSession()
 
-        useStore.getState().respondApproval("t1", "y\r")
+        await useStore.getState().respondApproval("t1", "y\r", "d1")
 
         const texts = useToasts.getState().toasts.map((t) => t.text)
         expect(texts).toHaveLength(1)
@@ -306,9 +315,9 @@ describe("answering a prompt says so", () => {
         expect(texts[0]).not.toMatch(/approved|accepted|done/i)
     })
 
-    it("forgets the record when the session goes away", () => {
+    it("forgets the record when the session goes away", async () => {
         seedAgentSession()
-        useStore.getState().respondApproval("t1", "1")
+        await useStore.getState().respondApproval("t1", "1", "d1")
 
         useStore.getState().closePaneSilent("t1")
 

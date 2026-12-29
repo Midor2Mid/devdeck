@@ -44,6 +44,15 @@ function stubApi(): void {
             }
         },
         api: {
+            // Main's decision gate, passing: these suites test what the store does
+            // around an accepted answer. tests/decisionAnswer.test.ts tests the gate.
+            decisions: {
+                onChanged: (): (() => void) => (): void => undefined,
+                answer: async (termId: string, _id: string, data: string): Promise<{ ok: true }> => {
+                    ;(globalThis as unknown as { window: { api: { pty: { input: (t: string, d: string) => void } } } }).window.api.pty.input(termId, data)
+                    return { ok: true }
+                }
+            },
             pty: {
                 onData: (fn: (e: { id: string; data: string }) => void): (() => void) => {
                     ptyData = fn
@@ -255,10 +264,10 @@ describe("visibility gates the notification, not the classification", () => {
      * then a real reason to call it working again - so the flag is not
      * unclearable, it just cannot be cleared by having been looked at.
      */
-    it("lets output clear a bell the user has already answered", () => {
+    it("lets output clear a bell the user has already answered", async () => {
         seed(true)
         ptyData({ id: TERM, data: "may I edit store.ts?" + BEL })
-        useStore.getState().respondApproval(TERM, "y\r")
+        await useStore.getState().respondApproval(TERM, "y\r", "d1")
 
         ptyData({ id: TERM, data: "ok, editing store.ts" })
 
@@ -326,10 +335,10 @@ describe("visibility gates the notification, not the classification", () => {
      * later. The bell itself resets it - not the status transition, because a
      * second bell on an already-`attention` session takes no transition at all.
      */
-    it("does not let an answered question authorise erasing the next one", () => {
+    it("does not let an answered question authorise erasing the next one", async () => {
         seed(false)
         ptyData({ id: TERM, data: "first question?" + BEL })
-        useStore.getState().respondApproval(TERM, "y\r")
+        await useStore.getState().respondApproval(TERM, "y\r", "d1")
         ptyData({ id: TERM, data: "ok" })
         expect(useStore.getState().agentStatus[TERM]).toBe("working")
 
@@ -439,7 +448,7 @@ describe("visibility gates the notification, not the classification", () => {
         await vi.advanceTimersByTimeAsync(200)
         expect(useStore.getState().agentStatus[TERM]).toBe("waiting")
 
-        useStore.getState().respondApproval(TERM, "y" + CR)
+        await useStore.getState().respondApproval(TERM, "y" + CR, "d1")
         ptyData({ id: TERM, data: "ok, continuing" })
 
         expect(useStore.getState().agentStatus[TERM]).toBe("working")
@@ -519,7 +528,7 @@ describe("visibility gates the notification, not the classification", () => {
         await vi.advanceTimersByTimeAsync(200)
         expect(useStore.getState().agentStatus[TERM]).toBe("waiting")
 
-        useStore.getState().respondApproval(TERM, "y" + CR)
+        await useStore.getState().respondApproval(TERM, "y" + CR, "d1")
         ptyData({ id: TERM, data: REDRAW + "Ready for review." })
 
         expect(useStore.getState().agentStatus[TERM]).toBe("working")

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Approve and Deny on the desktop answer only the question you saw.** They
+  used to type their keys straight into the agent, so an answer drawn from a
+  screen up to a second old could land on the next question. They now go
+  through the same check the phone's do: main refuses an answer whose screen
+  moved on, that belongs to another session or was already given, and says
+  so. On the Live board the buttons also ignore clicks for 0.6 s after the
+  row under them changes or moves.
 - **One blocked session gets one verdict everywhere.** The deck's status
   word, its strip count and Mission's sentence are read from a single
   function, so a session that is asking is not also "stalled" in one place

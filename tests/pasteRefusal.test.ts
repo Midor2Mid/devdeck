@@ -16,6 +16,15 @@ const inputs: { termId: string; data: string }[] = []
 function stubApi(): void {
     ;(globalThis as unknown as { window: unknown }).window = {
         api: {
+            // Main's decision gate, passing: these suites test what the store does
+            // around an accepted answer. tests/decisionAnswer.test.ts tests the gate.
+            decisions: {
+                onChanged: (): (() => void) => (): void => undefined,
+                answer: async (termId: string, _id: string, data: string): Promise<{ ok: true }> => {
+                    ;(globalThis as unknown as { window: { api: { pty: { input: (t: string, d: string) => void } } } }).window.api.pty.input(termId, data)
+                    return { ok: true }
+                }
+            },
             pty: {
                 onData: (): (() => void) => (): void => undefined,
                 onExit: (): (() => void) => (): void => undefined,
@@ -64,9 +73,9 @@ describe("desktop senders refuse while a paste drains into the pane", () => {
         seed()
     })
 
-    it("respondApproval writes nothing, records no answer, and says why", () => {
+    it("respondApproval writes nothing, records no answer, and says why", async () => {
         setPasting("t1", true)
-        useStore.getState().respondApproval("t1", "y\r")
+        await useStore.getState().respondApproval("t1", "y\r", "d1")
         expect(inputs).toEqual([])
         expect(useStore.getState().answered.t1).toBeUndefined()
         expect(toasts()).toHaveLength(1)
@@ -75,11 +84,11 @@ describe("desktop senders refuse while a paste drains into the pane", () => {
         expect(toasts()[0]).not.toMatch(/^Sent/)
     })
 
-    it("the approval stays answerable: once the paste ends it goes through", () => {
+    it("the approval stays answerable: once the paste ends it goes through", async () => {
         setPasting("t1", true)
-        useStore.getState().respondApproval("t1", "y\r")
+        await useStore.getState().respondApproval("t1", "y\r", "d1")
         setPasting("t1", false)
-        useStore.getState().respondApproval("t1", "y\r")
+        await useStore.getState().respondApproval("t1", "y\r", "d1")
         expect(inputs).toEqual([{ termId: "t1", data: "y\r" }])
         expect(useStore.getState().answered.t1?.keys).toBe("y\r")
     })

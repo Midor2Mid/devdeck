@@ -716,8 +716,11 @@ interface AppState extends Persisted {
     sendToAgent: (text: string) => boolean
     /** Send the same text to every given terminal (fire-to-many). */
     broadcast: (termIds: string[], text: string) => void
-    /** Send a raw keystroke sequence to one agent (e.g. answering a permission prompt). */
-    respondApproval: (termId: string, keys: string) => void
+    /**
+     * Answer the permission prompt a surface showed. Main sends the keys only if
+     * `decisionId` is still that session's live, unchanged decision.
+     */
+    respondApproval: (termId: string, keys: string, decisionId: string) => Promise<void>
     /** Send a line of text to a session, as if typed into its terminal. */
     replySession: (termId: string, text: string) => void
     /** Live agent panes with their working directory, for Changes' comment target. */
@@ -1050,6 +1053,11 @@ function writePty(termId: string, data: string): void {
     // reaches the pty, and no bookkeeping here may become what decides whether
     // it goes.
     window.api.pty.input(termId, data)
+    noteActed(termId)
+}
+
+/** Record that the user just typed into `termId` - by keys or by an answer main wrote. */
+function noteActed(termId: string): void {
     actedOn.add(termId)
     lastActAt.set(termId, Date.now())
 }
@@ -1209,6 +1217,16 @@ function without(m: Record<string, true>, id: string): Record<string, true> {
     const next = { ...m }
     delete next[id]
     return next
+}
+
+/** Why main refused a desktop answer, in the words the toast uses. */
+const ANSWER_REFUSED: Record<string, string> = {
+    unknown: "that prompt is no longer on screen.",
+    consumed: "it was already answered.",
+    "not-an-option": "that is not one of the offered answers.",
+    "moved-on": "the terminal moved on. Check it before answering again.",
+    pasting: "a paste is still going in. Answer again when it finishes.",
+    "wrong-session": "that answer belongs to a different session."
 }
 
 export const useStore = create<AppState>((set, get) => {
@@ -4208,7 +4226,7 @@ export const useStore = create<AppState>((set, get) => {
             if (sent.length) set({ lastAgentTermId: sent[sent.length - 1] })
         },
 
-        respondApproval: (termId, keys) => {
+        respondApproval: async (termId, keys, decisionId) => {
             // The one refusal before the send: while main paces a paste into
             // this pane it consumes any other input (main/ptyWriteQueue.ts), so
             // "Sent y" would be a lie and the answer would vanish. Nothing is
@@ -4217,10 +4235,18 @@ export const useStore = create<AppState>((set, get) => {
                 toast(`Not sent - a paste is still going into ${labelForTerm(termId)}. Answer again when it finishes.`)
                 return
             }
-            // The send stays first and stays unconditional: qa verified the
-            // keystroke reaches the pty (`RECEIVED "y\r\n"`), and the feedback
-            // below must never be what decides whether the answer goes.
-            writePty(termId, keys)
+            // Through main's decision gate, never straight to the pty: the screen
+            // this button was drawn from may have moved on since (a refresh lags
+            // by up to 1s), and a digit typed at the next question answers that.
+            const r = await window.api.decisions.answer(termId, decisionId, keys)
+            if (!r.ok) {
+                toast(`Not sent to ${labelForTerm(termId)} - ${ANSWER_REFUSED[r.reason]}`)
+                return
+            }
+            // Main wrote the keys; the bookkeeping writePty does for a typed key
+            // still has to happen here, or the agent's next byte is not read as
+            // the answer taking effect.
+            noteActed(termId)
             // Answering IS acknowledging: whatever the agent's status still says
             // until its next byte arrives, you have dealt with this one.
             markSeen(termId)

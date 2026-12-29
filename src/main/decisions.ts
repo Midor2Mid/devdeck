@@ -11,7 +11,7 @@
 //      what the card said, and we refuse rather than fire it blind.
 import { detectApproval } from "../shared/approval"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
-import { getTail, tailDigest } from "./pty"
+import { getTail, isPasting, tailDigest, writePty } from "./pty"
 
 /** The window the classifier reads. Same 16 lines the Overview has always read. */
 const WINDOW = 16
@@ -158,9 +158,9 @@ export function refreshAll(sessions: readonly DecisionSubject[]): DecisionSnapsh
  * is Mission Control's primary case, a background tile you are not looking at.
  * A cache refreshed only by pushes would keep serving the decision minted from
  * the PREVIOUS screen, arbitrarily long. The phone refuses a stale answer
- * because `consumeDecision` re-checks `tailHash`; the desktop's button does not
- * check anything, so on the desktop a stale digit would simply be typed at
- * whatever the agent is asking now.
+ * because `consumeDecision` re-checks `tailHash`; the desktop's buttons now go
+ * through the same check (`answerDecision`), but a stale cache would still show
+ * them a question the agent is no longer asking.
  *
  * One second, because that is what the surface already assumed. Before main
  * owned classification, the Mission tile re-ran `detectApproval` over the live
@@ -240,6 +240,30 @@ export function stopDecisionRefresh(): void {
 export type ConsumeResult =
     | { ok: true; send: string; termId: string }
     | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" }
+
+export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" }
+
+/**
+ * The desktop's Approve / Deny: the same gate the phone's answer passes.
+ *
+ * The desktop button used to write its keys straight to the pty, so a digit
+ * aimed at one screen was typed at whatever the agent asked next (a refresh
+ * lags the screen by up to a second, and Live board's Focus re-sorts under
+ * the pointer). Now it names the decision it showed; main refuses one that is
+ * spent, belongs to another session, or whose screen has moved on, and writes
+ * main's own copy of the keys. Synchronous from check to write, like the
+ * phone's path in server.ts, so nothing can interleave.
+ */
+export function answerDecision(termId: string, decisionId: string, send: string): AnswerResult {
+    const owner = decisionOwner(decisionId)
+    if (!owner) return { ok: false, reason: "unknown" }
+    if (owner !== termId) return { ok: false, reason: "wrong-session" }
+    if (isPasting(owner)) return { ok: false, reason: "pasting" }
+    const r = consumeDecision(decisionId, send)
+    if (!r.ok) return r
+    writePty(r.termId, r.send)
+    return { ok: true }
+}
 
 export function consumeDecision(decisionId: string, send: string): ConsumeResult {
     if (consumed.has(decisionId)) return { ok: false, reason: "consumed" }

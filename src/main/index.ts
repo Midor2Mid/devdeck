@@ -18,7 +18,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { clearDecision, decisionFor, publishDecisions, startDecisionRefresh } from "./decisions"
+import { answerDecision, clearDecision, decisionFor, publishDecisions, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -1249,6 +1249,9 @@ function registerIpc(): void {
         server.answerNew(o.reqId, typeof o.reason === "string" ? o.reason : undefined)
     })
     ipcMain.handle("decisions:for", (_e, id: string) => decisionFor(String(id)))
+    ipcMain.handle("decisions:answer", (_e, termId: string, decisionId: string, send: string) =>
+        answerDecision(String(termId), String(decisionId), String(send))
+    )
     ipcMain.handle("server:start", async (_e, cfg: ServerConfig): Promise<ServerStartResult> => {
         try {
             await server.start(cfg, serverDeps)

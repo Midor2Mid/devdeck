@@ -461,7 +461,9 @@ describe("promptFor consumes main's decision", () => {
             kind: "menu",
             question: "Do you want to proceed?",
             approve: "1",
-            deny: "\x1b"
+            deny: "\x1b",
+            // Which decision the buttons answer, so main can refuse a stale one.
+            decisionId: "dec:t1:aaa"
         })
     })
 

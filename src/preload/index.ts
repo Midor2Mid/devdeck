@@ -564,6 +564,17 @@ const api = {
         forTerm: (termId: string): Promise<DecisionView | null> =>
             ipcRenderer.invoke("decisions:for", termId),
         /**
+         * Answer the decision this surface showed. Main refuses one that is spent,
+         * belongs to another session or whose screen moved on, and writes its own
+         * copy of the keys - the renderer never types an answer itself.
+         */
+        answer: (
+            termId: string,
+            decisionId: string,
+            send: string
+        ): Promise<{ ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" }> =>
+            ipcRenderer.invoke("decisions:answer", termId, decisionId, send),
+        /**
          * Main's whole current answer, pushed whenever it re-derives them.
          * Carries the snapshot rather than a bare ping: a ping would cost one
          * `invoke` per session per tick, and those replies can land out of order.

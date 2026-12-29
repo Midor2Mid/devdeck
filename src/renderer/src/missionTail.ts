@@ -411,12 +411,17 @@ export function sortForFollow(
  *
  * Reads the module cache, never IPC: callers run it once per tile per render.
  */
-export function promptFor(s: AnySession, status: DeckKeyStatus): ApprovalPrompt | null {
+/** A prompt as a surface shows it: which of main's decisions it is answering. */
+export interface DecisionPrompt extends ApprovalPrompt {
+    decisionId: string
+}
+
+export function promptFor(s: AnySession, status: DeckKeyStatus): DecisionPrompt | null {
     if (!s.isAgent || (status !== "attention" && status !== "waiting")) return null
     const d = decisions.get(s.termId)
     if (!d) return null
     // Main always mints exactly two options, Approve then Deny (refreshDecision).
     const [approve, deny] = d.options
     if (!approve || !deny) return null
-    return { kind: d.kind, question: d.question, approve: approve.send, deny: deny.send }
+    return { kind: d.kind, question: d.question, approve: approve.send, deny: deny.send, decisionId: d.id }
 }
