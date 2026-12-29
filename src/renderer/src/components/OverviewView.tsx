@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useStore } from "../store"
 import { pendingAnswer, sentLabel, sentTip } from "../answered"
 import type { AnySession } from "../store"
 import { SplitView } from "./SplitView"
+import { ApproveButtons } from "./ApproveButtons"
 import { Icon } from "./Icon"
 import { getTail, peekLine, sortForFollow, followRank, promptFor, type DecisionPrompt } from "../missionTail"
 import { type DeckKeyStatus } from "../deck"
@@ -106,40 +107,19 @@ function EditableName({
  *  unmounted, taking the confirmation with it. The Focus rail showed the sent
  *  row correctly only because a rail session's pane is not rendered, so no byte
  *  arrived. Same state, same 6s constant, one place to decide. */
-/**
- * How long a freshly shown Approve/Deny ignores clicks. Focus mode follows the
- * most urgent session, so the session (or its question) under the pointer can
- * change between aim and click; every change remounts this component (see its
- * `key` at the call sites), and a click that lands inside this window was aimed
- * at whatever was there before.
- */
-export const APPROVE_ARM_MS = 600
 
 function ApprovalActions({
     termId,
     prompt,
-    slot = 0
+    slot = "0"
 }: {
     termId: string
     prompt?: DecisionPrompt | null
-    /** Where this row sits in its list: a re-sort moving it re-arms the buttons too. */
-    slot?: number
+    /** Where this row sits (group and index): a re-sort moving it re-arms the buttons. */
+    slot?: string
 }): JSX.Element | null {
-    const respond = useStore((s) => s.respondApproval)
     // A stable slice, like `seen` — the store's runtime record of what WE sent.
     const answered = useStore((s) => s.answered)
-    const shownAt = useRef(Date.now())
-    // Re-armed whenever what sits under the pointer could have changed: another
-    // decision, another position in a re-sorted list, or the live buttons coming
-    // back after the "sent" row. Main still refuses a stale answer; this keeps a
-    // click aimed at the old row from reaching main at all.
-    const showing = `${termId}|${prompt?.decisionId ?? ""}|${slot}|${pendingAnswer(answered[termId], Date.now()) ? 1 : 0}`
-    const lastShowing = useRef(showing)
-    if (lastShowing.current !== showing) {
-        lastShowing.current = showing
-        shownAt.current = Date.now()
-    }
-    const armed = (): boolean => Date.now() - shownAt.current >= APPROVE_ARM_MS
     // The same record and the same window Mission's tile reads (answered.ts).
     // This surface raised the toast and then kept two live buttons under the
     // question, so one click read as confirmed on Mission and unconfirmed here
@@ -171,22 +151,7 @@ function ApprovalActions({
                     {sentLabel(sent.keys)}
                 </div>
             ) : prompt ? (
-                <div className="ov-approve-row">
-                    <button
-                        className="ov-approve-yes"
-                        onClick={() => armed() && respond(termId, prompt.approve, prompt.decisionId)}
-                        data-tip="Send Yes to the agent"
-                    >
-                        ✓ Approve
-                    </button>
-                    <button
-                        className="ov-approve-no"
-                        onClick={() => armed() && respond(termId, prompt.deny, prompt.decisionId)}
-                        data-tip="Reject this action"
-                    >
-                        ✕ Deny
-                    </button>
-                </div>
+                <ApproveButtons termId={termId} prompt={prompt} slot={slot} className="ov-approve-row" />
             ) : null}
         </div>
     )
@@ -489,7 +454,7 @@ export function OverviewView(): JSX.Element {
                                         block
                                     />
                                     {peek && <div className="ov-ri-peek">{peek}</div>}
-                                    <ApprovalActions key={approval?.decisionId ?? ""} termId={s.termId} prompt={approval} slot={slot} />
+                                    <ApprovalActions key={approval?.decisionId ?? ""} termId={s.termId} prompt={approval} slot={`rail:${slot}`} />
                                 </div>
                             )
                         })}
@@ -497,7 +462,7 @@ export function OverviewView(): JSX.Element {
                 </div>
             ) : (
                 <div className="ov-grid-scroll">
-                    {groups.map((g) => (
+                    {groups.map((g, gi) => (
                         <div key={g.key} className={"ov-group" + (collapsed.has(g.key) ? " collapsed" : "")}>
                             <div
                                 className="ov-group-head"
@@ -569,7 +534,7 @@ export function OverviewView(): JSX.Element {
                                                 </button>
                                             </span>
                                         </div>
-                                        <ApprovalActions key={approval?.decisionId ?? ""} termId={s.termId} prompt={approval} slot={slot} />
+                                        <ApprovalActions key={approval?.decisionId ?? ""} termId={s.termId} prompt={approval} slot={`${gi}:${slot}`} />
                                         <div className="ov-card-body">
                                             <SplitView
                                                 node={{ kind: "leaf", termId: s.termId }}

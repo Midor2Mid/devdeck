@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Mission's Approve and Deny ignore a click that lands as their tile moves**,
+  like the Live board's: one pair of buttons now serves both, re-armed for
+  0.6 s when the tile's question or position changes (including moving
+  between Live board groups).
+
 ## 0.26.1 - 2026-12-29
 
 - **Closing a terminal no longer leaves a process behind.** Every closed pane

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { ApproveButtons } from "./ApproveButtons"
 import { glossaryTip } from "../glossary"
 import { useStore, SHELL } from "../store"
 import { useProbe } from "../useProbe"
@@ -70,7 +71,6 @@ export function MissionControl(): JSX.Element {
     const openChanges = useStore((s) => s.openChanges)
     const setReviewOpen = useStore((s) => s.setReviewOpen)
     const agentSessions = useStore((s) => s.agentSessions)
-    const respondApproval = useStore((s) => s.respondApproval)
     const replySession = useStore((s) => s.replySession)
     const sessionCwd = useStore((s) => s.sessionCwd)
     // Subscribe to the slices the session list derives from so tiles refresh.
@@ -534,7 +534,7 @@ export function MissionControl(): JSX.Element {
                     </>
                 ) : (
                     <div className="mission-grid">
-                        {resolved.map(({ s, prompt, keyStatus, st }) => {
+                        {resolved.map(({ s, prompt, keyStatus, st }, tileIndex) => {
                             const ago = relTime(now, getLastAt(s.termId))
                             const isExpanded = expanded.has(s.termId)
                             const stalled = st.kind === "stalled"
@@ -689,26 +689,7 @@ export function MissionControl(): JSX.Element {
                                                         {sentLabel(sent.keys)}
                                                     </span>
                                                 ) : (
-                                                    <>
-                                                        <button
-                                                            className="ov-approve-yes"
-                                                            data-tip="Send Yes to the agent"
-                                                            onClick={() =>
-                                                                respondApproval(s.termId, prompt.approve, prompt.decisionId)
-                                                            }
-                                                        >
-                                                            ✓ Approve
-                                                        </button>
-                                                        <button
-                                                            className="ov-approve-no"
-                                                            data-tip="Reject this action"
-                                                            onClick={() =>
-                                                                respondApproval(s.termId, prompt.deny, prompt.decisionId)
-                                                            }
-                                                        >
-                                                            ✕ Deny
-                                                        </button>
-                                                    </>
+                                                    <ApproveButtons termId={s.termId} prompt={prompt} slot={`tile:${tileIndex}`} />
                                                 ))}
                                             {st.actions.includes("review") && (
                                                 <button
