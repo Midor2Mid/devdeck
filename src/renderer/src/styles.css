@@ -1197,6 +1197,15 @@ button .ic,
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+/* The matched text inside a hit. The segment grammar - --seg-tint plus weight
+   600 - rather than the browser's yellow <mark>: no new colour, and the weight
+   is what survives Washi, where an 18% tint alone is ~1.2:1. */
+.search-text mark {
+    background: var(--seg-tint);
+    color: inherit;
+    font-weight: 600;
+    border-radius: 2px;
+}
 
 /* ---------- The palette: sessions, projects, commands ---------- */
 .palette {

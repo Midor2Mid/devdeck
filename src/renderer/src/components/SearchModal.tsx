@@ -3,7 +3,10 @@ import { useLayer } from "./usePopover"
 import { useStore } from "../store"
 import { ModalBoundary } from "./Modal"
 import { pointerStep, type PointerAt } from "../hoverSelect"
-import type { SearchHit } from "../../../preload/index"
+import type { SearchHit, SearchResult } from "../../../preload/index"
+import { markParts, searchEmpty, searchFoot } from "../searchView"
+
+const NO_RESULT: SearchResult = { hits: [], skipped: [], capped: [], totalCapped: false }
 
 /**
  * Full-window cross-project search: type a query, see matches grouped by project,
@@ -27,7 +30,8 @@ function SearchBody(): JSX.Element {
     const openInEditor = useStore((s) => s.openInEditor)
 
     const [q, setQ] = useState("")
-    const [hits, setHits] = useState<SearchHit[]>([])
+    const [result, setResult] = useState<SearchResult>(NO_RESULT)
+    const hits = result.hits
     const [sel, setSel] = useState(0)
     const [loading, setLoading] = useState(false)
     const inputRef = useRef<HTMLInputElement>(null)
@@ -68,7 +72,7 @@ function SearchBody(): JSX.Element {
     useEffect(() => {
         const query = q.trim()
         if (query.length < 2) {
-            setHits([])
+            setResult(NO_RESULT)
             setLoading(false)
             return
         }
@@ -76,11 +80,14 @@ function SearchBody(): JSX.Element {
         const t = setTimeout(() => {
             window.api.search
                 .code(query)
-                .then((h) => {
-                    setHits(h)
+                .then((r) => {
+                    setResult(r)
                     setSel(0)
                 })
-                .catch(() => setHits([]))
+                // The IPC itself failing is not "no matches" either.
+                .catch(() =>
+                    setResult({ ...NO_RESULT, skipped: [{ name: "every project", reason: "the search failed" }] })
+                )
                 .finally(() => setLoading(false))
         }, 180)
         return () => clearTimeout(t)
@@ -113,6 +120,8 @@ function SearchBody(): JSX.Element {
             <div
                 ref={layerRef}
                 className="search-modal"
+                role="dialog"
+                aria-label="Search across projects"
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={onKeyDown}
             >
@@ -134,7 +143,7 @@ function SearchBody(): JSX.Element {
                     ) : loading ? (
                         <div className="muted switcher-empty">Searching…</div>
                     ) : hits.length === 0 ? (
-                        <div className="muted switcher-empty">No matches.</div>
+                        <div className="muted switcher-empty">{searchEmpty(result)}</div>
                     ) : (
                         hits.map((hit, i) => {
                             const header = hit.projectId !== lastProject ? hit.projectName : null
@@ -150,7 +159,11 @@ function SearchBody(): JSX.Element {
                                         <span className="search-loc">
                                             {hit.file}:{hit.line}
                                         </span>
-                                        <span className="search-text">{hit.text.trim()}</span>
+                                        <span className="search-text">
+                                            {markParts(hit.text.trim(), q).map((part, k) =>
+                                                part.hit ? <mark key={k}>{part.text}</mark> : part.text
+                                            )}
+                                        </span>
                                     </div>
                                 </div>
                             )
@@ -158,7 +171,8 @@ function SearchBody(): JSX.Element {
                     )}
                 </div>
                 <div className="overlay-foot muted small">
-                    {hits.length >= 300 ? "showing first 300 · " : ""}↑↓ move · Enter open · Esc close
+                    {!loading && q.trim().length >= 2 && searchFoot(result) ? searchFoot(result) + " · " : ""}↑↓ move ·
+                    Enter open · Esc close
                 </div>
             </div>
         </div>

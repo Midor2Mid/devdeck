@@ -143,6 +143,21 @@ export interface SearchHit {
     /** The matching line (clamped). */
     text: string
 }
+
+/**
+ * One cross-project search. `skipped` and `capped` are why `hits` may be
+ * short: a project that could not be searched is not a project with no
+ * matches, and a list cut at its cap is not the whole list.
+ */
+export interface SearchResult {
+    hits: SearchHit[]
+    /** Projects that could not be searched, with the reason ("git timed out"). */
+    skipped: { name: string; reason: string }[]
+    /** Projects whose hit list was cut at the per-project cap. */
+    capped: string[]
+    /** The total cap cut the merged list. */
+    totalCapped: boolean
+}
 export interface DockerContainer {
     name: string
     status: string
@@ -825,7 +840,7 @@ const api = {
         clearKey: (agentId: string): Promise<void> => ipcRenderer.invoke("ai:clearKey", agentId)
     },
     search: {
-        code: (query: string): Promise<SearchHit[]> => ipcRenderer.invoke("search:code", { query })
+        code: (query: string): Promise<SearchResult> => ipcRenderer.invoke("search:code", { query })
     },
     system: {
         info: (): Promise<SystemInfo> => ipcRenderer.invoke("system:info")
