@@ -1,19 +1,41 @@
-import { useEffect } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useStore, type AppNotification } from "../store"
 import { useToasts, type ToastItem } from "../toast"
 
 function ActionToast({ t }: { t: ToastItem }): JSX.Element {
     const dismiss = useToasts((s) => s.dismiss)
+    // Held while hovered or focused: a 6s clock running out under the pointer
+    // or the keyboard took the Undo away from someone about to use it.
+    const [held, setHeld] = useState(false)
+    const left = useRef(t.ttl ?? 6000)
     useEffect(() => {
-        const timer = setTimeout(() => dismiss(t.id), 6000)
-        return () => clearTimeout(timer)
-    }, [t.id, dismiss])
+        if (held) return
+        const started = Date.now()
+        const timer = setTimeout(() => dismiss(t.id), left.current)
+        return () => {
+            clearTimeout(timer)
+            left.current = Math.max(1500, left.current - (Date.now() - started))
+        }
+    }, [t.id, dismiss, held])
     return (
-        <div className="toast">
-            <span className="toast-text">{t.text}</span>
+        <div
+            className="toast"
+            onMouseEnter={() => setHeld(true)}
+            onMouseLeave={() => setHeld(false)}
+            onFocus={() => setHeld(true)}
+            onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false)
+            }}
+        >
+            <span className="toast-text">
+                {t.text}
+                {t.ctrlZ && <span className="sr-only">. Press Ctrl+Z to undo.</span>}
+            </span>
             {t.actionLabel && (
                 <button
                     className="toast-action"
+                    data-tip={t.ctrlZ ? "Undo (Ctrl+Z)" : undefined}
+                    aria-keyshortcuts={t.ctrlZ ? "Control+Z" : undefined}
                     onClick={() => {
                         t.onAction?.()
                         dismiss(t.id)
@@ -66,7 +88,9 @@ export function Toasts(): JSX.Element {
     const notifications = useStore((s) => s.notifications)
     const toasts = useToasts((s) => s.toasts)
     return (
-        <div className="toasts">
+        // A polite live region: a removal's "Removed snippet ... Undo" is read
+        // out, where before only a sighted user knew the Undo was there.
+        <div className="toasts" role="status" aria-live="polite">
             {toasts.map((t) => (
                 <ActionToast key={t.id} t={t} />
             ))}

@@ -60,7 +60,8 @@ import { FontFamilyNote } from "./FontFamilyNote"
 import { focusSettingRow } from "./settingTarget"
 import { confirm } from "../confirm"
 import { focusRoving, listKey } from "../roving"
-import { removeFromStore, removeWithUndo, removedLabel } from "../listUndo"
+import { ctrlZReachesUndo, removeFromStore, removeStepWithUndo, removeWithUndo, removedLabel, scopedUpdate } from "../listUndo"
+import { runLatestUndo, useToasts } from "../toast"
 
 /**
  * DevDeck's own MCP server. The inverse of the "→ Agent" buttons elsewhere in the
@@ -304,7 +305,30 @@ function McpSection(): JSX.Element {
     const update = (i: number, patch: Partial<McpServer>): void =>
         setServers(servers.map((s, idx) => (idx === i ? { ...s, ...patch } : s)))
     // Undo restores the row; the removal reaches disk only on Save, as before.
-    const remove = (i: number): void => removeWithUndo(servers, setServers, i, removedLabel("MCP server", servers[i]?.name))
+    // The list is this component's state for one project's path, so its Undo
+    // holds only while that list is on screen: switching project or section
+    // takes the toast away, and an Undo that races the switch refuses in words
+    // rather than restoring a server into another project's list.
+    const pathNow = useRef(path)
+    pathNow.current = path
+    const undoIds = useRef<string[]>([])
+    useEffect(
+        () => () => {
+            for (const id of undoIds.current) useToasts.getState().dismiss(id)
+            undoIds.current = []
+        },
+        [path]
+    )
+    const remove = (i: number): void => {
+        const id = removeWithUndo(
+            servers,
+            scopedUpdate(() => pathNow.current, setServers),
+            i,
+            removedLabel("MCP server", servers[i]?.name),
+            "the MCP list it came from is no longer open"
+        )
+        if (id) undoIds.current.push(id)
+    }
     const add = (): void => setServers([...servers, { name: "", command: "npx", args: [], env: {} }])
     const save = async (): Promise<void> => {
         if (!path) return
@@ -914,12 +938,10 @@ function PipelinesSection(): JSX.Element {
     // pipelines were reordered must land in the pipeline the step came from.
     const removeStep = (pi: number, si: number): void => {
         const pipeId = pipelines[pi].id
-        removeWithUndo<PipelineStep>(
-            pipelines[pi].steps,
-            (fn) =>
-                setPipelines(
-                    useSettings.getState().pipelines.map((p) => (p.id === pipeId ? { ...p, steps: fn(p.steps) } : p))
-                ),
+        removeStepWithUndo(
+            () => useSettings.getState().pipelines,
+            setPipelines,
+            pipeId,
             si,
             removedLabel("step", pipelines[pi].steps[si]?.title)
         )
@@ -2706,6 +2728,21 @@ export function SettingsModal(): JSX.Element {
         unmark.current = focusSettingRow(focusId, contentRef.current)
     }, [focusId, section])
     useEffect(() => () => unmark.current?.(), [])
+
+    // Ctrl+Z answers the newest removal's Undo. The toast sits outside the
+    // Modal's focus trap, so this is the keyboard's only way to it. A text
+    // field keeps its own Ctrl+Z, and with no removal toast the key passes.
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent): void => {
+            if (!ctrlZReachesUndo(e, e.target as HTMLInputElement | null)) return
+            if (runLatestUndo()) {
+                e.preventDefault()
+                e.stopPropagation()
+            }
+        }
+        window.addEventListener("keydown", onKey, true)
+        return () => window.removeEventListener("keydown", onKey, true)
+    }, [])
 
     return (
         <Modal onClose={s.closeSettings} className="settings-modal" labelledBy="settings-modal-title">
