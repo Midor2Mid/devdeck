@@ -3565,7 +3565,7 @@ export const useStore = create<AppState>((set, get) => {
                         `Start ${agent?.name ?? agentId} on "${task.title}" in ${proj.name}` +
                         (opts.worktree ? ", in a new git worktree" : "") +
                         "? The card title is sent as its first prompt." +
-                        (clash ? `\n\n⚠ ${clash} Turn on "Give the agent its own worktree" to give it its own copy.` : ""),
+                        (clash ? `\n\n${clash} Turn on "Give the agent its own worktree" to give it its own copy.` : ""),
                     confirmLabel: "Dispatch",
                     danger: !!clash
                 })

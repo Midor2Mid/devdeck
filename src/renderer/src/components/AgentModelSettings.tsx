@@ -202,7 +202,7 @@ export function PresetKeyRow({
             </div>
             {stored && (
                 <div className="agent-warn">
-                    ⚠ A stored key makes <b>{preset.name}</b> bill <b>pay-as-you-go API usage</b> instead
+                    A stored key makes <b>{preset.name}</b> bill <b>pay-as-you-go API usage</b> instead
                     of a subscription login. Clear it to fall back to the CLI&apos;s own auth.
                 </div>
             )}

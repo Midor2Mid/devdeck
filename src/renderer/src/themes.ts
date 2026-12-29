@@ -47,18 +47,13 @@ export interface Theme {
     termLineHeight: number
 }
 
-// Density/typography vars per feel. Sumi/Washi are compact; Zen is airy.
+// Density/typography vars. Every theme is compact since the 3-theme cut
+// (DESIGN.md: Zen, the airy one, was removed 2026-09-04).
 const COMPACT = {
     "--radius": "7px",
     "--row-py": "7px",
     "--brand-weight": "500",
     "--brand-spacing": "1.5px"
-}
-const AIRY = {
-    "--radius": "11px",
-    "--row-py": "10px",
-    "--brand-weight": "300",
-    "--brand-spacing": "3px"
 }
 
 // The palettes below are the audit-2 "brighter" set (.superpowers/loop/audit2-visual.md).

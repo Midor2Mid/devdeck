@@ -58,6 +58,9 @@ import type { ServerStatus, UpdateStatus, BindMode, RemoteDevice, TunnelStatus }
 import { SECTIONS, isSection, settingFocusStep, type Section } from "../settingsIndex"
 import { FontFamilyNote } from "./FontFamilyNote"
 import { focusSettingRow } from "./settingTarget"
+import { confirm } from "../confirm"
+import { focusRoving, listKey } from "../roving"
+import { removeFromStore, removeWithUndo, removedLabel } from "../listUndo"
 
 /**
  * DevDeck's own MCP server. The inverse of the "→ Agent" buttons elsewhere in the
@@ -300,7 +303,8 @@ function McpSection(): JSX.Element {
 
     const update = (i: number, patch: Partial<McpServer>): void =>
         setServers(servers.map((s, idx) => (idx === i ? { ...s, ...patch } : s)))
-    const remove = (i: number): void => setServers(servers.filter((_, idx) => idx !== i))
+    // Undo restores the row; the removal reaches disk only on Save, as before.
+    const remove = (i: number): void => removeWithUndo(servers, setServers, i, removedLabel("MCP server", servers[i]?.name))
     const add = (): void => setServers([...servers, { name: "", command: "npx", args: [], env: {} }])
     const save = async (): Promise<void> => {
         if (!path) return
@@ -411,7 +415,8 @@ function SshSection(): JSX.Element {
 
     const update = (i: number, patch: Record<string, string>): void =>
         setSshProfiles(profiles.map((p, idx) => (idx === i ? { ...p, ...patch } : p)))
-    const remove = (i: number): void => setSshProfiles(profiles.filter((_, idx) => idx !== i))
+    const remove = (i: number): void =>
+        removeFromStore(() => useSettings.getState().sshProfiles, setSshProfiles, i, removedLabel("SSH host", profiles[i]?.label))
     const add = (): void =>
         setSshProfiles([
             ...profiles,
@@ -478,15 +483,25 @@ function GitSection(): JSX.Element {
     const update = (i: number, patch: Partial<GitAccount>): void =>
         setGitAccounts(accounts.map((a, idx) => (idx === i ? { ...a, ...patch } : a)))
     const remove = async (i: number): Promise<void> => {
+        // Asked first, not undone after: clearing the stored token cannot be
+        // taken back, so an Undo would restore an account without its PAT.
+        const acct = accounts[i]
+        const ok = await confirm({
+            title: `Remove ${acct.label || acct.username || "this account"}?`,
+            message: "Its stored access token is deleted from this machine. You would have to paste it again.",
+            confirmLabel: "Remove",
+            danger: true
+        })
+        if (!ok) return
         // Awaited and read: removing the row while the token survives on disk is
         // the account looking deleted and its credential still being there.
-        const id = accounts[i].id
+        const id = acct.id
         const gone = await window.api.git.clearPat(id)
         if (!gone) {
             flash(id, "✗ could not clear its token - the account was kept")
             return
         }
-        setGitAccounts(accounts.filter((_, idx) => idx !== i))
+        setGitAccounts(useSettings.getState().gitAccounts.filter((a) => a.id !== id))
     }
     const add = (): void =>
         setGitAccounts([
@@ -630,7 +645,8 @@ function SnippetsSection(): JSX.Element {
 
     const update = (i: number, patch: Record<string, string>): void =>
         setSnippets(snippets.map((sn, idx) => (idx === i ? { ...sn, ...patch } : sn)))
-    const remove = (i: number): void => setSnippets(snippets.filter((_, idx) => idx !== i))
+    const remove = (i: number): void =>
+        removeFromStore(() => useSettings.getState().snippets, setSnippets, i, removedLabel("snippet", snippets[i]?.name))
     const add = (): void =>
         setSnippets([...snippets, { id: crypto.randomUUID(), name: "new", body: "" }])
 
@@ -764,7 +780,8 @@ function TriggersEditor({ pipelines }: { pipelines: Pipeline[] }): JSX.Element {
 
     const update = (i: number, patch: Partial<PipelineTrigger>): void =>
         setTriggers(triggers.map((t, idx) => (idx === i ? { ...t, ...patch } : t)))
-    const remove = (i: number): void => setTriggers(triggers.filter((_, idx) => idx !== i))
+    const remove = (i: number): void =>
+        removeFromStore(() => useSettings.getState().triggers, setTriggers, i, "trigger")
     const add = (): void =>
         setTriggers([
             ...triggers,
@@ -868,7 +885,8 @@ function PipelinesSection(): JSX.Element {
 
     const updatePipe = (pi: number, patch: Partial<Pipeline>): void =>
         setPipelines(pipelines.map((p, idx) => (idx === pi ? { ...p, ...patch } : p)))
-    const removePipe = (pi: number): void => setPipelines(pipelines.filter((_, idx) => idx !== pi))
+    const removePipe = (pi: number): void =>
+        removeFromStore(() => useSettings.getState().pipelines, setPipelines, pi, removedLabel("pipeline", pipelines[pi]?.name))
     const addPipe = (): void =>
         setPipelines([
             ...pipelines,
@@ -892,8 +910,20 @@ function PipelinesSection(): JSX.Element {
             pi,
             pipelines[pi].steps.map((st, idx) => (idx === si ? { ...st, ...patch } : st))
         )
-    const removeStep = (pi: number, si: number): void =>
-        setSteps(pi, pipelines[pi].steps.filter((_, idx) => idx !== si))
+    // Keyed by the pipeline's id, not its index: an Undo clicked after the
+    // pipelines were reordered must land in the pipeline the step came from.
+    const removeStep = (pi: number, si: number): void => {
+        const pipeId = pipelines[pi].id
+        removeWithUndo<PipelineStep>(
+            pipelines[pi].steps,
+            (fn) =>
+                setPipelines(
+                    useSettings.getState().pipelines.map((p) => (p.id === pipeId ? { ...p, steps: fn(p.steps) } : p))
+                ),
+            si,
+            removedLabel("step", pipelines[pi].steps[si]?.title)
+        )
+    }
     const moveStep = (pi: number, si: number, dir: -1 | 1): void =>
         setSteps(pi, moveItem(pipelines[pi].steps, si, si + dir))
 
@@ -925,7 +955,7 @@ function PipelinesSection(): JSX.Element {
                             disabled={!isRunnable(p)}
                             data-tip="Run now"
                         >
-                            ▶ run
+                            <Icon name="play" size={11} /> Run
                         </button>
                         <button className="row-remove" aria-label={`Remove ${p.name || "pipeline"}`} data-tip="Remove" onClick={() => removePipe(pi)}>
                             ×
@@ -975,8 +1005,9 @@ function PipelinesSection(): JSX.Element {
                                         agent - a target the run will not use. */}
                                     {agentProblem && (
                                         <option value={st.agentId} disabled>
+                                            {/* Short enough not to clip under the caret; the tip carries the id. */}
                                             {agentProblem === "removed"
-                                                ? `Removed agent (${st.agentId})`
+                                                ? "Removed agent"
                                                 : `${agents.find((a) => a.id === st.agentId)?.name ?? st.agentId} (normal mode)`}
                                         </option>
                                     )}
@@ -995,10 +1026,10 @@ function PipelinesSection(): JSX.Element {
                                     fresh
                                 </label>
                                 <button className="btn-min" disabled={si === 0} onClick={() => moveStep(pi, si, -1)} aria-label="Move up" data-tip="Move up">
-                                    ↑
+                                    <Icon name="chevronUp" size={12} />
                                 </button>
                                 <button className="btn-min" disabled={si === p.steps.length - 1} onClick={() => moveStep(pi, si, 1)} aria-label="Move down" data-tip="Move down">
-                                    ↓
+                                    <Icon name="chevronDown" size={12} />
                                 </button>
                                 <button className="row-remove" aria-label="Remove step" data-tip="Remove step" onClick={() => removeStep(pi, si)}>
                                     ×
@@ -1131,7 +1162,8 @@ function AgentsSection(): JSX.Element {
     const update = (i: number, patch: Partial<AgentPreset>): void => {
         setAgents(patchAgent(agents, i, patch))
     }
-    const remove = (i: number): void => setAgents(agents.filter((_, idx) => idx !== i))
+    const remove = (i: number): void =>
+        removeFromStore(() => useSettings.getState().agents, setAgents, i, removedLabel("command", agents[i]?.name))
     // Shared with the launcher, which offers the same action at the point where
     // someone actually asks "where are the starter commands?".
     const missing = missingRecommended(agents)
@@ -1316,7 +1348,7 @@ function AgentsSection(): JSX.Element {
                         )}
                         {!normal && overridden && (
                             <div className="agent-warn">
-                                ⚠ <b>{a.apiKeyEnv}</b> is set - {a.name} will bill pay-as-you-go
+                                <b>{a.apiKeyEnv}</b> is set - {a.name} will bill pay-as-you-go
                                 <b> API usage</b> instead of a subscription login. Unset it (and
                                 restart DevDeck) to use your subscription.
                             </div>
@@ -1432,7 +1464,7 @@ function RoutingSection(): JSX.Element {
     const updateRule = (i: number, patch: Partial<RoutingRule>): void =>
         setRoutingRules(routingRules.map((r, idx) => (idx === i ? { ...r, ...patch } : r)))
     const removeRule = (i: number): void =>
-        setRoutingRules(routingRules.filter((_, idx) => idx !== i))
+        removeFromStore(() => useSettings.getState().routingRules, setRoutingRules, i, "routing rule")
     const moveRule = (i: number, dir: -1 | 1): void =>
         setRoutingRules(moveItem(routingRules, i, i + dir))
     const addRule = (): void => setRoutingRules([...routingRules, newRoutingRule(aiAgents[0]?.id ?? "")])
@@ -1630,7 +1662,7 @@ function RoutingSection(): JSX.Element {
                                     aria-label="Move up"
                                     data-tip="Move up"
                                 >
-                                    ↑
+                                    <Icon name="chevronUp" size={12} />
                                 </button>
                                 <button
                                     className="btn-min"
@@ -1639,7 +1671,7 @@ function RoutingSection(): JSX.Element {
                                     aria-label="Move down"
                                     data-tip="Move down"
                                 >
-                                    ↓
+                                    <Icon name="chevronDown" size={12} />
                                 </button>
                                 <button
                                     className="row-remove"
@@ -2260,6 +2292,13 @@ function RemoteSection(): JSX.Element {
                     onChange={(e) => setRemote({ enabled: e.target.checked })}
                 />
             </div>
+            {/* Under Enable, not at the end of a 970px scroll: the decision is
+                made at this checkbox, so what it risks is read here. */}
+            <p className="settings-hint risk">
+                A remote terminal can run commands on this machine. Keep the token private,
+                prefer Tailscale or Anywhere over forwarding the port on your router (never
+                expose it publicly yourself), and turn this off when not needed.
+            </p>
 
             {/* The single most consequential choice in this panel: which
                 interface the server binds. Rendered as full option cards
@@ -2384,8 +2423,8 @@ function RemoteSection(): JSX.Element {
                         />
                     )}
                     {staleBind && (
-                        <div className="settings-hint warn" role="alert">
-                            ⚠ Tailscale came up after the server started, so it&apos;s still
+                        <div className="settings-hint risk" role="alert">
+                            Tailscale came up after the server started, so it&apos;s still
                             listening on <b>every interface</b>, including this Wi-Fi — not just
                             your tailnet. Restart it to bind privately.
                             <div className="row-inline" style={{ marginTop: 6 }}>
@@ -2430,8 +2469,8 @@ function RemoteSection(): JSX.Element {
                                     something they already have - the fix is to use it, via
                                     the chooser above, not install it again. */}
                                 {unencryptedLan && (
-                                    <div className="settings-hint warn" role="alert">
-                                        ⚠ This link is not going over Tailscale - it&apos;s a plain-LAN{" "}
+                                    <div className="settings-hint risk" role="alert">
+                                        This link is not going over Tailscale - it&apos;s a plain-LAN{" "}
                                         <code>http://</code> link, so the token and everything you type
                                         travel <b>unencrypted</b> over Wi-Fi. Switch <b>Network</b> to{" "}
                                         <b>Tailscale / VPN</b> above, or turn on <b>HTTPS</b>.
@@ -2536,11 +2575,6 @@ function RemoteSection(): JSX.Element {
                 )}
             </div>
 
-            <p className="settings-hint">
-                ⚠ A remote terminal can run commands on this machine. Keep the token private,
-                prefer Tailscale or Anywhere over forwarding the port on your router (never
-                expose it publicly yourself), and turn this off when not needed.
-            </p>
         </div>
     )
 }
@@ -2566,7 +2600,7 @@ function ProxySection(): JSX.Element {
                 <input
                     id="set-proxy-url"
                     type="text"
-                    placeholder="http://proxy.corp:8080"
+                    placeholder="e.g. http://proxy.corp:8080"
                     value={proxy.url}
                     onChange={(e) => setProxy({ url: e.target.value })}
                 />
@@ -2576,7 +2610,7 @@ function ProxySection(): JSX.Element {
                 <input
                     id="set-no-proxy-hosts"
                     type="text"
-                    placeholder="localhost,127.0.0.1,.internal"
+                    placeholder="e.g. localhost,127.0.0.1,.internal"
                     value={proxy.noProxy}
                     onChange={(e) => setProxy({ noProxy: e.target.value })}
                 />
@@ -2587,7 +2621,7 @@ function ProxySection(): JSX.Element {
                     <input
                         id="set-extra-ca-cert"
                         type="text"
-                        placeholder="C:\path\to\corp-ca.pem"
+                        placeholder="e.g. C:\path\to\corp-ca.pem"
                         value={proxy.caPath}
                         onChange={(e) => setProxy({ caPath: e.target.value })}
                     />
@@ -2675,7 +2709,20 @@ export function SettingsModal(): JSX.Element {
 
     return (
         <Modal onClose={s.closeSettings} className="settings-modal" labelledBy="settings-modal-title">
-                <div className="settings-nav">
+                {/* One Tab stop (the open section), arrows between sections:
+                    fifteen stops stood between the modal and its first field. */}
+                <div
+                    className="settings-nav"
+                    onKeyDown={(e) => {
+                        const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(".settings-nav-item")]
+                        const to = listKey(e.key, items.indexOf(e.target as HTMLButtonElement), items.length)
+                        if (to === null) return
+                        e.preventDefault()
+                        focusRoving(items, to)
+                        const key = items[to].dataset.section
+                        if (key && isSection(key)) setSection(key)
+                    }}
+                >
                     <div className="settings-nav-title" id="settings-modal-title">
                         Settings
                     </div>
@@ -2690,6 +2737,8 @@ export function SettingsModal(): JSX.Element {
                                 type="button"
                                 className={"settings-nav-item" + (section === sec.key ? " active" : "")}
                                 aria-current={section === sec.key ? "page" : undefined}
+                                tabIndex={section === sec.key ? 0 : -1}
+                                data-section={sec.key}
                                 onClick={() => setSection(sec.key)}
                             >
                                 {sec.label}

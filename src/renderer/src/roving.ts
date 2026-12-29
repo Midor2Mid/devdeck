@@ -25,6 +25,20 @@ export function stripKey(key: string, index: number, count: number): StripMove {
     return null
 }
 
+/**
+ * A key on item `index` of a vertical list of `count` (the Settings nav):
+ * Up/Down move (wrapping), Home/End jump. Returns the index to move to, or
+ * null when the key is not the list's. Nothing closes, so no Delete.
+ */
+export function listKey(key: string, index: number, count: number): number | null {
+    if (count === 0 || index < 0) return null
+    if (key === "ArrowDown") return (index + 1) % count
+    if (key === "ArrowUp") return (index - 1 + count) % count
+    if (key === "Home") return 0
+    if (key === "End") return count - 1
+    return null
+}
+
 /** One visible tree row: its depth (1 = top), and for a folder whether it is open. */
 export interface TreeRow {
     level: number

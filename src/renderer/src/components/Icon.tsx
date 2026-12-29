@@ -43,6 +43,7 @@ export type IconName =
     | "download"
     | "close"
     | "arrowLeft"
+    | "chevronUp"
     | "arrowRight"
     | "reload"
     | "lock"
@@ -127,6 +128,7 @@ const P: Record<IconName, JSX.Element> = {
     ),
     minus: <line x1="6" y1="12" x2="18" y2="12" />,
     chevronDown: <polyline points="6 9 12 15 18 9" />,
+    chevronUp: <polyline points="18 15 12 9 6 15" />,
     chevronRight: <polyline points="9 18 15 12 9 6" />,
     chevronLeft: <polyline points="15 18 9 12 15 6" />,
     expand: (

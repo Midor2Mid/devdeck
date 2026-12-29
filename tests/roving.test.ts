@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { stripKey, treeKey, type TreeRow } from "../src/renderer/src/roving"
+import { listKey, stripKey, treeKey, type TreeRow } from "../src/renderer/src/roving"
 
 describe("stripKey", () => {
     it("moves with the arrows, wrapping at both ends", () => {
@@ -47,5 +47,26 @@ describe("treeKey", () => {
     it("Enter and Space open a file and toggle a folder", () => {
         expect(treeKey("Enter", rows, 1)).toEqual({ kind: "open", index: 1 })
         expect(treeKey(" ", rows, 2)).toEqual({ kind: "toggle", index: 2 })
+    })
+})
+
+describe("listKey (Settings nav)", () => {
+    it("moves with Up/Down, wrapping at both ends", () => {
+        expect(listKey("ArrowDown", 0, 3)).toBe(1)
+        expect(listKey("ArrowDown", 2, 3)).toBe(0)
+        expect(listKey("ArrowUp", 0, 3)).toBe(2)
+    })
+    it("jumps with Home and End", () => {
+        expect(listKey("Home", 2, 3)).toBe(0)
+        expect(listKey("End", 0, 3)).toBe(2)
+    })
+    it("leaves other keys, and Left/Right, to the page", () => {
+        expect(listKey("ArrowRight", 0, 3)).toBeNull()
+        expect(listKey("Delete", 0, 3)).toBeNull()
+        expect(listKey("Tab", 0, 3)).toBeNull()
+    })
+    it("does nothing for an empty list or focus outside it", () => {
+        expect(listKey("ArrowDown", 0, 0)).toBeNull()
+        expect(listKey("ArrowDown", -1, 3)).toBeNull()
     })
 })

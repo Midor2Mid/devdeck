@@ -4401,6 +4401,15 @@ button .ic,
     padding: 9px 11px;
     margin-top: 10px;
 }
+/* A risk stated in a sentence (remote access can run commands; a link going
+   out unencrypted): DESIGN.md's risk marker, the --danger left stripe the bind
+   cards beside it use, with --text ink. The stripe is the marker - no glyph,
+   since a pictographic warning sign can render as colour emoji on Windows. */
+.settings-hint.risk {
+    color: var(--text);
+    border-left: 2px solid var(--danger);
+    padding-left: var(--sp-sm);
+}
 .theme-cards {
     display: flex;
     flex-wrap: wrap;
@@ -5515,9 +5524,11 @@ input.browser-url:focus-visible {
     flex: 1;
     min-width: 0;
 }
+/* Wide enough for "Removed agent" and a typical preset name beside the caret;
+   96px clipped the label to "Removed a" under it. */
 .pipe-step-agent {
     flex: none;
-    width: 96px;
+    width: 16ch;
 }
 .pipe-fresh {
     display: inline-flex;
