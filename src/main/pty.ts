@@ -630,6 +630,11 @@ export function writePty(id: string, data: string): void {
  * caller that must not lose its write - the remote decision handler - checks
  * this first and refuses instead of reporting success for swallowed bytes.
  */
+/** Whether `id` has a running process to type into (not a corpse, not unknown). */
+export function isLivePty(id: string): boolean {
+    return sessions.get(id)?.kind === "live"
+}
+
 export function isPasting(id: string): boolean {
     const e = sessions.get(id)
     return e?.kind === "live" && e.input.draining()

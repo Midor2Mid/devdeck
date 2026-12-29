@@ -4,11 +4,13 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 // written only for the session's live decision, unchanged since it was shown.
 let tail = ""
 let pasting = false
+let live = true
 const writes: { id: string; data: string }[] = []
 vi.mock("../src/main/pty", () => ({
     getTail: (): string => tail,
     tailDigest: (): string => "hash:" + tail,
     isPasting: (): boolean => pasting,
+    isLivePty: (): boolean => live,
     writePty: (id: string, data: string): void => {
         writes.push({ id, data })
     }
@@ -22,6 +24,7 @@ describe("answerDecision", () => {
     beforeEach(() => {
         tail = MENU
         pasting = false
+        live = true
         writes.length = 0
         clearDecision("t1")
         clearDecision("t2")
@@ -53,6 +56,15 @@ describe("answerDecision", () => {
         const d = refreshDecision("t1", "waiting", true)!
         expect(answerDecision("t1", d.id, "rm -rf /\r")).toEqual({ ok: false, reason: "not-an-option" })
         expect(writes).toEqual([])
+    })
+
+    it("refuses a session whose process exited, without spending the decision", () => {
+        const d = refreshDecision("t1", "waiting", true)!
+        live = false
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: false, reason: "not-running" })
+        expect(writes).toEqual([])
+        live = true
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
     })
 
     it("refuses while a paste drains, without spending the decision", () => {

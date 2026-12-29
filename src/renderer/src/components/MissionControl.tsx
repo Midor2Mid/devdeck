@@ -758,7 +758,7 @@ export function MissionControl(): JSX.Element {
                     <div className="muted mission-empty">Checking your projects for changes…</div>
                 ) : review.kind === "none" ? (
                     <div className="muted mission-empty">
-                        No uncommitted changes across your projects.
+                        No uncommitted changes across your projects{review.rechecking ? "" : "."}
                         {review.rechecking && <span className="mission-stale"> · rechecking…</span>}
                     </div>
                 ) : (

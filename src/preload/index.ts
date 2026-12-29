@@ -572,7 +572,7 @@ const api = {
             termId: string,
             decisionId: string,
             send: string
-        ): Promise<{ ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" }> =>
+        ): Promise<{ ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" }> =>
             ipcRenderer.invoke("decisions:answer", termId, decisionId, send),
         /**
          * Main's whole current answer, pushed whenever it re-derives them.

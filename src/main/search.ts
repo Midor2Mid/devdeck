@@ -3,6 +3,7 @@ import { existsSync } from "fs"
 import { join } from "path"
 import { listProjects } from "./projects"
 import type { SearchHit, SearchResult } from "../preload/index"
+import { SEARCH_PER_PROJECT, SEARCH_TOTAL } from "../shared/searchCaps"
 
 export interface RawHit {
     file: string
@@ -40,8 +41,8 @@ export function parseGitGrepCapped(stdout: string, maxPerProject: number): { hit
     return { hits: out, capped: false }
 }
 
-const PER_PROJECT = 50
-const TOTAL = 300
+const PER_PROJECT = SEARCH_PER_PROJECT
+const TOTAL = SEARCH_TOTAL
 
 /** Flags shared by both modes: fixed string, ignore case, line numbers, skip binary. */
 const GREP_FLAGS = ["-n", "-I", "-F", "-i", "--no-color"]

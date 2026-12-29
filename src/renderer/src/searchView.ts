@@ -10,6 +10,7 @@
  */
 import type { SearchResult } from "../../preload/index"
 import { projectList } from "./missionSentence"
+import { SEARCH_PER_PROJECT, SEARCH_TOTAL } from "../../shared/searchCaps"
 
 const n = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
 
@@ -29,15 +30,16 @@ export function searchFoot(r: SearchResult): string {
         parts.push(`${n(r.hits.length, "match", "matches")} in ${n(projects, "project", "projects")}`)
     }
     if (r.skipped.length) parts.push(`couldn't search ${couldnt(r)}`)
-    if (r.capped.length) parts.push(`first 50 shown in ${projectList(r.capped)}`)
-    if (r.totalCapped) parts.push("showing the first 300")
+    if (r.capped.length) parts.push(`first ${SEARCH_PER_PROJECT} shown in ${projectList(r.capped)}`)
+    if (r.totalCapped) parts.push(`showing the first ${SEARCH_TOTAL}`)
     return parts.join(" · ")
 }
 
 /** What the list says when it has no hits: a true zero, or a zero over the projects that could be read. */
 export function searchEmpty(r: SearchResult): string {
     if (!r.skipped.length) return "No matches."
-    return `No matches in the projects that could be searched. Couldn't search: ${r.skipped.map((s) => s.name).join(", ")}.`
+    // The foot names the skipped projects and why; saying it twice is noise.
+    return "No matches in the projects that could be searched."
 }
 
 /**

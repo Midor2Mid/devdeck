@@ -36,6 +36,14 @@ const decisions = new Map<string, DecisionView>()
  * merge would leave the last prompt sitting in the cache after the agent moved
  * on, and the tile would keep offering Approve for a question nobody asked.
  */
+/** What in a decision snapshot can change a surface: which sessions hold which decision. */
+export function decisionSignature(snapshot: DecisionSnapshot): string {
+    return Object.entries(snapshot)
+        .map(([termId, d]) => termId + "\u0000" + d.id)
+        .sort()
+        .join("\u0001")
+}
+
 export function setDecisions(snapshot: DecisionSnapshot): void {
     decisions.clear()
     for (const [termId, d] of Object.entries(snapshot)) decisions.set(termId, d)

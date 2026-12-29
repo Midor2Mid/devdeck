@@ -3,7 +3,7 @@ import { useStore } from "./store"
 import { modalOpen } from "./overlayStack"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
-import { setDecisions } from "./missionTail"
+import { decisionSignature, setDecisions } from "./missionTail"
 import { useSettings } from "./settings"
 import { useToasts, toast } from "./toast"
 import { classifyDrop, type DroppedItem } from "./folderDrop"
@@ -265,9 +265,13 @@ export function App(): JSX.Element {
     // main would mint nothing with remote off and the desktop's own Approve /
     // Deny buttons would silently never appear. Main still broadcasts to the
     // phone only when the server is running.
+    // decisionEpoch too: a session's derived status reads main's decision (a
+    // waiting agent with a live question "needs you"), and the phone shows that
+    // status - without it the phone kept the verdict from before the decision.
+    const decisionEpoch = useStore((s) => s.decisionEpoch)
     useEffect(() => {
         window.api.mobile.syncSessions(remoteSnapshot(sessions(), paneHold))
-    }, [tabsByProject, agentStatus, termAgents, paneHold, projects, sessions])
+    }, [tabsByProject, agentStatus, termAgents, paneHold, projects, sessions, decisionEpoch])
 
     /**
      * The folder probe: does each project's path still resolve?
@@ -332,10 +336,18 @@ export function App(): JSX.Element {
     // tick. The store gets only a repaint token, because a decision turns a
     // `waiting` session into `attention` on the deck too (keyStatusFor), and
     // the deck has no tick of its own.
+    const lastDecisionSig = useRef("")
     useEffect(
         () =>
             window.api.decisions.onChanged((snap) => {
                 setDecisions(snap)
+                // Main re-publishes on every session sync (force), mostly with
+                // nothing changed. Bumping only on a real change keeps every
+                // status reader from repainting for nothing - and is what lets
+                // the session sync below depend on the epoch without a loop.
+                const sig = decisionSignature(snap)
+                if (sig === lastDecisionSig.current) return
+                lastDecisionSig.current = sig
                 useStore.setState((st) => ({ decisionEpoch: st.decisionEpoch + 1 }))
             }),
         []

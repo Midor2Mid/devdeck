@@ -3742,6 +3742,12 @@ button .ic,
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
+
+/* Inset: .md-modes clips its overflow for the segment's rounded ends, which
+   cut the global outset ring away entirely. */
+.md-modes button:focus-visible {
+    outline-offset: -2px;
+}
 .tree-row .caret {
     width: 12px;
     display: inline-block;

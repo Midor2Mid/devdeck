@@ -30,7 +30,7 @@ describe("searchEmpty", () => {
     it("is a plain zero only when every project was searched", () => {
         expect(searchEmpty(result({}))).toBe("No matches.")
         expect(searchEmpty(result({ skipped: [{ name: "demo", reason: "folder not found" }] }))).toBe(
-            "No matches in the projects that could be searched. Couldn't search: demo."
+            "No matches in the projects that could be searched."
         )
     })
 })

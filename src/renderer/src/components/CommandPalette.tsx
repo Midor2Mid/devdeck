@@ -427,6 +427,9 @@ export function CommandPalette(): JSX.Element {
             <div
                 ref={layerRef}
                 className="palette"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Command palette"
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
                     // The 1-9 digit pick died with the switcher grid. In a mixed

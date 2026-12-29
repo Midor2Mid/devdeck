@@ -50,7 +50,8 @@ export function Deck(): JSX.Element {
     const [fit, setFit] = useState({ compressed: false, need: 0 })
     // What the row holds. A change means the old measurement is about other
     // keys, so the next layout tries expanded again.
-    const shape = sessions.map((s) => s.termId + "\u0000" + s.sessionName).join("\u0001") + "|" + (activeId ?? "")
+    // Status too: a status word or badge can widen a key without renaming it.
+    const shape = sessions.map((s) => s.termId + "\u0000" + s.sessionName + "\u0000" + s.status).join("\u0001") + "|" + (activeId ?? "")
     useLayoutEffect(() => {
         setFit((f) => (f.compressed ? { compressed: false, need: 0 } : f))
     }, [shape])

@@ -121,6 +121,7 @@ function SearchBody(): JSX.Element {
                 ref={layerRef}
                 className="search-modal"
                 role="dialog"
+                aria-modal="true"
                 aria-label="Search across projects"
                 onMouseDown={(e) => e.stopPropagation()}
                 onKeyDown={onKeyDown}

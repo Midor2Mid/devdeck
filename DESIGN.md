@@ -485,6 +485,14 @@ on a Grid card) and close. A lone pane has none: its tab names it. The focused
 pane's name reads at `--text`, the others at `--muted` - a third channel beside
 the 2px ring and the other panes' 0.8 opacity, never the only one.
 
+**Deck keys compress when they do not fit, not by count** (`nextCompression`):
+the row is laid out expanded, measured, and only an overflow switches it to the
+compressed form - so four keys with 600px to spare keep their names. The width
+that forced compression is remembered until the keys' names, statuses or the
+active project change, so the row does not flap. A key's tail is the first word
+of its name, with the second word added only where two keys would otherwise
+read the same (`sessionTails`); two keys never show one label.
+
 **A session's verbs live on its deck key's right-click menu** (`sessionMenu.ts`):
 go to, rename, restart (only when stopped), new session in a worktree, copy the
 resume command, close. A verb that cannot apply is shown off with the reason in

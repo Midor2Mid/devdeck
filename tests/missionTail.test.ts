@@ -16,7 +16,8 @@ import {
     hasBell,
     forgetTail,
     promptFor,
-    setDecisions
+    setDecisions,
+    decisionSignature
 } from "../src/renderer/src/missionTail"
 import type { AnySession } from "../src/renderer/src/store"
 import { deckKeyStatus, type DeckKeyStatus } from "../src/renderer/src/deck"
@@ -481,5 +482,16 @@ describe("promptFor consumes main's decision", () => {
             }
         })
         expect(promptFor({ termId: "t1", isAgent: true, status: "idle" } as AnySession, "idle")).toBeNull()
+    })
+})
+
+describe("decisionSignature", () => {
+    const view = (id: string) => ({ id, kind: "menu" as const, question: "q", tail: "t", options: [] })
+    it("ignores order and changes only when a session's decision does", () => {
+        const a = decisionSignature({ t1: view("a"), t2: view("b") })
+        expect(decisionSignature({ t2: view("b"), t1: view("a") })).toBe(a)
+        expect(decisionSignature({ t1: view("a"), t2: view("c") })).not.toBe(a)
+        expect(decisionSignature({ t1: view("a") })).not.toBe(a)
+        expect(decisionSignature({})).toBe("")
     })
 })

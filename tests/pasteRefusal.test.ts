@@ -20,7 +20,10 @@ function stubApi(): void {
             // around an accepted answer. tests/decisionAnswer.test.ts tests the gate.
             decisions: {
                 onChanged: (): (() => void) => (): void => undefined,
-                answer: async (termId: string, _id: string, data: string): Promise<{ ok: true }> => {
+                // Main's answerDecision refuses while a paste drains (it owns
+                // that check now); the renderer's pasting flag stands in for it.
+                answer: async (termId: string, _id: string, data: string): Promise<{ ok: boolean; reason?: string }> => {
+                    if (isPasting(termId)) return { ok: false, reason: "pasting" }
                     ;(globalThis as unknown as { window: { api: { pty: { input: (t: string, d: string) => void } } } }).window.api.pty.input(termId, data)
                     return { ok: true }
                 }

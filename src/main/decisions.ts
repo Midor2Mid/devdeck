@@ -11,7 +11,7 @@
 //      what the card said, and we refuse rather than fire it blind.
 import { detectApproval } from "../shared/approval"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
-import { getTail, isPasting, tailDigest, writePty } from "./pty"
+import { getTail, isLivePty, isPasting, tailDigest, writePty } from "./pty"
 
 /** The window the classifier reads. Same 16 lines the Overview has always read. */
 const WINDOW = 16
@@ -241,7 +241,7 @@ export type ConsumeResult =
     | { ok: true; send: string; termId: string }
     | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" }
 
-export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" }
+export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" }
 
 /**
  * The desktop's Approve / Deny: the same gate the phone's answer passes.
@@ -258,6 +258,9 @@ export function answerDecision(termId: string, decisionId: string, send: string)
     const owner = decisionOwner(decisionId)
     if (!owner) return { ok: false, reason: "unknown" }
     if (owner !== termId) return { ok: false, reason: "wrong-session" }
+    // Before spending it: writePty drops keys for a process that has exited,
+    // and a spent decision with nothing typed would read as "Sent".
+    if (!isLivePty(owner)) return { ok: false, reason: "not-running" }
     if (isPasting(owner)) return { ok: false, reason: "pasting" }
     const r = consumeDecision(decisionId, send)
     if (!r.ok) return r

@@ -1226,8 +1226,12 @@ const ANSWER_REFUSED: Record<string, string> = {
     "not-an-option": "that is not one of the offered answers.",
     "moved-on": "the terminal moved on. Check it before answering again.",
     pasting: "a paste is still going in. Answer again when it finishes.",
-    "wrong-session": "that answer belongs to a different session."
+    "wrong-session": "that answer belongs to a different session.",
+    "not-running": "its process is no longer running."
 }
+
+/** Sessions with an Approve / Deny on its way to main (respondApproval). */
+const answering = new Set<string>()
 
 export const useStore = create<AppState>((set, get) => {
     // No save may run until `init()` has applied whatever workspace.json holds
@@ -4227,20 +4231,27 @@ export const useStore = create<AppState>((set, get) => {
         },
 
         respondApproval: async (termId, keys, decisionId) => {
-            // The one refusal before the send: while main paces a paste into
-            // this pane it consumes any other input (main/ptyWriteQueue.ts), so
-            // "Sent y" would be a lie and the answer would vanish. Nothing is
-            // recorded, so the prompt stays answerable.
-            if (isPasting(termId)) {
-                toast(`Not sent - a paste is still going into ${labelForTerm(termId)}. Answer again when it finishes.`)
-                return
-            }
             // Through main's decision gate, never straight to the pty: the screen
             // this button was drawn from may have moved on since (a refresh lags
             // by up to 1s), and a digit typed at the next question answers that.
-            const r = await window.api.decisions.answer(termId, decisionId, keys)
+            // Main also refuses while a paste drains into the pane (its write
+            // queue would swallow the keys), so that refusal is worded here once.
+            // One answer in flight per session: the buttons stay live until main
+            // replies, and a double-click would otherwise send a second answer
+            // that main refuses as already given - two toasts for one action.
+            if (answering.has(termId)) return
+            answering.add(termId)
+            let r: Awaited<ReturnType<typeof window.api.decisions.answer>>
+            try {
+                r = await window.api.decisions.answer(termId, decisionId, keys)
+            } catch {
+                toast(`Not sent to ${labelForTerm(termId)} - could not reach the terminal.`)
+                return
+            } finally {
+                answering.delete(termId)
+            }
             if (!r.ok) {
-                toast(`Not sent to ${labelForTerm(termId)} - ${ANSWER_REFUSED[r.reason]}`)
+                toast(`Not sent to ${labelForTerm(termId)} - ${ANSWER_REFUSED[r.reason] ?? "it was refused."}`)
                 return
             }
             // Main wrote the keys; the bookkeeping writePty does for a typed key
