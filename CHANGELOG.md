@@ -8,18 +8,25 @@
 - **Removing something in Settings can be undone.** Snippets, pipelines and
   their steps, startup commands, SSH hosts, MCP servers, triggers and routing
   rules are removed at once with an Undo in a toast, as on the Tasks board.
-  A Git account asks first, because its stored token cannot be restored.
+  The toast stays 10 s and holds while you hover or focus it, and Ctrl+Z
+  (outside a text field) undoes the latest removal while Settings is open.
+  An Undo that can no longer apply says so ("the pipeline was removed")
+  instead of pretending; an MCP server's Undo goes away when you leave that
+  list. A Git account asks first, because its stored token cannot be restored.
 - **Editor errors read as sentences.** "Error invoking remote method
   'fs:read'" is gone; a binary or over-2 MB file says what to do next. The
   message floats over the foot of the editor with a dismiss button instead of
-  pushing the tabs down.
+  pushing the tabs down, the editor shrinks so it covers no line, and it
+  clears when you switch tabs or a save goes through.
 - **The tab you open scrolls into view**, and the tab strip's scrollbar no
-  longer sits on the active tab's underline (the wheel scrolls the strip).
+  longer sits on the active tab's underline (the wheel scrolls the strip; a
+  fade at the edge says more tabs are there).
 - **Files with a UTF-8 byte-order mark open cleanly.** The mark is hidden while
   you edit, written back on save, and shown as `UTF-8 BOM` beside the tabs.
 - **Ctrl+K no longer lists letters scattered across a long title** above the
-  real hit: `mcp` and `ssh` stop matching "Live board - every terminal...".
-  Acronyms (`tfs` for "Terminal font size") still match.
+  real hit: `mcp`, `ssh` and `bap` stop matching "Live board - every
+  terminal...". Acronyms (`tfs` for "Terminal font size") still match when
+  their words are adjacent or one apart.
 - **Task card titles can be renamed from the keyboard** (Enter, Space or F2 on
   the title). At 900 px the Dispatch button keeps its verb and lets the agent
   name give way.
@@ -27,13 +34,20 @@
   sections.
 - **Warnings drop the `⚠` glyph** for the red risk stripe, and the remote-access
   warning now sits under Enable instead of at the end of the section.
-- **Closing the last TypeScript or JavaScript file frees its memory.** The
-  language worker used to live until the window closed: about 160 MB left
-  after closing one `.ts`, 230 MB after six. It now stops (about 100 MB) and
-  starts again on the next open, whose first error marks take ~0.5 s.
-- **Mission reads git once per folder, not once per session.** Five agents
-  in one tree ran five identical `git status`es every 8 s; now one
-  (on a 17,000-file repo, 61-67 git calls per 30 s down to 29-35).
+- **Closing the last TypeScript or JavaScript file frees its memory.** The
+
+  language worker used to live until the window closed: about 160 MB left
+
+  after closing one `.ts`, 230 MB after six. It now stops (about 100 MB) and
+
+  starts again on the next open, whose first error marks take ~0.5 s.
+
+- **Mission reads git once per folder, not once per session.** Five agents
+
+  in one tree ran five identical `git status`es every 8 s; now one
+
+  (on a 17,000-file repo, 61-67 git calls per 30 s down to 29-35).
+
 - Smaller: pipeline step arrows and Run use the app's icons, the step agent
   picker no longer clips "Removed agent", and proxy placeholders start "e.g."
   so they do not read as saved values.

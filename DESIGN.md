@@ -1290,6 +1290,13 @@ on the right. Two exist today — persistence is off for the session
 (`PersistBlockedBar`), and a save was refused because the file changed on disk
 (the editor's conflict bar).
 
+A **failure** (an open or save that did not happen) is a notice bar with
+`.failed`: the stripe takes the semantic `--danger` and the glyph is `alert`
+(a circle with a bar), never `help` - a question mark asks, a failure states.
+It is `role="alert"`, it clears when its file leaves the front (tab switch) or
+a save succeeds, and where it floats over content (the editor's foot) the
+content yields its height so nothing is read through it.
+
 The rule that makes it work: **there is no warning color in this system**, so the
 bar's *form* carries the state — width, stripe, glyph — and the frame's single
 accent is spent on the one action worth taking. Where a bar offers two actions,
@@ -1389,8 +1396,22 @@ pattern). Undo restores into the list as it is *now*, at the old index, so
 edits made in the meantime survive. A blocking confirm is reserved for what
 Undo cannot restore: a Git account (its token is deleted from disk), an unsaved
 editor buffer. Closing a dirty editor tab asks **Save and close** (the one
-accent) / **Discard** / **Cancel**, focus starts on Cancel and Enter does not
+accent) / **Discard** (plain chrome, `--danger-ink` text: quieter than the accent, louder than Cancel) / **Cancel**, focus starts on Cancel and Enter does not
 answer it; a refused save keeps the tab.
+
+**Undo holds only while its list is reachable.** A list that is a component's
+own state (MCP servers, loaded per project path) takes its toast away when the
+user leaves it - another section, another project - and an Undo that races the
+switch refuses in words. Every Undo that cannot apply says why in a toast
+(`Can't undo: the pipeline was removed`); a toast that dismisses as if it
+restored is the lie this rule exists to prevent.
+
+**Undo is reachable without a mouse.** A removal toast stays 10 s (a fact toast
+6 s), the clock holds while it is hovered or focused, `.toasts` is a polite
+live region, and inside Settings - whose focus trap the toast sits outside -
+**Ctrl+Z** runs the newest removal's Undo unless focus is in a text field,
+which keeps its own Ctrl+Z. The toast says so to a screen reader and in the
+Undo's tip. Only removal toasts answer the key; a closed pane's Undo does not.
 
 ### Smaller rules of honesty
 
