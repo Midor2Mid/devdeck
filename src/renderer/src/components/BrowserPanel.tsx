@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 import { useStore } from "../store"
+import { pageCovered } from "../appWindows"
 import { Icon } from "./Icon"
 import { WaitOverlay, ErrorOverlay } from "./BrowserOverlays"
 import { BrowserAddress, selectIfFocused } from "./BrowserAddress"
@@ -16,10 +17,11 @@ const NO_RECENTS: string[] = []
 
 /**
  * Where the panel's own chords stand aside (spec §10 gating): the inline
- * dev-server command field and the comment modal are text the user is typing.
+ * dev-server command field and the comment modal are text the user is typing,
+ * and any window over the page hides what they would do.
  */
 function typingElsewhere(): boolean {
-    return !!(document.activeElement as HTMLElement | null)?.closest(".browser-wait-field, .modal")
+    return pageCovered() || !!(document.activeElement as HTMLElement | null)?.closest(".browser-wait-field, .modal")
 }
 
 export function BrowserPanel(): JSX.Element {
@@ -47,7 +49,10 @@ export function BrowserPanel(): JSX.Element {
         onOverlay: () => {
             if (commentsRef.current?.commentOn()) commentsRef.current.setMode(false)
         },
-        onPageKey: (action) => (action === "focus-address" ? focusAddress() : web.hardReload())
+        onPageKey: (action) => {
+            if (action === "focus-address") focusAddress()
+            else if (!typingElsewhere()) web.hardReload()
+        }
     })
     const c = useBrowserComments(projectId, web.wvRef, web.consoleRef)
     commentsRef.current = c

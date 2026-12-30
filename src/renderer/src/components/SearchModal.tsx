@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { useLayer } from "./usePopover"
+import { useLayer, useLayerEscape } from "./usePopover"
 import { useStore } from "../store"
+import { keepTabInside } from "../tabTrap"
 import { ModalBoundary } from "./Modal"
 import { pointerStep, type PointerAt } from "../hoverSelect"
 import type { SearchHit, SearchResult } from "../../../preload/index"
@@ -37,7 +38,8 @@ function SearchBody(): JSX.Element {
     const inputRef = useRef<HTMLInputElement>(null)
     const listRef = useRef<HTMLDivElement>(null)
     const layerRef = useRef<HTMLDivElement>(null)
-    useLayer(true, layerRef)
+    const layer = useLayer(true, layerRef)
+    useLayerEscape(layer, true, () => close(false))
     // Same rule as the palette: a hit list that scrolls under a still cursor
     // fires mouse events the user did not cause, and an ungated hover then
     // fights the arrow keys for the selection. See hoverSelect.ts.
@@ -99,7 +101,7 @@ function SearchBody(): JSX.Element {
     }
 
     const onKeyDown = (e: React.KeyboardEvent): void => {
-        if (e.key === "Escape") return close(false)
+        keepTabInside(e.currentTarget as HTMLElement, e)
         if (!hits.length) return
         if (e.key === "Enter") {
             e.preventDefault()

@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react"
 import { useLayer, useLayerEscape } from "./usePopover"
 import { layerBelow } from "../overlayStack"
+import { keepTabInside } from "../tabTrap"
 import { usePrompt } from "../prompt"
 
 // Renders the active text-prompt request (if any). Mount once in App.
@@ -45,7 +46,14 @@ export function PromptDialog(): JSX.Element | null {
 
     return (
         <div className="switcher-backdrop" onMouseDown={() => answer(null)}>
-            <div ref={layerRef} role="dialog" aria-modal="true" className="confirm-dialog" onMouseDown={(e) => e.stopPropagation()}>
+            <div
+                ref={layerRef}
+                role="dialog"
+                aria-modal="true"
+                className="confirm-dialog"
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => keepTabInside(e.currentTarget, e)}
+            >
                 {current.title && <div className="confirm-title">{current.title}</div>}
                 {current.message && <div className="confirm-message">{current.message}</div>}
                 <input

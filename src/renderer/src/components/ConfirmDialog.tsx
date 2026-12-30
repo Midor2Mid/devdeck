@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react"
 import { useLayer, useLayerEscape } from "./usePopover"
 import { isTopLayer, layerBelow } from "../overlayStack"
+import { keepTabInside } from "../tabTrap"
 import { useConfirm, enterAnswer, focusCancel } from "../confirm"
 
 // Renders the active confirmation request (if any). Mount once in App.
@@ -46,7 +47,14 @@ export function ConfirmDialog(): JSX.Element | null {
 
     return (
         <div className="switcher-backdrop" onMouseDown={() => answer(false)}>
-            <div ref={layerRef} role="dialog" aria-modal="true" className="confirm-dialog" onMouseDown={(e) => e.stopPropagation()}>
+            <div
+                ref={layerRef}
+                role="dialog"
+                aria-modal="true"
+                className="confirm-dialog"
+                onMouseDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => keepTabInside(e.currentTarget, e)}
+            >
                 {current.title && <div className="confirm-title">{current.title}</div>}
                 <div className="confirm-message">{current.message}</div>
                 <div className="confirm-actions">

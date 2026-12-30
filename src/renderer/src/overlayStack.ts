@@ -62,9 +62,16 @@ export function layerCount(): number {
  * "Dispatch to an agent" confirm, moving you away from the dialog that was
  * blocking you while leaving it up (ux 2026-12-30 #3). The scrim already says
  * nothing behind it can be used; the keyboard now agrees.
+ *
+ * `except` is a selector for a modal the caller's key is meant to replace;
+ * `within` counts only modals inside an element matching it.
  */
-export function modalOpen(): boolean {
-    return layers.some((l) => l.el()?.getAttribute("aria-modal") === "true")
+export function modalOpen(except?: string, within?: string): boolean {
+    return layers.some((l) => {
+        const el = l.el()
+        if (el?.getAttribute("aria-modal") !== "true") return false
+        return !(except && el.matches(except)) && !(within && !el.closest(within))
+    })
 }
 
 /** The element of the layer below `id`, if any - where focus goes when `id`'s own return target is gone. */
