@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { composeFeedback, FEEDBACK_CAP } from "../src/renderer/src/browserFeedback"
+import { commentPageLabel, composeFeedback, FEEDBACK_CAP, quotedText } from "../src/renderer/src/browserFeedback"
 
 const comment = { selector: "#a", tag: "a", text: "Save", url: "https://x.test/", note: "make it blue" }
 
@@ -92,5 +92,27 @@ describe("composeFeedback", () => {
         expect(JSON.parse(m![2])).toBe(forged)
         expect(m![3]).toBe("real note")
         expect(t).toContain(`Page: ${JSON.stringify(comment.url)}`)
+    })
+})
+
+describe("quotedText", () => {
+    it("keeps block boundaries visible as ' / '", () => {
+        expect(quotedText("Widget A\nA very useful widget.\r\n\n  Buy now ")).toBe("Widget A / A very useful widget. / Buy now")
+    })
+    it("leaves one line alone", () => {
+        expect(quotedText("Buy now")).toBe("Buy now")
+    })
+})
+
+describe("commentPageLabel", () => {
+    it("says nothing for the page on screen", () => {
+        expect(commentPageLabel("http://127.0.0.1:8765/a", "http://127.0.0.1:8765/a")).toBeNull()
+    })
+    it("names the path on the same host, host and path on another", () => {
+        expect(commentPageLabel("http://127.0.0.1:8765/a?x=1", "http://127.0.0.1:8765/b")).toBe("/a?x=1")
+        expect(commentPageLabel("http://127.0.0.1:8765/a", "http://127.0.0.1:1/")).toBe("127.0.0.1:8765/a")
+    })
+    it("survives a URL it cannot parse", () => {
+        expect(commentPageLabel("not a url", "")).toBe("not a url")
     })
 })

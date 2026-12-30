@@ -24,3 +24,20 @@ export function splitPathTail(path: string, tailSegments = 2): { head: string; t
     }
     return { head: trimmed.slice(0, cut + 1), tail: trimmed.slice(cut + 1) }
 }
+
+/**
+ * A palette project row's path as three runs: `head` (gives way first),
+ * `parent`, and `leaf`. The leaf is the project's own folder, which is almost
+ * always the project's name again - and the title already says it. Repeated,
+ * it was cut hard at its end on a long name (`billing-service-with-a-lc`), so
+ * when it matches the name (case aside) it is dropped (`leaf: null`) and the
+ * parent loses its trailing separator, giving the row back to the part that
+ * tells siblings apart. Pure.
+ */
+export function projectPathRuns(path: string, name: string): { head: string; parent: string; leaf: string | null } {
+    const outer = splitPathTail(path)
+    const inner = splitPathTail(outer.tail, 1)
+    if (inner.head && inner.tail.toLowerCase() === name.trim().toLowerCase())
+        return { head: outer.head, parent: inner.head.replace(/[\\/]+$/, ""), leaf: null }
+    return { head: outer.head, parent: inner.head, leaf: inner.tail }
+}

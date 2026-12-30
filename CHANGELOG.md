@@ -29,6 +29,17 @@
   navigation headings and pipeline gates; 10 px is kept for chips and counters.
 - **Ochre, sage, teal and moss project chips are a shade darker,** so the white
   initials on every chip colour clear 4.5:1 (they were 3.45-3.98).
+- **Palette project rows no longer repeat the folder name** after the title, which
+  also stopped long names being cut off mid-word.
+- **Mission's "Projects at rest" no longer claims "git as of your last fetch"** over a
+  column that is the last commit's age; the age and subject say "last commit".
+- **The launch popover's note for a folder without git** now reads "Worktrees need a
+  git repository with at least one commit, and this folder is not one yet."
+- Smaller: "Add starter commands" wears a plus, not a refresh arrow; a picked
+  element's text keeps its line breaks as " / "; a Browser comment from another page
+  names that page; a focused field has one focus ring, not two; an idle shell's
+  Mission tile wraps its prompt path instead of cutting it after "PS".
+
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

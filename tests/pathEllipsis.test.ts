@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { splitPathTail } from "../src/renderer/src/pathEllipsis"
+import { projectPathRuns, splitPathTail } from "../src/renderer/src/pathEllipsis"
 
 describe("splitPathTail", () => {
     it("keeps the parent folder and the leaf as the tail", () => {
@@ -40,5 +40,21 @@ describe("splitPathTail", () => {
         const p = "\\\\server\\share\\team\\repo"
         const { head, tail } = splitPathTail(p)
         expect(head + tail).toBe(p)
+    })
+})
+
+describe("projectPathRuns", () => {
+    it("drops the leaf when it repeats the project's name", () => {
+        expect(projectPathRuns("C:\\work\\proj\\Billing-Service", "billing-service")).toEqual({
+            head: "C:\\work\\",
+            parent: "proj",
+            leaf: null
+        })
+    })
+    it("keeps the leaf when the project is named something else", () => {
+        expect(projectPathRuns("C:/work/proj/api", "Billing")).toEqual({ head: "C:/work/", parent: "proj/", leaf: "api" })
+    })
+    it("keeps a lone segment whole even when it is the name", () => {
+        expect(projectPathRuns("/api", "api")).toEqual({ head: "", parent: "", leaf: "/api" })
     })
 })

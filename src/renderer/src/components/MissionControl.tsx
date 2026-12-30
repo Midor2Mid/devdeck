@@ -800,7 +800,10 @@ export function MissionControl(): JSX.Element {
                         <span className="section-label" data-tip={glossaryTip("atrest")}>
                             Projects at rest
                         </span>
-                        <span className="muted small">no agent running · git as of your last fetch</span>
+                        {/* The only time on a row is the last COMMIT's age, so the header
+                            must not name a fetch; the fetch caveat lives in the
+                            ↑↓ tip, the one figure it qualifies. */}
+                        <span className="muted small">no agent running</span>
                     </div>
                     <div className="mission-git">
                         {atRest.map((p) => {
@@ -827,10 +830,18 @@ export function MissionControl(): JSX.Element {
                                                     {v.sync}
                                                 </span>
                                             )}
-                                            <span className="mission-git-subject" data-tip={v.subject}>
+                                            <span className="mission-git-subject" data-tip={`Last commit: ${v.subject}`}>
                                                 {v.subject}
                                             </span>
-                                            {v.ago && <span className="mission-git-ago">{v.ago}</span>}
+                                            {v.ago && (
+                                                <span
+                                                    className="mission-git-ago"
+                                                    data-tip="When the last commit was made"
+                                                    aria-label={`Last commit ${v.ago}`}
+                                                >
+                                                    {v.ago}
+                                                </span>
+                                            )}
                                         </>
                                     )}
                                 </div>

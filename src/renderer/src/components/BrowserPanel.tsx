@@ -253,7 +253,7 @@ export function BrowserPanel(): JSX.Element {
                 )}
             </div>
 
-            <CommentList comments={c.comments} onRemove={c.removeComment} />
+            <CommentList comments={c.comments} pageUrl={pageUrl} onRemove={c.removeComment} />
 
             {c.pending && (
                 <CommentModal

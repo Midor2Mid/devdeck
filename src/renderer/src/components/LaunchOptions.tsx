@@ -260,7 +260,7 @@ export function LaunchOptions({
 
                 {allowWorktree && notRepo && (
                     <p className="launch-opts-hint">
-                        Git reads no branch here (not a repository, or no commit yet), so there is no worktree to give it.
+                        Worktrees need a git repository with at least one commit, and this folder is not one yet.
                     </p>
                 )}
                 {allowWorktree && !notRepo && (

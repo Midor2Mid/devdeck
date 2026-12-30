@@ -37,6 +37,38 @@ function cap(s: string, n: number): string {
 
 const one = (s: string, n: number): string => cap(cleanLine(String(s)), n)
 
+/**
+ * A picked element's text as one quotable line. `innerText` keeps the page's
+ * block boundaries as newlines, and a `<p>` collapsed them to spaces, so a card
+ * quoted as "Widget A very useful widget. Buy now". The boundaries stay
+ * visible as " / ". Pure.
+ */
+export function quotedText(text: string): string {
+    return text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .join(" / ")
+}
+
+/**
+ * The page a comment-tray row belongs to, shown only when it is not the page
+ * on screen - the tray outlives a navigation, and a row from the last page
+ * looked like a comment on this one. Path (and query) on the same host; host
+ * and path on another. `null` when it is the current page. Pure.
+ */
+export function commentPageLabel(url: string, currentUrl: string): string | null {
+    if (url === currentUrl) return null
+    try {
+        const u = new URL(url)
+        const cur = currentUrl ? new URL(currentUrl) : null
+        const path = u.pathname + u.search
+        return cur && cur.host === u.host ? path : u.host + path
+    } catch {
+        return url || null
+    }
+}
+
 /** The prompt text, ending in a newline. */
 export function composeFeedback(input: FeedbackInput): string {
     const byUrl = new Map<string, FeedbackComment[]>()

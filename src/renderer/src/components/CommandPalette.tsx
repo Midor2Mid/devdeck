@@ -19,7 +19,7 @@ import { paletteSettingRows, rankSettingRows, type PaletteSetting } from "../set
 import { pointerStep, type PointerAt } from "../hoverSelect"
 import { contextMenu } from "../contextmenu"
 import { projectContextMenu } from "../projectMenu"
-import { splitPathTail } from "../pathEllipsis"
+import { projectPathRuns } from "../pathEllipsis"
 import { ProjectChip } from "./ProjectChip"
 import { StatusFlag } from "./StatusFlag"
 import { scopeCommands } from "../paletteScope"
@@ -696,9 +696,9 @@ function ProjectRow({
     unread: number
     marker: FolderMarker | null
 }): JSX.Element {
-    const path = splitPathTail(project.path)
-    // The leaf is the project's folder name, the one segment that must survive.
-    const leaf = splitPathTail(path.tail, 1)
+    // The leaf is the project's folder name, the one segment that must survive -
+    // unless it IS the title, which already shows it (`projectPathRuns`).
+    const path = projectPathRuns(project.path, project.name)
     return (
         <>
             <ProjectChip project={project} size="sm" />
@@ -719,9 +719,9 @@ function ProjectRow({
             >
                 <span className="palette-path-dir">
                     <span className="palette-path-head">{path.head}</span>
-                    <span className="palette-path-parent">{leaf.head}</span>
+                    <span className="palette-path-parent">{path.parent}</span>
                 </span>
-                <span className="palette-path-leaf">{leaf.tail}</span>
+                {path.leaf !== null && <span className="palette-path-leaf">{path.leaf}</span>}
             </span>
             {marker && (
                 <span className={"probe-tag" + (marker.qualified ? " qualified" : "")}>

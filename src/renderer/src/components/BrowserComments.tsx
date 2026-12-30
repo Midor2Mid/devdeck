@@ -3,7 +3,7 @@ import { useStore } from "../store"
 import { Modal } from "./Modal"
 import type { PickedElement } from "../../../shared/browserPick"
 import { judgePick } from "../browserPickFlow"
-import { composeFeedback } from "../browserFeedback"
+import { commentPageLabel, composeFeedback, quotedText } from "../browserFeedback"
 import type { WebviewEl } from "./useBrowserWebview"
 
 // Comment mode: pick an element in the page, write a note, send the notes (with
@@ -205,19 +205,32 @@ export function useBrowserComments(
     }
 }
 
-export function CommentList(props: { comments: PageComment[]; onRemove: (id: string) => void }): JSX.Element | null {
+export function CommentList(props: {
+    comments: PageComment[]
+    /** The page on screen; a row from any other page names its own. */
+    pageUrl: string
+    onRemove: (id: string) => void
+}): JSX.Element | null {
     if (props.comments.length === 0) return null
     return (
         <div className="comment-list">
-            {props.comments.map((c) => (
+            {props.comments.map((c) => {
+                const page = commentPageLabel(c.url, props.pageUrl)
+                return (
                 <div key={c.id} className="comment-row">
+                    {page && (
+                        <span className="comment-page" data-tip={`On ${c.url}`}>
+                            {page}
+                        </span>
+                    )}
                     <code className="comment-sel">{c.selector}</code>
-                    <span className="comment-note">{c.note || c.text}</span>
+                    <span className="comment-note">{c.note || quotedText(c.text)}</span>
                     <span className="tab-close" onClick={() => props.onRemove(c.id)}>
                         ×
                     </span>
                 </div>
-            ))}
+                )
+            })}
         </div>
     )
 }
@@ -234,7 +247,7 @@ export function CommentModal(props: {
         <Modal onClose={onCancel} labelledBy="comment-modal-title">
             <div className="modal-title" id="comment-modal-title">Comment on element</div>
             <code className="token">{pending.selector}</code>
-            {pending.text && <p className="muted small">"{pending.text}"</p>}
+            {pending.text && <p className="muted small">"{quotedText(pending.text)}"</p>}
             <textarea
                 className="code-area"
                 autoFocus

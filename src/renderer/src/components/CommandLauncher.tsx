@@ -146,7 +146,7 @@ export function CommandLauncher({
                         }}
                         data-tip="Add the recommended starter commands you don't have yet (Claude, Codex, Gemini, dev server…). Nothing is duplicated or overwritten."
                     >
-                        <Icon name="restart" size={12} /> Add starter commands ({missing.length})
+                        <Icon name="plus" size={12} /> Add starter commands ({missing.length})
                     </button>
                 )}
                 <button onClick={() => openSettings()}>Settings</button>
