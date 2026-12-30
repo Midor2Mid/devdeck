@@ -120,8 +120,9 @@ component definitions hold under every theme/style:
   The CSS is in git if one is ever wanted back.
 
 A **global motion layer** underlies all of them: floating surfaces ease/scale
-in, interactions give press feedback, and everything is disabled under
-`prefers-reduced-motion`. Motion is purposeful and brief — never decoration that
+in, interactions give press feedback, and all of that motion is disabled under
+`prefers-reduced-motion` (colour-only hover transitions still run: they move
+nothing). Motion is purposeful and brief — never decoration that
 costs scan-speed.
 
 The brand mark is an **ensō** — a single quietly-imperfect brush ring.
@@ -550,6 +551,12 @@ hovers, presses, and floating-surface transitions. Every button presses to
 `--press-scale` (0.97) on `:active`. All of it is disabled under
 `prefers-reduced-motion: reduce` — motion is a nicety, never a requirement to
 read the UI.
+
+Two motions are JS, out of the media query's reach, and follow the preference
+through one hook (`useReducedMotion`, `reducedMotion.ts`), live: the
+terminal's blinking cursor (xterm `cursorBlink`) and Monaco's caret blink and
+smooth scrolling (`cursorBlinking: "solid"`, `smoothScrolling: false`). A new
+JS-driven motion reads the same hook; it is not exempt because CSS cannot see it.
 
 ## Shapes
 

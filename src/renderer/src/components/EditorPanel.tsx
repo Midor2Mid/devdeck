@@ -27,6 +27,7 @@ import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changes
 import { editorErrorText, editorSaveErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../editorFile"
 import { choose } from "../confirm"
 import { useFolderStates } from "../folderStates"
+import { monacoMotion, useReducedMotion } from "../reducedMotion"
 
 interface OpenFile {
     path: string
@@ -234,6 +235,7 @@ export function EditorPanel(): JSX.Element {
     const pendingEditorOpen = useStore((s) => s.pendingEditorOpen)
     const clearPendingEditorOpen = useStore((s) => s.clearPendingEditorOpen)
     const editorSettings = useSettings((s) => s.editor)
+    const reduceMotion = useReducedMotion()
     const snippets = useSettings((s) => s.snippets)
     const monacoTheme = useSettings((s) => THEMES[s.appearance.theme].monacoId)
     const themeId = useSettings((s) => s.appearance.theme)
@@ -887,7 +889,9 @@ export function EditorPanel(): JSX.Element {
                                         fontSize: editorSettings.fontSize,
                                         minimap: { enabled: editorSettings.minimap },
                                         wordWrap: editorSettings.wordWrap ? "on" : "off",
-                                        smoothScrolling: true,
+                                        // cursorBlinking + smoothScrolling: Monaco's
+                                        // motion is JS, out of the CSS media query's reach.
+                                        ...monacoMotion(reduceMotion),
                                         scrollBeyondLastLine: false,
                                         renderWhitespace: "none",
                                         tabSize: editorSettings.tabSize,

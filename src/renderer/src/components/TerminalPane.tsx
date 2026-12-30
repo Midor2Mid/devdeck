@@ -53,6 +53,7 @@ import {
 } from "../../../shared/termClipboard"
 import type { ClipboardPaste } from "../../../shared/clipboardPaste"
 import type { ExchangePreview } from "../../../preload/index"
+import { terminalCursorBlink, useReducedMotion } from "../reducedMotion"
 
 /**
  * The shell each pane's live process started with, for quoting pasted paths.
@@ -222,6 +223,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // A held pane waits for the user before it launches: a restored session for
     // a resume/fresh choice, a dead one for a restart.
     const hold = useStore((s) => s.paneHold[termId])
+    const reduceMotion = useReducedMotion()
     const openSettings = useSettings((s) => s.openSettings)
     // Read at render: `hold` flips to "restart" after the exit is recorded, so
     // the module maps are current whenever the bar is drawn.
@@ -1138,12 +1140,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         if (!term) return
         // No process behind a held pane: the cursor stops blinking and takes
         // the ground colour, so nothing claims the pane will read a keystroke.
+        // Reduced motion stops the blink too: it is JS, so the CSS that stills
+        // everything else never reached it.
         term.options.theme = xtermThemeFor(THEMES[themeId], accent, !!hold)
-        term.options.cursorBlink = !hold
+        term.options.cursorBlink = terminalCursorBlink(!!hold, reduceMotion)
         term.options.lineHeight = THEMES[themeId].termLineHeight
         refit()
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [themeId, accent, termId, hold])
+    }, [themeId, accent, termId, hold, reduceMotion])
 
     // Focus the xterm when this pane becomes the active one - but not while
     // held: xterm's `attachCustomKeyEventHandler` returns true for a plain Tab,
