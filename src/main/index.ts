@@ -19,7 +19,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, noteTypedInput, publishDecisions, startDecisionRefresh } from "./decisions"
+import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, typeInto, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -975,10 +975,9 @@ function registerIpc(): void {
     })
 
     ipcMain.on("pty:input", (_e, payload: unknown) => {
-        // Before the write: a prompt answered by hand is spent like a tapped one.
+        // Through typeInto: a prompt answered by hand is spent like a tapped one.
         const p = payload as { id?: unknown; data?: unknown } | null
-        if (p && typeof p.id === "string" && typeof p.data === "string") noteTypedInput(p.id, p.data)
-        ptyMgr.onPtyInput(payload)
+        if (p && typeof p.id === "string" && typeof p.data === "string") typeInto(p.id, p.data)
     })
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
     // Which of these panes' shells are running something (shellBusy.ts), so

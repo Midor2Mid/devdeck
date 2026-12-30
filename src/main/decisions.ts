@@ -369,29 +369,66 @@ export function answerDecision(termId: string, decisionId: string, send: string)
     return { ok: true }
 }
 
+// Complete escape sequences a terminal sends as input: X10 mouse reports
+// (ESC [ M + three raw bytes), every CSI - arrows, SGR mouse "ESC[<0;12;5M",
+// focus "ESC[I", bracketed-paste markers "ESC[200~" - and SS3 keys ("ESC O A").
+// Stripped before deciding whether keys answer a prompt: mouse reports carry
+// digits, and an arrow followed by Enter is a common way to answer.
+const INPUT_ESCAPES = /\x1b\[M[\s\S]{3}|\x1b\[[0-?]*[ -/]*[@-~]|\x1bO[@-~]/g
+
+/**
+ * The kind of prompt the session is showing: the cached decision's, or - when
+ * none was minted yet (keys can beat the 1s refresh) - a fresh read of the
+ * same window the classifier reads.
+ */
+function promptKind(termId: string): "menu" | "yesno" | null {
+    const d = pending.get(termId)
+    if (d) return d.kind
+    return detectApprovalBlock(getTail(termId, WINDOW))?.prompt.kind ?? null
+}
+
 /**
  * Keys typed straight into a pane (the desktop terminal or the phone's
- * mirror), seen before they are written. When they answer the session's
- * pending decision, record it as answered exactly as `consumeDecision` would,
- * so the once-only rule also covers a prompt answered by hand: without this,
- * only a tap on a card set `answeredAt`, and a menu answered at the keyboard
- * was held down by nothing but the screen moving.
+ * mirror), seen before they are written. When they answer the prompt on
+ * screen, record it as answered exactly as `consumeDecision` would, so the
+ * once-only rule also covers a prompt answered by hand: without this, only a
+ * tap on a card set `answeredAt`, and a menu answered at the keyboard was
+ * held down by nothing but the screen moving.
  *
- * Deliberately broad - any digit, Enter or a lone Esc for a menu, any Enter
- * for a y/n prompt. Over-counting only hides a card until the agent draws a
- * prompt again; under-counting is the replay this exists to stop.
+ * Deliberately broad - for a menu any digit, Enter, Ctrl+C or Esc; for a y/n
+ * prompt Enter or Ctrl+C - once complete escape sequences are removed.
+ * Over-counting only hides a card until the agent draws a prompt again;
+ * under-counting is the replay this exists to stop.
  */
 export function noteTypedInput(termId: string, data: string): void {
-    const d = pending.get(termId)
-    if (!d) return
-    // Escape sequences (arrow keys, focus and mouse reports) are not answers,
-    // though a mouse report carries digits; a lone Esc is the menu's "No".
-    const keys = data === "\x1b" || !data.includes("\x1b")
-    const answers = keys && (d.kind === "menu" ? /[0-9\r]|^\x1b$/.test(data) : data.includes("\r"))
+    const kind = promptKind(termId)
+    if (!kind) return
+    const keys = data.replace(INPUT_ESCAPES, "")
+    const answers = kind === "menu" ? /[0-9\r\x03\x1b]/.test(keys) : /[\r\x03]/.test(keys)
     if (!answers) return
-    consumed.set(d.id, termId)
+    const d = pending.get(termId)
+    if (d) consumed.set(d.id, termId)
     pending.delete(termId)
     answeredAt.set(termId, tailWindow(termId).end)
+}
+
+/**
+ * The one way user-originated keys reach a pty (desktop pane, phone input,
+ * phone upload's typed path): note whether they answer a prompt, then write.
+ * A decision's own Approve/Deny goes through `answerDecision` instead.
+ */
+export function typeInto(termId: string, data: string): void {
+    noteTypedInput(termId, data)
+    writePty(termId, data)
+}
+
+/**
+ * True when the session is showing a numbered permission menu. Text typed for
+ * some other purpose (an uploaded file's path, which carries a timestamp)
+ * would select an option: the menu takes a digit as select-and-confirm.
+ */
+export function menuWaiting(termId: string): boolean {
+    return promptKind(termId) === "menu"
 }
 
 export function consumeDecision(decisionId: string, send: string): ConsumeResult {

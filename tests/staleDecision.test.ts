@@ -406,3 +406,51 @@ describe("a prompt answered by typing into the pane (main)", () => {
         expect(refreshDecision("t1", "attention", true)).toBeNull()
     })
 })
+
+// Security review of 5af3fab's typed-input tracking.
+describe("typed answers: before any refresh, and through escape sequences (main)", () => {
+    beforeEach(() => {
+        stream = ""
+        streamEnd = 0
+        forgetDecisions("t1")
+    })
+
+    it("an answer typed before any refresh minted a decision is still recorded", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        noteTypedInput("t1", "1")
+        feed("\x1b[?25l ")
+        expect(refreshDecision("t1", "waiting", true)).toBeNull()
+    })
+
+    it("arrow then Enter in one chunk answers a menu", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        noteTypedInput("t1", "\x1b[B\r")
+        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+        expect(refreshDecision("t1", "attention", true)).toBeNull()
+    })
+
+    it("a bracketed paste followed by Enter answers a y/n prompt", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        feed("Overwrite build/? (y/n) ")
+        noteTypedInput("t1", "\x1b[200~y\x1b[201~\r")
+        expect(refreshDecision("t1", "attention", true)).toBeNull()
+    })
+
+    it("SS3 arrows, focus and mouse reports alone still do not answer", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        for (const k of ["\x1bOB", "\x1b[I", "\x1b[O", "\x1b[<0;12;5M", "\x1b[M !1"]) noteTypedInput("t1", k)
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+    })
+
+    it("Ctrl+C at a menu counts as answered", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        noteTypedInput("t1", "\x03")
+        expect(refreshDecision("t1", "attention", true)).toBeNull()
+    })
+})

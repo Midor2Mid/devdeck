@@ -393,3 +393,43 @@ describe("a refused phone launch ends with a message (S1)", () => {
         expect(html).toContain("if(!m.ok){ awaitNew=null; statusEl.textContent=m.error||'not started'; }")
     })
 })
+
+// Security review of typed-input tracking: the phone's upload types the saved
+// file's path into the pty. The path carries a millisecond timestamp, and a
+// permission menu takes a digit as select-and-confirm, so an upload over a
+// menu approved it. Refused while a menu is on screen; otherwise typed through
+// the same note-then-write path as any other typing.
+describe("phone upload over a permission menu", () => {
+    const MENU = "Do you want to proceed?\n❯ 1. Yes\n  2. No, and tell Claude what to do differently (esc)"
+
+    it("refuses to type the path into a waiting menu, and writes nothing", async () => {
+        h.tails["up1"] = MENU
+        const d = await device()
+        await sendThenSettle(d, { t: "upload", id: "up1", name: "shot.png", data: Buffer.from("x").toString("base64") })
+        expect(h.writes).toEqual([])
+        expect(d.got.find((f) => f.t === "upload:done")?.error).toMatch(/permission prompt/i)
+        d.ws.close()
+    })
+
+    it("still types the path when no menu is waiting", async () => {
+        h.tails["up2"] = "PS C:\\work>"
+        const d = await device()
+        await sendThenSettle(d, { t: "upload", id: "up2", name: "shot.png", data: Buffer.from("x").toString("base64") })
+        expect(h.writes).toHaveLength(1)
+        expect(h.writes[0].id).toBe("up2")
+        d.ws.close()
+    })
+
+    it("phone input that answers a menu spends it", async () => {
+        h.tails["up3"] = MENU
+        forgetDecisions("up3")
+        const dec = refreshDecision("up3", "attention", true)!
+        const d = await device()
+        await sendThenSettle(d, { t: "input", id: "up3", data: "1" })
+        expect(h.writes).toEqual([{ id: "up3", data: "1" }])
+        clearDecision("up3")
+        expect(refreshDecision("up3", "attention", true)).toBeNull()
+        expect(dec).not.toBeNull()
+        d.ws.close()
+    })
+})

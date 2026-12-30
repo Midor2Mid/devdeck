@@ -28,7 +28,7 @@ import {
     type AuthResult
 } from "./devices"
 import { exitNotice } from "../shared/termExit"
-import { consumeDecision, decisionFor, decisionOwner, noteTypedInput } from "./decisions"
+import { consumeDecision, decisionFor, decisionOwner, menuWaiting, typeInto } from "./decisions"
 import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
 import { isUsableGrid } from "../shared/ptyGrid"
 
@@ -725,11 +725,8 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     unfit(ws, id)
                     break
                 case "input":
-                    if (typeof msg.data === "string") {
-                        // A prompt answered by typing is spent like a tapped one.
-                        noteTypedInput(id, msg.data)
-                        writePty(id, msg.data)
-                    }
+                    // Through typeInto: a prompt answered by typing is spent like a tapped one.
+                    if (typeof msg.data === "string") typeInto(id, msg.data)
                     break
                 case "choice": {
                     // Answer a permission prompt with a token MAIN minted. A phone
@@ -915,6 +912,12 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                 }
                 case "upload": {
                     // Save a base64 file from the phone, then type its path into the session.
+                    // Not into a permission menu: the path's timestamp digits
+                    // would select an option (a digit is select-and-confirm).
+                    if (menuWaiting(id)) {
+                        send(ws, { t: "upload:done", error: "A permission prompt is waiting. Answer it first, then upload." })
+                        break
+                    }
                     try {
                         const sess = deps.getSessions().find((s) => s.termId === id)
                         const projectPath = sess?.projectPath || app.getPath("temp")
@@ -923,7 +926,7 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                         const safe = basename(String(msg.name || "file")).replace(/[^\w.\-]/g, "_")
                         const dest = join(dir, Date.now() + "-" + safe)
                         atomicWrite(dest, Buffer.from(String(msg.data || ""), "base64"))
-                        writePty(id, dest + " ")
+                        typeInto(id, dest + " ")
                         send(ws, { t: "upload:done", path: dest })
                     } catch (e) {
                         send(ws, { t: "upload:done", error: String((e as Error)?.message ?? e) })
