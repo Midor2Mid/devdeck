@@ -4,7 +4,7 @@ import { tmpdir } from "os"
 import { join } from "path"
 import { execFileSync } from "child_process"
 import { gitBin } from "../src/main/gitBin"
-import { changeStats, countLines, parseNumstatZ } from "../src/main/gitNumstat"
+import { changeStats, countLines, countLinesStream, mapLimit, parseNumstatZ } from "../src/main/gitNumstat"
 
 describe("parseNumstatZ", () => {
     it("reads plain, binary and renamed entries", () => {
@@ -29,6 +29,45 @@ describe("countLines", () => {
     })
     it("calls a file with a NUL binary, as git does", () => {
         expect(countLines(Buffer.from([65, 0, 66]))).toBe("binary")
+    })
+})
+
+async function* chunks(...parts: (string | number[])[]): AsyncIterable<Buffer> {
+    for (const p of parts) yield Buffer.from(p as string)
+}
+
+describe("countLinesStream", () => {
+    it("agrees with countLines across chunk boundaries", async () => {
+        expect(await countLinesStream(chunks("a\nb", "\nc"))).toEqual({ add: 3, del: 0 })
+        expect(await countLinesStream(chunks("a\n", "b\n"))).toEqual({ add: 2, del: 0 })
+        expect(await countLinesStream(chunks())).toEqual({ add: 0, del: 0 })
+        expect(await countLinesStream(chunks("", ""))).toEqual({ add: 0, del: 0 })
+    })
+    it("calls a NUL in the first 8 KB binary, even in a later chunk", async () => {
+        expect(await countLinesStream(chunks("abc", [65, 0]))).toBe("binary")
+    })
+    it("ignores a NUL past the first 8 KB, as countLines does", async () => {
+        const late = Buffer.concat([Buffer.alloc(9000, 97), Buffer.from([0])])
+        expect(await countLinesStream(chunks(late as unknown as string))).toEqual(countLines(late))
+    })
+})
+
+describe("mapLimit", () => {
+    it("keeps order and never runs more than the limit at once", async () => {
+        let running = 0
+        let peak = 0
+        const out = await mapLimit([5, 1, 4, 2, 3, 0, 6, 7, 8, 9], 3, async (n) => {
+            running++
+            peak = Math.max(peak, running)
+            await new Promise((r) => setTimeout(r, n))
+            running--
+            return n * 2
+        })
+        expect(out).toEqual([10, 2, 8, 4, 6, 0, 12, 14, 16, 18])
+        expect(peak).toBe(3)
+    })
+    it("handles an empty list", async () => {
+        expect(await mapLimit([], 8, async (x) => x)).toEqual([])
     })
 })
 
@@ -66,6 +105,50 @@ describe.runIf(bin !== null)("changeStats on a real repo", () => {
             expect(s["a.txt"]).toEqual({ add: 3, del: 0 })
         } finally {
             rmSync(fresh, { recursive: true, force: true })
+        }
+    })
+
+    it("diffs against HEAD even when a tracked file is named HEAD", async () => {
+        const repo = mkdtempSync(join(tmpdir(), "numstatH-"))
+        const g = (...a: string[]): string =>
+            execFileSync(bin!, ["-c", "user.email=t@example.com", "-c", "user.name=t", ...a], { cwd: repo, encoding: "utf8" })
+        try {
+            g("init", "-q")
+            writeFileSync(join(repo, "HEAD"), "ref\n")
+            writeFileSync(join(repo, "a.ts"), "1\n2\n3\n")
+            g("add", "-A")
+            g("commit", "-qm", "init")
+            writeFileSync(join(repo, "a.ts"), "1\nX\n3\n")
+            const s = await changeStats(repo)
+            // The empty-tree fallback would have said +3 and listed HEAD too.
+            expect(s["a.ts"]).toEqual({ add: 1, del: 1 })
+            expect(s["HEAD"]).toBeUndefined()
+        } finally {
+            rmSync(repo, { recursive: true, force: true })
+        }
+    })
+
+    it("counts untracked files across the whole repo from a project in a subfolder", async () => {
+        const repo = mkdtempSync(join(tmpdir(), "numstatS-"))
+        try {
+            execFileSync(bin!, ["init", "-q"], { cwd: repo })
+            mkdirSync(join(repo, "app"))
+            writeFileSync(join(repo, "app", "in.ts"), "1\n")
+            writeFileSync(join(repo, "top.txt"), "1\n2\n")
+            const s = await changeStats(join(repo, "app"))
+            expect(s["app/in.ts"]).toEqual({ add: 1, del: 0 })
+            expect(s["top.txt"]).toEqual({ add: 2, del: 0 })
+        } finally {
+            rmSync(repo, { recursive: true, force: true })
+        }
+    })
+
+    it("throws outside a repo rather than reporting an empty count", async () => {
+        const plain = mkdtempSync(join(tmpdir(), "numstatN-"))
+        try {
+            await expect(changeStats(plain)).rejects.toThrow()
+        } finally {
+            rmSync(plain, { recursive: true, force: true })
         }
     })
 })

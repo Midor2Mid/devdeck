@@ -1,5 +1,6 @@
 import { execGit } from "./gitExec"
-import { lstat, open } from "fs/promises"
+import { lstat } from "fs/promises"
+import { createReadStream } from "fs"
 import { join } from "path"
 import type { LineStat } from "../shared/lineStat"
 
@@ -18,7 +19,12 @@ const OPTS = { timeout: 8000, windowsHide: true, maxBuffer: 16 * 1024 * 1024 } a
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 /** Untracked files are counted by reading them; past these, a file is "unknown" rather than slow. */
 const MAX_UNTRACKED = 500
-const MAX_BYTES = 2 * 1024 * 1024
+const MAX_BYTES = 1024 * 1024
+/**
+ * Files read at once. 500 files read whole and all at once held up to ~1 GB in
+ * main; streamed eight at a time it is eight read buffers.
+ */
+const READ_CONCURRENCY = 8
 
 function git(cwd: string, args: string[]): Promise<{ ok: boolean; stdout: string }> {
     return new Promise((resolve) => {
@@ -60,6 +66,42 @@ export function countLines(buf: Buffer): LineStat {
     return { add: n, del: 0 }
 }
 
+/**
+ * The same answer as countLines, from a stream of chunks, so a file is never
+ * held whole. Binary is decided on the first 8 KB, as countLines does.
+ */
+export async function countLinesStream(chunks: AsyncIterable<Buffer>): Promise<LineStat> {
+    let head = 0
+    let n = 0
+    let last = -1
+    for await (const chunk of chunks) {
+        if (head < 8000) {
+            if (chunk.subarray(0, 8000 - head).includes(0)) return "binary"
+            head += chunk.length
+        }
+        for (const b of chunk) if (b === 10) n++
+        if (chunk.length) last = chunk[chunk.length - 1]
+    }
+    if (last === -1) return { add: 0, del: 0 }
+    // A last line with no newline is still a line.
+    if (last !== 10) n++
+    return { add: n, del: 0 }
+}
+
+/** `fn` over `items`, at most `limit` running at once, results in input order. */
+export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+    const out: R[] = new Array(items.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+        while (next < items.length) {
+            const i = next++
+            out[i] = await fn(items[i])
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+    return out
+}
+
 async function untrackedStat(root: string, rel: string): Promise<LineStat> {
     try {
         const full = join(root, rel)
@@ -67,14 +109,7 @@ async function untrackedStat(root: string, rel: string): Promise<LineStat> {
         // out of the repo.
         const st = await lstat(full)
         if (!st.isFile() || st.size > MAX_BYTES) return null
-        const fh = await open(full, "r")
-        try {
-            const buf = Buffer.alloc(st.size)
-            await fh.read(buf, 0, st.size, 0)
-            return countLines(buf)
-        } finally {
-            await fh.close()
-        }
+        return await countLinesStream(createReadStream(full))
     } catch {
         return null
     }
@@ -88,19 +123,30 @@ async function untrackedStat(root: string, rel: string): Promise<LineStat> {
  * "couldn't count" instead of showing zeros.
  */
 export async function changeStats(cwd: string): Promise<Record<string, LineStat>> {
-    let r = await git(cwd, ["diff", "--numstat", "-z", "HEAD"])
-    // No commit yet: HEAD does not resolve, so diff against the empty tree.
-    if (!r.ok) r = await git(cwd, ["diff", "--numstat", "-z", EMPTY_TREE])
+    // `--` ends the revisions: a tracked file named HEAD made "HEAD" ambiguous,
+    // the diff failed, and the fallback below counted every file as all-added.
+    let r = await git(cwd, ["diff", "--numstat", "-z", "HEAD", "--"])
+    if (!r.ok) {
+        // Only "no commit yet" earns the empty tree. Any other failure (a lock,
+        // a timeout) is a count we did not get, and saying so beats a diff
+        // against nothing that calls the whole repo new.
+        const head = await git(cwd, ["rev-parse", "--verify", "-q", "HEAD"])
+        if (head.ok) throw new Error("git diff --numstat failed")
+        r = await git(cwd, ["diff", "--numstat", "-z", EMPTY_TREE, "--"])
+    }
     if (!r.ok) throw new Error("git diff --numstat failed")
     const stats = parseNumstatZ(r.stdout)
 
     const top = await git(cwd, ["rev-parse", "--show-toplevel"])
-    const others = await git(cwd, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"])
-    if (top.ok && others.ok) {
-        const root = top.stdout.trim()
+    if (!top.ok) return stats
+    const root = top.stdout.trim()
+    // From the root: ls-files lists only below its cwd, so a project that is a
+    // subfolder of a repo lost the untracked files status reports beside it.
+    const others = await git(root, ["ls-files", "--others", "--exclude-standard", "--full-name", "-z"])
+    if (others.ok) {
         const paths = others.stdout.split("\0").filter(Boolean)
         const counted = paths.slice(0, MAX_UNTRACKED)
-        const lines = await Promise.all(counted.map((p) => untrackedStat(root, p)))
+        const lines = await mapLimit(counted, READ_CONCURRENCY, (p) => untrackedStat(root, p))
         counted.forEach((p, i) => (stats[p] = lines[i]))
         for (const p of paths.slice(MAX_UNTRACKED)) stats[p] = null
     }
