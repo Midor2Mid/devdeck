@@ -484,16 +484,21 @@ destructive confirmation is the in-app `confirm()` dialog, never
 above every layer (z 70 over the modal's 50 and the palette's 60) and landed on
 a modal's footer: "Commit all" hit-tested to a "needs you" toast, so a click
 meant to commit opened a terminal and closed the review. While a modal or the
-palette is open, `.toasts` drops to z 49: still visible through the scrim, still
-read out by the live region, still counted on the deck's "wants you", but never
-over the controls in use. The one exception is a removal toast (`.toast-undo`):
-the open window just caused it, and its Undo stays reachable by pointer as
-well as Ctrl+Z.
+palette is open (a crashed modal's `.region-crash.overlay` counts), `.toasts`
+drops to z 49: still visible through the scrim, still read out by the live
+region, still counted on the deck's "wants you", but never over the controls in
+use. The pipeline bar (z 65) drops to 49 under the same rule. The one exception
+is a removal toast (`.toast-undo`): the open window just caused it, and its Undo
+stays reachable by pointer as well as Ctrl+Z. The stack is one stacking context,
+so a single toast cannot be raised alone: while it holds an Undo the whole stack
+stays on top, and every other toast in it is `pointer-events: none` - it may be
+drawn over a footer, but it cannot take the footer's click.
 
 **The keyboard goes back where it was.** Leaving the palette, or coming back
 to the Terminal view from any other, returns focus to the focused pane's
 terminal; a jump to a session (toast, Ctrl+Shift+J, deck) focuses its pane, so
-`1` or Enter answers without a click. Focus never lands on `<body>`.
+`1` or Enter answers without a click. Closing a modal returns focus to the
+element focused before it, when that element still exists.
 
 **Ctrl+Shift+J always answers.** It goes to the session waiting longest; when
 every waiting session has been looked at, it goes to one still blocked on you
@@ -1495,9 +1500,17 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
 - **Pipeline bar position:** above the whole deck (`--deck-h`), like the
   toasts - never a fixed offset that assumes the deck's height.
 - **An asking tile shows what is asked about,** the lines above the question
-  (`promptContext`), not the screen's last line, which for a menu is Deny.
+  (`promptContext`), not the screen's last line, which for a menu is Deny. When
+  main finds no context above the question it falls back to the last line. The
+  context is capped at six lines and scrolls (`.is-prompt`), so one long command
+  never stretches the idle tiles in its Mission row; the tip keeps its line
+  breaks (`.tip` is `pre-line`).
 - **Git missing is its own state:** "git not found", never "not a git
-  repository" or "No uncommitted changes" - nobody could ask the folder.
+  repository" or "No uncommitted changes" - nobody could ask the folder. It is
+  decided from git not being on PATH, never from a bare ENOENT, which a folder
+  that no longer exists also raises: that project says "folder not found" and
+  every other project reads normally. Mission says git is missing only when
+  every project that answered says so (`gitMissingAcross`).
 - **Port fields:** a draft that is not a usable port is refused **in words**
   ("isn't a port DevDeck can use. Kept 8787") and the stored port is kept -
   never clamped to a port nobody typed.

@@ -42,6 +42,22 @@ export type ChangesView =
     | { kind: "rows"; rows: ChangeRow[] }
 
 /**
+ * Is git missing, across every project Mission has asked?
+ *
+ * It was last-writer-wins: each answer overwrote one boolean, so whichever
+ * project answered last spoke for the machine. Only a project that ANSWERED
+ * counts, and every one that answered must say git is missing - a single read
+ * that ran git proves git is there, whatever another project said.
+ */
+export function gitMissingAcross(
+    projects: { id: string }[],
+    missing: Readonly<Record<string, boolean>>
+): boolean {
+    const asked = projects.filter((p) => p.id in missing)
+    return asked.length > 0 && asked.every((p) => missing[p.id])
+}
+
+/**
  * `gitMissing`: git could not be run at all. Every count is then unknown for
  * the same reason, and one sentence saying so beats a "couldn't check" row per
  * project - and it is never "No uncommitted changes".
@@ -50,15 +66,22 @@ export type ChangesView =
  * for such a project is older than that evidence (the two polls run on
  * different clocks), so it is treated as not yet answered rather than letting
  * the section say "No uncommitted changes" under a tile that says CHANGED.
+ *
+ * `reread`: in-flight projects re-read AFTER the session's report. Their 0 is
+ * an answer: git looked after the evidence and still counts nothing (the
+ * session wrote to an ignored path or a nested repo). Without this the
+ * section said "Checking your projects for changes…" for as long as the
+ * session stayed changed.
  */
 export function changesView(
     projects: { id: string }[],
     changes: Readonly<Record<string, number | null>>,
     fresh: Readonly<Record<string, true>>,
-    opts: { gitMissing?: boolean; inFlight?: ReadonlySet<string> } = {}
+    opts: { gitMissing?: boolean; inFlight?: ReadonlySet<string>; reread?: ReadonlySet<string> } = {}
 ): ChangesView {
     if (opts.gitMissing) return { kind: "no-git" }
-    const answered = (id: string): boolean => id in changes && !(changes[id] === 0 && opts.inFlight?.has(id))
+    const answered = (id: string): boolean =>
+        id in changes && !(changes[id] === 0 && opts.inFlight?.has(id) && !opts.reread?.has(id))
     const rows: ChangeRow[] = projects
         .filter((p) => answered(p.id) && changes[p.id] !== 0)
         .map((p) => {

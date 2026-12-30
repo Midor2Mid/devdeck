@@ -494,7 +494,9 @@ button .ic,
     line-height: 1.4;
     box-shadow: var(--elev-1);
     pointer-events: none;
-    white-space: normal;
+    /* Tips that carry lines (an asking tile's context, "said" under a status)
+       join them with \n; normal collapsed them into one run-on line. */
+    white-space: pre-line;
     animation: tip-in 0.12s var(--ease-out);
 }
 @keyframes tip-in {
@@ -698,6 +700,9 @@ button .ic,
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 10px;
+    /* A tile is as tall as what it says: an asking tile's context must not
+       stretch the idle tiles in its row into empty boxes. */
+    align-items: start;
 }
 .mission-tile {
     display: flex;
@@ -767,17 +772,23 @@ button .ic,
        (measured in the app, 0.27.1 review). Prose is cut mid-word at the line
        end, as the terminal itself cuts it. */
     word-break: break-all;
-    /* A prompt's context is two screen lines ("Edit file src/a.ts" above the
-       question); keep them two lines. A one-line peek is unaffected. */
-    white-space: pre-line;
 }
-/* An asking tile's context is every row main found above the question,
-   wrapped rows included: clamped to two lines, a long command pushed out the
-   row nearest the question. Unclamped; the full text is also its tip. */
+/* An asking tile's context is every row main found above the question, each
+   screen row its own line (pre-line, scoped here: an idle tail's newlines are
+   not the point). Two lines cut a long command off before the row nearest the
+   question, so it is not clamped to two - but it is capped at six lines and
+   scrolls past them, or one long command stretched the whole grid row and
+   every idle tile beside it. 7.8em = 6 lines at the peek's own 1.3em line
+   (2.6em was two), in --fs-sm, so it follows the type scale. The full text is
+   also the tip, which keeps its line breaks (.tip is pre-line). */
 .mission-tile-peek.is-prompt {
     height: auto;
+    max-height: 7.8em;
+    line-height: 1.3;
+    overflow: auto;
     -webkit-line-clamp: unset;
     display: block;
+    white-space: pre-line;
 }
 
 /* DASHED, where attention is solid: the two were both 2px left rules separated
@@ -6347,10 +6358,20 @@ kbd {
    the click opened a terminal instead of committing. While a modal or the
    palette is open they go under its scrim: still read out (live region),
    still on the deck's "wants you", but not over the controls you are using.
+   A crashed modal (.region-crash.overlay) is still a modal, and the pipeline
+   bar (65) is under the same rule.
    The exception is a removal toast's Undo, which the open window just caused
-   (Settings), so it stays reachable by pointer as well as Ctrl+Z. */
-body:has(.modal-backdrop, .switcher-backdrop) .toasts:not(:has(.toast-undo)) {
+   (Settings), so it stays reachable by pointer as well as Ctrl+Z. The stack is
+   ONE stacking context (position: fixed), so a single toast cannot be lifted
+   out of it: while it holds an Undo the whole stack stays on top, and every
+   other toast in it lets the pointer through to the modal below. They can
+   still be drawn over a footer then; they can no longer take its click. */
+body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts:not(:has(.toast-undo)),
+body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .pipeline-bar {
     z-index: 49;
+}
+body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts .toast:not(.toast-undo) {
+    pointer-events: none;
 }
 .toast {
     display: flex;

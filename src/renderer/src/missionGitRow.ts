@@ -51,6 +51,8 @@ export function gitRowView(r: GitHeadlineResult | null | undefined, now: number)
     if (r === null || r.kind === "unknown") return { ...EMPTY, note: "couldn't read git" }
     if (r.kind === "not-repo") return { ...EMPTY, note: "not a git repository" }
     if (r.kind === "no-git") return { ...EMPTY, note: "git not found" }
+    // The deck's words for the same fact (deckGitNote), so the two agree.
+    if (r.kind === "no-folder") return { ...EMPTY, note: "folder not found" }
     const h = r.head
     const branch = h.branch ?? `detached at ${h.detachedAt ?? "?"}`
     let sync = ""

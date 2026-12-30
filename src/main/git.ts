@@ -1,4 +1,4 @@
-import { execGit, spawnGit } from "./gitExec"
+import { execGit, spawnGit, GIT_NOT_FOUND } from "./gitExec"
 import { request as httpsRequest } from "https"
 import { stat } from "fs/promises"
 
@@ -28,7 +28,8 @@ export interface GitStatus {
     unborn?: boolean
     /**
      * True when git itself could not be run (not on PATH). Every other field is
-     * then unknown, not "not a repository": nobody could ask the folder.
+     * then unknown, not "not a repository": nobody could ask the folder. Never
+     * set for a folder that is gone - that is `changes: null` without this.
      */
     gitMissing?: boolean
 }
@@ -215,6 +216,8 @@ async function cwdResolves(cwd: string): Promise<boolean> {
     }
 }
 
+const MISSING_GIT: GitStatus = { isRepo: false, branch: "", changes: null, upstream: "", ahead: 0, behind: 0, gitMissing: true }
+
 /** Branch + uncommitted-change count for a directory (empty if not a git repo). */
 export function gitStatus(cwd: string): Promise<GitStatus> {
     return new Promise((resolve) => {
@@ -223,10 +226,12 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
                 // No git at all is a third failure, and the one that must not be
                 // reported as a fact about the folder: with git absent every
                 // folder read as "not a git repository" with 0 changes.
-                if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-                    resolve({ isRepo: false, branch: "", changes: null, upstream: "", ahead: 0, behind: 0, gitMissing: true })
-                    return
-                }
+                //
+                // Decided from gitBin() finding nothing (execGit's own
+                // GIT_NOT_FOUND), never from a bare ENOENT: execFile raises
+                // ENOENT for a cwd that does not exist too, and one moved
+                // folder then said "git not found" for the whole machine.
+                if (err.message === GIT_NOT_FOUND) return resolve({ ...MISSING_GIT })
                 // Two very different failures land here and `execFile` cannot
                 // tell them apart: a folder that simply is not a git repo (the
                 // common case) and a cwd that does not exist at all. This
@@ -237,6 +242,9 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
                 void cwdResolves(cwd).then((ok) => {
                     const answer = { isRepo: false, branch: "", changes: ok ? 0 : null, upstream: "", ahead: 0, behind: 0 }
                     if (!ok) return resolve(answer)
+                    // The folder is there and the spawn still failed ENOENT: the
+                    // binary gitBin() found has gone since (uninstalled mid-run).
+                    if ((err as NodeJS.ErrnoException).code === "ENOENT") return resolve({ ...MISSING_GIT })
                     // HEAD also fails to resolve in a repo with no commit yet.
                     execGit(["rev-parse", "--is-inside-work-tree"], { cwd, ...OPTS }, (e3, out3) =>
                         resolve(!e3 && out3.trim() === "true" ? { ...answer, unborn: true } : answer)

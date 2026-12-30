@@ -34,3 +34,5 @@ export type GitHeadlineResult =
     | { kind: "unknown" }
     /** git itself could not be run: nothing is known about the folder. */
     | { kind: "no-git" }
+    /** The project's folder does not resolve (moved, deleted, unmounted). Not a fact about git. */
+    | { kind: "no-folder" }

@@ -27,7 +27,7 @@ import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip } from "../missionSentence"
 import { summarizeSessions } from "../sessionSummary"
-import { changesView, rememberChanges, rememberedChanges } from "../missionChanges"
+import { changesView, gitMissingAcross, rememberChanges, rememberedChanges } from "../missionChanges"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
 import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
 import { viewOnOpenFromMission } from "../projectSwitcher"
@@ -162,9 +162,9 @@ export function MissionControl(): JSX.Element {
     // back to "Checking…". `fresh` is which projects this mount has re-read.
     const [changes, setChanges] = useState<Record<string, number | null>>(rememberedChanges)
     const [fresh, setFresh] = useState<Record<string, true>>({})
-    // Set from the newest answer: git missing is a fact about this machine, so
-    // one project's read speaks for all of them.
-    const [gitMissing, setGitMissing] = useState(false)
+    // Per project, aggregated by gitMissingAcross: a single boolean set from
+    // the newest answer let one project speak for every other.
+    const [gitMissingBy, setGitMissingBy] = useState<Record<string, boolean>>({})
     const answer = (id: string, n: number | null): void => {
         rememberChanges(id, n)
         setChanges((prev) => ({ ...prev, [id]: n }))
@@ -186,7 +186,8 @@ export function MissionControl(): JSX.Element {
                     // and reported 0 uncommitted changes for a folder that is gone.
                     .then((g) => {
                         if (!on) return
-                        setGitMissing(!!g.gitMissing)
+                        const m = !!g.gitMissing
+                        setGitMissingBy((prev) => (prev[p.id] === m ? prev : { ...prev, [p.id]: m }))
                         answer(p.id, g.changes)
                     })
                     // The IPC itself failing is the same unknown as a failed
@@ -381,18 +382,32 @@ export function MissionControl(): JSX.Element {
         .sort()
         .join("|")
     const inFlight = useMemo(() => new Set(inFlightKey ? inFlightKey.split("|") : []), [inFlightKey])
-    const review = changesView(projects, changes, fresh, { gitMissing, inFlight })
+    // In-flight projects git re-read after the session's report (see changesView).
+    const [reread, setReread] = useState<ReadonlySet<string>>(() => new Set())
+    const gitMissing = gitMissingAcross(projects, gitMissingBy)
+    const review = changesView(projects, changes, fresh, { gitMissing, inFlight, reread })
     // A session just reported changed files in a project git last called
     // clean: re-read that project now instead of at the next 10 s tick.
     useEffect(() => {
         if (view !== "mission") return
         let on = true
+        // A project that left in-flight forgets its re-read: the next report
+        // is new evidence, and a 0 older than it is not an answer again.
+        setReread((prev) => {
+            const kept = [...prev].filter((id) => inFlight.has(id))
+            return kept.length === prev.size ? prev : new Set(kept)
+        })
+        const settle = (id: string, n: number | null): void => {
+            if (!on) return
+            answer(id, n)
+            setReread((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
+        }
         for (const p of projects) {
             if (!inFlight.has(p.id) || changes[p.id] !== 0) continue
             window.api.git
                 .status(p.path)
-                .then((g) => on && answer(p.id, g.changes))
-                .catch(() => on && answer(p.id, null))
+                .then((g) => settle(p.id, g.changes))
+                .catch(() => settle(p.id, null))
         }
         return () => {
             on = false

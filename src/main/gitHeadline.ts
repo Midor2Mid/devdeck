@@ -1,4 +1,5 @@
 import { execFile } from "child_process"
+import { stat } from "fs/promises"
 import { listProjects } from "./projects"
 import { gitBin, readOnlyGitEnv, READ_ONLY_GIT_CONFIG } from "./gitBin"
 import type { GitHeadline, GitHeadlineResult, HeadlineUpstream } from "../shared/gitHeadline"
@@ -27,8 +28,10 @@ interface Run {
     ok: boolean
     /** git's exit code when it ran and failed; undefined for spawn errors and timeouts. */
     code?: number
-    /** git itself could not be spawned (absent from PATH). */
+    /** gitBin() found no git on PATH: the one certain "git missing". */
     noGit?: boolean
+    /** The spawn failed ENOENT: git vanished since gitBin() looked, OR the cwd does not exist. */
+    spawnFailed?: boolean
     stdout: string
     stderr: string
 }
@@ -51,8 +54,11 @@ function git(cwd: string, args: string[]): Promise<Run> {
         const env = readOnlyGitEnv()
         execFile(bin, [...READ_ONLY_GIT_CONFIG, ...args], { cwd, env, ...OPTS }, (err, stdout, stderr) => {
             const code = err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : undefined
-            const noGit = !!err && (err as { code?: unknown }).code === "ENOENT"
-            resolve({ ok: !err, code, noGit, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
+            // A spawn ENOENT is NOT "git missing" by itself: execFile raises it
+            // for a cwd that does not exist as well. `spawnFailed` keeps it, and
+            // readHeadline asks the folder which of the two it was.
+            const spawnFailed = !!err && (err as { code?: unknown }).code === "ENOENT"
+            resolve({ ok: !err, code, spawnFailed, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
         })
     })
 }
@@ -89,6 +95,15 @@ export function parseLast(subject: string | undefined, seconds: string | undefin
 
 const NOT_A_REPO = /not a git repository/i
 
+/** Does `cwd` resolve as a directory? A failed stat is "no" - the folder could not be confirmed. */
+async function isDir(cwd: string): Promise<boolean> {
+    try {
+        return (await stat(cwd)).isDirectory()
+    } catch {
+        return false
+    }
+}
+
 /**
  * Read the headline for a directory. Not exported over IPC directly - the
  * handler goes through `headlineForProject`, which only ever hands this a
@@ -101,6 +116,7 @@ export async function readHeadline(cwd: string): Promise<GitHeadlineResult> {
     const sym = await git(cwd, ["symbolic-ref", "-q", "--short", "HEAD"])
     if (!sym.ok) {
         if (sym.noGit) return { kind: "no-git" }
+        if (sym.spawnFailed) return (await isDir(cwd)) ? { kind: "no-git" } : { kind: "no-folder" }
         if (NOT_A_REPO.test(sym.stderr)) return { kind: "not-repo" }
         if (sym.code !== 1) return { kind: "unknown" }
         // Detached HEAD.
