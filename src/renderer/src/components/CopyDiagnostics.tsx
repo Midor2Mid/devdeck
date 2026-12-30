@@ -210,3 +210,32 @@ export function CopyDiagnostics({
         </>
     )
 }
+
+/**
+ * The same affordance as one row, for a region whose slot is a bar (the deck):
+ * the copy control in the notice-bar's quiet action shape, its sentence as the
+ * tip, and the refused-clipboard fallback under the bar - that text has to stay
+ * selectable, so it cannot live in a tip.
+ */
+export function CompactCopyDiagnostics(): JSX.Element {
+    const state = useCopyDiagnostics("region")
+    return (
+        <>
+            <button
+                type="button"
+                className="notice-bar-action secondary"
+                disabled={state.disabled}
+                onClick={state.onClick}
+                data-tip={state.sentence}
+                data-tip-pos="top"
+            >
+                {state.label}
+            </button>
+            {state.fallback !== null && (
+                <div className="region-crash-fallback">
+                    <DiagnosticsNote state={state} />
+                </div>
+            )}
+        </>
+    )
+}

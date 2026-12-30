@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react"
-import { CopyDiagnostics } from "./CopyDiagnostics"
+import { CompactCopyDiagnostics, CopyDiagnostics } from "./CopyDiagnostics"
+import { Icon } from "./Icon"
 
 interface Props {
     /** What broke, named the way the user names it ("The Database view"). */
@@ -33,6 +34,12 @@ interface Props {
      * this boundary exists to avoid.
      */
     actions?: ReactNode
+    /**
+     * Renders one notice-bar row instead of the card, for a region that is a
+     * bar. The deck is ~40px; as a card (`flex: 1`) its crash took half the
+     * window and squeezed the view above it to half height.
+     */
+    compact?: boolean
     children: ReactNode
 }
 
@@ -100,6 +107,24 @@ export class RegionBoundary extends Component<Props, State> {
 
     render(): ReactNode {
         if (!this.state.error) return this.props.children
+        const retry = (): void => this.setState({ error: null, key: undefined })
+        if (this.props.compact) {
+            // The error text is left to Copy diagnostics: a minified React
+            // message in a 40px bar is noise, and the record carries it whole.
+            return (
+                <div className="notice-bar failed region-crash-bar" role="alert">
+                    <Icon name="alert" size={14} />
+                    <span className="notice-bar-text">
+                        <strong>{this.props.title}.</strong> {this.props.description}
+                    </span>
+                    <button type="button" className="notice-bar-action" onClick={retry}>
+                        Try again
+                    </button>
+                    <CompactCopyDiagnostics />
+                    {this.props.actions}
+                </div>
+            )
+        }
         return (
             <div className={this.props.overlay ? "region-crash overlay" : "region-crash"}>
                 <div className="region-crash-card">
@@ -110,9 +135,7 @@ export class RegionBoundary extends Component<Props, State> {
                         surface="region"
                         actions={
                             <>
-                                <button onClick={() => this.setState({ error: null, key: undefined })}>
-                                    Try again
-                                </button>
+                                <button onClick={retry}>Try again</button>
                                 {this.props.actions}
                             </>
                         }

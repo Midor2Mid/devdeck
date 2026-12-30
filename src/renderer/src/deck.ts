@@ -241,8 +241,8 @@ export function nextSession(
  * deck compresses and remembers how wide the expanded row needed to be. It
  * expands again only once the row is at least that wide, which is what stops
  * it flapping: compressed content is narrower, so "does it overflow now?"
- * would say no and expand straight back. A change to the keys resets `need`
- * (the deck calls this with `compressed: false`) and measures again.
+ * would say no and expand straight back. A change to the keys starts over
+ * (`deckFitFor`) and measures again.
  *
  * The 1px slack absorbs sub-pixel rounding between `scrollWidth` and
  * `clientWidth`.
@@ -253,6 +253,47 @@ export function nextCompression(
 ): { compressed: boolean; need: number } {
     if (!state.compressed) return m.scroll > m.client + 1 ? { compressed: true, need: m.scroll } : state
     return m.client >= state.need ? { compressed: false, need: state.need } : state
+}
+
+/** The deck's compression decision, and the row shape it was measured for. */
+export interface DeckFit {
+    shape: string
+    compressed: boolean
+    need: number
+}
+
+/**
+ * The fit the deck renders with. A stored fit measured for another row shape
+ * says nothing about these keys, so the row tries expanded again.
+ *
+ * Derived during render rather than reset by an effect. The reset used to be a
+ * layout effect queuing `compressed: false` beside the measuring effect's own
+ * update in the same commit; that pair is what React #185 replayed (see
+ * `measureDeckFit`). Pure.
+ */
+export function deckFitFor(stored: DeckFit, shape: string): DeckFit {
+    return stored.shape === shape ? stored : { shape, compressed: false, need: 0 }
+}
+
+/**
+ * One measurement of the row as `fit` rendered it, as the next fit - or `fit`
+ * itself when nothing changes, so the caller sets no state at all. Pure.
+ *
+ * The measurement is taken by the caller, from the DOM `fit` produced, and
+ * handed in as a value. Why that matters is React #185 (ux 01-02 #1): the deck
+ * used to pass `setFit(f => nextCompression(f, <read the DOM>))`, an updater
+ * React may run again later. A ResizeObserver update (default priority) that
+ * bailed out eagerly still sits in the hook's queue, so every sync re-render
+ * replayed the queued reset and measurements from the state before it: reset
+ * to expanded, then the compressed DOM read as "overflowing, compress" - a new
+ * object every time, equal in value and never in identity. The measuring
+ * effect had no dependency list, so each of those commits queued one more
+ * measurement, and the chain hit React's nested-update limit before the
+ * default-priority update could ever run.
+ */
+export function measureDeckFit(fit: DeckFit, m: { client: number; scroll: number }): DeckFit {
+    const next = nextCompression(fit, m)
+    return next === fit ? fit : { shape: fit.shape, compressed: next.compressed, need: next.need }
 }
 
 /** Longest word a tail takes: `Fix`, `Add`, `refactor`. */

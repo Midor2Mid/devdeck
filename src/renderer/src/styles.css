@@ -5248,6 +5248,22 @@ input.browser-url:focus-visible {
    matrix cannot spare — in all three themes the accent IS amber or clay. */
 .diag-note {
     margin: var(--sp-md) 0 0;
+/* The deck's crash, as the bar it replaced: a notice-bar row (stripe + glyph,
+   no new token), never taller than its content. As a card it was `flex: 1` and
+   took half the window from the view it says "still works". The fallback text
+   of a refused copy sits under it, capped so it cannot do the same. */
+.region-crash-bar {
+    flex: none;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--border-soft);
+    border-bottom: none;
+}
+.region-crash-fallback {
+    flex-basis: 100%;
+    max-height: 160px;
+    overflow: auto;
+}
+
     color: var(--faint);
     font-size: var(--fs-sm);
     line-height: var(--lh-body);

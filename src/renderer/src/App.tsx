@@ -800,8 +800,9 @@ export function App(): JSX.Element {
                 what you switch views WITH, so keying its reset on `view` made
                 every attempted retry re-throw. */}
             <RegionBoundary
-                title="The deck hit an error"
-                description="Your sessions are still running and the view above still works. Reload when you get a chance."
+                compact
+                title="The deck stopped"
+                description="Your sessions are still running and the view above still works. Try again, or restart DevDeck."
             >
                 <Deck />
             </RegionBoundary>

@@ -7,7 +7,11 @@
   instead of 0.5-0.8 s); it still frees its memory a minute after the last script tab closes.
 - **Closing a terminal no longer leaves a pipe handle behind** in the app until quit
   (25 closes: +0 pipes, +19 OS handles, was +25 and +44).
-
+- **The deck no longer crashes when its keys do not fit.** Three projects with two
+  sessions each in a 1280 px window replaced the deck with "The deck hit an error"
+  (React #185) in 34 of 40 runs; 0 of 30 now. If the deck ever does fail, it says so
+  in one bar - "Your sessions are still running" with Try again and Copy diagnostics -
+  instead of a card that took half the window and told you to reload with no way to.
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

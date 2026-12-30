@@ -11,6 +11,9 @@ import {
     wantsYouLabel,
     wantsYouBadgeDescription,
     nextCompression,
+    deckFitFor,
+    measureDeckFit,
+    type DeckFit,
     sessionTails
 } from "../src/renderer/src/deck"
 import { hasProcess, resolveTileState, type TileStateInput } from "../src/renderer/src/tileState"
@@ -166,6 +169,58 @@ describe("nextCompression", () => {
         // Compressed content fits easily, which is not a reason to expand.
         expect(nextCompression(c, { client: 1000, scroll: 600 })).toBe(c)
         expect(nextCompression(c, { client: 1200, scroll: 600 })).toEqual({ compressed: false, need: 1200 })
+    })
+})
+
+/**
+ * The deck's measuring loop, driven the way Deck.tsx drives it: the layout
+ * effect re-runs only when the shape or the mode changes, and it measures the
+ * DOM the CURRENT fit produced. The ux 01-02 #1 row overflows even compressed
+ * (1365 in 1280), which is the case that used to record the compressed width
+ * as `need` and then spin into React #185.
+ */
+describe("deck fit settles (React #185)", () => {
+    const CLIENT = 1280
+    const rowWidth = (compressed: boolean): number => (compressed ? 1365 : 1700)
+    /** Effect runs until the deps stop changing; returns the commits it took. */
+    function settle(stored: DeckFit, shape: string): { fit: DeckFit; commits: number } {
+        let commits = 0
+        let lastDeps = ""
+        for (;;) {
+            const fit = deckFitFor(stored, shape)
+            const deps = `${shape}|${fit.compressed}`
+            if (deps === lastDeps) return { fit, commits }
+            lastDeps = deps
+            const next = measureDeckFit(fit, { client: CLIENT, scroll: rowWidth(fit.compressed) })
+            commits++
+            if (commits > 10) throw new Error("did not settle")
+            if (next !== stored) stored = next
+        }
+    }
+
+    it("a row that overflows even compressed settles compressed, needing the EXPANDED width", () => {
+        const { fit, commits } = settle({ shape: "", compressed: false, need: 0 }, "a")
+        expect(fit).toEqual({ shape: "a", compressed: true, need: 1700 })
+        expect(commits).toBeLessThanOrEqual(2)
+    })
+
+    it("a shape change while compressed tries expanded again, then settles - no reset effect", () => {
+        const before: DeckFit = { shape: "a", compressed: true, need: 1700 }
+        expect(deckFitFor(before, "b")).toEqual({ shape: "b", compressed: false, need: 0 })
+        const { fit } = settle(before, "b")
+        expect(fit).toEqual({ shape: "b", compressed: true, need: 1700 })
+    })
+
+    it("a settled fit measured again is the same object, so nothing is set", () => {
+        const fit: DeckFit = { shape: "a", compressed: true, need: 1700 }
+        expect(measureDeckFit(fit, { client: CLIENT, scroll: 1365 })).toBe(fit)
+        expect(deckFitFor(fit, "a")).toBe(fit)
+    })
+
+    it("expands only once the window is as wide as the expanded row was", () => {
+        const fit: DeckFit = { shape: "a", compressed: true, need: 1700 }
+        expect(measureDeckFit(fit, { client: 1699, scroll: 1365 })).toBe(fit)
+        expect(measureDeckFit(fit, { client: 1700, scroll: 1365 })).toEqual({ shape: "a", compressed: false, need: 1700 })
     })
 })
 

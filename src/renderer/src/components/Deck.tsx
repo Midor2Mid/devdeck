@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "../store"
-import { deriveDeckStrips, nextCompression } from "../deck"
+import { deckFitFor, deriveDeckStrips, measureDeckFit, type DeckFit } from "../deck"
 import { ProjectStrip } from "./ProjectStrip"
 import { ViewKeys } from "./ViewKeys"
 import { DeckWants } from "./DeckWants"
@@ -47,25 +47,37 @@ export function Deck(): JSX.Element {
     // overflows is never painted: the re-render it triggers lands before the
     // frame does.
     const stripsRef = useRef<HTMLDivElement>(null)
-    const [fit, setFit] = useState({ compressed: false, need: 0 })
     // What the row holds. A change means the old measurement is about other
-    // keys, so the next layout tries expanded again.
+    // keys, so the fit for it starts expanded again (`deckFitFor`).
     // Status too: a status word or badge can widen a key without renaming it.
     const shape = sessions.map((s) => s.termId + "\u0000" + s.sessionName + "\u0000" + s.status).join("\u0001") + "|" + (activeId ?? "")
-    useLayoutEffect(() => {
-        setFit((f) => (f.compressed ? { compressed: false, need: 0 } : f))
-    }, [shape])
+    const [stored, setStored] = useState<DeckFit>({ shape: "", compressed: false, need: 0 })
+    const fit = deckFitFor(stored, shape)
+    const fitRef = useRef(fit)
+    fitRef.current = fit
+    // Measures only when the keys or the mode change, never on every render,
+    // and sets a VALUE read from the DOM this fit produced - never an updater
+    // that reads the DOM whenever React gets round to it. Both halves are the
+    // React #185 fix; `measureDeckFit` says what the old pair did. With these
+    // deps a shape settles in at most two commits: expanded, then compressed
+    // (whose `need` is the expanded width, so it cannot flip back unless the
+    // row itself gets wider - the observer's job).
     useLayoutEffect(() => {
         const el = stripsRef.current
         if (!el) return
-        setFit((f) => nextCompression(f, { client: el.clientWidth, scroll: el.scrollWidth }))
-    })
+        const next = measureDeckFit(fit, { client: el.clientWidth, scroll: el.scrollWidth })
+        if (next !== stored) setStored(next)
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- on purpose: see above
+    }, [shape, fit.compressed])
+    // Width changes only. Reads the fit last rendered; nothing set when unchanged.
     useEffect(() => {
         const el = stripsRef.current
         if (!el) return
-        const ro = new ResizeObserver(() =>
-            setFit((f) => nextCompression(f, { client: el.clientWidth, scroll: el.scrollWidth }))
-        )
+        const ro = new ResizeObserver(() => {
+            const cur = fitRef.current
+            const next = measureDeckFit(cur, { client: el.clientWidth, scroll: el.scrollWidth })
+            if (next !== cur) setStored(next)
+        })
         ro.observe(el)
         return () => ro.disconnect()
     }, [])
