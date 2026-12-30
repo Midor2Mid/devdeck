@@ -480,6 +480,28 @@ user already put focus elsewhere); the window losing focus closes it. A
 destructive confirmation is the in-app `confirm()` dialog, never
 `window.confirm`, which freezes the whole renderer while it is up.
 
+**A modal owns the screen; toasts go under its scrim.** Toasts used to sit
+above every layer (z 70 over the modal's 50 and the palette's 60) and landed on
+a modal's footer: "Commit all" hit-tested to a "needs you" toast, so a click
+meant to commit opened a terminal and closed the review. While a modal or the
+palette is open, `.toasts` drops to z 49: still visible through the scrim, still
+read out by the live region, still counted on the deck's "wants you", but never
+over the controls in use. The one exception is a removal toast (`.toast-undo`):
+the open window just caused it, and its Undo stays reachable by pointer as
+well as Ctrl+Z.
+
+**The keyboard goes back where it was.** Leaving the palette, or coming back
+to the Terminal view from any other, returns focus to the focused pane's
+terminal; a jump to a session (toast, Ctrl+Shift+J, deck) focuses its pane, so
+`1` or Enter answers without a click. Focus never lands on `<body>`.
+
+**Ctrl+Shift+J always answers.** It goes to the session waiting longest; when
+every waiting session has been looked at, it goes to one still blocked on you
+(the deck key still shows `!` - looking does not change what a session is),
+and when nothing waits it says "Nothing is waiting on you" in a toast. Approve
+is never offered in a toast: one place to answer from a glance (the tile) is
+what `APPROVE_ARM_MS` protects.
+
 A modal opened with the mouse focuses the dialog itself, not its first button,
 so no focus ring appears where nobody acted; Tab enters the controls. A text
 field still takes focus on open.
@@ -1424,6 +1446,11 @@ mark built from one is restated in system colours, in form:
 
 Nothing else is restyled; the block touches no skin.
 
+Two marks whose colour is the content keep it: theme cards and accent swatches
+(`forced-color-adjust: none` - a swatch is the colour being chosen), and
+Approve keeps a filled `Highlight` form beside Deny's outline, so the two
+answers differ in form, not only in their glyphs.
+
 ### Removing things: undo, or ask
 
 **A removal of something the user typed is undoable or asked about - never a
@@ -1465,6 +1492,12 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
 
 - **Pipeline bar stripe:** `--border-strong` by default; the accent only when
   the run is blocked on you (waiting or paused - "waiting for you").
+- **Pipeline bar position:** above the whole deck (`--deck-h`), like the
+  toasts - never a fixed offset that assumes the deck's height.
+- **An asking tile shows what is asked about,** the lines above the question
+  (`promptContext`), not the screen's last line, which for a menu is Deny.
+- **Git missing is its own state:** "git not found", never "not a git
+  repository" or "No uncommitted changes" - nobody could ask the folder.
 - **Port fields:** a draft that is not a usable port is refused **in words**
   ("isn't a port DevDeck can use. Kept 8787") and the stored port is kept -
   never clamped to a port nobody typed.

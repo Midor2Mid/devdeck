@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+- **An answered Approve/Deny card no longer comes back.** About 6 s after you answered,
+  the same card could reappear, live, over an idle shell prompt; its button would have
+  typed the answer into the shell. The terminal tail now keeps screen rows apart, a
+  menu counts only while it is the last thing on screen, and a prompt is offered again
+  only once the agent actually draws it again.
+- **Toasts no longer cover a modal's buttons** ("Commit all" sat under "needs you").
+  While a window is open they go under its scrim; a removal's Undo stays on top.
+- **Git missing says "git not found"** on the deck and in Mission, instead of
+  "not a git repository" and "No uncommitted changes".
+- **The keyboard comes back to the terminal** after the palette closes, after any other
+  view, and after jumping to a session from a toast or Ctrl+Shift+J.
+- **Ctrl+Shift+J always answers:** it also reaches a session you have looked at that is
+  still blocked on you, and says "Nothing is waiting on you" when nothing is.
+  The attention toast says "needs you", like every other surface.
+- **A Mission tile that asks you shows what it is asking about** (the lines above the
+  question), not the Deny option.
+- **The pipeline bar no longer sits on the deck's key row.**
+- **Mission's ports name their owner in the chip** (`:3011 node.exe · pid 1234`), readable
+  without a mouse.
+- **Removing a Browser comment is a real button** (keyboard and screen reader).
+- **Phone:** a session's title uses the header's free width in the terminal view.
+- **Mission:** "In-flight changes" in sentence case, and the changes section no longer
+  says "No uncommitted changes" under a tile that says CHANGED.
+- **High contrast:** theme cards and accent swatches keep their colours; Approve is
+  filled and Deny outlined.
+
 ## 0.27.1 - 2026-12-30
 
 - **Reopening a TypeScript or JavaScript file right after closing the last one is instant again.**
