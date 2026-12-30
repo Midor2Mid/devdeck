@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { runCheck } from "../src/main/checks"
+import { existsSync } from "fs"
 import { join } from "path"
 
 // Real child processes through the platform shell — the point of a ground-truth
@@ -71,9 +72,12 @@ describe("runCheck confinement (remedy 14)", () => {
     // This function spawns a shell. The one thing a caller must never be able
     // to do is forget to say where that is allowed to happen, so an empty root
     // list is a refusal rather than "no restriction".
-    const outside = WIN ? "C:\Windows\Temp" : "/tmp"
+    const outside = WIN ? "C:\\Windows\\Temp" : "/tmp"
 
     it("refuses a cwd outside every root", async () => {
+        // A real folder, so the refusal is about where it is. A mistyped path is
+        // drive-relative on Windows, and lands inside a checkout on C:.
+        expect(existsSync(outside)).toBe(true)
         const r = await runCheck(outside, WIN ? "cmd /c exit 0" : "true", ROOTS)
         expect(r.exitCode).toBe(-1)
         expect(r.error).toMatch(/outside every open project/i)
