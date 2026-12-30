@@ -140,6 +140,21 @@ interface Client extends WebSocket {
      * nothing is in flight. See `case "choice"`.
      */
     held?: unknown[]
+    /**
+     * Set when the socket closed, errored or its device was revoked. Work that
+     * outlived the frame that started it (a probe's continuation, the held
+     * backlog) checks this before it touches a pty: auth was checked at
+     * upgrade, and a revoked device must not finish typing after the revoke.
+     */
+    dead?: boolean
+}
+
+/** Frames one socket may queue behind a pending probe before it is cut off. */
+const MAX_HELD = 256
+
+/** Whether `ws` may still act: not closed, not revoked, still a client. */
+function socketLive(ws: Client): boolean {
+    return !ws.dead && clients.has(ws) && ws.readyState === WebSocket.OPEN
 }
 
 /**
@@ -686,7 +701,21 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
          * is left of the backlog waits behind it.
          */
         const deliver = (raw: unknown): void => {
+            if (!socketLive(ws)) return
             if (ws.held) {
+                // Bounded: a probe takes at most a few seconds, and a phone has
+                // no reason to send hundreds of frames behind one tap. A flood
+                // is cut off, and what it queued is dropped, never typed.
+                if (ws.held.length >= MAX_HELD) {
+                    ws.held = []
+                    release()
+                    try {
+                        ws.terminate()
+                    } catch {
+                        /* already gone */
+                    }
+                    return
+                }
                 ws.held.push(raw)
                 return
             }
@@ -696,11 +725,18 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
             const backlog = ws.held ?? []
             ws.held = undefined
             while (backlog.length > 0) {
+                // A socket closed or revoked while the probe ran: its backlog
+                // is dropped, not replayed into the pty.
+                if (!socketLive(ws)) return
                 if (ws.held) {
                     ;(ws.held as unknown[]).push(...backlog)
                     return
                 }
-                handle(backlog.shift())
+                try {
+                    handle(backlog.shift())
+                } catch {
+                    // One bad frame must not strand the rest of the backlog.
+                }
             }
         }
         const handle = (raw: unknown): void => {
@@ -833,6 +869,9 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                         return owner
                     }
                     const spend = (): void => {
+                        // Re-checked after the probe: a device revoked while it
+                        // ran has no claim on the pty any more.
+                        if (!socketLive(ws)) return
                         const owner = gate()
                         if (!owner) return
                         if (isPasting(owner)) {
@@ -865,6 +904,12 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     ws.held = []
                     agentStillThere(owner)
                         .then((alive) => {
+                            if (!socketLive(ws)) {
+                                // Nothing typed for a dead socket; a retired card
+                                // still has to leave every other device.
+                                if (!alive) broadcastSessions(deps)
+                                return
+                            }
                             if (alive) {
                                 spend()
                                 return
@@ -986,7 +1031,9 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         }
         ws.on("message", deliver)
         // A phone that drops (sleep, network switch) gives its fitted ptys back.
-        const release = (): void => {
+        // A `function` so `deliver` above can call it before this line runs.
+        function release(): void {
+            ws.dead = true
             clients.delete(ws)
             for (const id of [...(ws.fits?.keys() ?? [])]) unfit(ws, id)
         }
@@ -1079,6 +1126,8 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
 export function closeDeviceSockets(id: string): void {
     for (const c of [...clients]) {
         if (c.deviceId !== id) continue
+        c.dead = true
+        c.held = []
         clients.delete(c)
         try {
             c.terminate()

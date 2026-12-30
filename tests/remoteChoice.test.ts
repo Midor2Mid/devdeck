@@ -29,7 +29,10 @@ const h = vi.hoisted(() => {
         // Sessions whose pty input queue is draining a paste right now.
         pasting: new Set<string>(),
         /** What the agent-liveness probe answers; false = the agent exited. */
-        alive: true
+        alive: true,
+        /** How many probes have started, and how long each takes (ms). */
+        probes: 0,
+        probeMs: 50
     }
 })
 
@@ -72,7 +75,10 @@ vi.mock("../src/main/pty", async () => {
 // here it answers whatever the test says - after a real delay, as the real one
 // does, so frames sent behind a tap genuinely arrive while it is pending.
 vi.mock("../src/main/agentAlive", () => ({
-    agentAlive: (): Promise<boolean> => new Promise((r) => setTimeout(() => r(h.alive), 50))
+    agentAlive: (): Promise<boolean> => {
+        h.probes++
+        return new Promise((r) => setTimeout(() => r(h.alive), h.probeMs))
+    }
 }))
 vi.mock("../src/main/projects", () => ({
     listProjects: () => ({ projects: [], activeId: null })
@@ -84,8 +90,8 @@ vi.mock("../src/main/guards", async (importOriginal) => {
     return { ...actual, chooseBind: () => ({ ok: true, host: "127.0.0.1" }) }
 })
 
-const { start, stop } = await import("../src/main/server")
-const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
+const { start, stop, closeDeviceSockets } = await import("../src/main/server")
+const { pairingToken, listDevices, revokeDevice, __resetCacheForTest } = await import("../src/main/devices")
 const { refreshDecision, clearDecision, forgetDecisions, decisionFor } = await import("../src/main/decisions")
 
 const PORT = 18734
@@ -214,6 +220,8 @@ beforeEach(async () => {
     h.written = []
     h.pasting.clear()
     h.alive = true
+    h.probes = 0
+    h.probeMs = 50
     forgetDecisions("t1")
     forgetDecisions("t2")
     await start({ port: PORT, bind: "lan", deviceTtlDays: 30, tls: false }, deps)
@@ -556,5 +564,46 @@ describe("{t:\"choice\"} - answering a permission prompt from a phone (Task 6)",
         } finally {
             ws.close()
         }
+    })
+    // A device revoked (or a socket closed) while its tap awaits the probe has
+    // no claim on the pty any more. Before: the probe's continuation still
+    // spent the decision and wrote "1", and every frame held behind the tap -
+    // here a {t:"input"} - was replayed into the pty after the revoke.
+    it("a device revoked while its tap is probing writes nothing, held frames included", async () => {
+        const d = menuOn("t1")
+        h.probeMs = 150
+        const ws = await pairedSocket()
+        try {
+            await attach(ws, "t1")
+            ws.send(JSON.stringify({ t: "choice", id: "t1", decisionId: d.id, send: "1" }))
+            ws.send(JSON.stringify({ t: "input", id: "t1", data: "evil\r" }))
+            const deadline = Date.now() + 2000
+            while (h.probes === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5))
+            expect(h.probes).toBe(1)
+            // Let the input frame arrive and be held behind the probe.
+            await new Promise((r) => setTimeout(r, 30))
+            const [dev] = listDevices(30)
+            revokeDevice(dev.id)
+            closeDeviceSockets(dev.id)
+            await new Promise((r) => setTimeout(r, 300))
+            expect(h.written).toEqual([])
+        } finally {
+            ws.close()
+        }
+    })
+
+    // The hold is bounded: a socket that floods frames behind a pending probe
+    // is cut off, not buffered without limit - and none of the flood lands.
+    it("a socket that floods frames behind a probe is closed and nothing it held is written", async () => {
+        const d = menuOn("t1")
+        h.probeMs = 400
+        const ws = await pairedSocket()
+        const closed = new Promise<void>((r) => ws.once("close", () => r()))
+        await attach(ws, "t1")
+        ws.send(JSON.stringify({ t: "choice", id: "t1", decisionId: d.id, send: "1" }))
+        for (let i = 0; i < 2000; i++) ws.send(JSON.stringify({ t: "input", id: "t1", data: "x" }))
+        await closed
+        await new Promise((r) => setTimeout(r, 500))
+        expect(h.written).toEqual([])
     })
 })

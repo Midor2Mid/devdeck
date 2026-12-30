@@ -12,9 +12,14 @@
  *
  * How: the same console process list shellBusy.ts reads (node-pty's helper,
  * `GetConsoleProcessList` on the pty's console), named by tasklist. The agent
- * counts as present when some attached process is neither the helper nor a
- * shell / console-host image. If the pty was spawned as the agent itself (no
- * shell), its own pid passes that test, which is correct.
+ * counts as present when some attached process is neither the pty's own
+ * process, a helper (this probe's or a concurrent one's), a DevDeck process,
+ * nor a shell / console-host / WSL-relay image. The pty's own process is
+ * excluded outright: createPty always spawns a shell and types the agent's
+ * command into it, so the root is never the agent - and a shell whose image is
+ * not in SHELL_IMAGES (wsl.exe, a custom shell) would otherwise read as an
+ * agent forever. Under WSL the agent is a Linux process this cannot see, so a
+ * WSL pane always answers "not there" (fails closed).
  *
  * What it is NOT: a check that the agent is the shell's foreground child.
  * Windows has no foreground process group; the console list is every process
@@ -31,8 +36,9 @@
  * a wrong "there" types into a shell.
  */
 
+import { basename } from "path"
 import { ptyPidOf } from "./pty"
-import { SHELL_IMAGES, consolePids } from "./shellBusy"
+import { SHELL_IMAGES, consolePids, liveHelperPids } from "./shellBusy"
 import { processNames } from "./system"
 
 /**
@@ -46,17 +52,32 @@ export function agentInConsole(
     pids: number[],
     ptyPid: number,
     helperPid: number | undefined,
-    names: Map<number, string> | null
+    names: Map<number, string> | null,
+    otherHelpers: ReadonlySet<number> = liveHelperPids,
+    ownImage?: string
 ): boolean {
     if (!names) return false
     // The helper attached to SOME console; if the pty's own process is not in
     // its list, that console is not this pane's (or the shell is gone).
     if (!pids.includes(ptyPid)) return false
     return pids.some((pid) => {
-        if (pid === helperPid) return false
-        const image = names.get(pid)
-        return !!image && !SHELL_IMAGES.has(image.toLowerCase())
+        if (pid === ptyPid || pid === helperPid || otherHelpers.has(pid)) return false
+        const image = names.get(pid)?.toLowerCase()
+        if (!image || SHELL_IMAGES.has(image) || NOT_AGENT_IMAGES.has(image)) return false
+        return image !== ownImage
     })
+}
+
+/** Windows-side WSL processes: relays for a Linux agent that cannot be seen. Lower case. */
+const NOT_AGENT_IMAGES = new Set(["wsl.exe", "wslhost.exe", "wslrelay.exe"])
+
+/**
+ * This app's own image (lower case) under Electron, where a forked helper runs
+ * as this executable; undefined under plain Node (tests), where it would be
+ * node.exe and exclude a real agent.
+ */
+function ownExeImage(): string | undefined {
+    return process.versions.electron ? basename(process.execPath).toLowerCase() : undefined
 }
 
 export interface AliveDeps {
@@ -78,14 +99,25 @@ const realDeps: AliveDeps = {
  * tasklist (a few hundred ms, at most ~2.5 s + 4 s on their timeouts): it runs
  * only when someone answers, never on the refresh tick.
  */
-export async function agentAlive(termId: string, deps: Partial<AliveDeps> = {}): Promise<boolean> {
-    const d: AliveDeps = { ...realDeps, ...deps }
+export function agentAlive(termId: string, deps: Partial<AliveDeps> = {}): Promise<boolean> {
+    // One probe per pane at a time: concurrent answers (desk + phone, two
+    // phones) share it, so two helpers never sit on one console together.
+    const running = inFlight.get(termId)
+    if (running) return running
+    const p = probe(termId, { ...realDeps, ...deps }).finally(() => inFlight.delete(termId))
+    inFlight.set(termId, p)
+    return p
+}
+
+const inFlight = new Map<string, Promise<boolean>>()
+
+async function probe(termId: string, d: AliveDeps): Promise<boolean> {
     try {
         const pid = d.ptyPid(termId)
         if (!pid) return false
         const list = await d.consolePids(pid)
         if (list.pids.length === 0) return false
-        return agentInConsole(list.pids, pid, list.helperPid, await d.processNames())
+        return agentInConsole(list.pids, pid, list.helperPid, await d.processNames(), liveHelperPids, ownExeImage())
     } catch {
         return false
     }

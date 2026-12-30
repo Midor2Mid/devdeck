@@ -28,8 +28,31 @@ describe("agentInConsole", () => {
         expect(agentInConsole([20, 21, 99], 20, 99, NAMES)).toBe(false)
     })
 
-    it("a pty spawned as the agent itself counts its own pid", () => {
-        expect(agentInConsole([30, 99], 30, 99, NAMES)).toBe(true)
+    // createPty always spawns a shell and types the agent's command into it, so
+    // the pty's own pid is never the agent. Counting it let any shell whose
+    // image is not in SHELL_IMAGES (wsl.exe, a custom shell) read as an agent
+    // forever, and Approve typed into the bare shell.
+    it("the pty's own process is never the agent, whatever its image", () => {
+        expect(agentInConsole([30, 99], 30, 99, NAMES)).toBe(false)
+        const odd = new Map(NAMES).set(40, "wsl.exe").set(41, "elvish.exe")
+        expect(agentInConsole([40, 99], 40, 99, odd)).toBe(false)
+        expect(agentInConsole([41, 99], 41, 99, odd)).toBe(false)
+    })
+
+    // Under WSL the agent is a Linux process the console list cannot see; the
+    // Windows-side relays must not stand in for it.
+    it("WSL's own Windows processes are not an agent", () => {
+        const wsl = new Map(NAMES).set(50, "wslhost.exe").set(51, "wsl.exe")
+        expect(agentInConsole([10, 50, 51, 99], 10, 99, wsl)).toBe(false)
+    })
+
+    // Two answers at once fork two helpers onto one console; each sees the
+    // other. A helper - any DevDeck process - is never evidence of an agent.
+    it("another probe's helper on the same console is not an agent", () => {
+        const two = new Map(NAMES).set(98, "DevDeck.exe")
+        expect(agentInConsole([10, 98, 99], 10, 99, two, new Set([98]))).toBe(false)
+        // Even one that already left the in-flight set: excluded by image.
+        expect(agentInConsole([10, 98, 99], 10, 99, two, new Set(), "devdeck.exe")).toBe(false)
     })
 
     it("fails closed: no names, a list without the pty, an unnamed pid", () => {
@@ -55,6 +78,26 @@ describe("agentAlive", () => {
         })
         expect(r).toBe(true)
         expect(seen).toEqual([10])
+    })
+
+    it("concurrent answers on one pane share one probe (one helper on its console)", async () => {
+        let forks = 0
+        let open!: () => void
+        const gate = new Promise<void>((r) => (open = r))
+        const deps = {
+            ptyPid: () => 10,
+            consolePids: async () => {
+                forks++
+                await gate
+                return list()
+            },
+            processNames: names
+        }
+        const a = agentAlive("t9", deps)
+        const b = agentAlive("t9", deps)
+        open()
+        expect(await Promise.all([a, b])).toEqual([true, true])
+        expect(forks).toBe(1)
     })
 
     it("fails closed when there is no pid, no console list, no tasklist, or a throw", async () => {

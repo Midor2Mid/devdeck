@@ -38,6 +38,13 @@ export const SHELL_IMAGES = new Set([
     "openconsole.exe"
 ])
 
+/**
+ * Pids of console-list helpers forked and not yet exited. A helper attaches to
+ * the console it lists, so a second helper on the same console appears in the
+ * first one's list; agentAlive.ts must never read one as an agent.
+ */
+export const liveHelperPids = new Set<number>()
+
 /** How long one console check may take before it counts as "nothing running". */
 const CHECK_TIMEOUT_MS = 2500
 
@@ -106,6 +113,14 @@ export function consolePids(shellPid: number): Promise<{ pids: number[]; helperP
         } catch {
             finish({ pids: [] })
             return
+        }
+        const helper = child.pid
+        if (helper) {
+            liveHelperPids.add(helper)
+            // Until the process is gone, not until it answers: it is still
+            // attached to the console between its message and its exit.
+            child.once("exit", () => liveHelperPids.delete(helper))
+            child.once("error", () => liveHelperPids.delete(helper))
         }
         const timer = setTimeout(() => {
             try {
