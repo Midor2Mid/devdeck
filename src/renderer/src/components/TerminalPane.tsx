@@ -182,6 +182,8 @@ function ClaimedRow({ claim, preview }: { claim: ClaimedConversation; preview?: 
 /** How long a new pane's box must hold still before its shell starts, and the most it waits. */
 const SETTLE_QUIET_MS = 60
 const SETTLE_CAP_MS = 400
+/** How long a live pane's box must hold still before xterm refits and the pty is resized. */
+const FIT_DEBOUNCE_MS = 120
 
 function fitToUsableGrid(fit: FitAddon): boolean {
     const dims = fit.proposeDimensions()
@@ -978,13 +980,31 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         const startFallback = setTimeout(start, 250)
         requestAnimationFrame(start)
 
+        // The observer's first answer (the mount) fits at once; every later
+        // one waits until the box has held still for FIT_DEBOUNCE_MS. A window
+        // drag fired a full xterm reflow and a ConPTY resize per pane per frame:
+        // measured, 111-219 pty:resize IPCs and 0.8-1.4 s of script per 1.5 s
+        // drag at 6-9 panes. Trailing, so the last fit is the exact final size.
+        // Font size and the dead / paste bars refit through refit(), which
+        // stays immediate, and the first spawn's fit is attach()'s own; a
+        // window zoom lands here, one exact fit 120 ms after it settles.
+        let roFirst = true
+        let fitTimer: ReturnType<typeof setTimeout> | undefined
         const ro = new ResizeObserver(() => {
             const box = `${container.clientWidth}x${container.clientHeight}`
             if (box !== lastBox) {
                 lastBox = box
                 lastResizeAt = performance.now()
             }
-            safeFit()
+            if (roFirst) {
+                roFirst = false
+                safeFit()
+                return
+            }
+            clearTimeout(fitTimer)
+            fitTimer = setTimeout(() => {
+                if (alive.current) safeFit()
+            }, FIT_DEBOUNCE_MS)
         })
         ro.observe(container)
 
@@ -997,6 +1017,7 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             clearStartTimers()
             clearTimeout(startFallback)
             clearTimeout(settleTimer)
+            clearTimeout(fitTimer)
             ro.disconnect()
             container.removeEventListener("contextmenu", onContextMenu)
             container.removeEventListener("paste", onPasteEvent, true)
