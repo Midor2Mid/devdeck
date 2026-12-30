@@ -1105,9 +1105,11 @@ button .ic,
 }
 
 /* ---------- Role-panel review ---------- */
-.review-panel {
+/* Both classes: `.modal` comes later in this file and would win on its own. */
+.modal.review-panel {
     width: min(640px, 92vw);
     margin: 12vh auto 0;
+    padding: 0;
     display: flex;
     flex-direction: column;
     background: var(--panel);
@@ -1115,6 +1117,9 @@ button .ic,
     border-radius: var(--radius, 8px);
     box-shadow: var(--elev-3);
     overflow: hidden;
+}
+.review-panel:focus-visible {
+    outline: none;
 }
 .review-head {
     display: flex;

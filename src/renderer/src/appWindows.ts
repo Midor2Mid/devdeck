@@ -43,10 +43,10 @@ export function pageCovered(): boolean {
 
 /**
  * Is a dialog open that `closeWindows` does not close (Settings, a confirm)?
- * The shortcuts, palette and search are dialogs too, but they can be replaced.
+ * The shortcuts, palette, search and review are dialogs too, but they can be replaced.
  */
 export function dialogOpen(): boolean {
-    return modalOpen(".shortcuts-modal, .palette, .search-modal")
+    return modalOpen(".shortcuts-modal, .palette, .search-modal, .review-panel")
 }
 
 /**

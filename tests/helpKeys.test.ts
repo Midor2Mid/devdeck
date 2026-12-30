@@ -4,6 +4,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { ReviewPanel } from "../src/renderer/src/components/ReviewPanel"
 import { ShortcutsModal } from "../src/renderer/src/components/ShortcutsModal"
 
 /** Effects collected from a render, and the element its refs point at (see "takes the typing"). */
@@ -157,10 +158,13 @@ describe.each([
 
 /**
  * The shortcuts window never took focus, so what you typed went on into the palette, the search box
- * or the live terminal behind it. A server render runs no effects, so this renders the real window,
+ * or the live terminal behind it, and review had the same fault: Enter would have run it. A server render runs no effects, so this renders the real window,
  * collects them, and runs them by hand against a stand-in document.
  */
-describe("the shortcuts window takes the typing while it is open", () => {
+describe.each([
+    ["shortcuts", "shortcuts-modal", () => createElement(ShortcutsModal, { onClose: () => {} })],
+    ["review", "review-panel", () => createElement(ReviewPanel)]
+] as const)("the %s window takes the typing while it is open", (_name, cls, element) => {
     afterEach(() => vi.unstubAllGlobals())
 
     function open(): { html: string; focused: () => unknown; behind: object; dialog: object; tab: () => boolean; close: () => void } {
@@ -183,7 +187,7 @@ describe("the shortcuts window takes the typing while it is open", () => {
         vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} })
         rendered.el = dialog
         rendered.effects = []
-        const html = renderToStaticMarkup(createElement(ShortcutsModal, { onClose: () => {} }))
+        const html = renderToStaticMarkup(element())
         const undo = rendered.effects.map((run) => run())
         return {
             html,
@@ -201,10 +205,10 @@ describe("the shortcuts window takes the typing while it is open", () => {
         }
     }
 
-    it("focuses the window itself, not its Close button, which a typed space would press", () => {
+    it("focuses the window itself, not its first button, which a typed space would press", () => {
         const w = open()
         expect(w.focused()).toBe(w.dialog)
-        expect(w.html).toMatch(/<div class="[^"]*\bshortcuts-modal\b[^"]*"[^>]* tabindex="-1"/)
+        expect(w.html).toMatch(new RegExp(`<div class="[^"]*\\b${cls}\\b[^"]*"[^>]* aria-modal="true"[^>]* tabindex="-1"`))
     })
 
     it("keeps Tab inside", () => {

@@ -31,6 +31,7 @@ const DIALOG_CLASS: Partial<Record<Up, string>> = {
     shortcutsOpen: "shortcuts-modal",
     paletteOpen: "palette",
     searchOpen: "search-modal",
+    reviewOpen: "review-panel",
     dialog: "settings-modal"
 }
 
@@ -127,6 +128,7 @@ describe("Ctrl+Shift+F in the terminal", () => {
         expect(source("ShortcutsModal.tsx")).toContain(`className="${DIALOG_CLASS.shortcutsOpen}"`)
         expect(source("CommandPalette.tsx")).toContain(`className="${DIALOG_CLASS.paletteOpen}"`)
         expect(source("SearchModal.tsx")).toContain(`className="${DIALOG_CLASS.searchOpen}"`)
+        expect(source("ReviewPanel.tsx")).toContain(`className="${DIALOG_CLASS.reviewOpen}"`)
     })
 
     it("stays out from behind any other dialog", () => {

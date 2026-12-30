@@ -1,5 +1,5 @@
-import { useEffect, useState, useRef } from "react"
-import { useLayer, useLayerEscape } from "./usePopover"
+import { useEffect, useState } from "react"
+import { Modal } from "./Modal"
 import { useStore } from "../store"
 import { DEFAULT_LENSES, lensesFor } from "../reviewLenses"
 
@@ -12,9 +12,6 @@ export function ReviewPanel(): JSX.Element {
     const close = useStore((s) => s.setReviewOpen)
     const activeProject = useStore((s) => s.projects.find((p) => p.id === s.activeId))
     const startReview = useStore((s) => s.startReview)
-    const layerRef = useRef<HTMLDivElement>(null)
-    const layer = useLayer(true, layerRef)
-    useLayerEscape(layer, true, () => close(false))
 
     const [selected, setSelected] = useState<Set<string>>(() => new Set(DEFAULT_LENSES))
     // `null` means "we do not know" — no project, or a read that failed. The
@@ -70,56 +67,62 @@ export function ReviewPanel(): JSX.Element {
     const canStart = !!activeProject && (hasChanges || unknown) && picked > 0
 
     return (
-        <div className="switcher-backdrop" onMouseDown={() => close(false)}>
-            <div ref={layerRef} className="review-panel" onMouseDown={(e) => e.stopPropagation()}>
-                <div className="review-head">
-                    <span className="review-title">Review with agents</span>
-                    <span className="muted small">{activeProject ? activeProject.name : "No project"}</span>
-                </div>
-                <div className="review-body">
-                    {!activeProject ? (
-                        <div className="muted switcher-empty">No project selected.</div>
-                    ) : loading || paths === undefined ? (
-                        <div className="muted switcher-empty">Reading the working tree…</div>
-                    ) : !hasChanges && !unknown ? (
-                        <div className="muted switcher-empty">No uncommitted changes to review.</div>
-                    ) : (
-                        <>
-                            <div className="review-sub muted small">
-                                {unknown
-                                    ? "Couldn't check for uncommitted changes · the reviewers will read the tree themselves"
-                                    : `${changes} changed file${changes === 1 ? "" : "s"} · one agent session per lens`}
-                            </div>
-                            {lensesFor(paths ?? null).map((l) => (
-                                <label key={l.id} className="review-lens">
-                                    <input
-                                        type="checkbox"
-                                        checked={selected.has(l.id)}
-                                        onChange={() => toggle(l.id)}
-                                    />
-                                    <span className="review-lens-label">{l.label}</span>
-                                    <span className="review-lens-focus muted small">{l.focus}</span>
-                                </label>
-                            ))}
-                        </>
-                    )}
-                </div>
-                <div className="review-foot">
-                    <span className="muted small">
-                        Starts {picked} agent session{picked === 1 ? "" : "s"} on your plan · read each in the grid
-                    </span>
-                    <div className="review-actions">
-                        <button onClick={() => close(false)}>Cancel</button>
-                        <button
-                            className="accent"
-                            onClick={() => startReview(offered.filter((id) => selected.has(id)))}
-                            disabled={!canStart}
-                        >
-                            Start review ▸
-                        </button>
-                    </div>
+        // Focus goes to the window, not a button: the lenses arrive after the first read,
+        // and a stray Enter or space must not start sessions.
+        <Modal
+            onClose={() => close(false)}
+            className="review-panel"
+            backdrop="switcher"
+            initialFocus="dialog"
+            labelledBy="review-panel-title"
+        >
+            <div className="review-head">
+                <span id="review-panel-title" className="review-title">Review with agents</span>
+                <span className="muted small">{activeProject ? activeProject.name : "No project"}</span>
+            </div>
+            <div className="review-body">
+                {!activeProject ? (
+                    <div className="muted switcher-empty">No project selected.</div>
+                ) : loading || paths === undefined ? (
+                    <div className="muted switcher-empty">Reading the working tree…</div>
+                ) : !hasChanges && !unknown ? (
+                    <div className="muted switcher-empty">No uncommitted changes to review.</div>
+                ) : (
+                    <>
+                        <div className="review-sub muted small">
+                            {unknown
+                                ? "Couldn't check for uncommitted changes · the reviewers will read the tree themselves"
+                                : `${changes} changed file${changes === 1 ? "" : "s"} · one agent session per lens`}
+                        </div>
+                        {lensesFor(paths ?? null).map((l) => (
+                            <label key={l.id} className="review-lens">
+                                <input
+                                    type="checkbox"
+                                    checked={selected.has(l.id)}
+                                    onChange={() => toggle(l.id)}
+                                />
+                                <span className="review-lens-label">{l.label}</span>
+                                <span className="review-lens-focus muted small">{l.focus}</span>
+                            </label>
+                        ))}
+                    </>
+                )}
+            </div>
+            <div className="review-foot">
+                <span className="muted small">
+                    Starts {picked} agent session{picked === 1 ? "" : "s"} on your plan · read each in the grid
+                </span>
+                <div className="review-actions">
+                    <button onClick={() => close(false)}>Cancel</button>
+                    <button
+                        className="accent"
+                        onClick={() => startReview(offered.filter((id) => selected.has(id)))}
+                        disabled={!canStart}
+                    >
+                        Start review ▸
+                    </button>
                 </div>
             </div>
-        </div>
+        </Modal>
     )
 }
