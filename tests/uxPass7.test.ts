@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest"
 import { jumpTarget } from "../src/renderer/src/jumpTarget"
 import { promptContext } from "../src/renderer/src/missionTail"
 import { detectApprovalBlock } from "../src/shared/approval"
+import { windowCut } from "../src/shared/tail"
 
 describe("Ctrl+Shift+J target (UX pass 7, item 7)", () => {
     it("takes the deck's ranked wants first", () => {
@@ -34,7 +35,7 @@ describe("what the asking tile shows (UX pass 7, item 5)", () => {
             "1. Yes",
             "2. No, and tell Claude what to do differently (esc)"
         ].join("\n")
-        expect(ctx(tail)).toBe("…\nPlanning\nEdit file src/a.ts")
+        expect(ctx(tail)).toBe("… Planning\nEdit file src/a.ts")
     })
     it("with no question, is the lines above THIS menu's option 1, not an earlier numbered list", () => {
         const tail = [
@@ -46,10 +47,24 @@ describe("what the asking tile shows (UX pass 7, item 5)", () => {
             "1. Yes",
             "2. No (esc)"
         ].join("\n")
-        expect(ctx(tail)).toBe("…\nBash command\nrm -rf build")
+        expect(ctx(tail)).toBe("… Bash command\nrm -rf build")
     })
     it("is empty when nothing is above, with no ellipsis", () => {
         expect(ctx("Proceed?\n1. Yes\n2. No")).toBe("")
         expect(promptContext({})).toBe("")
+    })
+})
+
+describe("main's window cut (contextCut beyond the 2-line slice)", () => {
+    it("rows above the window were dropped", () => {
+        const text = Array.from({ length: 20 }, (_, i) => "line " + i).join("\n")
+        expect(windowCut(text, text.length, 16)).toBe(true)
+    })
+    it("the char cap split the first line", () => {
+        expect(windowCut("tail of a long line\nq?", 5000, 16)).toBe(true)
+        expect(windowCut("\nwhole line\nq?", 5000, 16)).toBe(false)
+    })
+    it("an uncut short tail is whole", () => {
+        expect(windowCut("a\nb", 3, 16)).toBe(false)
     })
 })

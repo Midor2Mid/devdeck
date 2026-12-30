@@ -180,6 +180,14 @@ describe("an answered decision cannot come back (main)", () => {
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
     })
 
+    it("marks context cut when the char cap split the window's first line", () => {
+        stream = "of a very long command line\nDo you want to proceed?\n1. Yes\n2. No (esc)"
+        streamEnd = 9000
+        const d = refreshDecision("t1", "attention", true)!
+        expect(d.context).toEqual(["of a very long command line"])
+        expect(d.contextCut).toBe(true)
+    })
+
     it("offers the same question again when the agent really asks it again", () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!

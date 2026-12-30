@@ -10,6 +10,7 @@
 //      TUI redrew or somebody answered at the desk, the digit no longer means
 //      what the card said, and we refuse rather than fire it blind.
 import { detectApprovalBlock } from "../shared/approval"
+import { windowCut } from "../shared/tail"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
 import { getTail, isLivePty, isPasting, tailDigest, tailWindow, writePty } from "./pty"
 
@@ -169,7 +170,14 @@ export function refreshDecision(
         question: prompt.question,
         tail,
         context: found.context,
-        contextCut: found.contextCut,
+        // The parse only knows the 16-line window it was handed. When the
+        // context starts at the window's top, what was above it - rows outside
+        // the window, or the rest of a line the character cap split - is
+        // missing too, and the tile must say so rather than show a fragment
+        // as if it were the whole line.
+        contextCut:
+            found.contextCut ||
+            (found.context.length > 0 && windowCut(tailWindow(termId).text, tailWindow(termId).end, WINDOW)),
         tailHash,
         options: [
             { label: "Approve", send: prompt.approve },

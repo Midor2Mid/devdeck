@@ -447,7 +447,9 @@ export function promptFor(s: AnySession, status: DeckKeyStatus): DecisionPrompt 
 export function promptContext(d: { context?: string[]; contextCut?: boolean }): string {
     const lines = d.context ?? []
     if (lines.length === 0) return ""
-    return (d.contextCut ? "…\n" : "") + lines.join("\n")
+    // Inline, on the first row: a marker on a row of its own cost a row of the
+    // tile, and the row it pushed out was the one nearest the question.
+    return (d.contextCut ? "… " : "") + lines.join("\n")
 }
 
 /** promptContext for the decision main holds for this terminal, or "". */

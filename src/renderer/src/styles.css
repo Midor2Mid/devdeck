@@ -771,6 +771,14 @@ button .ic,
        question); keep them two lines. A one-line peek is unaffected. */
     white-space: pre-line;
 }
+/* An asking tile's context is every row main found above the question,
+   wrapped rows included: clamped to two lines, a long command pushed out the
+   row nearest the question. Unclamped; the full text is also its tip. */
+.mission-tile-peek.is-prompt {
+    height: auto;
+    -webkit-line-clamp: unset;
+    display: block;
+}
 
 /* DASHED, where attention is solid: the two were both 2px left rules separated
    only by hue (--clay vs --danger), which in Sumi and Washi are a shade apart

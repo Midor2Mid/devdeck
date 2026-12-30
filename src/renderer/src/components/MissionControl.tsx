@@ -576,6 +576,7 @@ export function MissionControl(): JSX.Element {
                         {resolved.map(({ s, prompt, keyStatus, st }, tileIndex) => {
                             const ago = relTime(now, getLastAt(s.termId))
                             const isExpanded = expanded.has(s.termId)
+                            const askContext = prompt ? decisionContext(s.termId) : ""
                             const stalled = st.kind === "stalled"
                             // An answer we sent moments ago and have heard nothing
                             // back about yet. Time-boxed rather than cleared on the
@@ -679,10 +680,13 @@ export function MissionControl(): JSX.Element {
                                             {getFullTail(s.termId) || "(no output yet)"}
                                         </pre>
                                     ) : (
-                                        <div className="mission-tile-peek">
+                                        <div
+                                            className={"mission-tile-peek" + (askContext ? " is-prompt" : "")}
+                                            data-tip={askContext || undefined}
+                                        >
                                             {/* Asking: what is being approved, not the
                                                 last screen line (which is the Deny option). */}
-                                            {(prompt && decisionContext(s.termId)) || getTail(s.termId) || (
+                                            {askContext || getTail(s.termId) || (
                                                 <span className="muted">
                                                     {st.kind === "not-running"
                                                         ? "Not started - open it to run."

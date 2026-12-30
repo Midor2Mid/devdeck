@@ -71,3 +71,17 @@ export function lastLines(tail: string, n: number): string {
 
 /** Cap on a carried segment, so a stream with no newline can't grow it unbounded. */
 export const CARRY_MAX = 4000
+
+/**
+ * Whether the first of the last `n` lines of a capped tail is NOT the true
+ * start of what is above it: more than `n` non-empty lines exist (rows above
+ * the window were dropped), or the character cap cut the stream (`end` past
+ * the kept `text`) and the kept text does not start on a line boundary, so
+ * its first line is a fragment. `end` is the absolute stream position of the
+ * tail's end (pty `tailWindow`).
+ */
+export function windowCut(text: string, end: number, n: number): boolean {
+    const lines = text.split("\n").filter((l) => l.trim())
+    if (lines.length > n) return true
+    return end > text.length && !text.startsWith("\n")
+}
