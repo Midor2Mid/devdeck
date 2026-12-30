@@ -41,6 +41,10 @@
 - **"Start all" starts the sessions.** For agents with no resume command it started
   nothing and said "nothing to resume"; it now starts each one in a new conversation,
   as each pane's own Start does.
+- **"Resume all" resumes agents that only have a continue flag** (`codex resume`): it
+  started nothing. Each pane now continues as its own Resume does, one per folder;
+  a second pane in the same folder keeps its card, since it would reattach to the
+  same conversation.
 
 ## 0.27.1 - 2026-12-30
 

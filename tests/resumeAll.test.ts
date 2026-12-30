@@ -1,7 +1,15 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
 import { leaf } from "../src/renderer/src/layout"
-import { heldPanes, bulkVerb, resumeAll, resumeAllMessage, startAll, startAllMessage } from "../src/renderer/src/resumeAll"
+import {
+    heldPanes,
+    bulkVerb,
+    continueCommand,
+    resumeAll,
+    resumeAllMessage,
+    startAll,
+    startAllMessage
+} from "../src/renderer/src/resumeAll"
 import { stubApi } from "./helpers/stubApi"
 import type { Project } from "../src/preload/index"
 
@@ -196,5 +204,56 @@ describe("startAll (the bulk button when no held agent can resume)", () => {
             "Started 1 session. 1 couldn't be started from here; its pane still offers Start."
         )
         expect(startAllMessage({ started: 0, failed: 0 })).toBe("Nothing was waiting to start.")
+    })
+})
+
+describe("Resume all for an agent with a continuation flag but no resume-by-id", () => {
+    // bulkVerb says "Resume" for it (resumeArgs), and resumeAll's plan holds
+    // it as no-support: the button said Resume all and started nothing.
+    async function withContinueOnly(run: () => Promise<void>): Promise<void> {
+        const { useSettings } = await import("../src/renderer/src/settings")
+        const before = useSettings.getState().agents
+        const claude = before.find((a) => a.id === "claude")!
+        useSettings.setState({
+            agents: [...before, { ...claude, id: "fakec", name: "FakeC", command: "fakec", resumeArgs: "--continue", resumeIdArgs: "" }]
+        })
+        try {
+            await run()
+        } finally {
+            useSettings.setState({ agents: before })
+        }
+    }
+
+    it("the button says Resume, and the click continues each pane as its own Resume does", async () => {
+        await withContinueOnly(async () => {
+            setup([
+                { id: "p1", cwd: "D:/a/wt1" },
+                { id: "p2", cwd: "D:/a/wt2" }
+            ])
+            useStore.setState({ termAgents: { p1: "fakec", p2: "fakec" } })
+            expect(bulkVerb(["p1", "p2"], { p1: "fakec", p2: "fakec" }, () => ({ resumeArgs: "--continue" }))).toBe("Resume")
+            expect(await resumeAll("a")).toEqual({ resumed: 2, asked: 0, nothing: 0, unreadable: 0 })
+            expect(created.map((c) => [c.id, c.initialCommand])).toEqual([
+                ["p1", "fakec --continue"],
+                ["p2", "fakec --continue"]
+            ])
+            expect(useStore.getState().paneHold).toEqual({})
+        })
+    })
+
+    it("continues only one pane per directory: a second would reattach to the same conversation", async () => {
+        await withContinueOnly(async () => {
+            setup([{ id: "p1" }, { id: "p2" }])
+            useStore.setState({ termAgents: { p1: "fakec", p2: "fakec" } })
+            expect(await resumeAll("a")).toEqual({ resumed: 1, asked: 1, nothing: 0, unreadable: 0 })
+            expect(created.map((c) => c.id)).toEqual(["p1"])
+            expect(useStore.getState().paneHold).toEqual({ p2: "resume" })
+        })
+    })
+
+    it("continueCommand is the card's Resume command, or nothing without a flag", () => {
+        expect(continueCommand({ command: "codex", resumeArgs: "resume" })).toBe("codex resume")
+        expect(continueCommand({ command: "gemini", resumeArgs: "" })).toBeUndefined()
+        expect(continueCommand(undefined)).toBeUndefined()
     })
 })

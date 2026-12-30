@@ -91,6 +91,8 @@ export function resumeAllMessage(r: ResumeAllResult): string {
  */
 export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
     const result: ResumeAllResult = { resumed: 0, asked: 0, nothing: 0, unreadable: 0 }
+    // Continuation commands already run, by command + directory (see below).
+    const continued = new Set<string>()
     const st0 = useStore.getState()
     const ids = heldPanes(st0.tabsByProject[projectId] ?? [], st0.paneHold, st0.termAgents)
     for (const termId of ids) {
@@ -107,6 +109,32 @@ export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
             continue
         }
         if (g.plan.kind === "hold") {
+            // An agent with a continuation flag but no resume-by-id (`codex
+            // resume`): the planner cannot NAME a conversation, so it holds as
+            // no-support, and the button that said "Resume all" (bulkVerb counts
+            // resumeArgs) started nothing. The pane's own Resume runs the flag
+            // (`command resumeArgs`), so this does too - but once per command
+            // and directory: a second `--continue` in the same folder would
+            // reattach to the SAME conversation, and batching that guess is
+            // still a guess. Its card stays, with Resume and Start fresh.
+            const cont = g.plan.reason === "no-support" ? continueCommand(g.preset) : undefined
+            if (cont) {
+                const key = cont + "\0" + g.paneCwd
+                if (continued.has(key)) {
+                    result.asked++
+                    continue
+                }
+                const h = paneRegistry.get(termId)
+                if (!h?.resume && !spawnOffscreen(projectId, termId, cont)) {
+                    result.unreadable++
+                    continue
+                }
+                continued.add(key)
+                h?.resume?.(cont, false)
+                useStore.getState().releaseHold(termId)
+                result.resumed++
+                continue
+            }
             // The card words these two differently, so the toast does too: one
             // is a question about WHICH conversation, the other has none.
             if (g.plan.reason === "no-transcripts" || g.plan.reason === "no-support") result.nothing++
@@ -142,6 +170,16 @@ export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
         result.resumed++
     }
     return result
+}
+
+/**
+ * The pane card's Resume for a preset with a continuation flag:
+ * `command resumeArgs`, or undefined when there is no flag. Pure.
+ */
+export function continueCommand(preset: { command: string; resumeArgs?: string } | undefined): string | undefined {
+    const cmd = preset?.command.trim()
+    const flag = preset?.resumeArgs?.trim()
+    return cmd && flag ? `${cmd} ${flag}` : undefined
 }
 
 export interface StartAllResult {
