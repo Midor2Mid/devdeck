@@ -88,7 +88,12 @@ describe("the application menu", () => {
         // counts drift, some item is about to fire twice.
         const injected = count("click: () => sendChord(")
         expect(injected, "sendChord is how the menu reaches the renderer").toBeGreaterThan(2)
-        expect(count("registerAccelerator: false")).toBe(injected)
+        // The View menu's zoom items too: the renderer owns Ctrl+= / - / 0
+        // (in Terminal they size the terminal's text), so a registered
+        // accelerator would zoom the interface on the same press.
+        const zoom = count("click: () => void stepZoom(")
+        expect(zoom, "View > Zoom In / Out / Actual Size").toBe(3)
+        expect(count("registerAccelerator: false")).toBe(injected + zoom)
     })
 
     it("offers Ctrl+O, which was the failing case", () => {

@@ -1238,6 +1238,10 @@ const api = {
          */
         set: (p: { count: number; description: string }): Promise<BadgeState> =>
             ipcRenderer.invoke("badge:set", p)
+    },
+    zoom: {
+        /** Step the interface zoom (1 in, -1 out, 0 reset); resolves to the new factor. */
+        step: (step: -1 | 0 | 1): Promise<number> => ipcRenderer.invoke("zoom:step", step)
     }
 }
 

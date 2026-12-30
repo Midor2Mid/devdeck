@@ -12,6 +12,9 @@
   (React #185) in 34 of 40 runs; 0 of 30 now. If the deck ever does fail, it says so
   in one bar - "Your sessions are still running" with Try again and Copy diagnostics -
   instead of a card that took half the window and told you to reload with no way to.
+- **View > Zoom In / Zoom Out / Actual Size** (Ctrl+= / Ctrl+- / Ctrl+0, 80-150%),
+  remembered with the window. In the Terminal view those keys still size the
+  terminal's text; the View menu zooms the interface from anywhere.
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

@@ -58,7 +58,10 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Shift + F1", "What DevDeck's words mean (glossary)"],
                 // The native menu bar is hidden until Alt (autoHideMenuBar in
                 // main/index.ts). This row is where a new user learns that.
-                ["Alt", "Show the menu bar (File, Help)"]
+                // Outside Terminal: there the same chords size the terminal's
+                // text (below). The View menu zooms from any view.
+                ["Ctrl + = / -", "Zoom the whole interface in / out (Ctrl + 0 resets; not in Terminal)"],
+                ["Alt", "Show the menu bar (File, View, Help)"]
             ]
         },
         {

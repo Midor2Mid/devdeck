@@ -54,6 +54,15 @@ function inTerminal(target: EventTarget | null): boolean {
     return target instanceof Element && target.closest(".xterm") !== null
 }
 
+/** The interface zoom chords, by `e.code` so a keyboard layout cannot move them. */
+const UI_ZOOM_KEYS: Record<string, -1 | 0 | 1> = {
+    Equal: 1,
+    NumpadAdd: 1,
+    Minus: -1,
+    NumpadSubtract: -1,
+    Digit0: 0
+}
+
 const PANE_DIRS: Record<string, PaneDir> = {
     ArrowLeft: "left",
     ArrowRight: "right",
@@ -482,6 +491,17 @@ export function App(): JSX.Element {
                 s.setShortcutsOpen(g.open || !s.shortcutsOpen)
                 if (g.open) g.setOpen(false)
                 return
+            }
+            // Ctrl+= / Ctrl+- / Ctrl+0 zoom the whole interface (View menu).
+            // Not in the Terminal view, where the same chords size the
+            // terminal's text (TerminalView.tsx) - the one the user is reading.
+            if (mod && !e.shiftKey && !e.altKey && !e.defaultPrevented && useStore.getState().view !== "terminal") {
+                const step = UI_ZOOM_KEYS[e.code]
+                if (step !== undefined) {
+                    e.preventDefault()
+                    void window.api.zoom.step(step)
+                    return
+                }
             }
             // Ctrl+Shift+P - find anything from inside a terminal, where Ctrl+K
             // belongs to the shell (termClipboard.shellOwnsChord). Published

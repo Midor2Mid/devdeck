@@ -70,6 +70,7 @@ import * as changes from "./changes"
 import { createAzurePr } from "./azurepr"
 import * as pr from "./pr"
 import { loadWindowState, saveWindowState } from "./windowState"
+import { clampZoom, isZoomStep, nextZoom, type ZoomStep } from "./zoom"
 import * as updater from "./updater"
 import * as diagnostics from "./diagnostics"
 import * as usageLog from "./usageLog"
@@ -92,6 +93,11 @@ import { pickHandlers } from "./browserPicker"
 let mainWindow: BrowserWindow | null = null
 /** Latched once the user has confirmed a close, or a quit is already running. */
 let quitDecided = false
+/**
+ * The interface zoom, kept here so a reload re-applies the CURRENT factor, not
+ * the one the window launched with. Seeded from window.json, saved with it.
+ */
+let zoomFactor = 1
 /**
  * File names of the Editor's unsaved buffers, as last reported by the renderer
  * (`editor:unsaved`). Main asks the close and install questions and the
@@ -520,6 +526,13 @@ function createWindow(): void {
         mainWindow.loadFile(join(__dirname, "../renderer/index.html"))
     }
 
+    // Chromium does not keep a file:// page's zoom across launches, so the
+    // saved factor is put back on every load (a reload included).
+    zoomFactor = clampZoom(saved.zoom)
+    mainWindow.webContents.on("did-finish-load", () => {
+        mainWindow?.webContents.setZoomFactor(zoomFactor)
+    })
+
     // A main-frame (re)load starts with an empty Editor, whatever was last
     // reported. `did-navigate` is main-frame only and fires on reload.
     mainWindow.webContents.on("did-navigate", () => {
@@ -648,6 +661,17 @@ function sendChord(keyCode: string, modifiers: Array<"control" | "shift"> = ["co
     wc.sendInputEvent({ type: "keyUp", keyCode, modifiers })
 }
 
+/** View > Zoom, and the renderer's Ctrl+= / Ctrl+- / Ctrl+0 outside the Terminal view. */
+function stepZoom(step: ZoomStep): number {
+    if (!mainWindow || mainWindow.isDestroyed()) return zoomFactor
+    zoomFactor = nextZoom(mainWindow.webContents.getZoomFactor(), step)
+    mainWindow.webContents.setZoomFactor(zoomFactor)
+    // Saved now, not only on close: a crash or a killed process would otherwise
+    // forget a size the user chose on purpose.
+    saveWindowState(mainWindow)
+    return zoomFactor
+}
+
 /**
  * The renderer's own most-recently-used project order, for File -> Open Recent.
  *
@@ -745,6 +769,34 @@ function buildAppMenu(): void {
                         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
                         else app.quit()
                     }
+                }
+            ]
+        },
+        {
+            // Not Electron's zoom roles: those register the chords with the
+            // system, and a registered accelerator fires even when the page
+            // handles the key - in the Terminal view Ctrl+= is the terminal's
+            // text size (TerminalView.tsx), so one press would zoom both. The
+            // renderer owns the chords (App.tsx) and the menu only shows them.
+            label: "&View",
+            submenu: [
+                {
+                    label: "Zoom &In",
+                    accelerator: "CmdOrCtrl+=",
+                    registerAccelerator: false,
+                    click: () => void stepZoom(1)
+                },
+                {
+                    label: "Zoom &Out",
+                    accelerator: "CmdOrCtrl+-",
+                    registerAccelerator: false,
+                    click: () => void stepZoom(-1)
+                },
+                {
+                    label: "&Actual Size",
+                    accelerator: "CmdOrCtrl+0",
+                    registerAccelerator: false,
+                    click: () => void stepZoom(0)
                 }
             ]
         },
@@ -998,6 +1050,7 @@ function registerIpc(): void {
     // taskbar, and what comes back is whether that was even possible - see
     // badge.ts for what this process can and cannot know about the result.
     ipcMain.handle("badge:set", (_e, p) => badge.setBadge(mainWindow, p))
+    ipcMain.handle("zoom:step", (_e, step: unknown) => (isZoomStep(step) ? stepZoom(step) : zoomFactor))
 
     // --- Projects ---
     ipcMain.handle("projects:list", () => projects.listProjects())
