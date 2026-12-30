@@ -62,7 +62,8 @@ vi.mock("../src/main/pty", async () => {
         // testing a normalization that does not exist.
         getTail: (id: string, n: number) => lastLines(h.tails[id] ?? "", n),
         tailDigest: (id: string, n: number) =>
-            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex")
+            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex"),
+        tailWindow: (id: string) => ({ text: h.tails[id] ?? "", end: (h.tails[id] ?? "").length })
     }
 })
 vi.mock("../src/main/projects", () => ({
@@ -77,7 +78,7 @@ vi.mock("../src/main/guards", async (importOriginal) => {
 
 const { start, stop } = await import("../src/main/server")
 const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
-const { refreshDecision, clearDecision } = await import("../src/main/decisions")
+const { refreshDecision, clearDecision, forgetDecisions } = await import("../src/main/decisions")
 
 const PORT = 18734
 const base = `http://127.0.0.1:${PORT}`
@@ -204,16 +205,16 @@ beforeEach(async () => {
     h.tails = {}
     h.written = []
     h.pasting.clear()
-    clearDecision("t1")
-    clearDecision("t2")
+    forgetDecisions("t1")
+    forgetDecisions("t2")
     await start({ port: PORT, bind: "lan", deviceTtlDays: 30, tls: false }, deps)
     await waitForListen()
 })
 
 afterEach(() => {
     stop()
-    clearDecision("t1")
-    clearDecision("t2")
+    forgetDecisions("t1")
+    forgetDecisions("t2")
 })
 
 describe("{t:\"choice\"} - answering a permission prompt from a phone (Task 6)", () => {
@@ -342,18 +343,22 @@ describe("{t:\"choice\"} - answering a permission prompt from a phone (Task 6)",
         }
     })
 
-    it("mints again once the session has left attention, same screen or not", async () => {
-        // The escape hatch, so the refusal above cannot strand a session: leaving
-        // attention is main's signal that the next prompt is a new question.
+    it("mints again once the agent draws the question again, and not before", async () => {
+        // The escape hatch, so the refusal above cannot strand a session. It used
+        // to be "the session left attention", which also resurrected the
+        // ANSWERED card after the agent moved on (UX pass 7, item 1). A prompt
+        // drawn again after the answer is the signal that it is a new question.
         const d = menuOn("t1")
         const ws = await pairedSocket()
         try {
             await attach(ws, "t1")
             expect((await tap(ws, { decisionId: d.id, send: "1" })).outcome).toBe("accepted")
             expect(refreshDecision("t1", "working", true)).toBeNull()
+            expect(refreshDecision("t1", "attention", true)).toBeNull()
+            h.tails["t1"] = MENU_TAIL + "\nDone.\n" + MENU_TAIL
             const again = refreshDecision("t1", "attention", true)
-            expect(again?.id).toBe(d.id)
-            const res = await tap(ws, { decisionId: d.id, send: "1" })
+            expect(again).not.toBeNull()
+            const res = await tap(ws, { decisionId: again!.id, send: "1" })
             expect(res.outcome).toBe("accepted")
             expect(h.written).toEqual([
                 ["t1", "1"],

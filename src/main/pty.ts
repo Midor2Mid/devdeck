@@ -6,7 +6,7 @@ import { statSync } from "fs"
 import { spawnSync } from "child_process"
 import { system32Exe } from "./sysExe"
 import { createHash } from "crypto"
-import { cleanTail, appendTail, capTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
+import { cleanTail, appendCleaned, capTail, lastLines, CARRY_MAX, OSC, CSI, OTHER } from "../shared/tail"
 import { isUsableGrid } from "../shared/ptyGrid"
 import { noteResize, trimSizeLog, type SizeMark } from "../shared/ptySizeLog"
 import { createCoalescer } from "./ptyCoalesce"
@@ -91,6 +91,13 @@ const sessions = new Map<string, Entry>()
 // chunks the renderer's tail is fed, so the two agree by construction.
 const TAIL_CAP = 4000
 const tails = new Map<string, string>()
+/**
+ * Cleaned characters ever appended to each tail since it was last reset: the
+ * absolute stream position of the tail's END. The tail is capped, so a line's
+ * index in it says nothing on its own; with this, decisions.ts can tell a
+ * prompt drawn AFTER an answer from the same prompt still on screen.
+ */
+const tailEnds = new Map<string, number>()
 
 // When each id's current process was spawned. Kept past exit (a dead pane's
 // last run still happened) and replaced on restart; read by observedModel.ts
@@ -301,6 +308,14 @@ export function getTail(id: string, n: number): string {
     return t ? lastLines(capTail(t, TAIL_CAP), n) : ""
 }
 
+/**
+ * The capped, cleaned tail and its absolute end position in the session's
+ * cleaned stream (see `tailEnds`). `end` restarts at 0 when the tail does.
+ */
+export function tailWindow(id: string): { text: string; end: number } {
+    return { text: capTail(tails.get(id) ?? "", TAIL_CAP), end: tailEnds.get(id) ?? 0 }
+}
+
 /** sha256 of exactly what getTail(id, n) returns — binds a decision to a screen. */
 export function tailDigest(id: string, n: number): string {
     return createHash("sha256").update(getTail(id, n)).digest("hex")
@@ -388,6 +403,7 @@ function reportDead(id: string, notice: string, reason: "shell" | "cwd"): void {
     // behind at this id — the tail must match, or getTail would show a dead
     // process's screen under a corpse that displays this one.
     tails.set(id, cleanTail("", notice, TAIL_CAP))
+    tailEnds.set(id, tails.get(id)!.length)
     rawCarry.delete(id)
     // A previous process at this id may still have bytes batched; they are
     // older than this notice and go first.
@@ -550,6 +566,7 @@ export function createPty(opts: CreateOpts): void {
     // push it out. That stale blend is exactly what a later check (comparing
     // tailDigest before firing a keystroke at a live agent) exists to catch.
     tails.set(id, "")
+    tailEnds.set(id, 0)
     rawCarry.delete(id)
 
     // Fires `initialCommand` on the FIRST byte the shell prints, and never on a
@@ -572,7 +589,9 @@ export function createPty(opts: CreateOpts): void {
         live.buffer += kept
         const { clean, carry } = safeSplit((rawCarry.get(id) ?? "") + data)
         rawCarry.set(id, carry)
-        tails.set(id, appendTail(tails.get(id) ?? "", clean, TAIL_CAP))
+        const added = cleanTail("", clean, Infinity)
+        tails.set(id, appendCleaned(tails.get(id) ?? "", added, TAIL_CAP))
+        tailEnds.set(id, (tailEnds.get(id) ?? 0) + added.length)
         // Trimmed only past the slack, not on every chunk: a flood arrives as
         // thousands of ~180-byte chunks, and a 256 KB copy for each one kept the
         // main thread busy for seconds. Every reader trims to the cap first.
@@ -849,6 +868,7 @@ export function killPty(id: string): void {
     sessions.delete(id)
     spawnTimes.delete(id)
     tails.delete(id)
+    tailEnds.delete(id)
     rawCarry.delete(id)
 }
 

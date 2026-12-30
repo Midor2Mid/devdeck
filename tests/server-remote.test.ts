@@ -89,7 +89,8 @@ vi.mock("../src/main/pty", async () => {
         // would then pass against a normalization that does not exist.
         getTail: (id: string, n: number) => lastLines(h.tails[id] ?? "", n),
         tailDigest: (id: string, n: number) =>
-            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex")
+            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex"),
+        tailWindow: (id: string) => ({ text: h.tails[id] ?? "", end: (h.tails[id] ?? "").length })
     }
 })
 vi.mock("../src/main/projects", () => ({
@@ -109,7 +110,7 @@ const { start, stop, closeDeviceSockets, isRunning, boundAddress } = await impor
 const { ptyEvents: stubEvents } = await import("../src/main/pty")
 const { pairingToken, revokeDevice, listDevices, __resetCacheForTest } =
     await import("../src/main/devices")
-const { refreshDecision, clearDecision } = await import("../src/main/decisions")
+const { refreshDecision, clearDecision, forgetDecisions } = await import("../src/main/decisions")
 const { PAIR_HTML, PAIR_CSP, PAIR_SCRIPT_SOURCE } = await import("../src/main/pairPage")
 
 const PORT = 18732
@@ -483,8 +484,8 @@ describe("the pending decision rides the session broadcast (Task 5)", () => {
     }
 
     afterEach(() => {
-        clearDecision("t1")
-        clearDecision("t2")
+        forgetDecisions("t1")
+        forgetDecisions("t2")
         h.tails = {}
     })
 
@@ -628,7 +629,7 @@ describe("answering a prompt from a phone (Task 6)", () => {
     })
 
     afterEach(() => {
-        clearDecision("t1")
+        forgetDecisions("t1")
         h.tails = {}
         h.writes = []
     })

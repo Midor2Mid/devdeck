@@ -3,7 +3,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 let tail = ""
 vi.mock("../src/main/pty", () => ({
     getTail: (): string => tail,
-    tailDigest: (): string => "hash:" + tail
+    tailDigest: (): string => "hash:" + tail,
+    tailWindow: (): { text: string; end: number } => ({ text: tail, end: tail.length })
 }))
 
 const {
@@ -11,6 +12,7 @@ const {
     consumeDecision,
     decisionFor,
     clearDecision,
+    forgetDecisions,
     startDecisionRefresh,
     stopDecisionRefresh,
     publishDecisions,
@@ -27,7 +29,7 @@ const MENU = [
 describe("minting a decision", () => {
     beforeEach(() => {
         tail = MENU
-        clearDecision("t1")
+        forgetDecisions("t1")
     })
 
     it("mints for an agent that is waiting", () => {
@@ -64,7 +66,7 @@ describe("minting a decision", () => {
 describe("consuming a decision", () => {
     beforeEach(() => {
         tail = MENU
-        clearDecision("t1")
+        forgetDecisions("t1")
     })
 
     it("accepts a token it minted, once", () => {
@@ -129,17 +131,25 @@ describe("consuming a decision", () => {
         expect(consumeDecision(first.id, "1")).toEqual({ ok: false, reason: "consumed" })
     })
 
-    it("mints again for the same screen once the session has left attention", () => {
+    // REVERSED (UX pass 7, item 1). Leaving attention used to drop the spent
+    // record so a new question on an identical screen could be offered. It was
+    // also the road back for the ANSWERED card: answer -> working -> waiting
+    // re-minted it over a screen that had moved on. A prompt is now remembered
+    // by its own text and the stream position of the answer, so what brings a
+    // card back is the prompt being drawn again, not a status change.
+    it("does not mint the same screen again just because the session left attention", () => {
         const first = refreshDecision("t1", "waiting", true)!
         expect(consumeDecision(first.id, "1")).toEqual({ ok: true, send: "1", termId: "t1" })
-        expect(refreshDecision("t1", "waiting", true)).toBeNull()
-
-        // Leaving attention clears the spent record — a genuinely new question
-        // can reuse the screen it is asked on, so suppression must not be
-        // permanent.
         expect(refreshDecision("t1", "working", true)).toBeNull()
+        expect(refreshDecision("t1", "waiting", true)).toBeNull()
+    })
+
+    it("mints again when the agent draws the same question again", () => {
+        const first = refreshDecision("t1", "waiting", true)!
+        expect(consumeDecision(first.id, "1")).toEqual({ ok: true, send: "1", termId: "t1" })
+        tail = MENU + "\nDone.\n" + MENU
         const fresh = refreshDecision("t1", "waiting", true)
-        expect(fresh?.id).toBe(first.id)
+        expect(fresh).not.toBeNull()
         expect(consumeDecision(fresh!.id, "1")).toEqual({ ok: true, send: "1", termId: "t1" })
     })
 })
@@ -158,7 +168,7 @@ describe("main re-reads the screen on its own clock", () => {
 
     beforeEach(() => {
         tail = MENU
-        clearDecision("t1")
+        forgetDecisions("t1")
         stopDecisionRefresh()
     })
 

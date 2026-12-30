@@ -19,7 +19,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { answerDecision, clearDecision, decisionFor, publishDecisions, startDecisionRefresh } from "./decisions"
+import { answerDecision, decisionFor, forgetDecisions, publishDecisions, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -882,7 +882,7 @@ function registerIpc(): void {
         // exit stays tappable and fires a keystroke at a dead pty. `stale` is a
         // restart's predecessor dying late: that id is live again under a new
         // process, and clearing it would drop the new screen's decision.
-        if (!d.stale) clearDecision(d.id)
+        if (!d.stale) forgetDecisions(d.id)
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("pty:exit", d)
     })
     ipcMain.on("pty:create", (e, opts) => {

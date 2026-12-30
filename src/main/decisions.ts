@@ -9,9 +9,10 @@
 //      phone link, minutes pass between the card being shown and the tap. If the
 //      TUI redrew or somebody answered at the desk, the digit no longer means
 //      what the card said, and we refuse rather than fire it blind.
-import { detectApproval } from "../shared/approval"
+import { createHash } from "crypto"
+import { detectApprovalBlock } from "../shared/approval"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
-import { getTail, isLivePty, isPasting, tailDigest, writePty } from "./pty"
+import { getTail, isLivePty, isPasting, tailDigest, tailWindow, writePty } from "./pty"
 
 /** The window the classifier reads. Same 16 lines the Overview has always read. */
 const WINDOW = 16
@@ -33,11 +34,61 @@ export interface PendingDecision extends DecisionView {
     termId: string
     tailHash: string
     createdAt: number
+    /** sha256 of the prompt block alone (question + option lines). */
+    blockSig: string
+    /** The block's last line, located in the stream to tell a redraw from a leftover. */
+    anchor: string
 }
 
 const pending = new Map<string, PendingDecision>()
 /** id -> termId, so forgetting a session forgets what it spent. */
 const consumed = new Map<string, string>()
+
+/**
+ * Prompts a session has had answered, by the prompt's OWN text and where in the
+ * stream the answer happened: termId -> [{ sig, at }].
+ *
+ * The spent id above cannot do this job. An id is a hash of the whole 16-line
+ * window, so ONE new line under an answered menu (the agent's "Done.", a shell
+ * prompt) gives a new id that was never spent - and `clearDecision`, reached
+ * on every status change, drops the spent id anyway. That is how an answered
+ * card came back live about 6 s later over an idle shell (UX pass 7, item 1).
+ *
+ * A record here is dropped only when the session's stream restarts or the
+ * session is forgotten. The same prompt is offered again only once it has been
+ * DRAWN again after the answer (its last line found past `at` in the stream).
+ * The cost, accepted: an agent that re-asks the identical question in place,
+ * with no byte of redraw, gets no card; the session is still flagged and can be
+ * answered in its terminal.
+ */
+const spentBlocks = new Map<string, { sig: string; at: number }[]>()
+/** Records kept per session; a session answers prompts one at a time. */
+const SPENT_KEEP = 8
+
+function blockSig(kind: string, block: readonly string[]): string {
+    return createHash("sha256").update(kind + "\n" + block.join("\n")).digest("hex")
+}
+
+/**
+ * True when this prompt block is one the session already answered and has not
+ * been drawn since. A stream that went backwards (a restart reset the tail)
+ * drops the session's records: positions from the old stream mean nothing.
+ */
+function stillSpent(termId: string, sig: string, anchor: string): boolean {
+    const list = spentBlocks.get(termId)
+    if (!list) return false
+    const w = tailWindow(termId)
+    const spent = list.filter((r) => r.sig === sig)
+    if (spent.length === 0) return false
+    const at = Math.max(...spent.map((r) => r.at))
+    if (w.end < at) {
+        spentBlocks.delete(termId)
+        return false
+    }
+    const idx = w.text.lastIndexOf(anchor)
+    const drawnAt = idx < 0 ? -1 : w.end - (w.text.length - idx)
+    return drawnAt < at
+}
 
 export function decisionFor(termId: string): PendingDecision | null {
     return pending.get(termId) ?? null
@@ -54,14 +105,23 @@ export function decisionFor(termId: string): PendingDecision | null {
  * "consumed" when it is in fact a fresh question. Clearing is the only moment we
  * are told the screen is gone, so it is where the record is dropped.
  *
- * This does NOT weaken the once-only rule. While the screen is unchanged the
- * spent id is still recorded, and `refreshDecision` refuses to mint it a second
- * time, so no card comes back to be answered on either surface. Only a session
- * that has left attention -- a genuinely new question -- gets here.
+ * This does NOT weaken the once-only rule: an answered prompt is also held in
+ * `spentBlocks`, which a status change does not clear, so leaving attention and
+ * coming back does not re-offer it. Only the prompt being drawn again does.
  */
 export function clearDecision(termId: string): void {
     pending.delete(termId)
     for (const [id, owner] of consumed) if (owner === termId) consumed.delete(id)
+}
+
+/**
+ * Forget a session entirely - its decision, its spent ids, and the prompts it
+ * answered. For a session whose process ended: unlike `clearDecision`, which a
+ * status change reaches, this is the only thing that drops `spentBlocks`.
+ */
+export function forgetDecisions(termId: string): void {
+    clearDecision(termId)
+    spentBlocks.delete(termId)
 }
 
 /**
@@ -78,9 +138,18 @@ export function refreshDecision(
         return null
     }
     const tail = getTail(termId, WINDOW)
-    const prompt = detectApproval(tail)
-    if (!prompt) {
+    const found = detectApprovalBlock(tail)
+    if (!found) {
         clearDecision(termId)
+        return null
+    }
+    const prompt = found.prompt
+    const sig = blockSig(prompt.kind, found.block)
+    const anchor = found.block[found.block.length - 1]
+    // Checked before the id, and not cleared by a status change: an answered
+    // prompt still on screen must not come back whatever else was printed.
+    if (stillSpent(termId, sig, anchor)) {
+        pending.delete(termId)
         return null
     }
     const tailHash = tailDigest(termId, WINDOW)
@@ -100,9 +169,9 @@ export function refreshDecision(
     // both surfaces rather than only on the remote one.
     //
     // Nothing is cleared here: dropping the spent record is exactly what would
-    // let this id be minted again. `clearDecision` owns that, and it is reached
-    // when the session leaves attention -- which is the real signal that the
-    // next identical screen is a new question rather than this one still up.
+    // let this id be minted again. `clearDecision` drops spent ids when the
+    // session leaves attention; `spentBlocks` (checked above) is what keeps an
+    // answered prompt from returning across that.
     if (consumed.has(id)) return null
 
     const decision: PendingDecision = {
@@ -112,6 +181,8 @@ export function refreshDecision(
         question: prompt.question,
         tail,
         tailHash,
+        blockSig: sig,
+        anchor,
         options: [
             { label: "Approve", send: prompt.approve },
             { label: "Deny", send: prompt.deny }
@@ -277,6 +348,9 @@ export function consumeDecision(decisionId: string, send: string): ConsumeResult
     if (tailDigest(d.termId, WINDOW) !== d.tailHash) return { ok: false, reason: "moved-on" }
     consumed.set(d.id, d.termId)
     pending.delete(d.termId)
+    const spent = (spentBlocks.get(d.termId) ?? []).filter((r) => r.sig !== d.blockSig)
+    spent.push({ sig: d.blockSig, at: tailWindow(d.termId).end })
+    spentBlocks.set(d.termId, spent.slice(-SPENT_KEEP))
     // `option.send`, not the `send` argument. The two are byte-identical - the
     // find above is an exact string match - but returning main's own copy makes
     // "the caller never writes a client-supplied string" true by construction

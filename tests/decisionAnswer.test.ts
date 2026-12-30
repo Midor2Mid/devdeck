@@ -9,6 +9,7 @@ const writes: { id: string; data: string }[] = []
 vi.mock("../src/main/pty", () => ({
     getTail: (): string => tail,
     tailDigest: (): string => "hash:" + tail,
+    tailWindow: (): { text: string; end: number } => ({ text: tail, end: tail.length }),
     isPasting: (): boolean => pasting,
     isLivePty: (): boolean => live,
     writePty: (id: string, data: string): void => {
@@ -16,7 +17,7 @@ vi.mock("../src/main/pty", () => ({
     }
 }))
 
-const { refreshDecision, answerDecision, clearDecision } = await import("../src/main/decisions")
+const { refreshDecision, answerDecision, forgetDecisions } = await import("../src/main/decisions")
 
 const MENU = ["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do differently (esc)"].join("\n")
 
@@ -26,8 +27,8 @@ describe("answerDecision", () => {
         pasting = false
         live = true
         writes.length = 0
-        clearDecision("t1")
-        clearDecision("t2")
+        forgetDecisions("t1")
+        forgetDecisions("t2")
     })
 
     it("writes main's copy of the keys for the live decision, once", () => {

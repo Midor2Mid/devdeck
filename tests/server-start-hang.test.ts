@@ -17,7 +17,7 @@ vi.mock("../src/main/pty", async () => {
     return {
         ptyEvents: new EventEmitter(),
         sizeOf: () => null, hasSession: () => false, getBuffer: () => "", replayOf: () => "", writePty: () => {}, resizePty: () => {},
-        getTail: () => "", tailDigest: () => ""
+        getTail: () => "", tailDigest: () => "", tailWindow: () => ({ text: "", end: 0 })
     }
 })
 vi.mock("../src/main/projects", () => ({ listProjects: () => ({ projects: [], activeId: null }) }))

@@ -58,6 +58,17 @@ describe("main keeps a readable tail per session", () => {
         expect(pty.getTail(ID, 16)).toBe("new line")
     })
 
+    it("keeps the tail's absolute stream end, past the cap, and restarts it with the tail", () => {
+        for (let i = 0; i < 2000; i++) feed("line " + i + "\r\n")
+        const w = pty.tailWindow(ID)
+        expect(w.end).toBeGreaterThan(w.text.length)
+        expect(w.text.endsWith("line 1999\n\n")).toBe(true)
+        exit(1)
+        pty.createPty({ id: ID })
+        feed("x")
+        expect(pty.tailWindow(ID)).toEqual({ text: "x", end: 1 })
+    })
+
     it("returns an empty string for a session it has never seen", () => {
         expect(pty.getTail("nope", 16)).toBe("")
     })

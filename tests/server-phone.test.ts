@@ -51,7 +51,8 @@ vi.mock("../src/main/pty", async () => {
         resizePty: () => {},
         getTail: (id: string, n: number) => lastLines(h.tails[id] ?? "", n),
         tailDigest: (id: string, n: number) =>
-            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex")
+            createHash("sha256").update(lastLines(h.tails[id] ?? "", n)).digest("hex"),
+        tailWindow: (id: string) => ({ text: h.tails[id] ?? "", end: (h.tails[id] ?? "").length })
     }
 })
 vi.mock("../src/main/projects", () => ({
@@ -66,7 +67,7 @@ vi.mock("../src/main/guards", async (importOriginal) => {
 
 const { start, stop, answerNew } = await import("../src/main/server")
 const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
-const { refreshDecision, clearDecision } = await import("../src/main/decisions")
+const { refreshDecision, clearDecision, forgetDecisions } = await import("../src/main/decisions")
 
 const PORT = 18736
 const base = `http://127.0.0.1:${PORT}`
@@ -249,8 +250,8 @@ describe("the phone gets the desktop's derived status and words (B4)", () => {
     }
 
     afterEach(() => {
-        clearDecision("dead")
-        clearDecision("live")
+        forgetDecisions("dead")
+        forgetDecisions("live")
         h.tails = {}
     })
 

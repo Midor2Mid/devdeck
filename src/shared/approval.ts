@@ -38,7 +38,30 @@ const NO = /^(no|deny|cancel|reject|don'?t|stop|skip|abort)\b/i
 // A y/n prompt token: "(y/n)", "[y/n]", "y / n", "(yes/no)".
 const YESNO = /(?:^|[\s([])y\s*\/\s*n(?:[)\]]|\b)|\(yes\/no\)/i
 
+/** Wrapped lines a last option may span (a ~46-column phone fit needs 1-2). */
+const MAX_WRAP = 2
+// An idle shell's prompt: "PS C:\\x>", "user@host:~/x$", "C:\\x>". Never part of
+// an option, so it is never joined to one as a "wrap".
+const SHELL_PROMPT = /^(PS\s.*>|[A-Za-z]:\\.*>|\S*[@:~]\S*[$#%])\s*$/
+// A key-hint footer: "Esc to cancel · Tab to amend", "Enter to confirm".
+const KEY_HINT = /\b(esc|enter|tab|ctrl\+\w+|shift\+\w+|↑|↓)\b.*\bto\b/i
+
+/** A line that is TUI chrome, not content: no letter or digit, or a key hint. */
+function isChrome(l: string): boolean {
+    return !/[\p{L}\p{N}]/u.test(l) || KEY_HINT.test(l)
+}
+
 export function detectApproval(tail: string): ApprovalPrompt | null {
+    return detectApprovalBlock(tail)?.prompt ?? null
+}
+
+/**
+ * The prompt plus the screen lines it was read from: the question (when there
+ * is one) and every option line, as they appear in the tail. Main uses the
+ * block to remember a prompt it has had answered by the prompt's own text,
+ * not by the whole screen around it, which changes with every new line.
+ */
+export function detectApprovalBlock(tail: string): { prompt: ApprovalPrompt; block: string[] } | null {
     const lines = tail
         .split("\n")
         .map((l) => l.trim())
@@ -68,22 +91,38 @@ export function detectApproval(tail: string): ApprovalPrompt | null {
     // that sits BETWEEN two options (or after the last one), matches no OPTION
     // itself, and is not a question. Nothing here loosens a gate - the joined
     // text still has to satisfy YES/NO, `live` and the question/marker rule.
+    //
+    // The LAST option is the one whose "continuation" can be the agent's next
+    // output rather than a wrap, so it is held to more: no more than
+    // MAX_WRAP lines, never past an option that already ends in its `(esc)`
+    // marker (the marker is the end of the option), and never a shell prompt.
+    let lastEnd = -1
     for (let k = 0; k < opts.length; k++) {
+        const isLast = k + 1 === opts.length
         const from = opts[k].line + 1
-        const to = k + 1 < opts.length ? opts[k + 1].line : lines.length
+        const to = isLast ? lines.length : opts[k + 1].line
         const parts: string[] = []
-        for (let i = from; i < to; i++) {
+        let i = from
+        for (; i < to; i++) {
             const l = lines[i]
             if (OPTION.test(l) || l.endsWith("?")) break
+            if (isLast) {
+                const sofar = `${opts[k].text} ${parts.join(" ")}`
+                if (parts.length >= MAX_WRAP || /\(esc\)\s*$/i.test(sofar) || SHELL_PROMPT.test(l) || isChrome(l)) break
+            }
             parts.push(l)
         }
         if (parts.length > 0) opts[k].text = `${opts[k].text} ${parts.join(" ")}`.trim()
+        if (isLast) lastEnd = i
     }
     if (opts.length >= 2) {
-        const lastOpt = opts[opts.length - 1]
-        // The options must sit at the tail — if real output followed them, the
-        // agent already moved past the prompt and it's stale.
-        const live = lastOpt.line >= lines.length - 3
+        // The options must be the last thing on screen. Below them only the
+        // TUI's own chrome may follow -- a box border, a lone pointer glyph, a
+        // key-hint line. Anything else (a line of output, a shell prompt) means
+        // the agent already moved past the prompt and it is stale. This used to
+        // allow ANY two lines, which let "Done." plus an idle shell prompt under
+        // an answered menu read as a live question (UX pass 7, item 1).
+        const live = lastEnd >= 0 && lines.slice(lastEnd).every(isChrome)
         const yes = opts.find((o) => YES.test(o.text))
         const no = opts.find((o) => NO.test(o.text) || /\(esc\)/i.test(o.text))
         const escMarker = opts.some((o) => /\(esc\)/i.test(o.text))
@@ -92,17 +131,20 @@ export function detectApproval(tail: string): ApprovalPrompt | null {
         const questionLine = lines.slice(0, opts[0].line).reverse().find((l) => l.endsWith("?"))
         if (live && yes && no && (escMarker || questionLine)) {
             return {
-                kind: "menu",
-                question: questionLine ?? "Permission requested",
-                approve: String(yes.num), // number key selects+confirms in the TUI
-                deny: escMarker ? "\x1b" : String(no.num) // Esc = the "(esc)" reject option
+                prompt: {
+                    kind: "menu",
+                    question: questionLine ?? "Permission requested",
+                    approve: String(yes.num), // number key selects+confirms in the TUI
+                    deny: escMarker ? "\x1b" : String(no.num) // Esc = the "(esc)" reject option
+                },
+                block: [...(questionLine ? [questionLine] : []), ...lines.slice(opts[0].line, lastEnd)]
             }
         }
     }
 
     // --- Simple y/n prompt (raw shell / tools) ---
     if (YESNO.test(last)) {
-        return { kind: "yesno", question: last, approve: "y\r", deny: "n\r" }
+        return { prompt: { kind: "yesno", question: last, approve: "y\r", deny: "n\r" }, block: [last] }
     }
     return null
 }
