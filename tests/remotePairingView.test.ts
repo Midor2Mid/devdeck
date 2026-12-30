@@ -37,7 +37,9 @@ describe("remotePairingView (ux 2027-01-05 #3)", () => {
         expect(v.noDevices).toMatch(/Turn on Enable/)
         expect(v.stoppedNote).toBeNull()
         expect(v.showTokenValue).toBe(false)
-        expect(v.showTokenRow).toBe(false)
+        // Regenerate stays reachable with remote off: a leaked token is
+        // replaced before anything is exposed again.
+        expect(v.showTokenRow).toBe(true)
     })
 
     it("stopped with no recorded reason still says why there is no QR", () => {

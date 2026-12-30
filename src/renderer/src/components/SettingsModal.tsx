@@ -2400,9 +2400,9 @@ function RemoteSection(): JSX.Element {
                 <label htmlFor="remote-port">Port</label>
                 <PortField id="remote-port" value={remote.port} onCommit={(port) => setRemote({ port })} />
             </div>
-            {/* Regenerate whenever remote is on, server or not: a leaked token
-                must be replaceable before the server is exposed again. The
-                token itself, Show and Copy wait for a server to pair with. */}
+            {/* Regenerate always, remote on or off, server or not: a leaked
+                token must be replaceable before anything is exposed again.
+                The token itself, Show and Copy wait for a server to pair with. */}
             {pairing.showTokenRow && (
                 <div className="setting-row">
                     <label>Pairing token</label>
@@ -2431,7 +2431,9 @@ function RemoteSection(): JSX.Element {
                             <span className="muted small">
                                 {regenerated
                                     ? "Replaced. The old token no longer pairs; the new one is used when the server starts."
-                                    : "Shown while the server runs."}
+                                    : remote.enabled
+                                      ? "Shown while the server runs."
+                                      : "Shown while remote access is on and the server runs."}
                             </span>
                         )}
                         <button onClick={() => void regenerateToken()}>Regenerate</button>
