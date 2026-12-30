@@ -475,4 +475,16 @@ describe("a cached y/n decision does not hide a newer menu (main)", () => {
         clearDecision("t1")
         expect(refreshDecision("t1", "attention", true)).toBeNull()
     })
+
+    it("a cached menu stays a menu while a partial redraw hides it", async () => {
+        const { noteTypedInput, menuWaiting } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        expect(d.kind).toBe("menu")
+        // A half-drawn repaint: output under the menu, before the next refresh.
+        feed("\r\nredrawing")
+        expect(menuWaiting("t1")).toBe(true)
+        noteTypedInput("t1", "2")
+        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+    })
 })

@@ -377,13 +377,18 @@ export function answerDecision(termId: string, decisionId: string, send: string)
 const INPUT_ESCAPES = /\x1b\[M[\s\S]{3}|\x1b\[[0-?]*[ -/]*[@-~]|\x1bO[@-~]/g
 
 /**
- * The kind of prompt the session is showing, read fresh from the same window
- * the classifier reads every time. The cached decision can be up to a refresh
- * behind: a y/n decision still cached while the agent has drawn a menu would
- * let a typed digit or an upload path through unrecorded.
+ * The kind of prompt the session is showing: a fresh read of the window the
+ * classifier reads, combined with the cached decision. The cache alone can be
+ * a refresh behind (a y/n cached while a menu is drawn let a digit or an
+ * upload path through); the fresh read alone misses a menu mid-redraw.
  */
 function promptKind(termId: string): "menu" | "yesno" | null {
-    return detectApprovalBlock(getTail(termId, WINDOW))?.prompt.kind ?? null
+    // Fail closed, menu winning: a mid-redraw screen can read as nothing while
+    // a menu is still pending. Over-counting only hides a card or refuses an
+    // upload until the next refresh.
+    const fresh = detectApprovalBlock(getTail(termId, WINDOW))?.prompt.kind ?? null
+    const cached = pending.get(termId)?.kind ?? null
+    return fresh === "menu" || cached === "menu" ? "menu" : (fresh ?? cached)
 }
 
 /**
