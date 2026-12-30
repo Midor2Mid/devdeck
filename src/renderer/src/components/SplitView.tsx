@@ -218,21 +218,46 @@ function SplitNode({
             sash.setAttribute("role", "separator")
             // A divider between side-by-side panes is a vertical line.
             sash.setAttribute("aria-orientation", dir === "row" ? "vertical" : "horizontal")
-            sash.setAttribute("aria-label", dir === "row" ? "Resize the panes left and right" : "Resize the panes above and below")
+            sash.setAttribute("data-axis-label", dir === "row" ? "Resize the panes left and right" : "Resize the panes above and below")
             sash.setAttribute("aria-valuemin", "0")
             sash.setAttribute("aria-valuemax", "100")
             sash.setAttribute("aria-valuenow", String(sashPercent(sizes, i)))
             if (wired.has(sash)) return
             wired.add(sash)
+            // Wired once per element, so everything the handler needs is read
+            // at the keypress, not closed over from this first dress: a
+            // rearrange can flip the split's direction (and Allotment keeps
+            // the sash), and panes come and go.
             sash.addEventListener("keydown", (e) => {
                 const arrow = arrowOf(e.key)
-                if (!arrow || e.altKey || e.ctrlKey || e.metaKey || !arrowAlong(dir, arrow)) return
+                if (!arrow || e.altKey || e.ctrlKey || e.metaKey) return
+                const owner = sash.parentElement?.parentElement
+                if (!owner?.classList.contains("split-view")) return
+                const nowDir: SplitDir = owner.classList.contains("split-view-vertical") ? "col" : "row"
+                const resize = resizers.get(owner)
+                if (!resize || !arrowAlong(nowDir, arrow)) return
                 e.preventDefault()
                 e.stopPropagation()
-                // Its index now, not when it was wired: panes come and go.
-                const at = ownParts(root, dir).sashes.indexOf(sash)
-                if (at >= 0) move(at, arrow === "right" || arrow === "down" ? 1 : -1)
+                const at = ownParts(owner, nowDir).sashes.indexOf(sash)
+                if (at >= 0) resize(at, arrow === "right" || arrow === "down" ? 1 : -1)
             })
+        })
+        label()
+    }
+    /**
+     * Name every divider of the tab, numbered when there is more than one: a
+     * 3-pane tab's two dividers (one split of three, or a split inside a
+     * split) otherwise announce the same name. Counted over the whole tab, not
+     * this split, so it is run from every split's dress and agrees each time.
+     */
+    const label = (): void => {
+        let top = document.getElementById(id)
+        while (top?.parentElement?.closest(".split-view")) top = top.parentElement.closest(".split-view") as HTMLElement
+        if (!top) return
+        const all = [...top.querySelectorAll<HTMLElement>(".sash[role=separator]")]
+        all.forEach((sash, i) => {
+            const axis = sash.getAttribute("data-axis-label") ?? "Resize the panes"
+            sash.setAttribute("aria-label", all.length > 1 ? `${axis} (${i + 1} of ${all.length})` : axis)
         })
     }
     const dressRef = useRef(dress)
