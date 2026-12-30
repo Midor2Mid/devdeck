@@ -74,7 +74,17 @@ export const BIG_SCRIPT_CHARS = 400_000
  * colours do not depend on the worker. Pure.
  */
 export function isBigScript(name: string, chars: number): boolean {
-    return chars > BIG_SCRIPT_CHARS && /\.((m|c)?(t|j)sx?|css|json)$/i.test(name)
+    return chars > BIG_SCRIPT_CHARS && /\.((m|c)?(t|j)sx?|css|scss|less|json)$/i.test(name)
+}
+
+/**
+ * Whether a file just read (opened, or reloaded from disk) takes its
+ * colour-only language. Decided then and kept on the tab, never per
+ * keystroke: typing across 400 KB would otherwise swap the model's language,
+ * restarting a worker or dropping validation mid-edit. Pure.
+ */
+export function bigAtRead(name: string, image: boolean, chars: number): boolean {
+    return !image && isBigScript(name, chars)
 }
 
 /**

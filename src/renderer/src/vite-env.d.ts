@@ -13,3 +13,11 @@ declare module "monaco-editor/esm/vs/basic-languages/css/css.js" {
     export const conf: unknown
     export const language: unknown
 }
+declare module "monaco-editor/esm/vs/basic-languages/scss/scss.js" {
+    export const conf: unknown
+    export const language: unknown
+}
+declare module "monaco-editor/esm/vs/basic-languages/less/less.js" {
+    export const conf: unknown
+    export const language: unknown
+}

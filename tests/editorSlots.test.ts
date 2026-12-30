@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isBigScript, openPaths, scriptWorkerStep, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
+import { bigAtRead, isBigScript, openPaths, scriptWorkerStep, slotOf, staleModels, updateSlot, type EditorSlots } from "../src/renderer/src/editorSlots"
 
 describe("editor slots per project", () => {
     it("starts every project with nothing open", () => {
@@ -42,13 +42,27 @@ describe("isBigScript", () => {
         expect(isBigScript("a.log", 2_000_000)).toBe(false)
     })
 
-    it("also takes large CSS and JSON off their workers, not small ones or scss", () => {
+    it("also takes large CSS, SCSS, LESS and JSON off their workers, not small ones", () => {
         expect(isBigScript("style.css", 1_900_000)).toBe(true)
+        expect(isBigScript("a.scss", 1_900_000)).toBe(true)
+        expect(isBigScript("a.less", 500_000)).toBe(true)
         expect(isBigScript("Data.JSON", 500_000)).toBe(true)
         expect(isBigScript("style.css", 400_000)).toBe(false)
         expect(isBigScript("a.json", 1000)).toBe(false)
-        expect(isBigScript("a.scss", 1_900_000)).toBe(false)
         expect(isBigScript("a.jsonc", 1_900_000)).toBe(false)
+    })
+})
+
+describe("bigAtRead", () => {
+    // Decided from the text as read; EditorPanel keeps the answer on the tab,
+    // so a buffer typed past 400 KB keeps its language.
+    it("follows the size of the text that was read", () => {
+        expect(bigAtRead("a.css", false, 399_000)).toBe(false)
+        expect(bigAtRead("a.css", false, 401_000)).toBe(true)
+        expect(bigAtRead("a.ts", false, 401_000)).toBe(true)
+    })
+    it("is never true for an image", () => {
+        expect(bigAtRead("a.svg", true, 2_000_000)).toBe(false)
     })
 })
 

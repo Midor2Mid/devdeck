@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
-import { isBigScript, openPaths, SCRIPT_WORKER_IDLE_MS, scriptWorkerStep, WORKER_LANGS, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
+import { bigAtRead, openPaths, SCRIPT_WORKER_IDLE_MS, scriptWorkerStep, WORKER_LANGS, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
 import Editor, { type OnMount } from "@monaco-editor/react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -8,7 +8,7 @@ import { useSettings } from "../settings"
 import { THEMES } from "../themes"
 import { applyMonacoTheme } from "../monaco-setup"
 import { editorLanguage } from "../monacoLanguages"
-import { effectiveMdMode, isLargeMarkdown, needsPreview, settleDelay, wordStats, type MdMode } from "../markdownPreview"
+import { effectiveMdMode, isLargeMarkdown, needsPreview, pickMdMode, settleDelay, wordStats, type MdMode } from "../markdownPreview"
 
 function isMarkdown(name: string): boolean {
     const ext = name.split(".").pop()?.toLowerCase()
@@ -49,6 +49,8 @@ interface OpenFile {
      * until the user picks a mode for it (see effectiveMdMode).
      */
     mdHeld?: boolean
+    /** Opens under its colour-only language id; decided when read (see bigAtRead). */
+    big?: boolean
 }
 
 // File extension → Monaco language id.
@@ -290,11 +292,17 @@ export function EditorPanel(): JSX.Element {
     // key cost 123-250 ms a key at 200 KB (perf-2027-01-04).
     const mdPath = active && md ? active.path : null
     const mdLive = active && md ? active.content : ""
+    const mdDirty = !!active?.dirty
     const [settled, setSettled] = useState<{ path: string; text: string } | null>(null)
     useEffect(() => {
-        if (mdPath === null) return
+        // Leaving Markdown drops the copy: a timer cancelled mid-typing left it
+        // behind the buffer, and coming back would have shown that old text.
+        if (mdPath === null) {
+            setSettled(null)
+            return
+        }
         const take = (): void => setSettled({ path: mdPath, text: mdLive })
-        const delay = settleDelay(settled?.path ?? null, mdPath)
+        const delay = settleDelay(settled?.path ?? null, mdPath, mdDirty)
         if (delay === 0) {
             take()
             return
@@ -302,9 +310,9 @@ export function EditorPanel(): JSX.Element {
         const t = setTimeout(take, delay)
         return () => clearTimeout(t)
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [mdPath, mdLive])
+    }, [mdPath, mdLive, mdDirty])
     // A different file shows its own text this render, not the last file's.
-    const mdText = mdPath === null ? "" : settled?.path === mdPath ? settled.text : mdLive
+    const mdText = mdPath === null ? "" : settled?.path === mdPath && mdDirty ? settled.text : mdLive
     const stats = useMemo(() => wordStats(mdText), [mdText])
 
     // Sanitize - a .md file must never run script in this privileged renderer.
@@ -339,7 +347,7 @@ export function EditorPanel(): JSX.Element {
     const monacoRef = useRef<Parameters<OnMount>[1] | null>(null)
     // A big script, .css or .json opens under a colour-only language id (see
     // isBigScript and monaco-setup), so its language worker never loads it.
-    const bigScript = !!active && !active.image && isBigScript(active.name, active.content.length)
+    const bigScript = !!active?.big
     // Free the model of every file closed in all projects (see staleModels).
     // Measured: closing every tab left the renderer at 312MB, GC included.
     const openKey = openPaths(slots).join("\n")
@@ -423,9 +431,10 @@ export function EditorPanel(): JSX.Element {
                 const read = await window.api.fs.read(entry.path)
                 const { text, bom } = splitBom(read.content)
                 const mdHeld = isMarkdown(entry.name) && isLargeMarkdown(text.length)
+                const big = bigAtRead(entry.name, false, text.length)
                 setFiles((prev) => [
                     ...prev,
-                    { path: entry.path, name: entry.name, content: text, dirty: false, baseMtimeMs: read.mtimeMs, bom, mdHeld }
+                    { path: entry.path, name: entry.name, content: text, dirty: false, baseMtimeMs: read.mtimeMs, bom, mdHeld, big }
                 ])
             }
             setActivePath(entry.path)
@@ -511,7 +520,9 @@ export function EditorPanel(): JSX.Element {
             const { text, bom } = splitBom(content)
             setFiles((prev) =>
                 prev.map((f) =>
-                    f.path === path ? { ...f, content: text, bom, dirty: false, baseMtimeMs: mtimeMs } : f
+                    f.path === path
+                        ? { ...f, content: text, bom, dirty: false, baseMtimeMs: mtimeMs, big: bigAtRead(f.name, !!f.image, text.length) }
+                        : f
                 )
             )
             setConflict(null)
@@ -784,13 +795,15 @@ export function EditorPanel(): JSX.Element {
                                             className={mdView === m ? "active" : ""}
                                             aria-pressed={mdView === m}
                                             onClick={() => {
-                                                setMdMode(m)
                                                 // Picking a mode is the user's say-so: the
                                                 // large file stops being held in Edit.
-                                                if (active?.mdHeld) {
+                                                const held = !!active?.mdHeld
+                                                const next = pickMdMode(mdMode, held, m)
+                                                setMdMode(next.mode)
+                                                if (held && !next.held && active) {
                                                     const path = active.path
                                                     setFiles((prev) =>
-                                                        prev.map((f) => (f.path === path ? { ...f, mdHeld: false } : f))
+                                                        prev.map((f) => (f.path === path ? { ...f, mdHeld: next.held } : f))
                                                     )
                                                 }
                                             }}

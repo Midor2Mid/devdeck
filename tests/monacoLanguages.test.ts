@@ -102,8 +102,10 @@ describe("editorLanguage", () => {
         expect(editorLanguage("a.json", true)).toBe("json-large")
         expect(editorLanguage("a.css", false)).toBe("css")
         expect(editorLanguage("a.json", false)).toBe("json")
-        // scss/less share the CSS worker but were not measured; they keep it.
-        expect(editorLanguage("a.scss", true)).toBe("scss")
+        // scss and less feed the CSS worker as well.
+        expect(editorLanguage("a.scss", true)).toBe("scss-large")
+        expect(editorLanguage("a.less", true)).toBe("less-large")
+        expect(editorLanguage("a.scss", false)).toBe("scss")
         expect(editorLanguage("a.md", true)).toBe("markdown")
     })
 })

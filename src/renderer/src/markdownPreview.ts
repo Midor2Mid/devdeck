@@ -42,12 +42,26 @@ export function needsPreview(mode: MdMode): boolean {
 }
 
 /**
- * How long to wait before the settled copy takes `path`'s text: none when the
- * tab is a different file (a switch must not show the last file's count or
- * preview for 250 ms), MD_SETTLE_MS while typing in the same file. Pure.
+ * How long to wait before the settled copy takes `path`'s text. MD_SETTLE_MS
+ * only while typing: the same file, with unsaved edits. A different file (a
+ * tab switch) or a clean buffer (a reload from disk) takes its text at once,
+ * so neither shows the last text's count or preview for 250 ms. Pure.
  */
-export function settleDelay(settledPath: string | null, path: string): number {
-    return settledPath === path ? MD_SETTLE_MS : 0
+export function settleDelay(settledPath: string | null, path: string, dirty: boolean): number {
+    return settledPath === path && dirty ? MD_SETTLE_MS : 0
+}
+
+/**
+ * What a click on a mode button does: the panel's next mode, and whether the
+ * file stays held. Clicking a held file's own view (Edit) changes nothing:
+ * the hold already shows Edit, while setting the panel-wide mode would strip
+ * the preview from every other Markdown tab, and releasing the hold alone
+ * would flip this file to the panel's Split. Any other pick is the panel's
+ * new mode and releases the hold. Pure.
+ */
+export function pickMdMode(chosen: MdMode, held: boolean, picked: MdMode): { mode: MdMode; held: boolean } {
+    if (held && picked === effectiveMdMode(chosen, held)) return { mode: chosen, held: true }
+    return { mode: picked, held: false }
 }
 
 /** Word count and reading time (200 words a minute, at least 1). Pure. */

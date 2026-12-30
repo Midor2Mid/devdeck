@@ -102,6 +102,8 @@ export const BUNDLED_LANGUAGES: string[] = [
 export const LARGE_TS = "typescript-large"
 export const LARGE_JS = "javascript-large"
 export const LARGE_CSS = "css-large"
+export const LARGE_SCSS = "scss-large"
+export const LARGE_LESS = "less-large"
 export const LARGE_JSON = "json-large"
 
 /** The colour-only id for each language whose worker a large file skips. */
@@ -109,12 +111,14 @@ const LARGE_IDS: Record<string, string> = {
     typescript: LARGE_TS,
     javascript: LARGE_JS,
     css: LARGE_CSS,
+    scss: LARGE_SCSS,
+    less: LARGE_LESS,
     json: LARGE_JSON
 }
 
 /**
  * The language a file opens as: its own, except that a large TS/JS/CSS/JSON
- * file takes the colour-only id (`big` from isBigScript). Pure.
+ * (also .scss/.less, which feed the CSS worker) file takes the colour-only id (`big` from isBigScript). Pure.
  */
 export function editorLanguage(name: string, big: boolean): string {
     const lang = langFor(name)
