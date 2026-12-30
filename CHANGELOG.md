@@ -32,6 +32,9 @@
   "Show all". A row with a queued comment is always drawn, wherever it is.
 - **Settings > Terminal shows what scrollback costs:** about N MB of memory per full
   pane at the number you type (about 12 MB at 10,000 lines, 123 MB at 100,000).
+- **"Start all" starts the sessions.** For agents with no resume command it started
+  nothing and said "nothing to resume"; it now starts each one in a new conversation,
+  as each pane's own Start does.
 
 ## 0.27.1 - 2026-12-30
 

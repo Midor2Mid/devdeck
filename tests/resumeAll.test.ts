@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { useStore } from "../src/renderer/src/store"
 import { leaf } from "../src/renderer/src/layout"
-import { heldPanes, bulkVerb, resumeAll, resumeAllMessage } from "../src/renderer/src/resumeAll"
+import { heldPanes, bulkVerb, resumeAll, resumeAllMessage, startAll, startAllMessage } from "../src/renderer/src/resumeAll"
 import { stubApi } from "./helpers/stubApi"
 import type { Project } from "../src/preload/index"
 
@@ -154,5 +154,47 @@ describe("bulkVerb (what the bulk button over held panes may promise)", () => {
 
     it("says Resume when any can", () => {
         expect(bulkVerb(["a", "b"], { a: "fake", b: "claude" }, of)).toBe("Resume")
+    })
+})
+
+describe("startAll (the bulk button when no held agent can resume)", () => {
+    it("starts every held pane with its preset's own command and releases the hold", async () => {
+        const { useSettings } = await import("../src/renderer/src/settings")
+        const before = useSettings.getState().agents
+        const claude = before.find((a) => a.id === "claude")!
+        useSettings.setState({
+            agents: [...before, { ...claude, id: "fake", name: "Fake", command: "powershell -NoLogo", resumeArgs: "", resumeIdArgs: "" }]
+        })
+        try {
+            setup([{ id: "p1" }, { id: "p2" }])
+            useStore.setState({ termAgents: { p1: "fake", p2: "fake" } })
+            // The old route: resumeAll holds every one as no-support and starts nothing.
+            expect(await resumeAll("a")).toEqual({ resumed: 0, asked: 0, nothing: 2, unreadable: 0 })
+            expect(created).toEqual([])
+            expect(await startAll("a")).toEqual({ started: 2, failed: 0 })
+            expect(created.map((c) => [c.id, c.initialCommand])).toEqual([
+                ["p1", "powershell -NoLogo"],
+                ["p2", "powershell -NoLogo"]
+            ])
+            expect(useStore.getState().paneHold).toEqual({})
+        } finally {
+            useSettings.setState({ agents: before })
+        }
+    })
+
+    it("keeps the card of a pane whose agent preset is gone", async () => {
+        setup([{ id: "p1" }])
+        useStore.setState({ termAgents: { p1: "no-such-agent" } })
+        expect(await startAll("a")).toEqual({ started: 0, failed: 1 })
+        expect(created).toEqual([])
+        expect(useStore.getState().paneHold.p1).toBe("resume")
+    })
+
+    it("says what happened in words", () => {
+        expect(startAllMessage({ started: 3, failed: 0 })).toBe("Started 3 sessions.")
+        expect(startAllMessage({ started: 1, failed: 1 })).toBe(
+            "Started 1 session. 1 couldn't be started from here; its pane still offers Start."
+        )
+        expect(startAllMessage({ started: 0, failed: 0 })).toBe("Nothing was waiting to start.")
     })
 })

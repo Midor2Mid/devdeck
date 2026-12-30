@@ -144,6 +144,55 @@ export async function resumeAll(projectId: string): Promise<ResumeAllResult> {
     return result
 }
 
+export interface StartAllResult {
+    /** Started, each in a new conversation. */
+    started: number
+    /** No command to run, or no process could be started; their cards stay. */
+    failed: number
+}
+
+/** What a Start all did, in words. Pure. */
+export function startAllMessage(r: StartAllResult): string {
+    const parts: string[] = []
+    if (r.started) parts.push(`Started ${r.started} session${r.started === 1 ? "" : "s"}.`)
+    if (r.failed)
+        parts.push(
+            `${r.failed} couldn't be started from here; ` +
+                `${r.failed === 1 ? "its pane still offers" : "their panes still offer"} Start.`
+        )
+    return parts.join(" ") || "Nothing was waiting to start."
+}
+
+/**
+ * Start every held agent pane in `projectId` in a new conversation: the bulk
+ * button when `bulkVerb` says "Start", i.e. no held pane's agent can resume.
+ *
+ * It used to run `resumeAll`, whose plan holds every such pane as
+ * `no-support`, so "Start all" started nothing and said "nothing to resume" -
+ * a button that did not do what it said. This is each card's own Start
+ * (`resolveHold("fresh")`, the preset's command), once per pane.
+ */
+export async function startAll(projectId: string): Promise<StartAllResult> {
+    const result: StartAllResult = { started: 0, failed: 0 }
+    const st0 = useStore.getState()
+    const ids = heldPanes(st0.tabsByProject[projectId] ?? [], st0.paneHold, st0.termAgents)
+    for (const termId of ids) {
+        const s = useStore.getState()
+        // Answered by its own card meanwhile.
+        if (s.paneHold[termId] !== "resume") continue
+        const cmd = useSettings.getState().agentById(s.agentOf(termId))?.command
+        const handle = paneRegistry.get(termId)
+        if (!cmd || (!handle?.resume && !spawnOffscreen(projectId, termId, cmd))) {
+            result.failed++
+            continue
+        }
+        handle?.resume?.(cmd, false)
+        useStore.getState().releaseHold(termId)
+        result.started++
+    }
+    return result
+}
+
 /** Spawn a pane that is not on screen. False when there is no shell to run. */
 function spawnOffscreen(projectId: string, termId: string, cmd: string): boolean {
     const s = useStore.getState()

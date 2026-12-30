@@ -29,7 +29,7 @@ import { agentSessionItems } from "../sessionMenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
 import { zoomChordStep } from "../zoomKeys"
-import { heldPanes, bulkVerb, resumeAll, resumeAllMessage } from "../resumeAll"
+import { heldPanes, bulkVerb, resumeAll, resumeAllMessage, startAll, startAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
 import { SplitView } from "./SplitView"
@@ -387,7 +387,13 @@ export function TerminalView(): JSX.Element {
         resumingAllRef.current = true
         setResumingAll(true)
         try {
-            toast(resumeAllMessage(await resumeAll(activeId)))
+            // "Start all" is offered only when no held agent can resume, so it
+            // starts each one fresh; resuming would hold every one of them.
+            toast(
+                heldVerb === "Start"
+                    ? startAllMessage(await startAll(activeId))
+                    : resumeAllMessage(await resumeAll(activeId))
+            )
         } finally {
             resumingAllRef.current = false
             setResumingAll(false)
