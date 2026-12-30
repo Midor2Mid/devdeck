@@ -10,8 +10,9 @@
   easing. They follow the setting while DevDeck is open.
 - **Remote pairing says what is true when the server isn't running:** no "Scan the QR
   code above" without a QR, the reason it didn't start is in the status box, and the
-  pairing token's Show/Copy/Regenerate wait for a running server. "Auto (legacy)" is
-  listed only on installs that are using it.
+  pairing token is shown (Show/Copy) only while the server runs. Regenerate stays
+  available whenever remote is on, so a leaked token can be replaced before the server
+  starts again. "Auto (legacy)" is listed only on installs that are using it.
 - **The selected Network card is marked like the theme cards**, with a ring and a check,
   and every single-choice group in Settings (Network, Device expiry, AI agent / Normal)
   tells a screen reader which option is selected.

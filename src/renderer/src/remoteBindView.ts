@@ -82,8 +82,15 @@ export interface RemotePairingView {
     stoppedNote: string | null
     /** The empty paired-devices sentence. */
     noDevices: string
-    /** The pairing token row (Show, Copy, Regenerate) - only for a server that is there to pair with. */
-    showToken: boolean
+    /**
+     * The pairing token row, with Regenerate, whenever remote is enabled -
+     * running or not. A leaked token must be replaceable BEFORE the server is
+     * exposed again; hiding Regenerate until the server ran meant the leaked
+     * token was live the moment it started (security review of ux #3).
+     */
+    showTokenRow: boolean
+    /** The token itself, Show and Copy - only for a server there to pair with. */
+    showTokenValue: boolean
 }
 
 export function remotePairingView(enabled: boolean, running: boolean | undefined, bindError: string | null): RemotePairingView {
@@ -99,7 +106,7 @@ export function remotePairingView(enabled: boolean, running: boolean | undefined
           : running === false
             ? "No devices are paired yet. The server isn't running, so there is no QR code to scan."
             : "No devices are paired yet."
-    return { serverLine, stoppedNote, noDevices, showToken: running === true }
+    return { serverLine, stoppedNote, noDevices, showTokenRow: enabled, showTokenValue: enabled && running === true }
 }
 
 /**

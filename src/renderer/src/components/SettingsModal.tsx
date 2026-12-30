@@ -2121,6 +2121,9 @@ function RemoteSection(): JSX.Element {
     // Hidden unless asked (B9); covers the token row and the link below it.
     const [showTok, setShowTok] = useState(false)
     const [tokCopy, setTokCopy] = useState<"idle" | "copied" | "refused">("idle")
+    // Said only after main wrote the new token (regeneratePairingToken throws
+    // on a failed write), so "Replaced" is never claimed for a token still live.
+    const [regenerated, setRegenerated] = useState(false)
     const [devices, setDevices] = useState<RemoteDevice[]>([])
     const [editingId, setEditingId] = useState<string | null>(null)
     const [editingName, setEditingName] = useState("")
@@ -2190,6 +2193,7 @@ function RemoteSection(): JSX.Element {
         setDeviceActionError(null)
         try {
             setPairingTok(await window.api.devices.regeneratePairingToken())
+            setRegenerated(true)
         } catch (err) {
             setDeviceActionError(`Regenerate failed: ${ipcMessage(err, "no reason given")}`)
         }
@@ -2396,30 +2400,40 @@ function RemoteSection(): JSX.Element {
                 <label htmlFor="remote-port">Port</label>
                 <PortField id="remote-port" value={remote.port} onCommit={(port) => setRemote({ port })} />
             </div>
-            {/* Only with a server to pair with: Show, Copy and Regenerate on a
-                token for a server that is not running offered acts that lead
-                nowhere. */}
-            {pairing.showToken && (
+            {/* Regenerate whenever remote is on, server or not: a leaked token
+                must be replaceable before the server is exposed again. The
+                token itself, Show and Copy wait for a server to pair with. */}
+            {pairing.showTokenRow && (
                 <div className="setting-row">
                     <label>Pairing token</label>
                     <div className="accent-controls token-controls">
-                        <code className={"token" + (showTok ? "" : " masked")}>
-                            {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
-                        </code>
-                        <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>
-                            {showTok ? "Hide" : "Show"}
-                        </button>
-                        <button
-                            disabled={!pairingTok}
-                            onClick={() =>
-                                void window.api.clipboard
-                                    .writeText(pairingTok)
-                                    .catch(() => false)
-                                    .then((ok) => setTokCopy(ok ? "copied" : "refused"))
-                            }
-                        >
-                            {tokCopy === "copied" ? "Copied" : tokCopy === "refused" ? "Couldn't copy" : "Copy"}
-                        </button>
+                        {pairing.showTokenValue ? (
+                            <>
+                            <code className={"token" + (showTok ? "" : " masked")}>
+                                {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
+                            </code>
+                            <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>
+                                {showTok ? "Hide" : "Show"}
+                            </button>
+                            <button
+                                disabled={!pairingTok}
+                                onClick={() =>
+                                    void window.api.clipboard
+                                        .writeText(pairingTok)
+                                        .catch(() => false)
+                                        .then((ok) => setTokCopy(ok ? "copied" : "refused"))
+                                }
+                            >
+                                {tokCopy === "copied" ? "Copied" : tokCopy === "refused" ? "Couldn't copy" : "Copy"}
+                            </button>
+                            </>
+                        ) : (
+                            <span className="muted small">
+                                {regenerated
+                                    ? "Replaced. The old token no longer pairs; the new one is used when the server starts."
+                                    : "Shown while the server runs."}
+                            </span>
+                        )}
                         <button onClick={() => void regenerateToken()}>Regenerate</button>
                     </div>
                 </div>

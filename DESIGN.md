@@ -1548,8 +1548,10 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
 ### Smaller rules of honesty
 
 - **A pairing claim follows the server, not the checkbox:** Remote's panel
-  says "Scan the QR code above" and offers the pairing token (Show, Copy,
-  Regenerate) only while the server is running. Enabled but refused, it says
+  says "Scan the QR code above" and shows the pairing token (Show, Copy) only
+  while the server is running. Regenerate stays whenever remote is enabled,
+  running or not: a leaked token must be replaceable before the server is
+  exposed again. Enabled but refused, it says
   "Server: not running", that there is no QR until it runs, and the refusal's
   own words. Not yet asked is "Server: checking…", never "stopped".
   `remotePairingView` (remoteBindView.ts) owns the copy.

@@ -4,12 +4,14 @@ import { bindOptionsFor, remotePairingView } from "../src/renderer/src/remoteBin
 const REFUSED = "No tailnet address found. Start Tailscale, or choose Local network."
 
 describe("remotePairingView (ux 2027-01-05 #3)", () => {
-    it("enabled but refused: no QR promised, the reason said, no token acts", () => {
+    it("enabled but refused: no QR promised, the reason said, token hidden but Regenerate kept", () => {
         const v = remotePairingView(true, false, REFUSED)
         expect(v.serverLine).toBe("Server: not running")
         expect(v.stoppedNote).toContain(REFUSED)
         expect(v.noDevices).not.toMatch(/scan the qr code above/i)
-        expect(v.showToken).toBe(false)
+        expect(v.showTokenValue).toBe(false)
+        // A leaked token must be replaceable before the server is exposed again.
+        expect(v.showTokenRow).toBe(true)
     })
 
     it("running: the QR is there to scan and the token can be shown", () => {
@@ -17,7 +19,8 @@ describe("remotePairingView (ux 2027-01-05 #3)", () => {
         expect(v.serverLine).toBe("Server: running")
         expect(v.stoppedNote).toBeNull()
         expect(v.noDevices).toMatch(/Scan the QR code above/)
-        expect(v.showToken).toBe(true)
+        expect(v.showTokenValue).toBe(true)
+        expect(v.showTokenRow).toBe(true)
     })
 
     it("not asked yet is its own state, not 'stopped'", () => {
@@ -25,14 +28,16 @@ describe("remotePairingView (ux 2027-01-05 #3)", () => {
         expect(v.serverLine).toBe("Server: checking…")
         expect(v.stoppedNote).toBeNull()
         expect(v.noDevices).not.toMatch(/QR/)
-        expect(v.showToken).toBe(false)
+        expect(v.showTokenValue).toBe(false)
+        expect(v.showTokenRow).toBe(true)
     })
 
     it("off: points at Enable, never at a QR", () => {
         const v = remotePairingView(false, false, null)
         expect(v.noDevices).toMatch(/Turn on Enable/)
         expect(v.stoppedNote).toBeNull()
-        expect(v.showToken).toBe(false)
+        expect(v.showTokenValue).toBe(false)
+        expect(v.showTokenRow).toBe(false)
     })
 
     it("stopped with no recorded reason still says why there is no QR", () => {

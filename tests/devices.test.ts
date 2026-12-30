@@ -177,6 +177,20 @@ describe("regeneratePairingToken", () => {
     })
 })
 
+describe("regeneratePairingToken with no server running", () => {
+    it("persists the new token, so the next start pairs with it and not the leaked one", () => {
+        // Nothing here starts a server: the token lives in the device store,
+        // which pairing reads afresh on every attempt, so a regenerate made
+        // while remote is stopped is what the next start checks against.
+        const leaked = pairingToken()
+        const fresh = regeneratePairingToken()
+        expect(fresh).not.toBe(leaked)
+        expect(pairingToken()).toBe(fresh)
+        expect(authenticate(leaked, "phone", 30).ok).toBe(false)
+        expect(authenticate(fresh, "phone", 30).ok).toBe(true)
+    })
+})
+
 describe("setPairingToken (legacy settings.json migration)", () => {
     it("adopts a legacy token as the pairing token when none exists yet, and reports true", () => {
         expect(setPairingToken("legacy-plaintext-token")).toBe(true)
