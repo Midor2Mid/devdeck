@@ -18,9 +18,10 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
     const [anchor, setAnchor] = useState<number | null>(null)
     const [end, setEnd] = useState<number | null>(null)
     const [draft, setDraft] = useState("")
-    // The row cap belongs to the file it was raised on: selecting another file
-    // starts again at the cap, without an effect that would mount the old
-    // count for one render first.
+    // The row cap belongs to the file it was raised on: another file opens at
+    // the cap, derived in render rather than reset by an effect, which would
+    // mount the old count for one render first. (Going back to the file last
+    // expanded keeps its count.)
     const [more, setMore] = useState({ path, cap: DIFF_ROW_CAP })
     const cap = more.path === path ? more.cap : DIFF_ROW_CAP
 
