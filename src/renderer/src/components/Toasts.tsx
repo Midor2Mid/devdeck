@@ -1,32 +1,52 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type FocusEvent } from "react"
 import { useStore, type AppNotification } from "../store"
-import { useToasts, type ToastItem } from "../toast"
+import { toastRemaining, useToasts, type ToastItem } from "../toast"
+import { Icon } from "./Icon"
 
-function ActionToast({ t }: { t: ToastItem }): JSX.Element {
-    const dismiss = useToasts((s) => s.dismiss)
-    // Held while hovered or focused: a 6s clock running out under the pointer
-    // or the keyboard took the Undo away from someone about to use it.
+/**
+ * A toast's self-dismiss clock, held while the toast is hovered or holds focus:
+ * a clock running out under the pointer or the keyboard took the Undo - or the
+ * "needs you" jump - away from someone about to use it. Returns the handlers
+ * the toast's root spreads.
+ */
+function useToastClock(ttl: number, onExpire: () => void) {
     const [held, setHeld] = useState(false)
-    const left = useRef(t.ttl ?? 6000)
+    const left = useRef(ttl)
+    const expire = useRef(onExpire)
+    expire.current = onExpire
     useEffect(() => {
         if (held) return
         const started = Date.now()
-        const timer = setTimeout(() => dismiss(t.id), left.current)
+        const timer = setTimeout(() => expire.current(), left.current)
         return () => {
             clearTimeout(timer)
-            left.current = Math.max(1500, left.current - (Date.now() - started))
+            left.current = toastRemaining(left.current, Date.now() - started)
         }
-    }, [t.id, dismiss, held])
+    }, [held])
+    return {
+        onMouseEnter: () => setHeld(true),
+        onMouseLeave: () => setHeld(false),
+        onFocus: () => setHeld(true),
+        onBlur: (e: FocusEvent<HTMLDivElement>) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false)
+        }
+    }
+}
+
+/** A real button, so a keyboard or screen-reader user can dismiss a toast too. */
+function CloseButton({ onClick }: { onClick: () => void }): JSX.Element {
     return (
-        <div
-            className="toast"
-            onMouseEnter={() => setHeld(true)}
-            onMouseLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
-            onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false)
-            }}
-        >
+        <button type="button" className="toast-close" aria-label="Dismiss" data-tip="Dismiss" onClick={onClick}>
+            <Icon name="close" size={12} />
+        </button>
+    )
+}
+
+function ActionToast({ t }: { t: ToastItem }): JSX.Element {
+    const dismiss = useToasts((s) => s.dismiss)
+    const clock = useToastClock(t.ttl ?? 6000, () => dismiss(t.id))
+    return (
+        <div className="toast" {...clock}>
             <span className="toast-text">
                 {t.text}
                 {t.ctrlZ && <span className="sr-only">. Press Ctrl+Z to undo.</span>}
@@ -44,42 +64,37 @@ function ActionToast({ t }: { t: ToastItem }): JSX.Element {
                     {t.actionLabel}
                 </button>
             )}
-            <span className="toast-close" data-tip="Dismiss" onClick={() => dismiss(t.id)}>
-                ×
-            </span>
+            <CloseButton onClick={() => dismiss(t.id)} />
         </div>
     )
 }
 
+/**
+ * "fakeb 2 needs you". The sentence itself is the way to the session, as a
+ * button: it was a clickable div, so the one toast that says an agent is
+ * blocked could not be answered without a mouse.
+ */
 function Toast({ n }: { n: AppNotification }): JSX.Element {
     const dismiss = useStore((s) => s.dismissNotification)
     const jumpToTerm = useStore((s) => s.jumpToTerm)
-
-    useEffect(() => {
-        const t = setTimeout(() => dismiss(n.id), 8000)
-        return () => clearTimeout(t)
-    }, [n.id, dismiss])
+    const clock = useToastClock(8000, () => dismiss(n.id))
 
     return (
-        <div
-            className="toast"
-            onClick={() => {
-                jumpToTerm(n.termId)
-                dismiss(n.id)
-            }}
-        >
-            <span className="toast-flag">⚑</span>
-            <span className="toast-text">{n.text}</span>
-            <span
-                className="toast-close"
-                data-tip="Dismiss"
-                onClick={(e) => {
-                    e.stopPropagation()
+        <div className="toast" {...clock}>
+            <span className="toast-flag" aria-hidden="true">
+                <Icon name="flag" size={12} />
+            </span>
+            <button
+                type="button"
+                className="toast-text toast-link"
+                onClick={() => {
+                    jumpToTerm(n.termId)
                     dismiss(n.id)
                 }}
             >
-                ×
-            </span>
+                {n.text}
+            </button>
+            <CloseButton onClick={() => dismiss(n.id)} />
         </div>
     )
 }

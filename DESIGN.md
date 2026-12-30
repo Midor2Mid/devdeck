@@ -1419,6 +1419,14 @@ live region, and inside Settings - whose focus trap the toast sits outside -
 which keeps its own Ctrl+Z. The toast says so to a screen reader and in the
 Undo's tip. Only removal toasts answer the key; a closed pane's Undo does not.
 
+**Every toast is answerable from the keyboard.** Dismiss is a `button` named
+"Dismiss" (it was a `span` with a click handler: no focus, no name). A "needs
+you" toast's sentence is the button that opens the session, and its 8 s clock
+holds under hover and focus like a removal toast's (`useToastClock`). Only those
+controls take the pointer cursor and the hover fill - a whole-toast hover made
+"Removed snippet ... Undo" look clickable everywhere. Dismiss's hover is
+`--text`: dismissing is not destructive, so it is never `--danger`.
+
 ### Smaller rules of honesty
 
 - **Pipeline bar stripe:** `--border-strong` by default; the accent only when

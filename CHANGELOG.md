@@ -22,6 +22,9 @@
 - **Six more error messages lost "Error invoking remote method..."** (stage in
   Changes, the Extend-agent modal, Remote devices, MCP removal, the remote
   server's bind error). A test now keeps raw IPC messages out of the renderer.
+- **Toasts work from the keyboard.** Dismiss is a real button, a "needs you" toast's
+  sentence is a button that opens the session, and that toast no longer times out
+  while you hover or focus it. Only the parts you can click look clickable.
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

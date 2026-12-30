@@ -6312,14 +6312,15 @@ kbd {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     box-shadow: var(--elev-2);
-    cursor: pointer;
     animation: toast-in 0.18s var(--ease-out);
 }
-.toast:hover {
-    background: var(--bg-3);
-}
+/* The flag is form for "an agent wants you", in --muted: the sentence beside it
+   is the act, and the accent stays on an action button. It was the accent on a
+   U+2691 pictograph, which the shapes rule excludes. */
 .toast-flag {
-    color: var(--accent);
+    display: inline-flex;
+    flex: none;
+    color: var(--muted);
 }
 .toast-text {
     flex: 1;
@@ -6335,12 +6336,35 @@ kbd {
     clip: rect(0 0 0 0);
     white-space: nowrap;
 }
+/* A "needs you" toast's sentence is a button that opens the session. Only it
+   takes the pointer and the hover fill: the whole toast used to, so a
+   "Removed snippet ... Undo" toast looked clickable everywhere when only Undo
+   was. */
+.toast-link {
+    border: none;
+    background: transparent;
+    text-align: left;
+    padding: 2px 4px;
+    margin: -2px -4px;
+    border-radius: var(--radius, 7px);
+    line-height: var(--lh-body);
+}
+.toast-link:hover {
+    background: var(--bg-3);
+    color: var(--text);
+}
+/* A real button now (keyboard and screen reader can reach it), dressed as a
+   glyph. Dismissing is not destructive, so its hover is --text, not danger. */
 .toast-close {
+    display: inline-flex;
+    flex: none;
+    border: none;
+    background: transparent;
     color: var(--faint);
-    padding: 0 3px;
+    padding: 3px;
 }
 .toast-close:hover {
-    color: var(--danger-ink);
+    color: var(--text);
 }
 @keyframes toast-in {
     from {

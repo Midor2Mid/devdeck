@@ -26,6 +26,14 @@ export interface ToastItem {
     ctrlZ?: boolean
 }
 
+/**
+ * What is left on a held toast's clock once it is released. Never under 1.5 s:
+ * moving the pointer off a toast must not make it vanish under the eye. Pure.
+ */
+export function toastRemaining(left: number, elapsed: number): number {
+    return Math.max(1500, left - elapsed)
+}
+
 interface ToastState {
     toasts: ToastItem[]
     push: (t: Omit<ToastItem, "id">) => string
