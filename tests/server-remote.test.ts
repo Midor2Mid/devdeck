@@ -872,7 +872,7 @@ describe("a phone mirrors the host's terminal size instead of imposing its own",
         expect(order).not.toContain("size")
         // The pane spawns now.
         h.sizes.t1 = { cols: 120, rows: 30 }
-        stubEvents.emit("data", { id: "t1", data: "C:\>" })
+        stubEvents.emit("data", { id: "t1", data: "C:\\>" })
         await until(() => order.filter((t) => t === "data").length === 2)
         expect(order.slice(-2)).toEqual(["size", "data"])
         ws.close()

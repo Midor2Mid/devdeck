@@ -161,7 +161,7 @@ describe("the tripwire discloses nothing about what it watches", () => {
             const text = readFileSync(join(dir, name), "utf8")
             expect(text, `${name} calls the visibility check`).not.toContain("check-repo-visibility")
             expect(text, `${name} carries a cross-repository PAT`).not.toMatch(
-                new RegExp(["secrets\.", "[A-Z_]*", "ARCH", "IVE", "[A-Z_]*"].join(""))
+                new RegExp(["secrets\\.", "[A-Z_]*", "ARCH", "IVE", "[A-Z_]*"].join(""))
             )
         }
     })
