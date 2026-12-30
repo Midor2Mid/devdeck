@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.27.3 - 2026-12-30
+
+- **Approve/Deny never types into a bare shell.** If the agent behind a prompt has
+  exited, an answer from the desktop or the phone is refused ("the agent has exited")
+  and the card goes away, instead of typing `y` or a digit into the shell, where cmd.exe
+  could run a repo's `y.bat`. When DevDeck can't tell whether the agent is alive, it
+  refuses. A phone that is revoked or disconnects while an answer is being checked can
+  no longer type anything it queued.
+- **Typing in a large Markdown file is instant again:** the preview and word count
+  settle 250 ms after you stop typing and aren't built at all in Edit (500 KB file:
+  420-710 ms per key down to 23-44 ms). A Markdown file over 300 KB opens in Edit with
+  "Large file: preview off" (1.9 MB: 2.6 s and +280 MB down to 0.33 s and +24 MB);
+  Split and Preview still work on it.
+- **Large CSS, SCSS, LESS and JSON files open with colours only**, without their language
+  worker (1.9 MB CSS: +228 MB down to +34 MB). Whether a file is large is decided when
+  it opens, so editing across the line doesn't switch modes under the cursor.
+- **The Changes window keeps file names whole** and shrinks the folder instead; "modified"
+  is the unmarked default. Each file shows `+n −m`, and the header shows the total.
+- **A project whose folder is gone stops offering actions that need it:** it leaves
+  "Uncommitted changes", offers `Locate…`, and Changes and Review explain why their
+  actions are off. Locate from inside the Changes window carries on at the new folder.
+- **A disabled button says why and helps:** Commit with no message puts the cursor in the
+  message box; the other actions show the reason.
+- **A dead terminal offers the fix:** Restart is quiet when it can't work, `Locate…` or
+  "Terminal settings" takes the accent, and the cursor stops blinking.
+- **Tasks hold at 150% zoom and 900px:** no clipped "Dispatch", no nested scrollbars.
+- **The ensō appears only on first run**, so empty states don't look like they're loading.
+
 ## 0.27.2 - 2026-12-30
 
 - **An answered Approve/Deny card no longer comes back.** About 6 s after you answered,
