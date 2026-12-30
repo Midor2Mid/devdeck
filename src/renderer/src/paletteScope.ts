@@ -18,6 +18,7 @@ const ANYWHERE = [
     "act:addproject",
     "theme:",
     "style:",
+    "zoom:",
     "act:settings",
     "act:pipelines",
     "act:usage",

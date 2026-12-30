@@ -616,7 +616,7 @@ function createWindow(): void {
             }
             quitDecided = true
         }
-        if (mainWindow) saveWindowState(mainWindow)
+        if (mainWindow) saveWindowState(mainWindow, zoomFactor)
     })
 }
 
@@ -668,7 +668,7 @@ function stepZoom(step: ZoomStep): number {
     mainWindow.webContents.setZoomFactor(zoomFactor)
     // Saved now, not only on close: a crash or a killed process would otherwise
     // forget a size the user chose on purpose.
-    saveWindowState(mainWindow)
+    saveWindowState(mainWindow, zoomFactor)
     return zoomFactor
 }
 
@@ -1050,7 +1050,11 @@ function registerIpc(): void {
     // taskbar, and what comes back is whether that was even possible - see
     // badge.ts for what this process can and cannot know about the result.
     ipcMain.handle("badge:set", (_e, p) => badge.setBadge(mainWindow, p))
-    ipcMain.handle("zoom:step", (_e, step: unknown) => (isZoomStep(step) ? stepZoom(step) : zoomFactor))
+    ipcMain.handle("zoom:step", (e, step: unknown) => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return zoomFactor
+        return isZoomStep(step) ? stepZoom(step) : zoomFactor
+    })
+    ipcMain.handle("zoom:get", (e) => (mainWindow && e.sender === mainWindow.webContents ? zoomFactor : null))
 
     // --- Projects ---
     ipcMain.handle("projects:list", () => projects.listProjects())

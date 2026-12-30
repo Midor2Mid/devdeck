@@ -1241,7 +1241,9 @@ const api = {
     },
     zoom: {
         /** Step the interface zoom (1 in, -1 out, 0 reset); resolves to the new factor. */
-        step: (step: -1 | 0 | 1): Promise<number> => ipcRenderer.invoke("zoom:step", step)
+        step: (step: -1 | 0 | 1): Promise<number> => ipcRenderer.invoke("zoom:step", step),
+        /** The factor main applied; null when asked from a window that is not the main one. */
+        get: (): Promise<number | null> => ipcRenderer.invoke("zoom:get")
     }
 }
 

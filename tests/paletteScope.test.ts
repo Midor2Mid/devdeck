@@ -14,6 +14,7 @@ describe("scopeCommands - first run's palette", () => {
         "theme:slate",
         "theme:sumi",
         "style:modern",
+        "zoom:reset",
         "act:search",
         "act:pending",
         "act:settings",
@@ -31,6 +32,7 @@ describe("scopeCommands - first run's palette", () => {
             "theme:slate",
             "theme:sumi",
             "style:modern",
+            "zoom:reset",
             "act:settings",
             "act:shortcuts"
         ])

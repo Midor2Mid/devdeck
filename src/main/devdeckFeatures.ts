@@ -78,8 +78,8 @@ export const FEATURE_AREAS: FeatureArea[] = [
         covers: { settings: ["remote", "proxy"] }
     },
     {
-        text: "Appearance: three colour themes (Sumi, Washi, Slate) and two shape/depth styles (Wabi, Modern); one accent colour; state shown in form as well as colour.",
-        covers: { palette: ["Layout", "Style", "Theme"], settings: ["appearance"] }
+        text: "Appearance: three colour themes (Sumi, Washi, Slate) and two shape/depth styles (Wabi, Modern); one accent colour; state shown in form as well as colour. Interface zoom 80-150% (View menu, palette, Ctrl+= / Ctrl+- / Ctrl+0 outside the Terminal view, where those keys size the terminal's text).",
+        covers: { palette: ["Layout", "Style", "Theme", "View"], settings: ["appearance"] }
     },
     {
         text: "An Ideas report (this feature): proposals for DevDeck itself, kept, saved for later or dismissed by the user. It runs only when the user presses Generate, unless they turn on automatic runs. About shows version and diagnostics.",

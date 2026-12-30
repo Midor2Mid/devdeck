@@ -28,6 +28,7 @@ import { contextMenu, useContextMenu, type MenuItem } from "../contextmenu"
 import { agentSessionItems } from "../sessionMenu"
 import { toast, useToasts } from "../toast"
 import { splitBlockedReason, zoomBlockedReason } from "../splitGate"
+import { zoomChordStep } from "../zoomKeys"
 import { heldPanes, bulkVerb, resumeAll, resumeAllMessage } from "../resumeAll"
 import { paneRegistry } from "../paneRegistry"
 import type { Tab } from "../store"
@@ -437,10 +438,12 @@ export function TerminalView(): JSX.Element {
             }
             // Terminal font zoom: Ctrl+= / Ctrl+- / Ctrl+0, the browser and
             // Windows Terminal chords. Clamped to the Settings bounds.
-            if (e.ctrlKey && !e.shiftKey && !e.altKey && ["Equal", "Minus", "Digit0", "NumpadAdd", "NumpadSubtract"].includes(e.code)) {
+            // Same matcher as the interface zoom (zoomKeys.ts), so "+" layouts work here too.
+            const fontStep = e.ctrlKey ? zoomChordStep(e) : null
+            if (fontStep !== null) {
                 e.preventDefault()
                 e.stopImmediatePropagation()
-                zoomTerminalFont(e.code === "Digit0" ? 0 : e.code === "Equal" || e.code === "NumpadAdd" ? 1 : -1)
+                zoomTerminalFont(fontStep)
                 return
             }
             // Matched on the physical key: with Ctrl+Alt held, `e.key` is

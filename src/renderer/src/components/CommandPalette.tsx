@@ -33,6 +33,7 @@ import { useGlossary } from "./GlossaryModal"
 import { useProjectScan } from "../runProject"
 import { paletteLaunches } from "../paletteLaunch"
 import { plural } from "../plural"
+import { zoomCommands } from "../zoomKeys"
 
 /**
  * The ONE search surface: sessions, projects and commands, behind `Ctrl+K`.
@@ -165,6 +166,15 @@ export function CommandPalette(): JSX.Element {
         inputRef.current?.focus()
     }, [])
 
+    // Main's applied interface zoom, for the reset row's "(now 125%)".
+    // undefined until answered, null when the ask failed: neither names a number.
+    const [uiZoom, setUiZoom] = useState<number | null | undefined>(undefined)
+    useEffect(() => {
+        window.api.zoom.get().then(setUiZoom, () => setUiZoom(null))
+    }, [])
+    const view = useStore((s) => s.view)
+    const terminalView = view === "terminal"
+
     // A boolean, not the list: the commands only need to know whether any
     // project exists, and a primitive keeps the memo below from rebuilding on
     // every project edit.
@@ -249,6 +259,9 @@ export function CommandPalette(): JSX.Element {
                 run: () => setAppearance({ style: s.id })
             })
 
+        for (const z of zoomCommands(uiZoom, terminalView))
+            cmds.push({ id: z.id, section: "View", title: z.title, kbd: z.kbd, run: () => void window.api.zoom.step(z.step) })
+
         // `Switch project…` is gone: you cannot navigate to the surface you are
         // standing in, and the projects are rows above this section now.
         //
@@ -298,7 +311,7 @@ export function CommandPalette(): JSX.Element {
         // this is the same facts' home inside the app.
         cmds.push({ id: "act:about", section: "Help", title: "About DevDeck - version and diagnostics", run: () => openSettings("about") })
         return scopeCommands(cmds, hasProjects)
-    }, [agents, scan, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle, hasProjects])
+    }, [agents, scan, sshProfiles, pipelines, store, setAppearance, openSettings, curTheme, curStyle, hasProjects, uiZoom, terminalView])
 
     // Per-project session counts, derived in deck.ts. The attention count is a
     // NAG, so it excludes a session with no process behind it (`s.status`

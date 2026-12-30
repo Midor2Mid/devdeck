@@ -59,8 +59,8 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 // The native menu bar is hidden until Alt (autoHideMenuBar in
                 // main/index.ts). This row is where a new user learns that.
                 // Outside Terminal: there the same chords size the terminal's
-                // text (below). The View menu zooms from any view.
-                ["Ctrl + = / -", "Zoom the whole interface in / out (Ctrl + 0 resets; not in Terminal)"],
+                // text (below). The View menu and the palette zoom from any view.
+                ["Ctrl + = / -", "Zoom the whole interface in / out (Ctrl + 0 resets; in Terminal use the palette: Zoom interface)"],
                 ["Alt", "Show the menu bar (File, View, Help)"]
             ]
         },

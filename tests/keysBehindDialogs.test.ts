@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Modal } from "../src/renderer/src/components/Modal"
 import { closeLayer, modalOpen, openLayer } from "../src/renderer/src/overlayStack"
+import { zoomChordStep } from "../src/renderer/src/zoomKeys"
 
 /**
  * With a window up, the terminal's keys still worked on the page behind it: Ctrl+Shift+W closed a
@@ -82,6 +83,7 @@ function press(code: string, up: Up[], extra: Partial<KeyboardEvent> = {}): { di
         setFindAsk: () => {},
         layerCount: () => layers.length,
         zoomTerminalFont: note("zoom"),
+        zoomChordStep,
         splitWithPrimaryAgent: note("agent"),
         launchPrimaryAgent: note("agent"),
         requestSplit: note("split"),

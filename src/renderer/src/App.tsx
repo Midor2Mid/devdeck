@@ -48,19 +48,11 @@ import { TooltipLayer } from "./components/Tooltip"
 import { ContextMenuLayer } from "./components/ContextMenu"
 import { startScrollbackKeeper } from "./scrollbackRuntime"
 import { shellOwnsChord } from "../../shared/termClipboard"
+import { zoomChordStep } from "./zoomKeys"
 
 /** A key event aimed at a terminal: xterm's input textarea lives inside `.xterm`. */
 function inTerminal(target: EventTarget | null): boolean {
     return target instanceof Element && target.closest(".xterm") !== null
-}
-
-/** The interface zoom chords, by `e.code` so a keyboard layout cannot move them. */
-const UI_ZOOM_KEYS: Record<string, -1 | 0 | 1> = {
-    Equal: 1,
-    NumpadAdd: 1,
-    Minus: -1,
-    NumpadSubtract: -1,
-    Digit0: 0
 }
 
 const PANE_DIRS: Record<string, PaneDir> = {
@@ -474,10 +466,15 @@ export function App(): JSX.Element {
             }
             // Ctrl+= / Ctrl+- / Ctrl+0 zoom the whole interface (View menu).
             // Not in the Terminal view, where the same chords size the
-            // terminal's text (TerminalView.tsx) - the one the user is reading.
-            if (mod && !e.shiftKey && !e.altKey && !e.defaultPrevented && useStore.getState().view !== "terminal") {
-                const step = UI_ZOOM_KEYS[e.code]
-                if (step !== undefined) {
+            // terminal's text (TerminalView.tsx) - the one the user is reading -
+            // and not from a focused terminal elsewhere (an agent pane in
+            // Mission), whose shell owns Ctrl+- and Ctrl+0 as it does in Terminal.
+            // Deliberately NOT stopped by pageCovered(): zoom acts on the whole
+            // window, the open one included, so nothing out of sight changes,
+            // and View > Zoom does the same under any window anyway.
+            if (!e.defaultPrevented && useStore.getState().view !== "terminal" && !inTerminal(e.target)) {
+                const step = zoomChordStep(e)
+                if (step !== null) {
                     e.preventDefault()
                     void window.api.zoom.step(step)
                     return

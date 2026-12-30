@@ -136,7 +136,7 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
         case "Ctrl + Alt + \\":
             return { file: TERMINAL, needle: `e.ctrlKey && e.altKey && !e.shiftKey && e.code === "Backslash"` }
         case "Ctrl + = / -":
-            return { file: TERMINAL, needle: `["Equal", "Minus", "Digit0"` }
+            return { file: TERMINAL, needle: `e.ctrlKey ? zoomChordStep(e) : null` }
         case "Ctrl + L":
             return { file: BROWSER, needle: `!e.shiftKey && e.code === "KeyL"` }
         // Not a renderer handler: Windows shows an auto-hidden menu bar on Alt,

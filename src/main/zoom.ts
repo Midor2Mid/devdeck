@@ -4,8 +4,10 @@
  *
  * Chrome text is 10-13px by contract (DESIGN.md typography), so a user who
  * wants it larger had only the OS scale and the terminal's own font size.
- * Clamped to 0.8-1.5: at 1.5 a 900x600 window (the minimum) is 600x400 CSS px,
- * the smallest the layout was measured to hold at (ux 01-02 #3).
+ * Clamped to 0.8-1.5. At 1.5 the minimum 900x600 window leaves about 589x374
+ * CSS px of page. Measured there (0.27.1 review, CDP viewport override):
+ * Mission and Terminal lay out without page overflow, the deck's keys scroll,
+ * and the status word at the deck's right edge is clipped. Usable, not roomy.
  */
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5] as const
 
