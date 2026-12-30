@@ -143,6 +143,8 @@ export function isNotARepo(message: string): boolean {
  */
 export const DIFF_ROW_CAP = 2000
 export const DIFF_ROW_STEP = 2000
+/** A remainder this small is drawn rather than cut off behind a button. */
+export const DIFF_ROW_SLACK = 500
 
 /** What the diff mounts: rows [0, shown), and the lines beyond it it is not drawing. */
 export interface DiffSlice {
@@ -161,8 +163,9 @@ export function sliceDiffRows(rows: readonly DiffRow[], cap: number, mustShow: I
     for (const i of mustShow) if (Number.isInteger(i) && i >= shown && i < rows.length) shown = i + 1
     let hiddenLines = 0
     for (let i = shown; i < rows.length; i++) if (!isDiffHeader(rows[i])) hiddenLines++
-    // A cut that leaves only headers behind is no cut: mount them (they draw
-    // nothing) rather than promise "0 more lines".
-    if (hiddenLines === 0) shown = rows.length
+    // A cut that leaves only a few lines behind is no cut: a 2,005-row diff
+    // ending on "5 more lines not shown" costs a click to save ~0.3 ms a row.
+    // This also covers a remainder of hidden headers only ("0 more lines").
+    if (hiddenLines <= DIFF_ROW_SLACK) return { shown: rows.length, hiddenLines: 0 }
     return { shown, hiddenLines }
 }

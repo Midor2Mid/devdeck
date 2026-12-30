@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { parseDiffRows } from "../src/renderer/src/diffComments"
-import { sliceDiffRows, DIFF_ROW_CAP } from "../src/renderer/src/changesView"
+import { sliceDiffRows, DIFF_ROW_CAP, DIFF_ROW_SLACK } from "../src/renderer/src/changesView"
 
 /** A one-file patch: 4 git header rows, one hunk header, then `n` added lines. */
 function bigPatch(n: number): string {
@@ -26,17 +26,25 @@ describe("sliceDiffRows", () => {
         expect(sliceDiffRows(rows, 2000, [5000])).toEqual({ shown: 5001, hiddenLines: 5004 })
         // Rows inside the cap change nothing.
         expect(sliceDiffRows(rows, 2000, [10, 1999])).toEqual({ shown: 2000, hiddenLines: 8005 })
-        expect(sliceDiffRows(rows, 2000, [10_004]).shown).toBe(10_005)
+        // Past the cap, within the slack of the end: everything is drawn.
+        expect(sliceDiffRows(rows, 2000, [10_004])).toEqual({ shown: 10_005, hiddenLines: 0 })
     })
 
     it("ignores out-of-range and non-integer rows to show", () => {
         expect(sliceDiffRows(rows, 2000, [-1, 99_999, NaN, 2500.5]).shown).toBe(2000)
     })
 
+    it("does not cut off a remainder within the slack", () => {
+        // A 1k+1k rewrite is 2,005 rows: cut at 2,000 it would end on "5 more lines".
+        const r2k = parseDiffRows(bigPatch(2000))
+        expect(sliceDiffRows(r2k, DIFF_ROW_CAP)).toEqual({ shown: r2k.length, hiddenLines: 0 })
+        const edge = parseDiffRows(bigPatch(DIFF_ROW_CAP + DIFF_ROW_SLACK - 5)) // n + 5 rows: hides exactly the slack
+        expect(sliceDiffRows(edge, DIFF_ROW_CAP).hiddenLines).toBe(0)
+        const over = parseDiffRows(bigPatch(DIFF_ROW_CAP + DIFF_ROW_SLACK - 4))
+        expect(sliceDiffRows(over, DIFF_ROW_CAP)).toEqual({ shown: 2000, hiddenLines: DIFF_ROW_SLACK + 1 })
+    })
+
     it("does not cut when only hidden git headers would be left", () => {
-        // Cap 2 on a patch whose first rows are headers: rows past the cut
-        // include drawn lines, so it cuts. A cut that leaves only headers
-        // behind would promise "0 more lines": it mounts them instead.
         const r = parseDiffRows(["diff --git a/a b/a", "index 1..2 100644", "--- a/a", "+++ b/a"].join("\n"))
         expect(sliceDiffRows(r, 1)).toEqual({ shown: r.length, hiddenLines: 0 })
     })
