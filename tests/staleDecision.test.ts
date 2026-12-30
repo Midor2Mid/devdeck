@@ -338,3 +338,71 @@ describe("a pane restart starts a new stream (main)", () => {
         expect(refreshDecision("t1", "attention", true)?.question).toBe("Do you want to make this edit?")
     })
 })
+
+// Security review of 6292edf's noise filter.
+describe("short rows are content, not noise", () => {
+    it("context keeps a short row that carries meaning", () => {
+        for (const row of [">", "|", "&&", ".."]) {
+            const r = detectApprovalBlock(["Bash command", row, "Do you want to proceed?", "❯ 1. Yes", "2. No (esc)"].join("\n"))
+            expect(r?.context).toEqual(["Bash command", row])
+        }
+    })
+
+    it("a shell or composer prompt under a menu makes it stale", () => {
+        const MENU = ["Do you want to proceed?", "❯ 1. Yes", "  2. No (esc)"]
+        for (const row of ["$", "#", "%", ">", "›", "│ > │", "│ ❯ │", "PS C:\\work>"]) {
+            expect(detectApproval([...MENU, row].join("\n"))).toBeNull()
+            expect(detectApproval([...MENU, "╰───╯", row].join("\n"))).toBeNull()
+        }
+    })
+
+    it("a bare ❯ is noise only under a menu that points with ❯", () => {
+        const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "❯"].join("\n")
+        expect(detectApproval(t)).toBeNull()
+        expect(detectApproval(["Do you want to proceed?", "❯ 1. Yes", "2. No (esc)", "❯"].join("\n"))?.approve).toBe("1")
+    })
+
+    it("a y/n prompt must still be the very last row", () => {
+        expect(detectApproval("Overwrite build/? (y/n)\n❯")).toBeNull()
+        expect(detectApproval("Overwrite build/? (y/n)\n$")).toBeNull()
+    })
+})
+
+describe("a prompt answered by typing into the pane (main)", () => {
+    beforeEach(() => {
+        stream = ""
+        streamEnd = 0
+        forgetDecisions("t1")
+    })
+
+    it("a digit typed at the keyboard spends the decision like a tap", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        noteTypedInput("t1", "1")
+        // The menu is still on screen with a byte of noise under it.
+        feed("\x1b[?25l ")
+        clearDecision("t1")
+        expect(refreshDecision("t1", "waiting", true)).toBeNull()
+        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+    })
+
+    it("an arrow key or a mouse report is not an answer", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        noteTypedInput("t1", "\x1b[B")
+        noteTypedInput("t1", "\x1b[<0;12;5M")
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+    })
+
+    it("Enter on a y/n prompt spends it", async () => {
+        const { noteTypedInput } = await import("../src/main/decisions")
+        feed("Overwrite build/? (y/n) ")
+        const d = refreshDecision("t1", "attention", true)!
+        noteTypedInput("t1", "y")
+        expect(refreshDecision("t1", "attention", true)?.id).toBe(d.id)
+        noteTypedInput("t1", "\r")
+        expect(refreshDecision("t1", "attention", true)).toBeNull()
+    })
+})

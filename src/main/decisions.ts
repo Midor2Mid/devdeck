@@ -369,6 +369,31 @@ export function answerDecision(termId: string, decisionId: string, send: string)
     return { ok: true }
 }
 
+/**
+ * Keys typed straight into a pane (the desktop terminal or the phone's
+ * mirror), seen before they are written. When they answer the session's
+ * pending decision, record it as answered exactly as `consumeDecision` would,
+ * so the once-only rule also covers a prompt answered by hand: without this,
+ * only a tap on a card set `answeredAt`, and a menu answered at the keyboard
+ * was held down by nothing but the screen moving.
+ *
+ * Deliberately broad - any digit, Enter or a lone Esc for a menu, any Enter
+ * for a y/n prompt. Over-counting only hides a card until the agent draws a
+ * prompt again; under-counting is the replay this exists to stop.
+ */
+export function noteTypedInput(termId: string, data: string): void {
+    const d = pending.get(termId)
+    if (!d) return
+    // Escape sequences (arrow keys, focus and mouse reports) are not answers,
+    // though a mouse report carries digits; a lone Esc is the menu's "No".
+    const keys = data === "\x1b" || !data.includes("\x1b")
+    const answers = keys && (d.kind === "menu" ? /[0-9\r]|^\x1b$/.test(data) : data.includes("\r"))
+    if (!answers) return
+    consumed.set(d.id, termId)
+    pending.delete(termId)
+    answeredAt.set(termId, tailWindow(termId).end)
+}
+
 export function consumeDecision(decisionId: string, send: string): ConsumeResult {
     if (consumed.has(decisionId)) return { ok: false, reason: "consumed" }
     const d = [...pending.values()].find((p) => p.id === decisionId)

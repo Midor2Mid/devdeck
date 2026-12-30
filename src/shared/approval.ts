@@ -46,7 +46,11 @@ const MAX_WRAP = 2
 const MAX_TRAIL = 2
 // An idle shell's prompt: "PS C:\x>", "user@host:~/x$", "C:\x>". Never part of
 // an option, so it is never joined to one as a "wrap".
-const SHELL_PROMPT = /^(PS\s.*>|[A-Za-z]:\\.*>|\S*[@:~]\S*[$#%])\s*$/
+// Also a bare prompt marker ("$", "#", "%", ">", "›", "❯"): a shell's or an
+// agent composer's input row. Under a menu it proves the menu is over. The one
+// exception, a bare unframed "❯" repainted under a ❯-pointer menu, is decided
+// in finalMenu, not here.
+const SHELL_PROMPT = /^(PS\s.*>|[A-Za-z]:\\.*>|\S*[@:~]\S*[$#%]|[$#%>›❯])\s*$/
 // A key-hint footer, matched as the WHOLE line: "Esc to cancel",
 // "Esc to cancel · Tab to amend", and Codex's "Press enter to confirm or esc to
 // cancel". Anchored, because a loose "a key word, then 'to'" let ordinary
@@ -62,23 +66,26 @@ const FRAME_EDGE = /^[│┃║]\s*|\s*[│┃║]$/g
 
 /**
  * One terminal row as the classifier reads it: trimmed, with a box frame's
- * vertical edges removed, or "" when the row carries nothing to read.
- *
- * "Nothing" includes a fragment of at most two glyphs with no letter or digit
- * ("❯", "│", "─"): ConPTY repaints a moved selection arrow or a box edge with a
- * bare cursor-address, which tail.ts turns into a line of its own. Kept, three
- * arrow presses pushed a live menu past MAX_TRAIL. Such a row says nothing
- * about whether the agent moved on, so ignoring it cannot make output that
- * DOES say so (any letter or digit, or a real border) read as chrome.
+ * vertical edges removed; "" only when nothing is left (a blank or edge-only
+ * row). Nothing else is dropped here: what is shown as context and what
+ * decides staleness both read these rows. Repaint noise is judged in
+ * finalMenu, under the options only.
  *
  * Exported so main can count rows the same way when it locates a prompt in
  * the stream (decisions.ts): the two must agree on which rows exist.
  */
 export function promptRow(raw: string): string {
-    const l = raw.trim().replace(FRAME_EDGE, "").trim()
-    if (l.length <= 2 && !/[\p{L}\p{N}]/u.test(l)) return ""
-    return l
+    return raw.trim().replace(FRAME_EDGE, "").trim()
 }
+
+/**
+ * A bare, unframed "❯": ConPTY repainting a moved selection arrow with a lone
+ * cursor-address, which tail.ts turns into a row of its own. Kept as chrome,
+ * three arrow presses pushed a live menu past MAX_TRAIL. Only this exact row
+ * is noise, and only under a menu whose options use ❯ as their pointer; a
+ * framed "│ ❯ │" or a bare ">" is a composer or shell prompt and means stale.
+ */
+const REPAINT_POINTER = "❯"
 
 /** A line that is TUI chrome, not content: no letter or digit, or a key-hint footer. */
 function isChrome(l: string): boolean {
@@ -126,11 +133,15 @@ export interface ApprovalBlock {
 }
 
 export function detectApprovalBlock(tail: string): ApprovalBlock | null {
-    const lines = tail.split("\n").map(promptRow).filter(Boolean)
+    const rows = tail
+        .split("\n")
+        .map((r) => ({ row: promptRow(r), noise: r.trim() === REPAINT_POINTER }))
+        .filter((r) => r.row)
+    const lines = rows.map((r) => r.row)
     if (lines.length === 0) return null
 
     // --- Numbered menu (Claude Code / Codex permission prompt) ---
-    const menu = finalMenu(lines)
+    const menu = finalMenu(lines, rows.map((r) => r.noise))
     if (menu) {
         const { opts, question, top } = menu
         const yes = opts.find((o) => YES.test(o.text))
@@ -199,14 +210,21 @@ interface MenuOption {
  * border, lone glyph or key-hint footer. Any other row means the agent has
  * moved past the prompt, and it is stale.
  */
-function finalMenu(lines: string[]): { opts: MenuOption[]; question: string | null; top: number } | null {
+function finalMenu(lines: string[], noise: boolean[]): { opts: MenuOption[]; question: string | null; top: number } | null {
     // Skip trailing chrome, then the last option's (esc)-completing wrap.
+    // A shell/composer prompt row there means stale; a repainted pointer is
+    // free (checked against the options' own pointer below).
     let end = lines.length
     let trail = 0
-    while (end > 0 && isChrome(lines[end - 1]) && !OPTION.test(lines[end - 1])) {
+    let repaints = 0
+    while (end > 0 && !OPTION.test(lines[end - 1])) {
+        const l = lines[end - 1]
+        if (noise[end - 1]) repaints++
+        else if (SHELL_PROMPT.test(l)) return null
+        else if (!isChrome(l) || ++trail > MAX_TRAIL) break
         end--
-        if (++trail > MAX_TRAIL) return null
     }
+    if (trail > MAX_TRAIL) return null
     let lastIdx = end - 1
     const tailWrap: string[] = []
     while (lastIdx >= 0 && !OPTION.test(lines[lastIdx])) {
@@ -247,6 +265,7 @@ function finalMenu(lines: string[]): { opts: MenuOption[]; question: string | nu
         i--
     }
     if (opts[0].num !== 1 || opts.length < 2 || wrap.length > 0) return null
+    if (repaints > 0 && !opts.some((o) => o.raw.startsWith(REPAINT_POINTER))) return null
     // `i` is the row above option 1: the question when it is one.
     const above = i >= 0 ? lines[i] : ""
     const question = above.endsWith("?") ? above : null

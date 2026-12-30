@@ -19,7 +19,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, startDecisionRefresh } from "./decisions"
+import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, noteTypedInput, publishDecisions, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -974,7 +974,12 @@ function registerIpc(): void {
         triggers.applyTriggers(ok)
     })
 
-    ipcMain.on("pty:input", (_e, payload: unknown) => ptyMgr.onPtyInput(payload))
+    ipcMain.on("pty:input", (_e, payload: unknown) => {
+        // Before the write: a prompt answered by hand is spent like a tapped one.
+        const p = payload as { id?: unknown; data?: unknown } | null
+        if (p && typeof p.id === "string" && typeof p.data === "string") noteTypedInput(p.id, p.data)
+        ptyMgr.onPtyInput(payload)
+    })
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
     // Which of these panes' shells are running something (shellBusy.ts), so
     // closing one can ask first. Unknown ids, agents and idle shells are absent.

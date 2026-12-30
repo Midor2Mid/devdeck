@@ -28,7 +28,7 @@ import {
     type AuthResult
 } from "./devices"
 import { exitNotice } from "../shared/termExit"
-import { consumeDecision, decisionFor, decisionOwner } from "./decisions"
+import { consumeDecision, decisionFor, decisionOwner, noteTypedInput } from "./decisions"
 import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
 import { isUsableGrid } from "../shared/ptyGrid"
 
@@ -725,7 +725,11 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     unfit(ws, id)
                     break
                 case "input":
-                    if (typeof msg.data === "string") writePty(id, msg.data)
+                    if (typeof msg.data === "string") {
+                        // A prompt answered by typing is spent like a tapped one.
+                        noteTypedInput(id, msg.data)
+                        writePty(id, msg.data)
+                    }
                     break
                 case "choice": {
                     // Answer a permission prompt with a token MAIN minted. A phone
