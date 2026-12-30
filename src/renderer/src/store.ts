@@ -21,6 +21,7 @@ import { promptGate, PROMPT_SETTLE_MS, TAIL_BYTES } from "./promptGate"
 import type { PromptGate } from "./promptGate"
 import { gateActive, evaluateGate, maxAttempts, isCommandGate, commandGatePasses } from "./gate"
 import { toast, undoToast } from "./toast"
+import { jumpTarget } from "./jumpTarget"
 import { moveTabTo, neighbourAfterClose, nextTabName, reopenIndex } from "./tabStrip"
 import { setPasting, isPasting } from "./pasting"
 import { WaitingNotices, waitingText } from "./waitingNotice"
@@ -620,6 +621,12 @@ interface AppState extends Persisted {
      * honest reset.
      */
     seen: Record<string, true>
+    /**
+     * Bumped when a jump lands on a pane (`jumpToTerm`). A pane that was
+     * already the focused one gets no `focused` change, so its xterm never
+     * took the keyboard back and "1"/Enter after a jump went to <body>.
+     */
+    paneFocusTick: number
     /**
      * Keystroke answers we have sent and not yet seen an outcome for.
      *
@@ -1595,7 +1602,9 @@ export const useStore = create<AppState>((set, get) => {
      * truth about who wants you rather than a second channel for the first: two
      * statements of one fact, drifting the moment either is edited.
      */
-    const attentionText = (termId: string): string => `${labelForTerm(termId)} needs attention`
+    // "needs you": the words the tile, the deck key, the bar and Mission's
+    // sentence already use for this state (12-30 item 1 unified those four).
+    const attentionText = (termId: string): string => `${labelForTerm(termId)} needs you`
 
     /**
      * Fire a desktop notification / sound when an agent needs attention, per
@@ -2563,7 +2572,12 @@ export const useStore = create<AppState>((set, get) => {
         }
     }
 
-    const wantKinds = (now = Date.now()): Map<string, Want> => {
+    /**
+     * `includeSeen`: answer as if nothing had been looked at. Only the jump's
+     * fallback asks this way (a seen session still blocked on you is still
+     * the deck key's "!"); every count applies `seen`.
+     */
+    const wantKinds = (now = Date.now(), includeSeen = false): Map<string, Want> => {
         const st = get()
         const awaited = awaitedTermIds(st.boardTasks, st.pipelineRun)
         const out = new Map<string, Want>()
@@ -2571,7 +2585,7 @@ export const useStore = create<AppState>((set, get) => {
             const id = sess.termId
             const input = wantInputOf(sess, st, awaited)
             if (!input) continue
-            const kind = wantKind(input, now, !!st.seen[id])
+            const kind = wantKind(input, now, !includeSeen && !!st.seen[id])
             if (!kind) continue
             out.set(id, {
                 kind,
@@ -2770,6 +2784,7 @@ export const useStore = create<AppState>((set, get) => {
         hooked: {},
         unmatchedHooks: 0,
         seen: {},
+        paneFocusTick: 0,
         answered: {},
         lastAgentTermId: null,
         closedSessions: [],
@@ -4601,7 +4616,8 @@ export const useStore = create<AppState>((set, get) => {
                     view: "terminal",
                     viewByProject: rememberView(s, "terminal", pid),
                     activeTabByProject: { ...s.activeTabByProject, [pid]: tab.id },
-                    activePaneByProject: { ...s.activePaneByProject, [pid]: termId }
+                    activePaneByProject: { ...s.activePaneByProject, [pid]: termId },
+                    paneFocusTick: s.paneFocusTick + 1
                 })
                 window.api.projects.setActive(pid)
                 ack(termId)
@@ -4618,15 +4634,25 @@ export const useStore = create<AppState>((set, get) => {
             // control had to apologise for a door it had just offered. See
             // `wantKinds`, and `wantRank` for where a stall sits in the ladder.
             const wants = [...wantKinds().entries()]
-            if (!wants.length) return false
             // Attention first, then stalls, then hand-backs; oldest first
             // inside a rank. `since` is the instant each want began, so
             // "longest" means the same thing for all three even though a
             // stall's clock and a hand-over's are different facts.
             wants.sort(([, a], [, b]) => wantRank(a.kind) - wantRank(b.kind) || a.since - b.since)
+            // Seen but still blocked on you: what the deck key's "!" shows.
+            const seenBlocked = wants.length
+                ? []
+                : [...wantKinds(Date.now(), true)]
+                      .filter(([, w]) => w.kind === "attention")
+                      .map(([termId, w]) => ({ termId, since: w.since }))
+            const target = jumpTarget(
+                wants.map(([id]) => id),
+                seenBlocked
+            )
+            if (!target) return false
             // Every id came from `buildSessions`, so its tab exists and this
             // really does move - which is what the boolean is claiming.
-            get().jumpToTerm(wants[0][0])
+            get().jumpToTerm(target)
             return true
         },
 

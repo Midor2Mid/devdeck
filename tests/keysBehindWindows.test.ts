@@ -72,7 +72,9 @@ function run(code: string, up: Up[], vars: Record<string, unknown> = {}): string
         setView: (v: string) => void did.push("view " + v),
         setComposerOpen: note("composer"),
         cycleProject: note("walk"),
-        jumpToPending: note("pending"),
+        // true: something was jumped to. With nothing waiting the chord now
+        // says so in a toast; that path is the store's, not this harness's.
+        jumpToPending: () => (did.push("pending"), true),
         toggleZoomPane: note("zoom"),
         jumpToTerm: note("session"),
         focusPane: note("pane"),

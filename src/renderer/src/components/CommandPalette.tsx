@@ -163,7 +163,18 @@ export function CommandPalette(): JSX.Element {
     }
 
     useEffect(() => {
+        const prev = document.activeElement as HTMLElement | null
         inputRef.current?.focus()
+        // Give the keyboard back to whatever had it (a terminal, usually).
+        // Without this, Esc over a focused terminal left focus on <body>. A
+        // frame later, so a command that moved focus itself keeps its choice:
+        // only a focus that fell to <body> is restored.
+        return () => {
+            requestAnimationFrame(() => {
+                const now = document.activeElement
+                if ((now === null || now === document.body) && prev?.isConnected) prev.focus()
+            })
+        }
     }, [])
 
     // Main's applied interface zoom, for the reset row's "(now 125%)".

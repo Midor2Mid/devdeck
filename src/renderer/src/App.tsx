@@ -542,7 +542,8 @@ export function App(): JSX.Element {
                 e.preventDefault()
                 e.stopPropagation()
                 if (pageCovered()) return
-                useStore.getState().jumpToPending()
+                // Doing nothing, silently, read as a broken chord.
+                if (!useStore.getState().jumpToPending()) toast("Nothing is waiting on you")
                 return
             }
             // Ctrl+Shift+Z — zoom the focused pane to fill the stage, and back.

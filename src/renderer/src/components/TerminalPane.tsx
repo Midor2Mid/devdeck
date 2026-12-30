@@ -1142,9 +1142,31 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     // so a focused terminal swallows it into a corpse that discards it, and the
     // dead bar's Resume/Fresh/Restart buttons become mouse-only. Leaving focus
     // off the terminal lets Tab reach the bar instead.
+    //
+    // Also when the pane comes back into view, and when a jump lands on it.
+    // A pane hidden by another view keeps `focused === true`, so this effect
+    // never re-ran on the way back: returning to Terminal (Ctrl+1 after
+    // Ctrl+2) left the keyboard on <body> and typed keys went nowhere. The
+    // offsetParent check keeps a hidden pane from taking focus it cannot hold.
+    // Only a return to the TERMINAL view counts: a Live board pane is the same
+    // session, and entering the board must not pull the keyboard off its
+    // Approve buttons.
+    const view = useStore((s) => s.view)
+    const focusTick = useStore((s) => s.paneFocusTick)
+    const lastFocus = useRef<{ focused: boolean; hold: unknown; view: string; focusTick: number } | null>(null)
     useEffect(() => {
-        if (focused && !hold) termRef.current?.focus()
-    }, [focused, hold])
+        const was = lastFocus.current
+        lastFocus.current = { focused, hold, view, focusTick }
+        if (!focused || hold) return
+        const reason =
+            !was ||
+            !was.focused ||
+            was.hold !== hold ||
+            was.focusTick !== focusTick ||
+            (was.view !== view && view === "terminal")
+        if (!reason || !containerRef.current?.offsetParent) return
+        termRef.current?.focus()
+    }, [focused, hold, view, focusTick])
 
     return (
         <div
