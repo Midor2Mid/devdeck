@@ -16,6 +16,17 @@ export const SCROLLBACK_MIN = 1_000
 export const SCROLLBACK_MAX = 100_000
 
 /**
+ * Renderer memory one pane holds once its scrollback is full, in whole MB.
+ * Measured (perf-2027-01-03, ~81-column panes): ~123 MB at 100,000 lines,
+ * ~12-15 MB at 10,000, linear in lines. Wider panes hold more per line, so
+ * the Settings copy says "about"; it is an estimate, never a reading.
+ */
+export const SCROLLBACK_KB_PER_LINE = 1.23
+export function scrollbackMbPerPane(lines: number): number {
+    return Math.max(1, Math.round((lines * SCROLLBACK_KB_PER_LINE) / 1000))
+}
+
+/**
  * A whole number inside [min, max], or `fallback` when `value` is not a
  * number at all. A number outside the range is clamped rather than refused,
  * so 200 becomes 28 instead of silently keeping whatever was there.

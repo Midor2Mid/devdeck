@@ -7,7 +7,10 @@ import {
     normalizeTerminalNumbers,
     FONT_SIZE_MAX,
     FONT_SIZE_MIN,
-    SCROLLBACK_DEFAULT
+    SCROLLBACK_DEFAULT,
+    SCROLLBACK_MAX,
+    SCROLLBACK_MIN,
+    scrollbackMbPerPane
 } from "../src/renderer/src/termSettings"
 
 describe("terminal number settings (audit2 TERMINAL-4/10)", () => {
@@ -52,5 +55,15 @@ describe("Git Bash resolution (audit2 TERMINAL-3)", () => {
         expect(gitBashAvailability("", undefined)).toEqual({ ok: false, why: expect.stringMatching(/Looking/) })
         expect(gitBashAvailability("", null)).toEqual({ ok: false, why: expect.stringMatching(/not found/) })
         expect(gitBashAvailability("", "C:\\x\\bash.exe")).toEqual({ ok: true })
+    })
+})
+
+describe("scrollbackMbPerPane", () => {
+    it("matches the measured per-pane memory at the default and the max", () => {
+        expect(scrollbackMbPerPane(SCROLLBACK_DEFAULT)).toBe(12)
+        expect(scrollbackMbPerPane(SCROLLBACK_MAX)).toBe(123)
+    })
+    it("never says 0 MB at the minimum", () => {
+        expect(scrollbackMbPerPane(SCROLLBACK_MIN)).toBe(1)
     })
 })

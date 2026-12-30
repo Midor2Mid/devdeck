@@ -50,7 +50,7 @@ import { Icon } from "./Icon"
 import { scrollbackKeeper } from "../scrollbackRuntime"
 import { BoundedNumber, GitBashPathRow } from "./TerminalSettingsFields"
 import { PortField } from "./PortField"
-import { FONT_SIZE_MAX, FONT_SIZE_MIN, SCROLLBACK_MAX, SCROLLBACK_MIN } from "../termSettings"
+import { FONT_SIZE_MAX, FONT_SIZE_MIN, SCROLLBACK_MAX, SCROLLBACK_MIN, scrollbackMbPerPane } from "../termSettings"
 import { ModelsYouUse, PresetModelFields, PresetKeyRow, useStoredKeys } from "./AgentModelSettings"
 
 const THEME_LIST = Object.values(THEMES)
@@ -3023,8 +3023,10 @@ export function SettingsModal(): JSX.Element {
                             </div>
                             <p className="settings-hint">
                                 How far back each pane keeps output ({SCROLLBACK_MIN.toLocaleString()}–
-                                {SCROLLBACK_MAX.toLocaleString()}). Lowering it drops the oldest lines of
-                                open panes.
+                                {SCROLLBACK_MAX.toLocaleString()}). At {s.terminal.scrollback.toLocaleString()}{" "}
+                                lines that is about {scrollbackMbPerPane(s.terminal.scrollback)} MB of
+                                memory per full pane, hidden panes included. Lowering it drops the oldest
+                                lines of open panes.
                             </p>
                             <div className="setting-row">
                                 <label htmlFor="set-resume-agent-conversations-on-la">Resume agent conversations on launch</label>
