@@ -8,8 +8,8 @@ import { useSettings } from "../settings"
 import { THEMES } from "../themes"
 import { applyMonacoTheme } from "../monaco-setup"
 import { editorLanguage } from "../monacoLanguages"
+import { effectiveMdMode, isLargeMarkdown, needsPreview, settleDelay, wordStats, type MdMode } from "../markdownPreview"
 
-type MdMode = "edit" | "split" | "preview"
 function isMarkdown(name: string): boolean {
     const ext = name.split(".").pop()?.toLowerCase()
     return ext === "md" || ext === "markdown"
@@ -44,6 +44,11 @@ interface OpenFile {
     image?: string
     /** The file began with a UTF-8 BOM: kept out of the buffer, written back on save. */
     bom?: boolean
+    /**
+     * A Markdown file over MD_PREVIEW_MAX_CHARS when it opened, shown in Edit
+     * until the user picks a mode for it (see effectiveMdMode).
+     */
+    mdHeld?: boolean
 }
 
 // File extension → Monaco language id.
@@ -278,16 +283,36 @@ export function EditorPanel(): JSX.Element {
     const active = files.find((f) => f.path === activePath) ?? null
     const md = active ? isMarkdown(active.name) : false
 
-    const stats = useMemo(() => {
-        if (!active) return { words: 0, minutes: 0 }
-        const words = active.content.trim().split(/\s+/).filter(Boolean).length
-        return { words, minutes: Math.max(1, Math.round(words / 200)) }
-    }, [active])
+    const mdView = effectiveMdMode(mdMode, !!active?.mdHeld)
+
+    // The word count and preview read a copy of the text that settles 250 ms
+    // after typing stops: re-parsing and re-sanitising the whole file on every
+    // key cost 123-250 ms a key at 200 KB (perf-2027-01-04).
+    const mdPath = active && md ? active.path : null
+    const mdLive = active && md ? active.content : ""
+    const [settled, setSettled] = useState<{ path: string; text: string } | null>(null)
+    useEffect(() => {
+        if (mdPath === null) return
+        const take = (): void => setSettled({ path: mdPath, text: mdLive })
+        const delay = settleDelay(settled?.path ?? null, mdPath)
+        if (delay === 0) {
+            take()
+            return
+        }
+        const t = setTimeout(take, delay)
+        return () => clearTimeout(t)
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mdPath, mdLive])
+    // A different file shows its own text this render, not the last file's.
+    const mdText = mdPath === null ? "" : settled?.path === mdPath ? settled.text : mdLive
+    const stats = useMemo(() => wordStats(mdText), [mdText])
 
     // Sanitize - a .md file must never run script in this privileged renderer.
+    // Not computed in Edit, where nothing shows it.
+    const showPreview = md && needsPreview(mdView)
     const previewHtml = useMemo(
-        () => (active && md ? DOMPurify.sanitize(marked.parse(active.content) as string) : ""),
-        [active, md]
+        () => (showPreview ? DOMPurify.sanitize(marked.parse(mdText) as string) : ""),
+        [showPreview, mdText]
     )
 
     const sendActiveToClaude = (): void => {
@@ -397,9 +422,10 @@ export function EditorPanel(): JSX.Element {
             } else {
                 const read = await window.api.fs.read(entry.path)
                 const { text, bom } = splitBom(read.content)
+                const mdHeld = isMarkdown(entry.name) && isLargeMarkdown(text.length)
                 setFiles((prev) => [
                     ...prev,
-                    { path: entry.path, name: entry.name, content: text, dirty: false, baseMtimeMs: read.mtimeMs, bom }
+                    { path: entry.path, name: entry.name, content: text, dirty: false, baseMtimeMs: read.mtimeMs, bom, mdHeld }
                 ])
             }
             setActivePath(entry.path)
@@ -739,6 +765,14 @@ export function EditorPanel(): JSX.Element {
                         )}
                         {md && (
                             <div className="md-controls">
+                                {active?.mdHeld && (
+                                    <span
+                                        className="md-stats"
+                                        data-tip="Markdown over 300 KB opens in Edit: drawing its preview held the window for up to 4 seconds. Split or Preview still shows it."
+                                    >
+                                        Large file: preview off
+                                    </span>
+                                )}
                                 <span className="md-stats">
                                     {stats.words} words · {stats.minutes} min
                                 </span>
@@ -747,9 +781,19 @@ export function EditorPanel(): JSX.Element {
                                         <button
                                             type="button"
                                             key={m}
-                                            className={mdMode === m ? "active" : ""}
-                                            aria-pressed={mdMode === m}
-                                            onClick={() => setMdMode(m)}
+                                            className={mdView === m ? "active" : ""}
+                                            aria-pressed={mdView === m}
+                                            onClick={() => {
+                                                setMdMode(m)
+                                                // Picking a mode is the user's say-so: the
+                                                // large file stops being held in Edit.
+                                                if (active?.mdHeld) {
+                                                    const path = active.path
+                                                    setFiles((prev) =>
+                                                        prev.map((f) => (f.path === path ? { ...f, mdHeld: false } : f))
+                                                    )
+                                                }
+                                            }}
                                         >
                                             {m[0].toUpperCase() + m.slice(1)}
                                         </button>
@@ -807,8 +851,8 @@ export function EditorPanel(): JSX.Element {
                         </div>
                     </div>
                 ) : active ? (
-                    <div className={"editor-host" + (md ? " md-host mode-" + mdMode : "")}>
-                        {!(md && mdMode === "preview") && (
+                    <div className={"editor-host" + (md ? " md-host mode-" + mdView : "")}>
+                        {!(md && mdView === "preview") && (
                             <div className="editor-slot">
                                 <Editor
                                     theme={monacoTheme}
@@ -841,7 +885,7 @@ export function EditorPanel(): JSX.Element {
                                 />
                             </div>
                         )}
-                        {md && mdMode !== "edit" && (
+                        {showPreview && (
                             <div
                                 className="md-preview"
                                 dangerouslySetInnerHTML={{ __html: previewHtml }}
