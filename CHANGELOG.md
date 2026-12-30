@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- **Shortcuts no longer act on what a window is covering.** With the palette,
+  search, help, review or a dialog open, the session keys (new, close, split,
+  switch, start an agent), `Ctrl+Tab`, `Alt+1`..`9`, the composer, and the
+  Browser's `Ctrl+L` and `Ctrl+Shift+R` still worked on the page behind it: a
+  terminal could close, or a paid agent start, out of sight. They now do
+  nothing until the window is closed. `Ctrl+Shift+K` still closes the palette
+  and switches project.
+- **Typing over Review with agents stays in it.** It opened on top but left
+  focus in the terminal behind, where Enter would have run what you typed.
+- **`Ctrl+Shift+F` in a terminal shows the find bar on top.** It opened behind
+  the shortcuts, glossary, palette or review, and the typing went into it. It
+  now closes them first, and does nothing behind any other dialog.
+- **Nothing opens hidden behind a confirm.** The palette, search, review and
+  help keys wait until it is answered; they used to open underneath and take
+  the typing.
+- **Esc closes the window on top wherever focus is.** It did nothing in the
+  palette and search once focus had left them, nor, since 0.26.4, in the
+  shortcuts window after `Ctrl+Shift+T`.
+- **Tab stays inside the palette, search, glossary and confirm boxes**, and
+  `Shift+Tab` right after a dialog opens no longer leaves it.
+- **File > Open Recent closes the palette or help first**, and says why when
+  another dialog has to be closed before switching project.
+
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button
@@ -101,6 +126,10 @@
   s, so a font installed while DevDeck runs shows up without a restart. The
   line updates after a pause in typing. A missing font is still saved - it
   is a fact, not an error.
+- **Help, the palette, search and review no longer hide each other.** `F1` over
+  the glossary opened the shortcuts behind it, and the keys for the palette,
+  search and review could open one behind another window, with the typing
+  going into the hidden one. What you open now comes up on top.
 
 ## 0.26.2 - 2026-12-29
 
@@ -230,6 +259,8 @@
   button is ringed in the text colour so the ring shows against its own fill.
 - **Sumi keeps its own accent.** A profile saved without an accent loaded with
   Slate's instead of the theme's.
+- **Esc closes the window on top, not the one under it.** With `F1` open over
+  Settings, Esc closed Settings and left the shortcuts up.
 
 ## 0.26.0 - 2026-12-29
 
@@ -279,6 +310,8 @@
 - **Copy fixes**: the Live board says "1 project", Settings → Git points at the
   deck rather than a status bar that no longer exists, and the Editor's empty
   state says what the tree's M and N letters mean instead of naming Monaco.
+- **Buttons that show only a symbol have a name** for a screen reader: 27 of
+  them had just a tooltip, which is not read out.
 
 ## 0.25.2 - 2026-12-29
 
