@@ -263,6 +263,20 @@ export interface DeckFit {
 }
 
 /**
+ * What the deck's key row holds, as a string the fit is keyed on (`deckFitFor`).
+ * Everything that can change a strip's width belongs here: a project rename
+ * widens its strip label without touching any key, and the active project with
+ * no sessions still draws its name in an empty strip. A field left out means a
+ * row that grew stays expanded and overflows until the window is resized. Pure.
+ */
+export function deckShape(sessions: AnySession[], active?: { id: string; name: string }): string {
+    const keys = sessions.map((s) =>
+        [s.termId, s.projectName, s.sessionName, s.status, s.badge, s.agentId].join("\u0000")
+    )
+    return keys.join("\u0001") + "|" + (active ? active.id + "\u0000" + active.name : "")
+}
+
+/**
  * The fit the deck renders with. A stored fit measured for another row shape
  * says nothing about these keys, so the row tries expanded again.
  *

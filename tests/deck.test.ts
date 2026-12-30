@@ -12,6 +12,7 @@ import {
     wantsYouBadgeDescription,
     nextCompression,
     deckFitFor,
+    deckShape,
     measureDeckFit,
     type DeckFit,
     sessionTails
@@ -595,5 +596,25 @@ describe("wantsYouBadgeDescription", () => {
     it("says nothing rather than describing an impossible count", () => {
         expect(wantsYouBadgeDescription(-1)).toBeNull()
         expect(wantsYouBadgeDescription(Number.NaN)).toBeNull()
+    })
+})
+
+describe("deckShape", () => {
+    const a = sess({ termId: "a", projectId: "p", projectName: "Short" })
+    it("changes when a project with sessions is renamed", () => {
+        expect(deckShape([a])).not.toBe(deckShape([{ ...a, projectName: "A much longer project name" }]))
+    })
+    it("changes when the active project with no sessions is renamed", () => {
+        expect(deckShape([], { id: "q", name: "Q" })).not.toBe(deckShape([], { id: "q", name: "Quite a long name" }))
+    })
+    it("changes on a key's name, status, badge or agent", () => {
+        const base = deckShape([a])
+        expect(deckShape([{ ...a, sessionName: "other" }])).not.toBe(base)
+        expect(deckShape([{ ...a, status: "working" }])).not.toBe(base)
+        expect(deckShape([{ ...a, badge: "XX" }])).not.toBe(base)
+        expect(deckShape([{ ...a, agentId: "codex" }])).not.toBe(base)
+    })
+    it("is stable for the same row", () => {
+        expect(deckShape([a], { id: "p", name: "Short" })).toBe(deckShape([{ ...a }], { id: "p", name: "Short" }))
     })
 })

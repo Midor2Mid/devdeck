@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { useStore } from "../store"
-import { deckFitFor, deriveDeckStrips, measureDeckFit, type DeckFit } from "../deck"
+import { deckFitFor, deckShape, deriveDeckStrips, measureDeckFit, type DeckFit } from "../deck"
 import { ProjectStrip } from "./ProjectStrip"
 import { ViewKeys } from "./ViewKeys"
 import { DeckWants } from "./DeckWants"
@@ -49,8 +49,8 @@ export function Deck(): JSX.Element {
     const stripsRef = useRef<HTMLDivElement>(null)
     // What the row holds. A change means the old measurement is about other
     // keys, so the fit for it starts expanded again (`deckFitFor`).
-    // Status too: a status word or badge can widen a key without renaming it.
-    const shape = sessions.map((s) => s.termId + "\u0000" + s.sessionName + "\u0000" + s.status).join("\u0001") + "|" + (activeId ?? "")
+    const activeRef = active ? { id: active.id, name: active.name } : undefined
+    const shape = deckShape(sessions, activeRef)
     const [stored, setStored] = useState<DeckFit>({ shape: "", compressed: false, need: 0 })
     const fit = deckFitFor(stored, shape)
     const fitRef = useRef(fit)
@@ -82,7 +82,7 @@ export function Deck(): JSX.Element {
         return () => ro.disconnect()
     }, [])
 
-    const strips = deriveDeckStrips(sessions, active ? { id: active.id, name: active.name } : undefined, fit.compressed)
+    const strips = deriveDeckStrips(sessions, activeRef, fit.compressed)
 
     return (
         <div className="deck" ref={deckRef}>
