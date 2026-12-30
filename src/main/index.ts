@@ -68,6 +68,7 @@ import { normDir } from "../shared/paths"
 import { runFsWorker } from "./fsWorker"
 import * as changes from "./changes"
 import { changeStats } from "./gitNumstat"
+import { coalescePerKey } from "./coalesce"
 import { createAzurePr } from "./azurepr"
 import * as pr from "./pr"
 import { loadWindowState, saveWindowState } from "./windowState"
@@ -92,6 +93,9 @@ import { BROWSER_PARTITION } from "../shared/browserSession"
 import { pickHandlers } from "./browserPicker"
 
 let mainWindow: BrowserWindow | null = null
+// The Changes window refreshes after every stage/unstage, and the numstat
+// takes seconds on a big tree; overlapping asks for one cwd share runs.
+const sharedChangeStats = coalescePerKey(changeStats)
 /** Latched once the user has confirmed a close, or a quit is already running. */
 let quitDecided = false
 /**
@@ -1791,7 +1795,7 @@ function registerIpc(): void {
     })
     ipcMain.handle("git:changeStats", (_e, cwd: string) => {
         guardRepo(cwd)
-        return changeStats(cwd)
+        return sharedChangeStats(cwd)
     })
     ipcMain.handle("git:fileDiff", (_e, { cwd, path, staged, untracked }) => {
         guardRepo(cwd)

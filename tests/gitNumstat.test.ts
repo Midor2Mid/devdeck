@@ -152,3 +152,11 @@ describe.runIf(bin !== null)("changeStats on a real repo", () => {
         }
     })
 })
+
+describe("countLines on larger buffers", () => {
+    it("counts every newline, including adjacent and leading ones", () => {
+        expect(countLines(Buffer.from("\n\n\na\n"))).toEqual({ add: 4, del: 0 })
+        const big = Buffer.from("x\n".repeat(100_000))
+        expect(countLines(big)).toEqual({ add: 100_000, del: 0 })
+    })
+})

@@ -55,12 +55,21 @@ export function parseNumstatZ(out: string): Record<string, LineStat> {
     return res
 }
 
+/**
+ * `\n` bytes in `buf`. indexOf scans natively; a per-byte for...of over 13 MB
+ * of untracked text took 2-3x as long and held main's event loop up to 147 ms.
+ */
+function newlines(buf: Buffer): number {
+    let n = 0
+    for (let i = buf.indexOf(10); i !== -1; i = buf.indexOf(10, i + 1)) n++
+    return n
+}
+
 /** Lines in a file's text, or "binary" when a NUL appears in its first 8 KB (git's own test). Pure. */
 export function countLines(buf: Buffer): LineStat {
     if (buf.subarray(0, 8000).includes(0)) return "binary"
     if (buf.length === 0) return { add: 0, del: 0 }
-    let n = 0
-    for (const b of buf) if (b === 10) n++
+    let n = newlines(buf)
     // A last line with no newline is still a line.
     if (buf[buf.length - 1] !== 10) n++
     return { add: n, del: 0 }
@@ -79,7 +88,7 @@ export async function countLinesStream(chunks: AsyncIterable<Buffer>): Promise<L
             if (chunk.subarray(0, 8000 - head).includes(0)) return "binary"
             head += chunk.length
         }
-        for (const b of chunk) if (b === 10) n++
+        n += newlines(chunk)
         if (chunk.length) last = chunk[chunk.length - 1]
     }
     if (last === -1) return { add: 0, del: 0 }
