@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.1 - 2026-12-30
 
 - **Reopening a TypeScript or JavaScript file right after closing the last one is instant again.**
   The language worker now waits a minute before stopping (first error underline 20-40 ms
