@@ -327,7 +327,7 @@ describe("the report channel refuses instead of throwing, and cannot be steered"
                 componentStack: "at Region",
                 // Everything below is a caller trying to steer the sink.
                 origin: "main",
-                path: "C:\Windows\System32\drivers\etc\hosts",
+                path: "C:\\Windows\\System32\\drivers\\etc\\hosts",
                 file: "../../evil.txt",
                 count: 999,
                 firstAt: 1,
