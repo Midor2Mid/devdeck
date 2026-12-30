@@ -1365,6 +1365,23 @@ says "as of the last fetch". "No upstream", "upstream gone", "not a git
 repository" and "couldn't read git" are words, never a zero or a blank branch -
 and a detached HEAD or an empty repo makes no ahead/behind claim at all.
 
+### Zoom: the interface and the terminal's text
+
+**Interface zoom** scales the whole window, 80-150% in fixed steps (`zoom.ts`),
+for a user who wants chrome text larger than its 10-13px contract. It is main's
+state, applied on every load and saved in `window.json` with the window bounds,
+as the factor main applied (not one read back from the page).
+
+The chords are Ctrl+= / Ctrl+- / Ctrl+0 (Ctrl++ too, on any layout where "+"
+or "=" needs Shift), **except in the Terminal view and from a focused
+terminal**, where the same chords size the terminal's text - the thing being
+read there. So the interface has three ways in that work from anywhere: View >
+Zoom, and the palette's `Zoom interface in / out / back to 100% (now 125%)`.
+The palette shows the chord only where the chord does that; the reset row names
+the applied level, and names none when it could not ask. Zoom is not stopped by
+an open window (`pageCovered`): it changes the window you are looking at, not
+something behind it.
+
 ### Overflow and the scroll affordance
 
 **A surface that can outgrow its box scrolls, and says so.** The pattern is a
@@ -1434,10 +1451,12 @@ live region, and inside Settings - whose focus trap the toast sits outside -
 which keeps its own Ctrl+Z. The toast says so to a screen reader and in the
 Undo's tip. Only removal toasts answer the key; a closed pane's Undo does not.
 
-**Every toast is answerable from the keyboard.** Dismiss is a `button` named
+**Every toast is operable from the keyboard.** Dismiss is a `button` named
 "Dismiss" (it was a `span` with a click handler: no focus, no name). A "needs
 you" toast's sentence is the button that opens the session, and its 8 s clock
-holds under hover and focus like a removal toast's (`useToastClock`). Only those
+holds under hover and focus like a removal toast's (`useToastClock`, which
+tracks the two separately: the pointer leaving does not restart a clock that
+focus is still holding). Only those
 controls take the pointer cursor and the hover fill - a whole-toast hover made
 "Removed snippet ... Undo" look clickable everywhere. Dismiss's hover is
 `--text`: dismissing is not destructive, so it is never `--danger`.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FocusEvent } from "react"
 import { useStore, type AppNotification } from "../store"
-import { toastRemaining, useToasts, type ToastItem } from "../toast"
+import { nextToastHold, toastHeld, toastRemaining, useToasts, type ToastHold, type ToastItem } from "../toast"
 import { Icon } from "./Icon"
 
 /**
@@ -10,7 +10,8 @@ import { Icon } from "./Icon"
  * the toast's root spreads.
  */
 function useToastClock(ttl: number, onExpire: () => void) {
-    const [held, setHeld] = useState(false)
+    const [hold, setHold] = useState<ToastHold>({ hovered: false, focused: false })
+    const held = toastHeld(hold)
     const left = useRef(ttl)
     const expire = useRef(onExpire)
     expire.current = onExpire
@@ -24,11 +25,11 @@ function useToastClock(ttl: number, onExpire: () => void) {
         }
     }, [held])
     return {
-        onMouseEnter: () => setHeld(true),
-        onMouseLeave: () => setHeld(false),
-        onFocus: () => setHeld(true),
+        onMouseEnter: () => setHold((h) => nextToastHold(h, "enter")),
+        onMouseLeave: () => setHold((h) => nextToastHold(h, "leave")),
+        onFocus: () => setHold((h) => nextToastHold(h, "focus")),
         onBlur: (e: FocusEvent<HTMLDivElement>) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHeld(false)
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold((h) => nextToastHold(h, "blur"))
         }
     }
 }

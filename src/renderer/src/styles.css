@@ -762,7 +762,10 @@ button .ic,
     /* Wraps at any character, the way the terminal it previews does. An idle
        shell's tail is "PS C:\Users\...", one long path after a short word:
        wrapping at the space left a lone "PS" line and the path cut on the
-       second, so the two lines showed almost nothing. */
+       second, so the two lines showed almost nothing. Not `overflow-wrap:
+       anywhere`: it still prefers the space, so the lone "PS" came back
+       (measured in the app, 0.27.1 review). Prose is cut mid-word at the line
+       end, as the terminal itself cuts it. */
     word-break: break-all;
 }
 
@@ -5256,8 +5259,13 @@ input.browser-url:focus-visible {
 /* The deck's crash, as the bar it replaced: a notice-bar row (stripe + glyph,
    no new token), never taller than its content. As a card it was `flex: 1` and
    took half the window from the view it says "still works". The fallback text
-   of a refused copy sits under it, capped so it cannot do the same. */
-.region-crash-bar {
+   of a refused copy sits under it, capped so it cannot do the same.
+   Qualified with .notice-bar: the base rule sits later in this file, so a lone
+   .region-crash-bar lost its border-bottom: none on source order. The bar
+   takes the deck's place at the window's foot, so it is ruled ABOVE (against
+   the view it sits under, as the deck is) and not below, where the window
+   edge already is. */
+.notice-bar.region-crash-bar {
     flex: none;
     flex-wrap: wrap;
     border-top: 1px solid var(--border-soft);
@@ -6356,7 +6364,10 @@ kbd {
     text-align: left;
     padding: 2px 4px;
     margin: -2px -4px;
-    border-radius: var(--radius, 7px);
+    /* A control inside the toast, so the control step (sm), as .toast-action
+       has: the style's --radius is the toast's own, and a hover fill as round
+       as its container read as a second toast. */
+    border-radius: 6px;
     line-height: var(--lh-body);
 }
 .toast-link:hover {

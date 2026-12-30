@@ -13,8 +13,10 @@
   in one bar - "Your sessions are still running" with Try again and Copy diagnostics -
   instead of a card that took half the window and told you to reload with no way to.
 - **View > Zoom In / Zoom Out / Actual Size** (Ctrl+= / Ctrl+- / Ctrl+0, 80-150%),
-  remembered with the window. In the Terminal view those keys still size the
-  terminal's text; the View menu zooms the interface from anywhere.
+  remembered with the window. In the Terminal view, and from any focused terminal,
+  those keys still size the terminal's text; the View menu and the palette's
+  "Zoom interface" commands (which show the current level) zoom it from anywhere.
+  Ctrl++ works on layouts where "+" or "=" needs Shift.
 - **Saving a read-only or locked file says so in a sentence** ("is read-only or
   locked, so it was not saved. Your edits are still in the tab") instead of
   Node's EPERM text with an internal temp-file name. Busy, full-disk and
@@ -24,7 +26,8 @@
   server's bind error). A test now keeps raw IPC messages out of the renderer.
 - **Toasts work from the keyboard.** Dismiss is a real button, a "needs you" toast's
   sentence is a button that opens the session, and that toast no longer times out
-  while you hover or focus it. Only the parts you can click look clickable.
+  while you hover or focus it (moving the pointer off no longer restarts it while
+  focus is still inside). Only the parts you can click look clickable.
 - **Form labels are larger** (11 px, secondary text) in Startup commands, Settings'
   navigation headings and pipeline gates; 10 px is kept for chips and counters.
 - **Ochre, sage, teal and moss project chips are a shade darker,** so the white

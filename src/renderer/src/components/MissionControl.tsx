@@ -830,15 +830,12 @@ export function MissionControl(): JSX.Element {
                                                     {v.sync}
                                                 </span>
                                             )}
-                                            <span className="mission-git-subject" data-tip={`Last commit: ${v.subject}`}>
+                                            <span className="mission-git-subject" data-tip={v.subjectTip}>
                                                 {v.subject}
                                             </span>
                                             {v.ago && (
-                                                <span
-                                                    className="mission-git-ago"
-                                                    data-tip="When the last commit was made"
-                                                    aria-label={`Last commit ${v.ago}`}
-                                                >
+                                                <span className="mission-git-ago" data-tip="When the last commit was made">
+                                                    <span className="sr-only">Last commit </span>
                                                     {v.ago}
                                                 </span>
                                             )}

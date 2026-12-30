@@ -40,6 +40,7 @@ describe("gitRowView - four inputs, four renderings", () => {
         expect(v.syncTip).toMatch(/last fetch/)
         expect(v.syncTip).toMatch(/never fetches/)
         expect(v.subject).toBe("feat: x")
+        expect(v.subjectTip).toBe("Last commit: feat: x")
         expect(v.ago).toBe("3d ago")
     })
 
@@ -72,6 +73,8 @@ describe("gitRowView - four inputs, four renderings", () => {
         const unborn = gitRowView({ kind: "ok", head: { branch: "main", upstream: { kind: "n/a" }, last: null } }, NOW)
         expect(unborn.subject).toBe("no commits yet")
         expect(unborn.ago).toBe("")
+        // Not "Last commit: no commits yet": there is no last commit to name.
+        expect(unborn.subjectTip).toBe("No commits yet")
         expect(unborn.sync).toBe("")
     })
 })

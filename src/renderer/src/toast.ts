@@ -34,6 +34,30 @@ export function toastRemaining(left: number, elapsed: number): number {
     return Math.max(1500, left - elapsed)
 }
 
+/** Why a toast's clock is held: the pointer is over it, focus is inside it. */
+export interface ToastHold {
+    hovered: boolean
+    focused: boolean
+}
+
+/**
+ * The hold after one pointer or focus event. Kept as two facts, not one flag:
+ * with one flag, moving the pointer off a toast whose Undo still had focus
+ * restarted the clock under the keyboard user. Pure.
+ */
+export function nextToastHold(h: ToastHold, ev: "enter" | "leave" | "focus" | "blur"): ToastHold {
+    const next =
+        ev === "enter" || ev === "leave"
+            ? { hovered: ev === "enter", focused: h.focused }
+            : { hovered: h.hovered, focused: ev === "focus" }
+    return next.hovered === h.hovered && next.focused === h.focused ? h : next
+}
+
+/** Whether the clock stops: while either holds. */
+export function toastHeld(h: ToastHold): boolean {
+    return h.hovered || h.focused
+}
+
 interface ToastState {
     toasts: ToastItem[]
     push: (t: Omit<ToastItem, "id">) => string

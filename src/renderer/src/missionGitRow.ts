@@ -20,11 +20,13 @@ export interface GitRowView {
     syncTip: string
     /** Last commit subject, or "no commits yet". */
     subject: string
+    /** The subject's tip: "Last commit: <subject>", or "No commits yet" - never "Last commit: no commits yet". */
+    subjectTip: string
     /** "3d ago", or "" when there is no commit. */
     ago: string
 }
 
-const EMPTY: Omit<GitRowView, "note"> = { branch: "", sync: "", syncTip: "", subject: "", ago: "" }
+const EMPTY: Omit<GitRowView, "note"> = { branch: "", sync: "", syncTip: "", subject: "", subjectTip: "", ago: "" }
 
 /**
  * Coarse age of a commit, for a line that is read in a glance. A commit time in
@@ -70,6 +72,7 @@ export function gitRowView(r: GitHeadlineResult | null | undefined, now: number)
         sync,
         syncTip,
         subject: h.last ? h.last.subject : "no commits yet",
+        subjectTip: h.last ? `Last commit: ${h.last.subject}` : "No commits yet",
         ago: h.last ? commitAgo(now, h.last.at) : ""
     }
 }
