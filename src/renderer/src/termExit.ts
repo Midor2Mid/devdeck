@@ -89,6 +89,29 @@ export function deadBarCopy(args: {
     /** What was missing, when main said (pty exit `reason`). */
     missing?: "shell" | "cwd"
     isWindows: boolean
+}): DeadBarCopy {
+    const c = deadBarText(args)
+    // Restart takes the accent only when it can work: after a normal exit.
+    // When the shell never started, or antivirus killed it, restarting repeats
+    // the failure - the act is the fix (Locate, or Terminal settings), and the
+    // accent on Restart pointed at the one button that could not help.
+    return { ...c, offerLocate: args.neverStarted && args.missing === "cwd", restartIsAct: !args.neverStarted && !c.offerSettings }
+}
+
+export interface DeadBarCopy {
+    text: string
+    offerSettings: boolean
+    /** The pane's folder is gone: offer the banner's Locate… beside Restart. */
+    offerLocate: boolean
+    /** Restart is the act (accent fill); false renders it as a ghost. */
+    restartIsAct: boolean
+}
+
+function deadBarText(args: {
+    exitCode: number | undefined
+    neverStarted: boolean
+    missing?: "shell" | "cwd"
+    isWindows: boolean
 }): { text: string; offerSettings: boolean } {
     const { exitCode, neverStarted: never, isWindows } = args
     if (never && args.missing === "cwd") {

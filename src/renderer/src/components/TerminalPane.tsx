@@ -13,6 +13,8 @@ import { gatherResumePlan } from "../resumeFacts"
 import { SHELL, useStore } from "../store"
 import { backgroundLine } from "../hookProgress"
 import { THEMES, xtermThemeFor } from "../themes"
+import { locateProject } from "./FolderNotice"
+import { sameDir } from "../../../shared/paths"
 import {
     exitCodeOf,
     neverStartedOf,
@@ -230,6 +232,9 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
         isWindows: IS_WINDOWS
     })
     const releaseHold = useStore((s) => s.releaseHold)
+    // The project this pane's folder belongs to, for the dead bar's Locate…
+    // (a string or null, so a stable selector).
+    const locateId = useStore((s) => s.projects.find((p) => sameDir(p.path, cwd))?.id ?? null)
     // A string or null, so a stable selector.
     const background = useStore((s) => (s.isHooked(termId) ? backgroundLine(s.hooked[termId]) : null))
     // The stable slice (the store's own object), never a derived array/object in
@@ -1131,11 +1136,14 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
     useEffect(() => {
         const term = termRef.current
         if (!term) return
-        term.options.theme = xtermThemeFor(THEMES[themeId], accent)
+        // No process behind a held pane: the cursor stops blinking and takes
+        // the ground colour, so nothing claims the pane will read a keystroke.
+        term.options.theme = xtermThemeFor(THEMES[themeId], accent, !!hold)
+        term.options.cursorBlink = !hold
         term.options.lineHeight = THEMES[themeId].termLineHeight
         refit()
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [themeId, accent, termId])
+    }, [themeId, accent, termId, hold])
 
     // Focus the xterm when this pane becomes the active one - but not while
     // held: xterm's `attachCustomKeyEventHandler` returns true for a plain Tab,
@@ -1447,9 +1455,21 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                                 <button onClick={() => resolveHold("fresh")}>Start fresh</button>
                             </>
                         ) : (
-                            <button className="accent" onClick={() => resolveHold("restart")}>
-                                Restart
-                            </button>
+                            <>
+                                {/* A ghost, like Restart beside it: the frame's accent is
+                                    already on the folder banner's Locate…, the same act. */}
+                                {deadCopy.offerLocate && locateId && (
+                                    <button onClick={() => void locateProject(locateId)}>
+                                        Locate&hellip;
+                                    </button>
+                                )}
+                                <button
+                                    className={deadCopy.restartIsAct ? "accent" : undefined}
+                                    onClick={() => resolveHold("restart")}
+                                >
+                                    Restart
+                                </button>
+                            </>
                         )}
                     </div>
                 </div>

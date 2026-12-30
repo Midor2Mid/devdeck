@@ -197,6 +197,12 @@ describe("terminal palettes", () => {
             expect(xtermThemeFor(t, "nope").cursor).toBe(t.accent)
         })
 
+        it(`${t.id}: a dead pane's cursor is the ground, not a live accent block`, () => {
+            const xt = xtermThemeFor(t, undefined, true)
+            expect(xt.cursor).toBe(t.xterm.background)
+            expect(xt.cursor).not.toBe(t.accent)
+        })
+
         it(`${t.id}: the terminal ground is --bg-3, so the well and the pane agree`, () => {
             expect(x.background).toBe(t.vars["--bg-3"])
         })

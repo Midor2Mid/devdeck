@@ -95,8 +95,28 @@ describe("deadBarCopy", () => {
     it("states the code of a clean exit too", () => {
         expect(deadBarCopy({ exitCode: 0, neverStarted: false, isWindows: true })).toEqual({
             text: "This process exited with code 0. Its output is above.",
-            offerSettings: false
+            offerSettings: false,
+            offerLocate: false,
+            restartIsAct: true
         })
+    })
+
+    it("a missing folder offers Locate and Restart stops being the act", () => {
+        const c = deadBarCopy({ exitCode: undefined, neverStarted: true, missing: "cwd", isWindows: true })
+        expect(c.offerLocate).toBe(true)
+        expect(c.restartIsAct).toBe(false)
+    })
+
+    it("Restart is never the act when restarting repeats the failure", () => {
+        for (const c of [
+            deadBarCopy({ exitCode: undefined, neverStarted: true, missing: "shell", isWindows: true }),
+            deadBarCopy({ exitCode: undefined, neverStarted: true, isWindows: true }),
+            deadBarCopy({ exitCode: FASTFAIL, neverStarted: false, isWindows: true })
+        ]) {
+            expect(c.restartIsAct).toBe(false)
+            expect(c.offerLocate).toBe(false)
+        }
+        expect(deadBarCopy({ exitCode: 1, neverStarted: false, isWindows: true }).restartIsAct).toBe(true)
     })
 
     it("only drops the code when none was recorded", () => {

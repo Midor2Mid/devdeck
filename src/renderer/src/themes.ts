@@ -468,7 +468,11 @@ export function deriveAccentVars(accent: string, bg: string): AccentVars {
  * left an amber cursor - two accents on one screen. The glyph under a block
  * cursor takes `--on-accent`, the ink chosen to read on that accent.
  */
-export function xtermThemeFor(theme: Theme, accent?: string): XtermTheme {
+export function xtermThemeFor(theme: Theme, accent?: string, dead = false): XtermTheme {
+    // A pane with no process (held after an exit, or never started) draws its
+    // cursor in the ground colour: a live accent block at the last line said
+    // "type here" over a terminal nothing would read.
+    if (dead) return { ...theme.xterm, cursor: theme.xterm.background, cursorAccent: theme.xterm.foreground }
     const ac = resolveAccent(accent, theme)
     return { ...theme.xterm, cursor: ac, cursorAccent: deriveAccentVars(ac, theme.vars["--bg"])["--on-accent"] }
 }
