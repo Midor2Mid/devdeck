@@ -67,6 +67,7 @@ import { installedFonts } from "./fonts"
 import { normDir } from "../shared/paths"
 import { runFsWorker } from "./fsWorker"
 import * as changes from "./changes"
+import { changeStats } from "./gitNumstat"
 import { createAzurePr } from "./azurepr"
 import * as pr from "./pr"
 import { loadWindowState, saveWindowState } from "./windowState"
@@ -1787,6 +1788,10 @@ function registerIpc(): void {
     ipcMain.handle("git:changes", (_e, cwd: string) => {
         guardRepo(cwd)
         return changes.listChanges(cwd)
+    })
+    ipcMain.handle("git:changeStats", (_e, cwd: string) => {
+        guardRepo(cwd)
+        return changeStats(cwd)
     })
     ipcMain.handle("git:fileDiff", (_e, { cwd, path, staged, untracked }) => {
         guardRepo(cwd)

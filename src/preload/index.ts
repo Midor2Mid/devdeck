@@ -13,6 +13,7 @@ import type { TunnelStatus } from "../shared/tunnel"
 import type { ObservedModel } from "../shared/observedModel"
 import type { IncludeReport } from "../shared/worktreeInclude"
 import type { FolderState, RelocateResult } from "../main/projects"
+import type { LineStat } from "../shared/lineStat"
 import type { GitHeadlineResult } from "../shared/gitHeadline"
 import type { MenuCommand } from "../main/index"
 import type { RunExclusionReason, RunKind, RunRecord } from "../main/ledger"
@@ -49,7 +50,7 @@ export type { BindMode, PublicRemoteDevice as RemoteDevice, TunnelStatus }
 // `unchecked` are three different things and a renderer that treats the last
 // two as one is the defect this type exists to prevent - read the type's own
 // comment in main/projects.ts before rendering any of them.
-export type { FolderState, RelocateResult }
+export type { FolderState, RelocateResult, LineStat }
 export type { GitHeadline, GitHeadlineResult, HeadlineUpstream } from "../shared/gitHeadline"
 // The application menu's one command shape. Type-only, so importing it from
 // main/index does not drag main into the preload bundle.
@@ -1064,6 +1065,8 @@ const api = {
         touchedFiles: (cwd: string): Promise<TouchedFiles> => ipcRenderer.invoke("git:touchedFiles", cwd),
         // Change review
         changes: (cwd: string): Promise<ChangeFile[]> => ipcRenderer.invoke("git:changes", cwd),
+        /** Lines added/removed per changed file (repo-relative path); rejects when git can't count. */
+        changeStats: (cwd: string): Promise<Record<string, LineStat>> => ipcRenderer.invoke("git:changeStats", cwd),
         fileDiff: (cwd: string, path: string, staged: boolean, untracked: boolean): Promise<string> =>
             ipcRenderer.invoke("git:fileDiff", { cwd, path, staged, untracked }),
         stage: (cwd: string, path: string): Promise<boolean> =>
