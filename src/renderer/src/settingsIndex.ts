@@ -110,9 +110,9 @@ export const SETTINGS: SettingEntry[] = [
     { id: "set-no-proxy-hosts", section: "proxy", label: "No-proxy hosts", keywords: "bypass" },
     { id: "set-extra-ca-cert", section: "proxy", label: "Extra CA cert", keywords: "certificate tls" },
 
-    { id: "set-desktop-notification-loud", section: "notifications", label: "Desktop notification (loud)" },
-    { id: "set-sound-when-an-agent-needs-you-lo", section: "notifications", label: "Sound when an agent needs you (loud)", keywords: "audio" },
-    { id: "set-sound-when-an-agent-finishes-is-", section: "notifications", label: "Sound when an agent finishes / is waiting (soft)", keywords: "audio" },
+    { id: "set-desktop-notification-loud", section: "notifications", label: "Desktop notification when an agent needs you" },
+    { id: "set-sound-when-an-agent-needs-you-lo", section: "notifications", label: "Sound when an agent needs you", keywords: "audio" },
+    { id: "set-sound-when-an-agent-finishes-is-", section: "notifications", label: "Sound when an agent finishes and is waiting", keywords: "audio" },
     { id: "set-desktop-notification-when-an-age", section: "notifications", label: "Desktop notification when an agent finishes while DevDeck isn't focused" }
 ]
 

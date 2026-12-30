@@ -1813,10 +1813,12 @@ function AboutSection(): JSX.Element {
     return (
         <div className="settings-section">
             <h3>DevDeck</h3>
+            {/* The first-run panel's sentence, verbatim: DevDeck runs claude,
+                codex and gemini alike, and About named one vendor. */}
             <p className="settings-hint">
-                A command deck for terminal-first, Claude-driven development - multiple
-                terminals, agent sessions you can see the state of, fast project switching, an
-                editor, git status and remote access in one window.
+                A cockpit for the projects you already have: terminals, agent sessions, an
+                editor and git status, one folder at a time. It runs the agent CLIs you install
+                yourself - claude, codex, gemini.
             </p>
             <p className="muted small">Version {version || "…"} · Electron + React</p>
 
@@ -1895,12 +1897,12 @@ function NotificationsSection(): JSX.Element {
         <div className="settings-section">
             <h3>Attention notifications</h3>
             <p className="muted small">
-                When an agent needs you (and its terminal isn&apos;t visible), how should DevDeck
-                alert you? The loud tier is a bell / blocked prompt; the soft tier is an agent
-                finishing a turn and waiting on you.
+                How DevDeck alerts you when an agent&apos;s terminal isn&apos;t visible: when the
+                agent needs you (a bell, or a prompt it is blocked on), and when it finishes a
+                turn and waits for your next message.
             </p>
             <div className="setting-row">
-                <label htmlFor="set-desktop-notification-loud">Desktop notification (loud)</label>
+                <label htmlFor="set-desktop-notification-loud">Desktop notification when an agent needs you</label>
                 {/* `checked` is the setting AND the capability, so this box
                     cannot read on while nothing is being delivered - which is
                     exactly what it did until 2026-09-10: the renderer's
@@ -1937,7 +1939,7 @@ function NotificationsSection(): JSX.Element {
                 </p>
             )}
             <div className="setting-row">
-                <label htmlFor="set-sound-when-an-agent-needs-you-lo">Sound when an agent needs you (loud)</label>
+                <label htmlFor="set-sound-when-an-agent-needs-you-lo">Sound when an agent needs you</label>
                 <input
                     id="set-sound-when-an-agent-needs-you-lo"
                     type="checkbox"
@@ -1947,7 +1949,7 @@ function NotificationsSection(): JSX.Element {
                 />
             </div>
             <div className="setting-row">
-                <label htmlFor="set-sound-when-an-agent-finishes-is-">Sound when an agent finishes / is waiting (soft)</label>
+                <label htmlFor="set-sound-when-an-agent-finishes-is-">Sound when an agent finishes and is waiting</label>
                 <input
                     id="set-sound-when-an-agent-finishes-is-"
                     type="checkbox"

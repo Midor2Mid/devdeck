@@ -7167,6 +7167,12 @@ button:not(:disabled):not([aria-disabled="true"]):active { transform: scale(var(
     overflow-x: auto;
     overflow-y: hidden;
 }
+/* First run renders nothing in the key row (Deck.tsx: no projects, no
+   choice to make), and an empty 38px band still sat bordered above the view
+   keys. With no child the row is not drawn at all (ux 2027-01-05 #8). */
+.deck-strips:empty {
+    display: none;
+}
 /* The key row scrolls, and past three projects it has to: measured 1154px of
    content in a 1000px window, with the third project's keys cut mid-word and
    nothing on screen saying there was more. `scrollbar-width: thin` used to be
