@@ -61,7 +61,7 @@ import { SECTIONS, isSection, settingFocusStep, type Section } from "../settings
 import { FontFamilyNote } from "./FontFamilyNote"
 import { focusSettingRow } from "./settingTarget"
 import { confirm } from "../confirm"
-import { focusRoving, listKey, radioKey } from "../roving"
+import { focusRoving, listKey, radioMove } from "../roving"
 import { ctrlZReachesUndo, removeFromStore, removeStepWithUndo, removeWithUndo, removedLabel, scopedUpdate } from "../listUndo"
 import { runLatestUndo, useToasts } from "../toast"
 
@@ -2107,22 +2107,18 @@ const EXPIRY_OPTIONS: { value: DeviceTtlDays; label: string }[] = [
 ]
 
 /**
- * Arrow-key roving for a `role="radiogroup"` of buttons: the key both moves
- * the focus and chooses (`choose(j)`), as a native radio group does. The
- * siblings are found on the DOM, since the group's buttons are its children.
+ * Arrow-key roving for a `role="radiogroup"` of buttons. Both groups that use
+ * it change something on choosing (Network rebinds the server, Device expiry
+ * drops idle devices), so the arrows only move focus here and the buttons'
+ * own Space/Enter/click chooses. The siblings are found on the DOM, since the
+ * group's buttons are its children.
  */
-function radioGroupKey(
-    e: React.KeyboardEvent<HTMLButtonElement>,
-    index: number,
-    count: number,
-    choose: (j: number) => void
-): void {
-    const j = radioKey(e.key, index, count)
-    if (j === null) return
+function radioGroupKey(e: React.KeyboardEvent<HTMLButtonElement>, index: number, count: number): void {
+    const move = radioMove(e.key, index, count, false)
+    if (!move) return
     e.preventDefault()
-    choose(j)
     const items = Array.from(e.currentTarget.parentElement?.children ?? []) as HTMLElement[]
-    focusRoving(items, j)
+    focusRoving(items, move.index)
 }
 
 function RemoteSection(): JSX.Element {
@@ -2377,8 +2373,8 @@ function RemoteSection(): JSX.Element {
                 readable before it's picked, not discovered after. */}
             <div className="remote-subhead">Network</div>
             {/* A chosen card, like the theme cards: ring + check. To a screen
-                reader it is a radio group (aria-checked, one Tab stop, arrows
-                choose), so the choice that decides what is exposed is as plain
+                reader it is a radio group (aria-checked, one Tab stop; arrows
+                move, Space/Enter choose), so the choice that decides what is exposed is as plain
                 to it as it is to the eye. */}
             <div className="bind-options" role="radiogroup" aria-label="Network">
                 {bindOpts.map((opt, i) => (
@@ -2393,9 +2389,7 @@ function RemoteSection(): JSX.Element {
                         }
                         aria-checked={remote.bind === opt.value}
                         tabIndex={i === bindStop ? 0 : -1}
-                        onKeyDown={(e) =>
-                            radioGroupKey(e, i, bindOpts.length, (j) => setRemote({ bind: bindOpts[j].value }))
-                        }
+                        onKeyDown={(e) => radioGroupKey(e, i, bindOpts.length)}
                         onClick={() => setRemote({ bind: opt.value })}
                     >
                         {remote.bind === opt.value && <Icon name="check" size={12} className="card-check" />}
@@ -2425,11 +2419,7 @@ function RemoteSection(): JSX.Element {
                         className={remote.deviceTtlDays === opt.value ? "on" : ""}
                         aria-checked={remote.deviceTtlDays === opt.value}
                         tabIndex={i === expiryStop ? 0 : -1}
-                        onKeyDown={(e) =>
-                            radioGroupKey(e, i, EXPIRY_OPTIONS.length, (j) =>
-                                setRemote({ deviceTtlDays: EXPIRY_OPTIONS[j].value })
-                            )
-                        }
+                        onKeyDown={(e) => radioGroupKey(e, i, EXPIRY_OPTIONS.length)}
                         onClick={() => setRemote({ deviceTtlDays: opt.value })}
                     >
                         {opt.label}

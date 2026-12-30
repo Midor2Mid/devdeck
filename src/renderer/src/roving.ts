@@ -55,6 +55,18 @@ export function radioKey(key: string, index: number, count: number): number | nu
     return null
 }
 
+/**
+ * What a key does in a radio group. `follow` is the native behaviour (the
+ * arrow chooses as it moves). Without it the arrows move focus only and the
+ * option is chosen by Space, Enter or click - which WAI-ARIA allows when
+ * choosing has side effects: arrowing across Remote's Network cards used to
+ * rebind the server to every interface on the way past "Local network".
+ */
+export function radioMove(key: string, index: number, count: number, follow: boolean): { index: number; choose: boolean } | null {
+    const j = radioKey(key, index, count)
+    return j === null ? null : { index: j, choose: follow }
+}
+
 /** One visible tree row: its depth (1 = top), and for a folder whether it is open. */
 export interface TreeRow {
     level: number

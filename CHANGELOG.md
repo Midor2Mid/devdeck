@@ -18,7 +18,7 @@
 - **The selected Network card is marked like the theme cards**, with a ring and a check,
   and every single-choice group in Settings (Network, Device expiry, AI agent / Normal)
   tells a screen reader which option is selected. Network and Device expiry are radio
-  groups: one Tab stop, and the arrow keys choose.
+  groups: one Tab stop, the arrow keys move, and Space or Enter chooses.
 - **Split panes can be resized from the keyboard:** Tab to the divider and use the arrows,
   or press Ctrl+Alt+Shift+arrows in a pane. F1 lists the chord.
 - **The palette finds what you typed:** "git" lists the Git settings first instead of

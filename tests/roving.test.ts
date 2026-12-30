@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { listKey, radioKey, stripKey, treeKey, type TreeRow } from "../src/renderer/src/roving"
+import { listKey, radioKey, radioMove, stripKey, treeKey, type TreeRow } from "../src/renderer/src/roving"
 
 describe("stripKey", () => {
     it("moves with the arrows, wrapping at both ends", () => {
@@ -84,5 +84,19 @@ describe("radioKey", () => {
         expect(radioKey(" ", 0, 3)).toBeNull()
         expect(radioKey("ArrowDown", -1, 3)).toBeNull()
         expect(radioKey("ArrowDown", 0, 0)).toBeNull()
+    })
+})
+
+describe("radioMove", () => {
+    it("focus-only mode moves without choosing (Network, Device expiry)", () => {
+        expect(radioMove("ArrowDown", 0, 3, false)).toEqual({ index: 1, choose: false })
+        expect(radioMove("End", 0, 3, false)).toEqual({ index: 2, choose: false })
+        expect(radioMove("Home", 2, 3, false)).toEqual({ index: 0, choose: false })
+    })
+    it("follow mode chooses as it moves, and other keys are not the group's", () => {
+        expect(radioMove("ArrowUp", 0, 3, true)).toEqual({ index: 2, choose: true })
+        // Space and Enter are left to the button's own click.
+        expect(radioMove(" ", 0, 3, false)).toBeNull()
+        expect(radioMove("Enter", 0, 3, false)).toBeNull()
     })
 })
