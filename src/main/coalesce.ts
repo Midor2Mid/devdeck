@@ -7,8 +7,9 @@
  * read before that change. So a call that lands while a run is going waits
  * for one fresh run queued behind it, and every call landing in that window
  * shares that same queued run. A call within `joinMs` of a run's start joins
- * that run outright: nothing can have changed in between that the run did not
- * also see, and queueing it made three simultaneous asks two back-to-back runs
+ * that run outright. A change in those few ms may or may not be in its answer
+ * (git reads the tree over the whole run anyway), a staleness small enough to
+ * accept; queueing such calls instead made three simultaneous asks two back-to-back runs
  * (measured 6.3 s, against 4.6-4.8 s for three side by side and ~3.2 s for one).
  */
 export function coalescePerKey<R>(
