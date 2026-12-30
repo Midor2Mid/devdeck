@@ -62,3 +62,53 @@ export function deriveRemoteBindView(
     const unencryptedLan = !viaTunnel && !onTailnet && !tls
     return { onTailnet, staleBind, unencryptedLan, viaTunnel }
 }
+
+/**
+ * What the Remote panel may claim about pairing, keyed on whether the server
+ * is RUNNING, not on whether Enable is ticked.
+ *
+ * Enabled is a wish; running is the fact. With Enable on and the bind refused
+ * (no tailnet up) the panel said "Server: stopped" in an otherwise empty box,
+ * then "Scan the QR code above" with no QR anywhere, and offered Show, Copy and
+ * Regenerate on a token for a server that was not there (ux 2027-01-05 #3).
+ *
+ * `running` is three states: `undefined` - not asked yet (the first status
+ * poll has not answered), `false` - asked, and nothing is listening, `true`.
+ */
+export interface RemotePairingView {
+    /** The status box's first line. */
+    serverLine: string
+    /** Why there is no QR, said inside the status box: null when there is one, or nothing is known yet. */
+    stoppedNote: string | null
+    /** The empty paired-devices sentence. */
+    noDevices: string
+    /** The pairing token row (Show, Copy, Regenerate) - only for a server that is there to pair with. */
+    showToken: boolean
+}
+
+export function remotePairingView(enabled: boolean, running: boolean | undefined, bindError: string | null): RemotePairingView {
+    const serverLine = running === undefined ? "Server: checking…" : running ? "Server: running" : "Server: not running"
+    const stoppedNote =
+        enabled && running === false
+            ? "There is no QR code to scan until it runs." + (bindError ? ` ${bindError}` : "")
+            : null
+    const noDevices = !enabled
+        ? "No devices are paired. Turn on Enable at the top to get a pairing link."
+        : running
+          ? "No devices are paired yet. Scan the QR code above with your phone to pair one."
+          : running === false
+            ? "No devices are paired yet. The server isn't running, so there is no QR code to scan."
+            : "No devices are paired yet."
+    return { serverLine, stoppedNote, noDevices, showToken: running === true }
+}
+
+/**
+ * The Network cards to offer. "Auto (legacy)" is what old installs were
+ * migrated to; a fresh install never had it, and listing it there - with
+ * "Existing installs were migrated to this" - offered a fifth of the panel to
+ * a mode nobody chose. It stays while it is the current choice, so a migrated
+ * install can see what it is on and move off it.
+ */
+export function bindOptionsFor<T extends { value: BindMode }>(options: readonly T[], current: BindMode): T[] {
+    return options.filter((o) => o.value !== "auto" || current === "auto")
+}

@@ -39,7 +39,7 @@ function decodeTarget(v: string): BranchTarget | undefined {
     return undefined
 }
 import { type GateMode, type StepGate, DEFAULT_GATE } from "../gate"
-import { deriveRemoteBindView } from "../remoteBindView"
+import { bindOptionsFor, deriveRemoteBindView, remotePairingView } from "../remoteBindView"
 import { maskToken, maskTokenInUrl } from "../tokenMask"
 import { DEVDECK_TOKEN_ENV } from "../../../shared/mcpEnv"
 import { useProbe } from "../useProbe"
@@ -1237,16 +1237,22 @@ function AgentsSection(): JSX.Element {
                         <div className="cmd-edit-top">
                             <div className="cmd-mode-toggle" role="group" aria-label="Run mode">
                                 <button
+                                    type="button"
                                     className={normal ? "" : "on"}
+                                    aria-pressed={!normal}
                                     onClick={() => update(i, { runMode: "agent" })}
                                 >
-                                    ✳ AI agent
+                                    <Icon name="activity" size={12} />
+                                    AI agent
                                 </button>
                                 <button
+                                    type="button"
                                     className={normal ? "on" : ""}
+                                    aria-pressed={normal}
                                     onClick={() => update(i, { runMode: "normal" })}
                                 >
-                                    ❯ Normal
+                                    <Icon name="terminal" size={12} />
+                                    Normal
                                 </button>
                             </div>
                             <input
@@ -2135,6 +2141,7 @@ function RemoteSection(): JSX.Element {
     // there is no third "just this Wi-Fi" case to branch on, so it was
     // removed rather than left as a tested export nothing called.
     const { onTailnet, staleBind, unencryptedLan, viaTunnel } = deriveRemoteBindView(status, remote.bind, remote.tls)
+    const pairing = remotePairingView(remote.enabled, status?.running, remoteBindError)
     const tunnel = status?.tunnel
     const host = onTailnet ? bound : (status?.lan[0] ?? "")
     const scheme = remote.tls ? "https" : "http"
@@ -2328,8 +2335,11 @@ function RemoteSection(): JSX.Element {
                 (not a compact pill row) so the exposure each one carries is
                 readable before it's picked, not discovered after. */}
             <div className="remote-subhead">Network</div>
-            <div className="bind-options">
-                {BIND_OPTIONS.map((opt) => (
+            {/* A chosen card, like the theme cards: ring + check, and
+                aria-pressed, so the choice that decides what is exposed is
+                as plain to a screen reader as it is to the eye. */}
+            <div className="bind-options" role="group" aria-label="Network">
+                {bindOptionsFor(BIND_OPTIONS, remote.bind).map((opt) => (
                     <button
                         key={opt.value}
                         type="button"
@@ -2338,8 +2348,10 @@ function RemoteSection(): JSX.Element {
                             (remote.bind === opt.value ? " on" : "") +
                             (opt.warn ? " warn" : "")
                         }
+                        aria-pressed={remote.bind === opt.value}
                         onClick={() => setRemote({ bind: opt.value })}
                     >
+                        {remote.bind === opt.value && <Icon name="check" size={12} className="card-check" />}
                         <div className="bind-option-title">{opt.title}</div>
                         <div className="bind-option-desc">{opt.desc}</div>
                     </button>
@@ -2357,12 +2369,13 @@ function RemoteSection(): JSX.Element {
             )}
 
             <div className="remote-subhead">Device expiry</div>
-            <div className="remote-seg">
+            <div className="remote-seg" role="group" aria-label="Device expiry">
                 {EXPIRY_OPTIONS.map((opt) => (
                     <button
                         key={opt.value}
                         type="button"
                         className={remote.deviceTtlDays === opt.value ? "on" : ""}
+                        aria-pressed={remote.deviceTtlDays === opt.value}
                         onClick={() => setRemote({ deviceTtlDays: opt.value })}
                     >
                         {opt.label}
@@ -2380,29 +2393,34 @@ function RemoteSection(): JSX.Element {
                 <label htmlFor="remote-port">Port</label>
                 <PortField id="remote-port" value={remote.port} onCommit={(port) => setRemote({ port })} />
             </div>
-            <div className="setting-row">
-                <label>Pairing token</label>
-                <div className="accent-controls token-controls">
-                    <code className={"token" + (showTok ? "" : " masked")}>
-                        {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
-                    </code>
-                    <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>
-                        {showTok ? "Hide" : "Show"}
-                    </button>
-                    <button
-                        disabled={!pairingTok}
-                        onClick={() =>
-                            void window.api.clipboard
-                                .writeText(pairingTok)
-                                .catch(() => false)
-                                .then((ok) => setTokCopy(ok ? "copied" : "refused"))
-                        }
-                    >
-                        {tokCopy === "copied" ? "Copied" : tokCopy === "refused" ? "Couldn't copy" : "Copy"}
-                    </button>
-                    <button onClick={() => void regenerateToken()}>Regenerate</button>
+            {/* Only with a server to pair with: Show, Copy and Regenerate on a
+                token for a server that is not running offered acts that lead
+                nowhere. */}
+            {pairing.showToken && (
+                <div className="setting-row">
+                    <label>Pairing token</label>
+                    <div className="accent-controls token-controls">
+                        <code className={"token" + (showTok ? "" : " masked")}>
+                            {pairingTok ? (showTok ? pairingTok : maskToken(pairingTok)) : "(loading…)"}
+                        </code>
+                        <button onClick={() => setShowTok((v) => !v)} disabled={!pairingTok}>
+                            {showTok ? "Hide" : "Show"}
+                        </button>
+                        <button
+                            disabled={!pairingTok}
+                            onClick={() =>
+                                void window.api.clipboard
+                                    .writeText(pairingTok)
+                                    .catch(() => false)
+                                    .then((ok) => setTokCopy(ok ? "copied" : "refused"))
+                            }
+                        >
+                            {tokCopy === "copied" ? "Copied" : tokCopy === "refused" ? "Couldn't copy" : "Copy"}
+                        </button>
+                        <button onClick={() => void regenerateToken()}>Regenerate</button>
+                    </div>
                 </div>
-            </div>
+            )}
             <div className="setting-row">
                 <label htmlFor="set-https-self-signed">HTTPS (self-signed)</label>
                 <input
@@ -2419,7 +2437,7 @@ function RemoteSection(): JSX.Element {
             {remote.enabled && (
                 <div className="remote-connect">
                     <div className="remote-status">
-                        Server: {status?.running ? "running" : "stopped"}
+                        {pairing.serverLine}
                         {/* Say what it's reachable on, not just that it's up.
                             Not on the tailnet means wide (0.0.0.0) - every
                             interface on this machine INCLUDING Tailscale if
@@ -2436,6 +2454,11 @@ function RemoteSection(): JSX.Element {
                                 : onTailnet
                                   ? " · Tailscale only (reachable anywhere on your tailnet)"
                                   : " · every interface on this machine (this Wi-Fi, and any tailnet peer if Tailscale is up)")}
+                        {/* Why there is no QR, where "not running" is said. The
+                            refusal is also under Network, where the choice that
+                            caused it is made; this one is not an alert, so a
+                            screen reader hears it once. */}
+                        {pairing.stoppedNote && <div className="remote-status-note">{pairing.stoppedNote}</div>}
                     </div>
                     {viaTunnel && status?.running && tunnel && (
                         <TunnelPanel
@@ -2531,11 +2554,9 @@ function RemoteSection(): JSX.Element {
             <div className="device-list">
                 {devices.length === 0 ? (
                     <p className="muted small">
-                        {/* The QR only exists while remote is on; "above" pointed
-                            at nothing when it was off. */}
-                        {remote.enabled
-                            ? "No devices are paired yet. Scan the QR code above with your phone to pair one."
-                            : "No devices are paired. Turn on Enable at the top to get a pairing link."}
+                        {/* The QR only exists while the server runs; "above"
+                            pointed at nothing when it was off or refused. */}
+                        {pairing.noDevices}
                     </p>
                 ) : (
                     devices.map((d) => (

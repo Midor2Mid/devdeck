@@ -693,7 +693,8 @@ rather than left to be discovered:
 | **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
 | **Selected list row** (the Changes file list, the palette) | 2px accent **inset left stripe** plus the `--bg-3` fill; the fill alone is hover |
 | **Setting reached from the palette** (a Settings form row, `.setting-target`) | 2px accent **inset left stripe only** - no fill, no radius: a form row is not a list row, and a filled block mid-form reads as hover. **One-shot**: set once on arrival, never re-applied by revisiting the section, and cleared on the next `pointerdown`, `keydown` or `wheel` inside Settings. Static (no flash), so it holds under reduced motion; forced colours restate it as a `Highlight` outline |
-| **Chosen card** (Settings theme/style) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner; Modern Pro restates the ring beside its card elevation |
+| **Chosen card** (Settings theme/style, Remote's Network cards) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner, and `aria-pressed`; Modern Pro restates the ring beside its card elevation. A risky Network card keeps its `--danger` left stripe under the ring |
+| **Chosen segment / choice button** (any single-choice group: expiry, run mode, theme and style cards) | its form marker above **plus `aria-pressed`** on every button of the group, so the choice is exposed and not only drawn |
 | **Chosen swatch** (project identity colour) | 2px `--text` **outline ring**, offset 2px; **dashed** when the colour is the automatic one. Keyboard focus keeps the accent ring, and a focused chosen swatch adds the `--text` ring one step further out |
 | **Current view with no key of its own** (none today) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`). Derived from `DECK_VIEWS`, so it is dormant while every view has a key and returns by itself if one is demoted |
 
@@ -1545,6 +1546,17 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
 `--text`: dismissing is not destructive, so it is never `--danger`.
 
 ### Smaller rules of honesty
+
+- **A pairing claim follows the server, not the checkbox:** Remote's panel
+  says "Scan the QR code above" and offers the pairing token (Show, Copy,
+  Regenerate) only while the server is running. Enabled but refused, it says
+  "Server: not running", that there is no QR until it runs, and the refusal's
+  own words. Not yet asked is "Server: checking…", never "stopped".
+  `remotePairingView` (remoteBindView.ts) owns the copy.
+- **A split's divider is a control:** `role="separator"` with an orientation,
+  a value and a name, in the Tab order, moved by the arrows along its axis and
+  by `Ctrl+Alt+Shift+arrows` from the focused pane (5% a step, never below the
+  pane minimum). It draws the standard 2px accent ring, inset.
 
 - **Pipeline bar stripe:** `--border-strong` by default; the accent only when
   the run is blocked on you (waiting or paused - "waiting for you").

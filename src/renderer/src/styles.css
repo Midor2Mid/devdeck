@@ -2615,6 +2615,9 @@ button .ic,
     overflow: hidden;
 }
 .cmd-mode-toggle button {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-xs);
     border: none;
     border-radius: 0;
     padding: 4px 9px;
@@ -4609,6 +4612,11 @@ button.swatch:not(:disabled):active {
     color: var(--muted);
     margin-bottom: 12px;
 }
+/* Why there is no QR: read, not footnoted, so --text rather than --muted. */
+.remote-status-note {
+    color: var(--text);
+    margin-top: var(--sp-xs);
+}
 /* The Anywhere tunnel's state: one message, its actions, then the usage line. */
 .tunnel-panel {
     display: flex;
@@ -4656,6 +4664,7 @@ button.swatch:not(:disabled):active {
     margin-bottom: var(--sp-sm);
 }
 .bind-option {
+    position: relative;
     display: block;
     width: 100%;
     text-align: left;
@@ -4668,11 +4677,19 @@ button.swatch:not(:disabled):active {
 .bind-option:hover {
     border-color: var(--muted);
 }
-/* Segment idiom: tint fill + weight 600 on the title - the tint alone doesn't
-   clear the contrast floor on Washi (18% accent over its ground is 1.2:1), so
-   the weight is what actually carries the selected state. */
+/* A chosen CARD, not a segment: the 2px ring (border + 1px inset) and the
+   corner check the theme and style cards use. It was the segment's tint +
+   weight, and the tint is 1.2:1 on Washi, so the most consequential choice in
+   Settings was the least visible one (ux 2027-01-05 #4). The title keeps the
+   weight as a second channel; the right padding keeps it clear of the check.
+   A risky card keeps its --danger left stripe under the ring. */
 .bind-option.on {
-    background: var(--seg-tint);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    padding-right: 28px;
+}
+.bind-option.warn.on {
+    border-left-color: var(--danger);
 }
 .bind-option-title {
     font-size: var(--fs-body);
