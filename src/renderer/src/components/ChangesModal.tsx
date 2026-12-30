@@ -5,7 +5,19 @@ import { Modal, ModalBoundary } from "./Modal"
 import { ipcMessage } from "../../../shared/ipcError"
 import type { ChangeFile } from "../../../preload/index"
 import { CommentableDiff, CommentQueueBar } from "./DiffComments"
-import { changeTag, changeWord, changesGate, changesTotal, refusalAnswer, rowStat, splitChangePath, type LineStat } from "../changesView"
+import {
+    CHANGE_ROW_CAP,
+    CHANGE_ROW_STEP,
+    changeTag,
+    changeWord,
+    changesGate,
+    changesTotal,
+    refusalAnswer,
+    rowStat,
+    sliceChangeRows,
+    splitChangePath,
+    type LineStat
+} from "../changesView"
 import { confirm } from "../confirm"
 import { missingProjectAt, useFolderStates } from "../folderStates"
 import { locateProject } from "./FolderNotice"
@@ -48,6 +60,8 @@ function ChangesBody(): JSX.Element | null {
     const [note, setNote] = useState("")
     // Line counts: undefined = not read yet, null = git couldn't count.
     const [stats, setStats] = useState<Record<string, LineStat> | null | undefined>(undefined)
+    // How many files the list mounts (sliceChangeRows); a new folder starts capped.
+    const [rowCap, setRowCap] = useState(CHANGE_ROW_CAP)
     // Select the stable array and filter in a memo — filtering *inside* the
     // selector returns a fresh array every render, which zustand reads as a new
     // value and spins into an infinite update loop (React #185).
@@ -88,6 +102,7 @@ function ChangesBody(): JSX.Element | null {
         setStats(undefined)
         setReadError("")
         setSel(null)
+        setRowCap(CHANGE_ROW_CAP)
     }, [cwd])
 
     const refresh = useCallback(async () => {
@@ -221,9 +236,12 @@ function ChangesBody(): JSX.Element | null {
         else return
         e.preventDefault()
         setSel(fileList[next])
-        document.getElementById(`ch-file-${next}`)?.scrollIntoView({ block: "nearest" })
+        // After the render: a row past the cut is only mounted once it is selected.
+        requestAnimationFrame(() => document.getElementById(`ch-file-${next}`)?.scrollIntoView({ block: "nearest" }))
     }
     const selIndex = fileList.findIndex((f) => f.path === sel?.path)
+    // Widened to the selection, so Down / End past the cut draw the row they select.
+    const cut = sliceChangeRows(fileList, rowCap, selIndex)
 
     return (
         <Modal
@@ -253,6 +271,7 @@ function ChangesBody(): JSX.Element | null {
             </div>
 
             <div className="changes-body">
+                <div className="ch-files-col">
                 <div
                     className="ch-files"
                     ref={listRef}
@@ -281,7 +300,7 @@ function ChangesBody(): JSX.Element | null {
                     ) : files.length === 0 ? (
                         <div className="muted sidebar-empty">Working tree clean - nothing to review.</div>
                     ) : (
-                        files.map((f, i) => {
+                        files.slice(0, cut.shown).map((f, i) => {
                             const { dir, base } = splitChangePath(f.path)
                             const tag = changeTag(f.label)
                             const size = rowStat(stats, f.path)
@@ -323,6 +342,26 @@ function ChangesBody(): JSX.Element | null {
                             )
                         })
                     )}
+                </div>
+                {/* The cut is said out loud, outside the listbox (it holds options
+                    only) and pinned under it, so it is seen without scrolling.
+                    Staged files past it are counted: Commit staged includes them. */}
+                {cut.hidden > 0 && (
+                    <div className="diff-more ch-more">
+                        <span>
+                            {cut.hidden.toLocaleString()} more {cut.hidden === 1 ? "file" : "files"} not shown
+                            {cut.hiddenStaged > 0 && `, ${cut.hiddenStaged.toLocaleString()} of them staged`}
+                        </span>
+                        {cut.hidden > CHANGE_ROW_STEP && (
+                            <button className="btn-min" onClick={() => setRowCap(cut.shown + CHANGE_ROW_STEP)}>
+                                Show {CHANGE_ROW_STEP.toLocaleString()} more
+                            </button>
+                        )}
+                        <button className="btn-min" onClick={() => setRowCap(Infinity)}>
+                            Show all
+                        </button>
+                    </div>
+                )}
                 </div>
 
                 <div className="ch-diff">

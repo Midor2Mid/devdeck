@@ -243,3 +243,30 @@ describe("retargetChanges", () => {
         expect(retargetChanges(null, "C:/old", "D:/new")).toBeNull()
     })
 })
+
+import { sliceChangeRows, CHANGE_ROW_CAP, CHANGE_ROW_SLACK } from "../src/renderer/src/changesView"
+
+describe("sliceChangeRows", () => {
+    const rows = (n: number, staged: number[] = []): { staged: boolean }[] =>
+        Array.from({ length: n }, (_, i) => ({ staged: staged.includes(i) }))
+
+    it("draws a short list whole", () => {
+        expect(sliceChangeRows(rows(40), CHANGE_ROW_CAP)).toEqual({ shown: 40, hidden: 0, hiddenStaged: 0 })
+    })
+
+    it("cuts a long list at the cap and counts the staged files it hides", () => {
+        expect(sliceChangeRows(rows(2959, [5, 400, 2958]), CHANGE_ROW_CAP)).toEqual({ shown: 300, hidden: 2659, hiddenStaged: 2 })
+    })
+
+    it("never cuts off a remainder within the slack", () => {
+        expect(sliceChangeRows(rows(CHANGE_ROW_CAP + CHANGE_ROW_SLACK), CHANGE_ROW_CAP).hidden).toBe(0)
+        expect(sliceChangeRows(rows(CHANGE_ROW_CAP + CHANGE_ROW_SLACK + 1), CHANGE_ROW_CAP).hidden).toBe(CHANGE_ROW_SLACK + 1)
+    })
+
+    it("widens to the selected row, so keyboard selection is always drawn", () => {
+        expect(sliceChangeRows(rows(2000), 300, 300).shown).toBe(301)
+        expect(sliceChangeRows(rows(2000), 300, 1999)).toEqual({ shown: 2000, hidden: 0, hiddenStaged: 0 })
+        expect(sliceChangeRows(rows(2000), 300, -1).shown).toBe(300)
+        expect(sliceChangeRows(rows(2000), Infinity).shown).toBe(2000)
+    })
+})

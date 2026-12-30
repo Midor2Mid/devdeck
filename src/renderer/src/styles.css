@@ -5942,13 +5942,23 @@ input.browser-url:focus-visible {
     flex-direction: column;
 }
 .changes-body { flex: 1; display: flex; min-height: 0; }
-.ch-files {
+/* The file column: the list scrolls, and a cut long list says so under it. */
+.ch-files-col {
     width: 280px;
     flex: none;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     border-right: 1px solid var(--border-soft);
+}
+.ch-files {
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     padding: 6px;
 }
+/* .diff-more's dashed rule and copy, fitted to the narrow column. */
+.ch-more { flex-wrap: wrap; flex: none; margin: 0 6px 6px; }
 .ch-file {
     display: flex;
     align-items: center;

@@ -171,6 +171,37 @@ export function sliceDiffRows(rows: readonly DiffRow[], cap: number, mustShow: I
     return { shown, hiddenLines }
 }
 
+/**
+ * Files the Changes list mounts at first, how many each "Show more" adds, and
+ * a remainder small enough to draw rather than cut. Measured (perf-2027-01-05):
+ * every row mounted, 2,959 files opened as 22.5k DOM nodes, +80-89 MB renderer
+ * and long tasks to 385 ms; ~7.6 nodes a row, so 300 rows are ~2.3k.
+ */
+export const CHANGE_ROW_CAP = 300
+export const CHANGE_ROW_STEP = 500
+export const CHANGE_ROW_SLACK = 100
+
+/** What the Changes list mounts: files [0, shown), and what the cut hides. */
+export interface ChangeSlice {
+    shown: number
+    hidden: number
+    /** Staged files past the cut: the commit button counts them, so the cut must say so. */
+    hiddenStaged: number
+}
+
+/**
+ * The prefix of `files` to mount under `cap`, widened to the selected row so
+ * Down / End never select a row that is not drawn. Pure.
+ */
+export function sliceChangeRows(files: readonly { staged: boolean }[], cap: number, selIndex = -1): ChangeSlice {
+    let shown = Math.min(files.length, Math.max(0, Math.floor(cap)))
+    if (Number.isInteger(selIndex) && selIndex >= shown && selIndex < files.length) shown = selIndex + 1
+    if (files.length - shown <= CHANGE_ROW_SLACK) return { shown: files.length, hidden: 0, hiddenStaged: 0 }
+    let hiddenStaged = 0
+    for (let i = shown; i < files.length; i++) if (files[i].staged) hiddenStaged++
+    return { shown, hidden: files.length - shown, hiddenStaged }
+}
+
 /** A change path as the list draws it: the directory gives way, the file name holds. Pure. */
 export function splitChangePath(path: string): { dir: string; base: string } {
     const slash = path.replace(/\/+$/, "").lastIndexOf("/")
