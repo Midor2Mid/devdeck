@@ -30,6 +30,17 @@
   and one "Open folder…" in the palette; notification settings say "when an agent needs
   you" and "when an agent finishes and is waiting" instead of "(loud)" and "(soft)".
 - **Run mode buttons use the app's icons** instead of text symbols.
+- **Resizing the window no longer stutters with several terminals open.** Terminals
+  re-wrap once, about a tenth of a second after the window stops changing size, instead
+  of on every frame of the drag; the final size is exact.
+- **Approve and Deny answer faster.** The check that the agent is still running now asks
+  Windows about the few processes in that terminal instead of listing every process on
+  the machine. It still refuses whenever it cannot tell.
+- **The Changes window opens quickly on a large change set.** It draws the first 300
+  files and says how many more are not shown (and how many of those are staged), with
+  Show 500 more / Show all; arrowing past the cut draws the row you select. Line counts
+  asked for while one is still running share the next count instead of running side by
+  side.
 
 ## 0.27.3 - 2026-12-30
 
