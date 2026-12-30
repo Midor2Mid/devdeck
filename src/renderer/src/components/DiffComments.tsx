@@ -3,7 +3,7 @@ import { useStore } from "../store"
 import { useCommentQueue, queueKey, NO_COMMENTS } from "../diffCommentQueue"
 import { parseDiffRows, isCommentable, citeRows, type DiffComment, type DiffRow } from "../diffComments"
 import { cleanText } from "../../../shared/safeText"
-import { isDiffHeader, gutterDigits } from "../changesView"
+import { isDiffHeader, gutterDigits, sliceDiffRows, DIFF_ROW_CAP, DIFF_ROW_STEP } from "../changesView"
 
 /**
  * The diff of one file, where a click on a line (shift-click for a range)
@@ -18,6 +18,11 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
     const [anchor, setAnchor] = useState<number | null>(null)
     const [end, setEnd] = useState<number | null>(null)
     const [draft, setDraft] = useState("")
+    // The row cap belongs to the file it was raised on: selecting another file
+    // starts again at the cap, without an effect that would mount the old
+    // count for one render first.
+    const [more, setMore] = useState({ path, cap: DIFF_ROW_CAP })
+    const cap = more.path === path ? more.cap : DIFF_ROW_CAP
 
     // A comment is drawn inline only while its first quoted line is still the
     // row it was made on. After a refresh the diff may have moved; the comment
@@ -34,6 +39,13 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
     const hi = anchor === null ? -1 : Math.max(anchor, end ?? anchor)
     const commented = new Set<number>()
     for (const c of here) for (let i = c.fromRow; i <= c.toRow; i++) commented.add(i)
+    // Mount a prefix, never every row: a 10k-row diff blocked the window for a
+    // second. The cut widens to every row a queued comment ends on, so no
+    // comment is hidden from the line it cites.
+    // The range being composed is kept in too, should removing a comment
+    // shrink the cut under it.
+    const { shown, hiddenLines } = sliceDiffRows(rows, cap, [...here.map((c) => c.toRow), hi])
+    const showMore = (n: number): void => setMore({ path, cap: shown + n })
 
     const pick = (i: number, shift: boolean): void => {
         if (!isCommentable(rows[i])) return
@@ -70,7 +82,7 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
     const gut = { "--gut-ch": `${gutterDigits(rows)}ch` } as React.CSSProperties
     return (
         <div className="diff" style={gut}>
-            {rows.map((r, i) => (
+            {rows.slice(0, shown).map((r, i) => (
                 <DiffLine
                     key={i}
                     row={r}
@@ -110,6 +122,21 @@ export function CommentableDiff({ cwd, path, patch }: { cwd: string; path: strin
                     }
                 />
             ))}
+            {hiddenLines > 0 && (
+                <div className="diff-more">
+                    <span>
+                        {hiddenLines.toLocaleString()} more {hiddenLines === 1 ? "line" : "lines"} not shown
+                    </span>
+                    {hiddenLines > DIFF_ROW_STEP && (
+                        <button className="btn-min" onClick={() => showMore(DIFF_ROW_STEP)}>
+                            Show {DIFF_ROW_STEP.toLocaleString()} more
+                        </button>
+                    )}
+                    <button className="btn-min" onClick={() => showMore(Infinity)}>
+                        Show all
+                    </button>
+                </div>
+            )}
         </div>
     )
 }

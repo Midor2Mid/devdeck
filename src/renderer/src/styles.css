@@ -5984,6 +5984,20 @@ input.browser-url:focus-visible {
 .d-meta { color: var(--faint); }
 .d-ctx { color: var(--muted); }
 .diff-empty { padding: 24px; color: var(--faint); font-size: var(--fs-body); }
+/* The cut of a long diff: a fact (how much is not drawn) and the way to it,
+   in UI type so it never reads as a line of the file. Not faint - a reviewer
+   must not approve rows they never saw, so this is copy, not a hint. */
+.diff-more {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 6px 12px 0;
+    padding: 6px 8px;
+    border-top: 1px dashed var(--border-strong);
+    font-family: var(--font-ui);
+    font-size: var(--fs-sm);
+    color: var(--muted);
+}
 /* Diff-line comments. Every marker is an inset left stripe, so it never shifts
    the text and survives the +/- row tints in every skin: hover is a faint
    stripe (you can act here), the range being commented carries the accent

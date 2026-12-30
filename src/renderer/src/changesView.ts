@@ -134,3 +134,35 @@ export function changedDirs(keys: Iterable<string>): Set<string> {
 export function isNotARepo(message: string): boolean {
     return /not a git repository/i.test(message)
 }
+
+/**
+ * Rows the Changes diff mounts at first, and how many more each "Show more"
+ * adds. Measured (perf-2027-01-03): mounting is linear at ~0.06 ms per row, so
+ * a 10,001-row diff took 0.9-1.1 s to open with two 290-390 ms long tasks,
+ * while 2,001 rows opened in ~0.22 s with no long task over ~75 ms.
+ */
+export const DIFF_ROW_CAP = 2000
+export const DIFF_ROW_STEP = 2000
+
+/** What the diff mounts: rows [0, shown), and the lines beyond it it is not drawing. */
+export interface DiffSlice {
+    shown: number
+    /** Visible lines past the cut; hidden git headers are not counted, they are never drawn. */
+    hiddenLines: number
+}
+
+/**
+ * The prefix of `rows` to mount under a cap of `cap` rows, widened so that
+ * every row in `mustShow` (rows a queued comment ends on, the range being
+ * composed) is mounted: a comment is never cut off from the line it cites.
+ */
+export function sliceDiffRows(rows: readonly DiffRow[], cap: number, mustShow: Iterable<number> = []): DiffSlice {
+    let shown = Math.min(rows.length, Math.max(0, Math.floor(cap)))
+    for (const i of mustShow) if (Number.isInteger(i) && i >= shown && i < rows.length) shown = i + 1
+    let hiddenLines = 0
+    for (let i = shown; i < rows.length; i++) if (!isDiffHeader(rows[i])) hiddenLines++
+    // A cut that leaves only headers behind is no cut: mount them (they draw
+    // nothing) rather than promise "0 more lines".
+    if (hiddenLines === 0) shown = rows.length
+    return { shown, hiddenLines }
+}

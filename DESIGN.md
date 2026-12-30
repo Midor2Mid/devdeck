@@ -1501,6 +1501,10 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
 - **Port fields:** a draft that is not a usable port is refused **in words**
   ("isn't a port DevDeck can use. Kept 8787") and the stored port is kept -
   never clamped to a port nobody typed.
+- **A long diff is cut out loud:** the Changes diff draws its first 2,000 rows
+  and ends on a dashed rule that says how many lines are not shown, with Show
+  2,000 more / Show all - never a silent end a reviewer could approve. A row
+  with a queued comment is always drawn.
 - **A run with no price reads "not priced"** - never `$0` and never a blank.
   It is left out of the total, and its tip says why.
 

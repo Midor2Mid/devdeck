@@ -27,6 +27,9 @@
   says "No uncommitted changes" under a tile that says CHANGED.
 - **High contrast:** theme cards and accent swatches keep their colours; Approve is
   filled and Deny outlined.
+- **A large diff opens without freezing the Changes window.** It draws the first 2,000
+  rows, says how many more lines are not shown, and offers "Show 2,000 more" and
+  "Show all". A row with a queued comment is always drawn, wherever it is.
 
 ## 0.27.1 - 2026-12-30
 
