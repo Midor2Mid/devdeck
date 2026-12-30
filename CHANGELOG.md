@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- **Settings opened from the palette lands on its section:** "Settings: About" at the
+  smallest window shows About selected in the sidebar with the focus ring on it, not on
+  Appearance, and Esc returns focus to where you were before the palette.
+- **Reduced motion stops the last moving things:** with Windows' "Show animations" off,
+  the terminal cursor and the editor caret stop blinking and the editor scrolls without
+  easing. They follow the setting while DevDeck is open.
+- **Remote pairing says what is true when the server isn't running:** no "Scan the QR
+  code above" without a QR, the reason it didn't start is in the status box, and the
+  pairing token's Show/Copy/Regenerate wait for a running server. "Auto (legacy)" is
+  listed only on installs that are using it.
+- **The selected Network card is marked like the theme cards**, with a ring and a check,
+  and every single-choice group in Settings (Network, Device expiry, AI agent / Normal)
+  tells a screen reader which option is selected.
+- **Split panes can be resized from the keyboard:** Tab to the divider and use the arrows,
+  or press Ctrl+Alt+Shift+arrows in a pane. F1 lists the chord.
+- **The palette finds what you typed:** "git" lists the Git settings first instead of
+  "Go to Editor", "pane" puts "Zoom the focused pane" above a project whose folder path
+  happens to contain the letters, and "split" finds the new Split right and Split down
+  commands. Abbreviations such as "gtt" and "gte" still reach Go to Terminal.
+- **Settings > Shortcuts sets each key in its own chip, as F1 does.** In both, a long
+  description ("Recent project", "Find anything") puts its explanation on a second line,
+  and F1 is wider, so no row wraps to six lines.
+- **Smaller copy fixes:** About describes DevDeck the way first run does (it runs claude,
+  codex and gemini, not only Claude); first run has no empty bar above the view keys
+  and one "Open folder…" in the palette; notification settings say "when an agent needs
+  you" and "when an agent finishes and is waiting" instead of "(loud)" and "(soft)".
+- **Run mode buttons use the app's icons** instead of text symbols.
+
 ## 0.27.3 - 2026-12-30
 
 - **Approve/Deny never types into a bare shell.** If the agent behind a prompt has
