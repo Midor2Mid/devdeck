@@ -56,8 +56,9 @@ import "monaco-editor/esm/vs/basic-languages/dockerfile/dockerfile.contribution"
 
 import * as tsGrammar from "monaco-editor/esm/vs/basic-languages/typescript/typescript.js"
 import * as jsGrammar from "monaco-editor/esm/vs/basic-languages/javascript/javascript.js"
+import * as cssGrammar from "monaco-editor/esm/vs/basic-languages/css/css.js"
 import { loader } from "@monaco-editor/react"
-import { LARGE_JS, LARGE_TS } from "./monacoLanguages"
+import { LARGE_CSS, LARGE_JS, LARGE_JSON, LARGE_JSON_GRAMMAR, LARGE_TS } from "./monacoLanguages"
 import { THEMES, resolveTheme, type ThemeId } from "./themes"
 import { monacoThemeData } from "./monacoTheme"
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker"
@@ -113,14 +114,31 @@ export function applyMonacoTheme(themeId: ThemeId, accent?: string): void {
 // model the moment it exists and holds its AST and program: a 1.9 MB .ts cost
 // ~170 MB there (a same-size .log, 3 MB), and turning diagnostics off did not
 // help - the model was synced before any option could apply. See isBigScript.
+// The CSS and JSON workers cost the same way (1.9 MB: +210 and +75 MB). CSS
+// keeps its basic grammar; JSON's tokenizer is private to its service, so it
+// gets a small one, and the brackets/quotes of the JSON service's config.
 for (const [id, g] of [
     [LARGE_TS, tsGrammar],
-    [LARGE_JS, jsGrammar]
+    [LARGE_JS, jsGrammar],
+    [LARGE_CSS, cssGrammar]
 ] as const) {
     monaco.languages.register({ id })
     monaco.languages.setMonarchTokensProvider(id, g.language as monaco.languages.IMonarchLanguage)
     monaco.languages.setLanguageConfiguration(id, g.conf as monaco.languages.LanguageConfiguration)
 }
+monaco.languages.register({ id: LARGE_JSON })
+monaco.languages.setMonarchTokensProvider(LARGE_JSON, LARGE_JSON_GRAMMAR as monaco.languages.IMonarchLanguage)
+monaco.languages.setLanguageConfiguration(LARGE_JSON, {
+    brackets: [
+        ["{", "}"],
+        ["[", "]"]
+    ],
+    autoClosingPairs: [
+        { open: "{", close: "}" },
+        { open: "[", close: "]" },
+        { open: '"', close: '"', notIn: ["string"] }
+    ]
+})
 
 loader.config({ monaco })
 

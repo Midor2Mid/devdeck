@@ -337,8 +337,8 @@ export function EditorPanel(): JSX.Element {
     // typechecked — leaving a permanent error that masked every other one.
     const editorRef = useRef<Parameters<OnMount>[0] | null>(null)
     const monacoRef = useRef<Parameters<OnMount>[1] | null>(null)
-    // A big script opens under a colour-only language id (see isBigScript and
-    // monaco-setup), so the TypeScript worker never loads it.
+    // A big script, .css or .json opens under a colour-only language id (see
+    // isBigScript and monaco-setup), so its language worker never loads it.
     const bigScript = !!active && !active.image && isBigScript(active.name, active.content.length)
     // Free the model of every file closed in all projects (see staleModels).
     // Measured: closing every tab left the renderer at 312MB, GC included.
@@ -750,7 +750,7 @@ export function EditorPanel(): JSX.Element {
                         {bigScript && (
                             <span
                                 className="md-stats"
-                                data-tip="Scripts over 400 KB open with colours only: no error checking, hovers or completions. Loading them into TypeScript would hold over 100 MB."
+                                data-tip="Scripts, CSS and JSON over 400 KB open with colours only: no error checking, hovers or completions. Loading them into their language checker held 70-210 MB."
                             >
                                 Large file: colours only
                             </span>

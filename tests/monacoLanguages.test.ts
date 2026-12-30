@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { BUNDLED_LANGUAGES, LANG, editorLanguage, langFor } from "../src/renderer/src/monacoLanguages"
+import { BUNDLED_LANGUAGES, LANG, LARGE_JSON_GRAMMAR, editorLanguage, langFor } from "../src/renderer/src/monacoLanguages"
 
 const root = join(__dirname, "..")
 
@@ -95,5 +95,35 @@ describe("editorLanguage", () => {
         expect(editorLanguage("a.js", true)).toBe("javascript-large")
         expect(editorLanguage("a.ts", false)).toBe("typescript")
         expect(editorLanguage("a.py", true)).toBe(langFor("a.py"))
+    })
+
+    it("moves large CSS and JSON off their workers too, and nothing else", () => {
+        expect(editorLanguage("a.css", true)).toBe("css-large")
+        expect(editorLanguage("a.json", true)).toBe("json-large")
+        expect(editorLanguage("a.css", false)).toBe("css")
+        expect(editorLanguage("a.json", false)).toBe("json")
+        // scss/less share the CSS worker but were not measured; they keep it.
+        expect(editorLanguage("a.scss", true)).toBe("scss")
+        expect(editorLanguage("a.md", true)).toBe("markdown")
+    })
+})
+
+describe("LARGE_JSON_GRAMMAR", () => {
+    // First rule that matches at the start, as Monarch tries them.
+    const tokenAt = (text: string): string | undefined => {
+        for (const [re, token] of LARGE_JSON_GRAMMAR.tokenizer.root as [RegExp, string][]) {
+            const m = new RegExp("^(?:" + re.source + ")").exec(text)
+            if (m) return token
+        }
+        return undefined
+    }
+    it("tells keys from string values", () => {
+        expect(tokenAt('"name" : 1')).toBe("string.key.json")
+        expect(tokenAt('"a \\"q\\" b",')).toBe("string.value.json")
+    })
+    it("colours numbers, keywords and punctuation", () => {
+        expect(tokenAt("-1.5e3,")).toBe("number.json")
+        expect(tokenAt("null}")).toBe("keyword.json")
+        expect(tokenAt("{")).toBe("delimiter.json")
     })
 })

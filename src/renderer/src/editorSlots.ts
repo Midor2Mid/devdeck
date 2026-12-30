@@ -63,16 +63,18 @@ export function staleModels<M extends { uri: string }>(
     return models.filter((m) => !keep.has(m.uri))
 }
 
-/** Above this many characters a script opens without type checking. */
+/** Above this many characters a script, .css or .json opens without its language worker. */
 export const BIG_SCRIPT_CHARS = 400_000
 
 /**
- * Whether a file is a TS/JS script large enough that the TypeScript worker's
- * type checking costs more than it gives: a 1.9 MB .ts added ~170 MB to the
- * renderer, a .log of the same size 3 MB. Syntax colours do not depend on it. Pure.
+ * Whether a file is a TS/JS script, .css or .json large enough that its
+ * language worker costs more than it gives. 1.9 MB measured: .ts ~170 MB in
+ * the TypeScript worker, .css +210-216 MB (the CSS worker), .json +70-81 MB;
+ * a .log of the same size 3 MB (perf-2027-01-02, perf-2027-01-04). Syntax
+ * colours do not depend on the worker. Pure.
  */
 export function isBigScript(name: string, chars: number): boolean {
-    return chars > BIG_SCRIPT_CHARS && /\.(m|c)?(t|j)sx?$/i.test(name)
+    return chars > BIG_SCRIPT_CHARS && /\.((m|c)?(t|j)sx?|css|json)$/i.test(name)
 }
 
 /**

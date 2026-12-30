@@ -98,18 +98,43 @@ export const BUNDLED_LANGUAGES: string[] = [
     "dockerfile"
 ]
 
-/** Colour-only ids for large scripts, kept away from the TypeScript worker. */
+/** Colour-only ids for large files, kept away from their language worker. */
 export const LARGE_TS = "typescript-large"
 export const LARGE_JS = "javascript-large"
+export const LARGE_CSS = "css-large"
+export const LARGE_JSON = "json-large"
+
+/** The colour-only id for each language whose worker a large file skips. */
+const LARGE_IDS: Record<string, string> = {
+    typescript: LARGE_TS,
+    javascript: LARGE_JS,
+    css: LARGE_CSS,
+    json: LARGE_JSON
+}
 
 /**
- * The language a file opens as: its own, except that a large TS/JS script
- * takes the colour-only id (`big` from isBigScript). Pure.
+ * The language a file opens as: its own, except that a large TS/JS/CSS/JSON
+ * file takes the colour-only id (`big` from isBigScript). Pure.
  */
 export function editorLanguage(name: string, big: boolean): string {
     const lang = langFor(name)
-    if (!big) return lang
-    if (lang === "typescript") return LARGE_TS
-    if (lang === "javascript") return LARGE_JS
-    return lang
+    return big ? (LARGE_IDS[lang] ?? lang) : lang
+}
+
+/**
+ * Colours for LARGE_JSON. Monaco's own JSON tokenizer lives inside the json
+ * service and is not exported, so a large .json gets this small grammar: keys,
+ * strings, numbers and the three keywords, under the token names the theme
+ * already colours for json (monacoTheme.ts). Data only.
+ */
+export const LARGE_JSON_GRAMMAR = {
+    tokenizer: {
+        root: [
+            [/"(?:[^"\\]|\\.)*"(?=\s*:)/, "string.key.json"],
+            [/"(?:[^"\\]|\\.)*"/, "string.value.json"],
+            [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number.json"],
+            [/\b(?:true|false|null)\b/, "keyword.json"],
+            [/[{}[\],:]/, "delimiter.json"]
+        ]
+    }
 }

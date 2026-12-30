@@ -41,6 +41,15 @@ describe("isBigScript", () => {
         expect(isBigScript("a.tsx", 1000)).toBe(false)
         expect(isBigScript("a.log", 2_000_000)).toBe(false)
     })
+
+    it("also takes large CSS and JSON off their workers, not small ones or scss", () => {
+        expect(isBigScript("style.css", 1_900_000)).toBe(true)
+        expect(isBigScript("Data.JSON", 500_000)).toBe(true)
+        expect(isBigScript("style.css", 400_000)).toBe(false)
+        expect(isBigScript("a.json", 1000)).toBe(false)
+        expect(isBigScript("a.scss", 1_900_000)).toBe(false)
+        expect(isBigScript("a.jsonc", 1_900_000)).toBe(false)
+    })
 })
 
 describe("scriptWorkerStep", () => {
