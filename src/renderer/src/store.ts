@@ -1252,7 +1252,8 @@ const ANSWER_REFUSED: Record<string, string> = {
     "moved-on": "the terminal moved on. Check it before answering again.",
     pasting: "a paste is still going in. Answer again when it finishes.",
     "wrong-session": "that answer belongs to a different session.",
-    "not-running": "its process is no longer running."
+    "not-running": "its process is no longer running.",
+    exited: "the agent has exited, so there is no prompt to answer."
 }
 
 /** Sessions with an Approve / Deny on its way to main (respondApproval). */

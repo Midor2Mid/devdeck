@@ -13,6 +13,7 @@ import { detectApprovalBlock, promptRow } from "../shared/approval"
 import { windowCut } from "../shared/tail"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
 import { getTail, isLivePty, isPasting, tailDigest, tailWindow, writePty } from "./pty"
+import { agentAlive } from "./agentAlive"
 
 /** The window the classifier reads. Same 16 lines the Overview has always read. */
 const WINDOW = 16
@@ -39,6 +40,12 @@ export interface PendingDecision extends DecisionView {
 const pending = new Map<string, PendingDecision>()
 /** id -> termId, so forgetting a session forgets what it spent. */
 const consumed = new Map<string, string>()
+/**
+ * The subset of `consumed` that was retired because the agent had exited
+ * (`agentStillThere`), not answered - so a second tap says why, instead of
+ * "Already answered" for a prompt nobody answered. Dropped with `consumed`.
+ */
+const exitedIds = new Set<string>()
 
 /**
  * Where in each session's cleaned stream its last answer was sent:
@@ -131,7 +138,11 @@ export function decisionFor(termId: string): PendingDecision | null {
  */
 export function clearDecision(termId: string): void {
     pending.delete(termId)
-    for (const [id, owner] of consumed) if (owner === termId) consumed.delete(id)
+    for (const [id, owner] of consumed) {
+        if (owner !== termId) continue
+        consumed.delete(id)
+        exitedIds.delete(id)
+    }
 }
 
 /**
@@ -351,9 +362,57 @@ export function stopDecisionRefresh(): void {
 
 export type ConsumeResult =
     | { ok: true; send: string; termId: string }
-    | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" }
+    | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "exited" }
 
-export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" }
+export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" | "exited" }
+
+/**
+ * The answer-time liveness gate, shared by the desk (`answerDecision`) and the
+ * phone (server.ts `case "choice"`). Every path that writes a decision's keys
+ * must pass it first: `consumeDecision` is synchronous and cannot.
+ *
+ * Why it exists: the agent can exit with its permission prompt still the last
+ * thing on screen. The pty is still live (it is the shell), the screen digest
+ * still matches, and every other check passes - so Approve typed `y` + Enter
+ * or a digit into the bare shell, where cmd.exe runs a `y.bat` / `1.bat` the
+ * repo planted. See agentAlive.ts for the signal and what it cannot see.
+ *
+ * On "not there" (including "could not tell") the session's decision is
+ * retired the way an answer retires it - spent id, `answeredAt` at the current
+ * end - so the 1 s refresh does not re-mint the dead agent's card. Only a
+ * prompt drawn after this moment is offered again, which is what a restarted
+ * agent does.
+ */
+export async function agentStillThere(termId: string): Promise<boolean> {
+    let alive = false
+    try {
+        alive = await agentAlive(termId)
+    } catch {
+        alive = false
+    }
+    if (!alive) {
+        const d = pending.get(termId)
+        if (d) {
+            consumed.set(d.id, termId)
+            exitedIds.add(d.id)
+        }
+        pending.delete(termId)
+        answeredAt.set(termId, tailWindow(termId).end)
+    }
+    return alive
+}
+
+/** The synchronous refusals `answerDecision` makes before and after its probe. */
+function deskPrecheck(termId: string, decisionId: string): AnswerResult | null {
+    const owner = decisionOwner(decisionId)
+    if (!owner) return { ok: false, reason: "unknown" }
+    if (owner !== termId) return { ok: false, reason: "wrong-session" }
+    if (exitedIds.has(decisionId)) return { ok: false, reason: "exited" }
+    // Before spending it: writePty drops keys for a process that has exited,
+    // and a spent decision with nothing typed would read as "Sent".
+    if (!isLivePty(owner)) return { ok: false, reason: "not-running" }
+    return null
+}
 
 /**
  * The desktop's Approve / Deny: the same gate the phone's answer passes.
@@ -364,16 +423,24 @@ export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "cons
  * the pointer). Now it names the decision it showed; main refuses one that is
  * spent, belongs to another session, or whose screen has moved on, and writes
  * main's own copy of the keys. Synchronous from check to write, like the
- * phone's path in server.ts, so nothing can interleave.
+ * phone's path in server.ts, so nothing can interleave. The one await - the
+ * agent-liveness probe - comes before that block, and every check is re-run
+ * after it.
  */
-export function answerDecision(termId: string, decisionId: string, send: string): AnswerResult {
-    const owner = decisionOwner(decisionId)
-    if (!owner) return { ok: false, reason: "unknown" }
-    if (owner !== termId) return { ok: false, reason: "wrong-session" }
-    // Before spending it: writePty drops keys for a process that has exited,
-    // and a spent decision with nothing typed would read as "Sent".
-    if (!isLivePty(owner)) return { ok: false, reason: "not-running" }
-    if (isPasting(owner)) return { ok: false, reason: "pasting" }
+export async function answerDecision(termId: string, decisionId: string, send: string): Promise<AnswerResult> {
+    const pre = deskPrecheck(termId, decisionId)
+    if (pre) return pre
+    // Only the session's live decision is worth a probe: any other id that got
+    // past the precheck is spent, and `consumeDecision` refuses it below.
+    if (pending.get(termId)?.id === decisionId && !(await agentStillThere(termId))) {
+        return { ok: false, reason: "exited" }
+    }
+    // Everything again after the await, then synchronous from check to write:
+    // the probe took real time, in which the screen may have moved, a paste
+    // started or the decision been answered elsewhere.
+    const again = deskPrecheck(termId, decisionId)
+    if (again) return again
+    if (isPasting(termId)) return { ok: false, reason: "pasting" }
     const r = consumeDecision(decisionId, send)
     if (!r.ok) return r
     writePty(r.termId, r.send)
@@ -451,6 +518,7 @@ export function menuWaiting(termId: string): boolean {
 }
 
 export function consumeDecision(decisionId: string, send: string): ConsumeResult {
+    if (exitedIds.has(decisionId)) return { ok: false, reason: "exited" }
     if (consumed.has(decisionId)) return { ok: false, reason: "consumed" }
     const d = [...pending.values()].find((p) => p.id === decisionId)
     if (!d) return { ok: false, reason: "unknown" }

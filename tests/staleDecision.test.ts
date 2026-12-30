@@ -26,15 +26,15 @@ const AFTER_ANSWER =
 const tailOf = (chunks: string[]): string => lastLines(chunks.reduce((t, c) => cleanTail(t, c, 4000), ""), 16)
 
 describe("the FakeB byte sequence (classifier)", () => {
-    it("sees the prompt while it is the last thing on screen", () => {
+    it("sees the prompt while it is the last thing on screen", async () => {
         expect(detectApproval(tailOf(PROMPT_CHUNKS))?.question).toBe("Do you want to make this edit?")
     })
 
-    it("does not see a prompt once the agent printed past it", () => {
+    it("does not see a prompt once the agent printed past it", async () => {
         expect(detectApproval(tailOf([...PROMPT_CHUNKS, AFTER_ANSWER]))).toBeNull()
     })
 
-    it("keeps a cursor-addressed line break as a line break", () => {
+    it("keeps a cursor-addressed line break as a line break", async () => {
         const t = tailOf([...PROMPT_CHUNKS, AFTER_ANSWER])
         expect(t).toContain("2. No, and tell Claude what to do differently (esc)\nDone.")
     })
@@ -43,21 +43,21 @@ describe("the FakeB byte sequence (classifier)", () => {
 describe("an answered prompt followed by output", () => {
     const MENU = ["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do differently (esc)"]
 
-    it("one line of output and a shell prompt is not a live prompt", () => {
+    it("one line of output and a shell prompt is not a live prompt", async () => {
         expect(detectApproval([...MENU, "Done.", "PS C:\\work\\proj>"].join("\n"))).toBeNull()
     })
 
-    it("one line of output after a marker-less menu is not live either", () => {
+    it("one line of output after a marker-less menu is not live either", async () => {
         const m = ["Allow running this command?", "1. Yes", "2. No"]
         expect(detectApproval([...m, "Done.", "PS C:\\work\\proj>"].join("\n"))).toBeNull()
     })
 
-    it("still allows the TUI's own chrome and key hints below the options", () => {
+    it("still allows the TUI's own chrome and key hints below the options", async () => {
         const t = [...MENU, "╰──────────╯", "Esc to cancel · Tab to amend"].join("\n")
         expect(detectApproval(t)?.approve).toBe("1")
     })
 
-    it("still joins an option that the terminal wrapped", () => {
+    it("still joins an option that the terminal wrapped", async () => {
         const t = ["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do", "differently (esc)"].join(
             "\n"
         )
@@ -67,7 +67,7 @@ describe("an answered prompt followed by output", () => {
 
 // Security review of the first fix: a stale or mixed prompt must never read live.
 describe("the classifier reads only the menu that ends the screen", () => {
-    it("two different menus in one window: question, Approve and Deny all come from the last", () => {
+    it("two different menus in one window: question, Approve and Deny all come from the last", async () => {
         const t = [
             "Do you want to delete build/?",
             "1. Yes",
@@ -82,27 +82,27 @@ describe("the classifier reads only the menu that ends the screen", () => {
         expect(r?.block).toEqual(["Do you want to run the tests?", "1. Run them", "2. Skip"])
     })
 
-    it("a menu that does not count down to 1 is not a menu", () => {
+    it("a menu that does not count down to 1 is not a menu", async () => {
         const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "some output", "3. No, never (esc)"].join("\n")
         expect(detectApproval(t)).toBeNull()
     })
 
-    it("output that merely mentions a key under the options is not chrome", () => {
+    it("output that merely mentions a key under the options is not chrome", async () => {
         const t = [...["Do you want to proceed?", "1. Yes", "2. No (esc)"], "Press enter to continue the build"].join("\n")
         expect(detectApproval(t)).toBeNull()
     })
 
-    it("more chrome than a border and a footer is not a live prompt", () => {
+    it("more chrome than a border and a footer is not a live prompt", async () => {
         const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "───", "───", "───"].join("\n")
         expect(detectApproval(t)).toBeNull()
     })
 
-    it("output after a marker-less last option is not absorbed as its wrap", () => {
+    it("output after a marker-less last option is not absorbed as its wrap", async () => {
         const t = ["Allow running this command?", "1. Yes", "2. No", "Deleted build/."].join("\n")
         expect(detectApproval(t)).toBeNull()
     })
 
-    it("an echoed y/n answer is not a waiting question", () => {
+    it("an echoed y/n answer is not a waiting question", async () => {
         expect(detectApproval("Overwrite build/? (y/n) y")).toBeNull()
         expect(detectApproval("Overwrite build/? [y/N]")?.kind).toBe("yesno")
     })
@@ -119,6 +119,9 @@ vi.mock("../src/main/pty", () => ({
     isLivePty: (): boolean => true,
     writePty: (): void => undefined
 }))
+// The agent-liveness probe forks node-pty's console helper and runs tasklist;
+// here it answers whatever the test says.
+vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<boolean> => true }))
 const { refreshDecision, answerDecision, clearDecision, forgetDecisions } = await import("../src/main/decisions")
 
 function feed(chunk: string): void {
@@ -134,24 +137,24 @@ describe("an answered decision cannot come back (main)", () => {
         forgetDecisions("t1")
     })
 
-    it("replays FakeB: answer, agent finishes, session idles at the shell -> no card", () => {
+    it("replays FakeB: answer, agent finishes, session idles at the shell -> no card", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
         expect(d).not.toBeNull()
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         feed(AFTER_ANSWER)
         // The status walk the app makes: working while output arrives, then
         // waiting once it goes quiet. `working` clears the pending decision.
         expect(refreshDecision("t1", "working", true)).toBeNull()
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
         // And the spent id stays refused.
-        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+        expect((await answerDecision("t1", d.id, "1")).ok).toBe(false)
     })
 
-    it("refuses the same prompt block when nothing redrew it, even if a status change cleared the pending entry", () => {
+    it("refuses the same prompt block when nothing redrew it, even if a status change cleared the pending entry", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         // A keystroke echo or cursor blink changes the tail (and so the old
         // whole-tail id) without drawing the prompt again.
         feed("\x1b[?25l\x1b[?25h ")
@@ -159,10 +162,10 @@ describe("an answered decision cannot come back (main)", () => {
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
     })
 
-    it("appending text to the answered menu's last row does not make it new", () => {
+    it("appending text to the answered menu's last row does not make it new", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         clearDecision("t1")
         // Bytes on the same row (no line break): the rows' text changes, so any
         // signature of it would too - position does not.
@@ -171,16 +174,16 @@ describe("an answered decision cannot come back (main)", () => {
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
     })
 
-    it("a menu only partly redrawn after the answer is still refused", () => {
+    it("a menu only partly redrawn after the answer is still refused", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         // Only the last option row repainted (a cursor-addressed redraw).
         feed("\x1b[10;1H  2. No, and tell Claude what to do differently (esc)")
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
     })
 
-    it("marks context cut when the char cap split the window's first line", () => {
+    it("marks context cut when the char cap split the window's first line", async () => {
         stream = "of a very long command line\nDo you want to proceed?\n1. Yes\n2. No (esc)"
         streamEnd = 9000
         const d = refreshDecision("t1", "attention", true)!
@@ -188,10 +191,10 @@ describe("an answered decision cannot come back (main)", () => {
         expect(d.contextCut).toBe(true)
     })
 
-    it("offers the same question again when the agent really asks it again", () => {
+    it("offers the same question again when the agent really asks it again", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         feed("\r\nDone.\r\n")
         expect(refreshDecision("t1", "working", true)).toBeNull()
         feed("\r\nDo you want to make this edit?\r\n  1. Yes\r\n  2. No, and tell Claude what to do differently (esc)")
@@ -214,20 +217,20 @@ describe("the positional rule locates rows by line, not by substring (main)", ()
         forgetDecisions("t1")
     })
 
-    it("a new row quoting the spent menu's rows does not revive it", () => {
+    it("a new row quoting the spent menu's rows does not revive it", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         feed(
             "\r\n3. Do you want to make this edit? 1. Yes 2. No, and tell Claude what to do differently (esc)"
         )
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
     })
 
-    it("a prompt drawn wholly after the answer is still offered", () => {
+    it("a prompt drawn wholly after the answer is still offered", async () => {
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         feed("\r\nDone.\r\nRun the tests?\r\n  1. Yes\r\n  2. No (esc)")
         expect(refreshDecision("t1", "attention", true)?.question).toBe("Run the tests?")
     })
@@ -247,22 +250,22 @@ describe("other agents' menus and footers", () => {
         "Press enter to confirm or esc to cancel"
     ]
 
-    it("reads Codex's menu under its press/or footer", () => {
+    it("reads Codex's menu under its press/or footer", async () => {
         const r = detectApprovalBlock(CODEX.join("\n"))
         expect(r?.prompt).toMatchObject({ kind: "menu", approve: "1", deny: "\x1b" })
         expect(r?.context).toEqual(["Would you like to run the following command?", "$ git push origin main"])
     })
 
-    it("output after Codex's footer is still stale", () => {
+    it("output after Codex's footer is still stale", async () => {
         expect(detectApproval([...CODEX, "Pushed 3 commits."].join("\n"))).toBeNull()
     })
 
-    it("a 'press … or …' line that is not a key hint is not chrome", () => {
+    it("a 'press … or …' line that is not a key hint is not chrome", async () => {
         const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "Press enter to continue or esc to quit the build"]
         expect(detectApproval(t.join("\n"))).toBeNull()
     })
 
-    it("reads Gemini's framed menu", () => {
+    it("reads Gemini's framed menu", async () => {
         const t = [
             "╭──────────────────────────────────────────╮",
             "│ ?  Shell  rm -rf build                   │",
@@ -279,7 +282,7 @@ describe("other agents' menus and footers", () => {
         expect(r?.context).toEqual(["╭──────────────────────────────────────────╮", "?  Shell  rm -rf build"])
     })
 
-    it("text under Gemini's closed box is still stale", () => {
+    it("text under Gemini's closed box is still stale", async () => {
         const t = ["│ Allow execution of: 'rm'? │", "│ ● 1. Yes, allow once │", "│ 2. No (esc) │", "╰────╯", "Removed build."]
         expect(detectApproval(t.join("\n"))).toBeNull()
     })
@@ -288,20 +291,20 @@ describe("other agents' menus and footers", () => {
 describe("cursor-addressed repaint fragments under a menu", () => {
     const MENU = "Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell Claude what to do differently (esc)\r\n╰────────╯\r\nEsc to cancel"
 
-    it("a live menu survives the selection arrow moving several times", () => {
+    it("a live menu survives the selection arrow moving several times", async () => {
         // Each press: address the new row, paint the arrow; address the old row, blank it.
         let t = cleanTail("", MENU, 4000)
         for (let i = 0; i < 4; i++) t = cleanTail(t, `\x1b[${5 + (i % 2)};2H❯\x1b[${6 - (i % 2)};2H `, 4000)
         expect(detectApproval(lastLines(t, 16))?.approve).toBe("1")
     })
 
-    it("a fragment with a letter or digit is still output, not chrome", () => {
+    it("a fragment with a letter or digit is still output, not chrome", async () => {
         let t = cleanTail("", MENU, 4000)
         t = cleanTail(t, "\x1b[9;1H12s)", 4000)
         expect(detectApproval(lastLines(t, 16))).toBeNull()
     })
 
-    it("a long border is still counted against the chrome cap", () => {
+    it("a long border is still counted against the chrome cap", async () => {
         const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "───", "───", "───"].join("\n")
         expect(detectApproval(t)).toBeNull()
     })
@@ -323,7 +326,7 @@ describe("a pane restart starts a new stream (main)", () => {
         feed("x".repeat(3000) + "\r\n")
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
         // Restart: pty.ts emits "spawn", then resets the stream to 0.
         events.emit("spawn", { id: "t1", file: "pwsh.exe", args: [] })
         stream = ""
@@ -341,14 +344,14 @@ describe("a pane restart starts a new stream (main)", () => {
 
 // Security review of 6292edf's noise filter.
 describe("short rows are content, not noise", () => {
-    it("context keeps a short row that carries meaning", () => {
+    it("context keeps a short row that carries meaning", async () => {
         for (const row of [">", "|", "&&", ".."]) {
             const r = detectApprovalBlock(["Bash command", row, "Do you want to proceed?", "❯ 1. Yes", "2. No (esc)"].join("\n"))
             expect(r?.context).toEqual(["Bash command", row])
         }
     })
 
-    it("a shell or composer prompt under a menu makes it stale", () => {
+    it("a shell or composer prompt under a menu makes it stale", async () => {
         const MENU = ["Do you want to proceed?", "❯ 1. Yes", "  2. No (esc)"]
         for (const row of ["$", "#", "%", ">", "›", "│ > │", "│ ❯ │", "PS C:\\work>"]) {
             expect(detectApproval([...MENU, row].join("\n"))).toBeNull()
@@ -356,13 +359,13 @@ describe("short rows are content, not noise", () => {
         }
     })
 
-    it("a bare ❯ is noise only under a menu that points with ❯", () => {
+    it("a bare ❯ is noise only under a menu that points with ❯", async () => {
         const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "❯"].join("\n")
         expect(detectApproval(t)).toBeNull()
         expect(detectApproval(["Do you want to proceed?", "❯ 1. Yes", "2. No (esc)", "❯"].join("\n"))?.approve).toBe("1")
     })
 
-    it("a y/n prompt must still be the very last row", () => {
+    it("a y/n prompt must still be the very last row", async () => {
         expect(detectApproval("Overwrite build/? (y/n)\n❯")).toBeNull()
         expect(detectApproval("Overwrite build/? (y/n)\n$")).toBeNull()
     })
@@ -384,7 +387,7 @@ describe("a prompt answered by typing into the pane (main)", () => {
         feed("\x1b[?25l ")
         clearDecision("t1")
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
-        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+        expect((await answerDecision("t1", d.id, "1")).ok).toBe(false)
     })
 
     it("an arrow key or a mouse report is not an answer", async () => {
@@ -393,7 +396,7 @@ describe("a prompt answered by typing into the pane (main)", () => {
         const d = refreshDecision("t1", "attention", true)!
         noteTypedInput("t1", "\x1b[B")
         noteTypedInput("t1", "\x1b[<0;12;5M")
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
     })
 
     it("Enter on a y/n prompt spends it", async () => {
@@ -428,7 +431,7 @@ describe("typed answers: before any refresh, and through escape sequences (main)
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
         noteTypedInput("t1", "\x1b[B\r")
-        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+        expect((await answerDecision("t1", d.id, "1")).ok).toBe(false)
         expect(refreshDecision("t1", "attention", true)).toBeNull()
     })
 
@@ -444,7 +447,7 @@ describe("typed answers: before any refresh, and through escape sequences (main)
         PROMPT_CHUNKS.forEach(feed)
         const d = refreshDecision("t1", "attention", true)!
         for (const k of ["\x1bOB", "\x1b[I", "\x1b[O", "\x1b[<0;12;5M", "\x1b[M !1"]) noteTypedInput("t1", k)
-        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
     })
 
     it("Ctrl+C at a menu counts as answered", async () => {
@@ -485,7 +488,7 @@ describe("a cached y/n decision does not hide a newer menu (main)", () => {
         feed("\r\nredrawing")
         expect(menuWaiting("t1")).toBe(true)
         noteTypedInput("t1", "2")
-        expect(answerDecision("t1", d.id, "1").ok).toBe(false)
+        expect((await answerDecision("t1", d.id, "1")).ok).toBe(false)
     })
 
     it("a refresh during the partial redraw does not erase the menu", async () => {

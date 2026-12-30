@@ -746,6 +746,19 @@ export function shellPidOf(id: string): number | undefined {
     return e.proc.pid > 0 ? e.proc.pid : undefined
 }
 
+/**
+ * The pid of the process a live session's pty was spawned with - for an agent
+ * pane, the shell its preset command was typed into - or undefined for a
+ * corpse, an unknown id, or the first moment after spawn while node-pty's pid
+ * is 0. Read by agentAlive.ts, which asks what else is attached to that
+ * process's console.
+ */
+export function ptyPidOf(id: string): number | undefined {
+    const e = sessions.get(id)
+    if (e?.kind !== "live") return undefined
+    return e.proc.pid > 0 ? e.proc.pid : undefined
+}
+
 /** The ids of every running plain-shell session. */
 export function liveShellIds(): string[] {
     const out: string[] = []

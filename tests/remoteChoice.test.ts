@@ -27,7 +27,9 @@ const h = vi.hoisted(() => {
         // load-bearing - see the atomicity test at the bottom.
         written: [] as [string, string][],
         // Sessions whose pty input queue is draining a paste right now.
-        pasting: new Set<string>()
+        pasting: new Set<string>(),
+        /** What the agent-liveness probe answers; false = the agent exited. */
+        alive: true
     }
 })
 
@@ -66,6 +68,12 @@ vi.mock("../src/main/pty", async () => {
         tailWindow: (id: string) => ({ text: h.tails[id] ?? "", end: (h.tails[id] ?? "").length })
     }
 })
+// The agent-liveness probe forks node-pty's console helper and runs tasklist;
+// here it answers whatever the test says - after a real delay, as the real one
+// does, so frames sent behind a tap genuinely arrive while it is pending.
+vi.mock("../src/main/agentAlive", () => ({
+    agentAlive: (): Promise<boolean> => new Promise((r) => setTimeout(() => r(h.alive), 50))
+}))
 vi.mock("../src/main/projects", () => ({
     listProjects: () => ({ projects: [], activeId: null })
 }))
@@ -78,7 +86,7 @@ vi.mock("../src/main/guards", async (importOriginal) => {
 
 const { start, stop } = await import("../src/main/server")
 const { pairingToken, __resetCacheForTest } = await import("../src/main/devices")
-const { refreshDecision, clearDecision, forgetDecisions } = await import("../src/main/decisions")
+const { refreshDecision, clearDecision, forgetDecisions, decisionFor } = await import("../src/main/decisions")
 
 const PORT = 18734
 const base = `http://127.0.0.1:${PORT}`
@@ -205,6 +213,7 @@ beforeEach(async () => {
     h.tails = {}
     h.written = []
     h.pasting.clear()
+    h.alive = true
     forgetDecisions("t1")
     forgetDecisions("t2")
     await start({ port: PORT, bind: "lan", deviceTtlDays: 30, tls: false }, deps)
@@ -507,6 +516,31 @@ describe("{t:\"choice\"} - answering a permission prompt from a phone (Task 6)",
     // run-to-completion block in a single-threaded main process. This test is what
     // fails if somebody puts an `await` between them - the following `{t:"input"}`
     // would then reach the pty first.
+    // The agent exited with its prompt still the last thing on screen: the pty
+    // is the bare shell now, and under cmd.exe a typed "1" + Enter or "y" runs a
+    // 1.bat / y.bat the repo planted. Nothing may reach the pty.
+    it("refuses once the agent has exited, writes nothing, and retires the card", async () => {
+        const d = menuOn("t1")
+        h.alive = false
+        const ws = await pairedSocket()
+        try {
+            await attach(ws, "t1")
+            const res = await tap(ws, { id: "t1", decisionId: d.id, send: "1" })
+            expect(res.outcome).toBe("rejected")
+            expect(res.reason).toMatch(/exited/)
+            expect(h.written).toEqual([])
+            expect(decisionFor("t1")).toBeNull()
+            // The same screen is not re-offered on the next refresh...
+            expect(refreshDecision("t1", "attention", true)).toBeNull()
+            // ...and a second tap still says why, still writing nothing.
+            const again = await tap(ws, { id: "t1", decisionId: d.id, send: "1" })
+            expect(again.reason).toMatch(/exited/)
+            expect(h.written).toEqual([])
+        } finally {
+            ws.close()
+        }
+    })
+
     it("writes before the next message on the socket is handled - no gap to interleave in", async () => {
         const d = menuOn("t1")
         const ws = await pairedSocket()

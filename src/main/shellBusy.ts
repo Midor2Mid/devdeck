@@ -25,7 +25,7 @@ import { dirname, join } from "path"
 import { processNames } from "./system"
 
 /** Images that are a shell or a console host, never the work itself. Lower case. */
-const SHELL_IMAGES = new Set([
+export const SHELL_IMAGES = new Set([
     "cmd.exe",
     "powershell.exe",
     "pwsh.exe",

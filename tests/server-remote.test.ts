@@ -29,7 +29,9 @@ const h = vi.hoisted(() => {
         dead: [] as string[],
         /** What the stubbed pty has kept, and what it would replay (kept minus the still-batched tail). */
         buffers: {} as Record<string, string>,
-        replays: {} as Record<string, string>
+        replays: {} as Record<string, string>,
+        /** What the agent-liveness probe answers. */
+        alive: true
     }
 })
 
@@ -93,6 +95,9 @@ vi.mock("../src/main/pty", async () => {
         tailWindow: (id: string) => ({ text: h.tails[id] ?? "", end: (h.tails[id] ?? "").length })
     }
 })
+// The agent-liveness probe forks node-pty's console helper and runs tasklist;
+// here it answers whatever the test says.
+vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<boolean> => h.alive }))
 vi.mock("../src/main/projects", () => ({
     listProjects: () => ({ projects: h.projects, activeId: null })
 }))

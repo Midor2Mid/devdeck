@@ -28,7 +28,7 @@ import {
     type AuthResult
 } from "./devices"
 import { exitNotice } from "../shared/termExit"
-import { consumeDecision, decisionFor, decisionOwner, menuWaiting, typeInto } from "./decisions"
+import { agentStillThere, consumeDecision, decisionFor, decisionOwner, menuWaiting, typeInto } from "./decisions"
 import { remoteKeyStatus, remoteStatusWord, type RemoteKeyStatus } from "../shared/remoteStatus"
 import { isUsableGrid } from "../shared/ptyGrid"
 
@@ -134,6 +134,12 @@ interface Client extends WebSocket {
     fits?: Map<string, Fit>
     /** Attached ptys this socket has been told the grid of (see onData). */
     sized?: Set<string>
+    /**
+     * Frames that arrived while a `choice` on this socket was awaiting its
+     * agent-liveness probe, handled in order once it finishes. Undefined when
+     * nothing is in flight. See `case "choice"`.
+     */
+    held?: unknown[]
 }
 
 /**
@@ -304,7 +310,8 @@ const CHOICE_REASONS: Record<string, string> = {
     consumed: "Already answered.",
     "not-an-option": "That is not one of the offered answers.",
     "moved-on": "The terminal moved on - check it before answering again.",
-    pasting: "A paste is still being typed into that terminal - answer again when it finishes."
+    pasting: "A paste is still being typed into that terminal - answer again when it finishes.",
+    exited: "The agent in that terminal has exited - nothing was sent."
 }
 
 /**
@@ -672,10 +679,34 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
         clients.add(ws)
         send(ws, { t: "sessions", sessions: withDecisions(deps.getSessions()) })
 
-        ws.on("message", (raw) => {
+        /**
+         * Hand this socket's frames to `handle` in arrival order, holding them
+         * while a `choice` awaits its probe. Several held choices run one after
+         * another: a choice taken from the backlog re-opens the hold, and what
+         * is left of the backlog waits behind it.
+         */
+        const deliver = (raw: unknown): void => {
+            if (ws.held) {
+                ws.held.push(raw)
+                return
+            }
+            handle(raw)
+        }
+        const releaseHeld = (): void => {
+            const backlog = ws.held ?? []
+            ws.held = undefined
+            while (backlog.length > 0) {
+                if (ws.held) {
+                    ;(ws.held as unknown[]).push(...backlog)
+                    return
+                }
+                handle(backlog.shift())
+            }
+        }
+        const handle = (raw: unknown): void => {
             let msg: Record<string, unknown>
             try {
-                msg = JSON.parse(raw.toString())
+                msg = JSON.parse(String(raw))
             } catch {
                 return
             }
@@ -768,64 +799,82 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     // and report "accepted" for bytes that were swallowed. Phone
                     // `{t:"input"}` gets no such check: a key from the phone stops
                     // the paste and is consumed, exactly like a key at the desk.)
+                    //
+                    // The agent-liveness probe (`agentStillThere`, decisions.ts) is
+                    // the one await, and it sits BEFORE that block: the gate below
+                    // runs once to decide whether to probe at all (a device that may
+                    // not answer must not get to retire the card), then runs again
+                    // in full after the probe, synchronously through to the write.
+                    // While the probe runs this socket's later frames are held
+                    // (`ws.held`), so a `{t:"input"}` sent after the tap still
+                    // reaches the pty after the answer. Frames from other sockets
+                    // and the desk are not held; the screen digest, re-checked
+                    // after the probe, is what refuses if they moved the prompt.
                     const decisionId = typeof msg.decisionId === "string" ? msg.decisionId : ""
                     const wanted = typeof msg.send === "string" ? msg.send : ""
-                    const owner = decisionOwner(decisionId)
-                    if (!owner) {
-                        send(ws, {
-                            t: "choice:res",
-                            decisionId,
-                            outcome: "unknown",
-                            reason: CHOICE_REASONS.unknown
-                        })
+                    const refuse = (outcome: "unknown" | "rejected", reason: string): void => {
+                        send(ws, { t: "choice:res", decisionId, outcome, reason })
+                    }
+                    /** The pre-spend refusals; the owning session when none applies. */
+                    const gate = (): string | null => {
+                        const owner = decisionOwner(decisionId)
+                        if (!owner) {
+                            refuse("unknown", CHOICE_REASONS.unknown)
+                            return null
+                        }
+                        if (!ws.attached?.has(owner)) {
+                            refuse("rejected", "Not attached to that session.")
+                            return null
+                        }
+                        if (id && id !== owner) {
+                            refuse("rejected", "That answer belongs to a different session.")
+                            return null
+                        }
+                        return owner
+                    }
+                    const spend = (): void => {
+                        const owner = gate()
+                        if (!owner) return
+                        if (isPasting(owner)) {
+                            refuse("rejected", CHOICE_REASONS.pasting)
+                            return
+                        }
+                        const r = consumeDecision(decisionId, wanted)
+                        if (!r.ok) {
+                            refuse(r.reason === "unknown" ? "unknown" : "rejected", CHOICE_REASONS[r.reason])
+                            return
+                        }
+                        // `r.send` and `r.termId` - main's copy of both. And no `+ "\r"`:
+                        // for a menu a trailing Return breaks the numbered selection and
+                        // the ESC denial alike, and a yesno token from approval.ts
+                        // already ends in one. Honour the token as recorded.
+                        writePty(r.termId, r.send)
+                        send(ws, { t: "choice:res", decisionId, outcome: "accepted" })
+                        // The prompt is spent: push the session list so every paired
+                        // device drops the card instead of offering a second tap.
+                        broadcastSessions(deps)
+                    }
+                    const owner = gate()
+                    if (!owner) break
+                    // Only the session's live decision is worth a probe; a spent or
+                    // retired one is refused by `spend` without one.
+                    if (decisionFor(owner)?.id !== decisionId) {
+                        spend()
                         break
                     }
-                    if (!ws.attached?.has(owner)) {
-                        send(ws, {
-                            t: "choice:res",
-                            decisionId,
-                            outcome: "rejected",
-                            reason: "Not attached to that session."
+                    ws.held = []
+                    agentStillThere(owner)
+                        .then((alive) => {
+                            if (alive) {
+                                spend()
+                                return
+                            }
+                            refuse("rejected", CHOICE_REASONS.exited)
+                            // The decision was retired: drop the card everywhere.
+                            broadcastSessions(deps)
                         })
-                        break
-                    }
-                    if (id && id !== owner) {
-                        send(ws, {
-                            t: "choice:res",
-                            decisionId,
-                            outcome: "rejected",
-                            reason: "That answer belongs to a different session."
-                        })
-                        break
-                    }
-                    if (isPasting(owner)) {
-                        send(ws, {
-                            t: "choice:res",
-                            decisionId,
-                            outcome: "rejected",
-                            reason: CHOICE_REASONS.pasting
-                        })
-                        break
-                    }
-                    const r = consumeDecision(decisionId, wanted)
-                    if (!r.ok) {
-                        send(ws, {
-                            t: "choice:res",
-                            decisionId,
-                            outcome: r.reason === "unknown" ? "unknown" : "rejected",
-                            reason: CHOICE_REASONS[r.reason]
-                        })
-                        break
-                    }
-                    // `r.send` and `r.termId` - main's copy of both. And no `+ "\r"`:
-                    // for a menu a trailing Return breaks the numbered selection and
-                    // the ESC denial alike, and a yesno token from approval.ts
-                    // already ends in one. Honour the token as recorded.
-                    writePty(r.termId, r.send)
-                    send(ws, { t: "choice:res", decisionId, outcome: "accepted" })
-                    // The prompt is spent: push the session list so every paired
-                    // device drops the card instead of offering a second tap.
-                    broadcastSessions(deps)
+                        .catch(() => refuse("rejected", CHOICE_REASONS.exited))
+                        .finally(releaseHeld)
                     break
                 }
                 case "resize": {
@@ -934,7 +983,8 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     break
                 }
             }
-        })
+        }
+        ws.on("message", deliver)
         // A phone that drops (sleep, network switch) gives its fitted ptys back.
         const release = (): void => {
             clients.delete(ws)
