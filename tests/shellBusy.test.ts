@@ -63,6 +63,18 @@ describe("busyShells", () => {
         expect(asked).toBe(false)
     })
 
+    it("asks tasklist only for the pids beyond each shell and its helper", async () => {
+        const asked: number[][] = []
+        await busyShells(["a", "b", "c"], {
+            ...deps,
+            processNames: async (p: number[]) => {
+                asked.push(p)
+                return NAMES
+            }
+        })
+        expect(asked).toEqual([[11, 21]])
+    })
+
     it("fails open when the console check finds nothing", async () => {
         expect(await busyShells(["a"], { ...deps, consolePids: async () => ({ pids: [] }) })).toEqual({})
     })

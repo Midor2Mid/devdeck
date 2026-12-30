@@ -83,7 +83,8 @@ function ownExeImage(): string | undefined {
 export interface AliveDeps {
     ptyPid: (termId: string) => number | undefined
     consolePids: (pid: number) => Promise<{ pids: number[]; helperPid?: number }>
-    processNames: () => Promise<Map<number, string> | null>
+    /** Names for `pids` only; `null` when tasklist could not answer. */
+    processNames: (pids: number[]) => Promise<Map<number, string> | null>
 }
 
 // Wrapped, not referenced: decisions.ts imports this module, and a test that
@@ -91,13 +92,14 @@ export interface AliveDeps {
 const realDeps: AliveDeps = {
     ptyPid: (termId) => ptyPidOf(termId),
     consolePids: (pid) => consolePids(pid),
-    processNames: () => processNames()
+    processNames: (pids) => processNames(pids)
 }
 
 /**
  * Whether the agent in `termId` is still running. One helper fork plus one
- * tasklist (a few hundred ms, at most ~2.5 s + 4 s on their timeouts): it runs
- * only when someone answers, never on the refresh tick.
+ * pid-filtered tasklist per candidate, in parallel (a few hundred ms, at most
+ * ~2.5 s + 4 s on their timeouts): it runs only when someone answers, never on
+ * the refresh tick.
  */
 export function agentAlive(termId: string, deps: Partial<AliveDeps> = {}): Promise<boolean> {
     // One probe per pane at a time: concurrent answers (desk + phone, two
@@ -117,7 +119,14 @@ async function probe(termId: string, d: AliveDeps): Promise<boolean> {
         if (!pid) return false
         const list = await d.consolePids(pid)
         if (list.pids.length === 0) return false
-        return agentInConsole(list.pids, pid, list.helperPid, await d.processNames(), liveHelperPids, ownExeImage())
+        // agentInConsole repeats every check below; this only decides which
+        // pids are worth naming. The pty, the helpers and nothing else left
+        // means no agent, without asking tasklist at all.
+        if (!list.pids.includes(pid)) return false
+        const candidates = list.pids.filter((p) => p !== pid && p !== list.helperPid && !liveHelperPids.has(p))
+        if (candidates.length === 0) return false
+        const names = await d.processNames(candidates)
+        return agentInConsole(list.pids, pid, list.helperPid, names, liveHelperPids, ownExeImage())
     } catch {
         return false
     }

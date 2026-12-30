@@ -144,7 +144,8 @@ export interface BusyDeps {
     /** The shell pid of a live, non-agent session, or undefined. */
     shellPid: (id: string) => number | undefined
     consolePids: (shellPid: number) => Promise<{ pids: number[]; helperPid?: number }>
-    processNames: () => Promise<Map<number, string> | null>
+    /** Names for `pids` only; `null` when tasklist could not answer. */
+    processNames: (pids: number[]) => Promise<Map<number, string> | null>
 }
 
 const realDeps: Omit<BusyDeps, "shellPid"> = {
@@ -167,9 +168,9 @@ export async function busyShells(
     if (shells.length === 0) return {}
     const lists = await Promise.all(shells.map((s) => d.consolePids(s.pid)))
     // Only a console with someone besides the shell and the helper needs names.
-    const anyExtra = lists.some((l, i) => l.pids.some((p) => p !== shells[i].pid && p !== l.helperPid))
-    if (!anyExtra) return {}
-    const names = await d.processNames()
+    const extra = lists.flatMap((l, i) => l.pids.filter((p) => p !== shells[i].pid && p !== l.helperPid))
+    if (extra.length === 0) return {}
+    const names = await d.processNames(extra)
     const out: Record<string, string[]> = {}
     shells.forEach((s, i) => {
         const work = workNames(lists[i].pids, s.pid, lists[i].helperPid, names)

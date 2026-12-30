@@ -116,4 +116,34 @@ describe("agentAlive", () => {
             })
         ).toBe(false)
     })
+
+    it("names only the console's other pids, and skips tasklist when none are left", async () => {
+        const asked: number[][] = []
+        const spy = async (pids: number[]): Promise<Map<number, string>> => {
+            asked.push(pids)
+            return NAMES
+        }
+        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: list, processNames: spy })).toBe(true)
+        expect(asked).toEqual([[11]])
+        asked.length = 0
+        const bare = async (): Promise<{ pids: number[]; helperPid?: number }> => ({ pids: [10, 99], helperPid: 99 })
+        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: bare, processNames: spy })).toBe(false)
+        // A list that does not hold the pty is another console: not asked either.
+        const other = async (): Promise<{ pids: number[]; helperPid?: number }> => ({ pids: [11, 99], helperPid: 99 })
+        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: other, processNames: spy })).toBe(false)
+        expect(asked).toEqual([])
+    })
+
+    it("fails closed when naming the candidates times out or throws", async () => {
+        expect(await agentAlive("t3", { ptyPid: () => 10, consolePids: list, processNames: async () => null })).toBe(false)
+        expect(
+            await agentAlive("t3", {
+                ptyPid: () => 10,
+                consolePids: list,
+                processNames: async () => {
+                    throw new Error("tasklist timed out")
+                }
+            })
+        ).toBe(false)
+    })
 })
