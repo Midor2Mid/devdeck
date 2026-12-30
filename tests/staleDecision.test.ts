@@ -454,3 +454,25 @@ describe("typed answers: before any refresh, and through escape sequences (main)
         expect(refreshDecision("t1", "attention", true)).toBeNull()
     })
 })
+
+// Security review of 85fe713: the prompt kind is read from the screen, not the cache.
+describe("a cached y/n decision does not hide a newer menu (main)", () => {
+    beforeEach(() => {
+        stream = ""
+        streamEnd = 0
+        forgetDecisions("t1")
+    })
+
+    it("a menu drawn after a cached y/n refuses an upload and records a typed digit", async () => {
+        const { noteTypedInput, menuWaiting } = await import("../src/main/decisions")
+        feed("Overwrite build/? (y/n) ")
+        expect(refreshDecision("t1", "attention", true)?.kind).toBe("yesno")
+        // The agent moves on and draws a numbered menu; no refresh runs.
+        feed("\r\n")
+        PROMPT_CHUNKS.forEach(feed)
+        expect(menuWaiting("t1")).toBe(true)
+        noteTypedInput("t1", "1")
+        clearDecision("t1")
+        expect(refreshDecision("t1", "attention", true)).toBeNull()
+    })
+})

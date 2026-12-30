@@ -377,13 +377,12 @@ export function answerDecision(termId: string, decisionId: string, send: string)
 const INPUT_ESCAPES = /\x1b\[M[\s\S]{3}|\x1b\[[0-?]*[ -/]*[@-~]|\x1bO[@-~]/g
 
 /**
- * The kind of prompt the session is showing: the cached decision's, or - when
- * none was minted yet (keys can beat the 1s refresh) - a fresh read of the
- * same window the classifier reads.
+ * The kind of prompt the session is showing, read fresh from the same window
+ * the classifier reads every time. The cached decision can be up to a refresh
+ * behind: a y/n decision still cached while the agent has drawn a menu would
+ * let a typed digit or an upload path through unrecorded.
  */
 function promptKind(termId: string): "menu" | "yesno" | null {
-    const d = pending.get(termId)
-    if (d) return d.kind
     return detectApprovalBlock(getTail(termId, WINDOW))?.prompt.kind ?? null
 }
 
