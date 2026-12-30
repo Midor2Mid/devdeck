@@ -884,7 +884,7 @@ export function MissionControl(): JSX.Element {
                                             {/* The banner's own verb, so the row offers the one
                                                 act that can change its state. */}
                                             {gone.has(p.id) && (
-                                                <button className="btn-min" onClick={() => void locateProject(p.id)}>
+                                                <button className="btn-min mission-git-locate" onClick={() => void locateProject(p.id)}>
                                                     Locate&hellip;
                                                 </button>
                                             )}

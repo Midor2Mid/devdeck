@@ -102,7 +102,7 @@ export function ReviewPanel(): JSX.Element {
                     <div className="muted switcher-empty">No project selected.</div>
                 ) : folderMissing ? (
                     <div className="muted switcher-empty">
-                        DevDeck can&rsquo;t find this folder: <code>{activeProject.path}</code>. Locate it
+                        DevDeck can&rsquo;t find this folder: <code className="gone-path">{activeProject.path}</code>. Locate it
                         before starting a review.{" "}
                         <button className="btn-min" onClick={() => void locateProject(activeProject.id)}>
                             Locate&hellip;

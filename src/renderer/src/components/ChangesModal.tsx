@@ -227,7 +227,7 @@ function ChangesBody(): JSX.Element | null {
                     {missingId ? (
                         <div className="ch-gone">
                             <span>
-                                DevDeck can&rsquo;t find this folder: <code>{cwd}</code>. There are no
+                                DevDeck can&rsquo;t find this folder: <code className="gone-path">{cwd}</code>. There are no
                                 changes to read until it is located.
                             </span>
                             <button className="btn-min" onClick={() => void locateProject(missingId)}>

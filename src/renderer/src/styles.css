@@ -1044,6 +1044,14 @@ button .ic,
     grid-column: 2 / -1;
     color: var(--muted);
 }
+/* A missing folder's row keeps its one act in the last column, where the
+   other rows put the commit's age, instead of wrapping under the note. */
+.mission-git-row:has(> .mission-git-locate) > .mission-git-note {
+    grid-column: 2 / -2;
+}
+.mission-git-locate {
+    justify-self: end;
+}
 /* Match system's explanation sits under the theme cards, in their column:
    a setting-row with an empty label cell, so it follows that column's width. */
 .appearance-match-hint {
@@ -5951,19 +5959,21 @@ input.browser-url:focus-visible {
 .ch-stat.s-deleted { color: var(--danger-ink); }
 /* The path is two runs: the directory gives way first and the file name
    last. One run ellipsised from the right cut the file name - the part that
-   varies - so five rows read "src/components/Component1...". The huge shrink
-   factor empties the directory before the name loses a character. */
+   varies - so five rows read "src/components/Component1...". The name does
+   not shrink at all (a shrink factor of any size still shaved its last pixel
+   and put the ellipsis on ".tsx"); it is only capped at the row, for a name
+   longer than the row itself. */
 .ch-path { flex: 1; min-width: 0; display: flex; white-space: nowrap; }
 .ch-dir {
-    flex: 0 1000 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--faint);
 }
 .ch-base {
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: none;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -5994,7 +6004,9 @@ input.browser-url:focus-visible {
     color: var(--muted);
     font-size: var(--fs-sm);
 }
-.ch-gone code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+/* A path that must wrap breaks where the line ends, never preferentially at a
+   hyphen ("ux5-" / "gone" read as two folders). Changes and Review share it. */
+.gone-path { font-family: var(--font-mono); word-break: break-all; }
 /* aria-disabled, not disabled, so the tip can say why (DESIGN.md, Disabled
    controls); the dim and the withdrawn hover are restored here. */
 .ch-ai button[aria-disabled="true"],
