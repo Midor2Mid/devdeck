@@ -13,6 +13,14 @@ vi.mock("@lydell/node-pty", () => ({
         resize: (): void => undefined,
         kill: (): void => {
             calls.push("proc.kill")
+        },
+        _agent: {
+            _inSocket: {
+                destroyed: false,
+                destroy(): void {
+                    calls.push("inSocket.destroy")
+                }
+            }
         }
     })
 }))
@@ -32,6 +40,12 @@ describe.runIf(process.platform === "win32")("closing a pane", () => {
         pty.createPty({ id: "k1" })
         calls.length = 0
         pty.killPty("k1")
-        expect(calls).toEqual(["proc.kill", "taskkill /T /F /PID 4242"])
+        expect(calls).toEqual(["proc.kill", "inSocket.destroy", "taskkill /T /F /PID 4242"])
+    })
+
+    it("skips a pty without node-pty's agent shape", () => {
+        expect(() => pty.closeInputPipe({})).not.toThrow()
+        expect(() => pty.closeInputPipe({ _agent: { _inSocket: { destroyed: true } } })).not.toThrow()
+        expect(() => pty.closeInputPipe(null)).not.toThrow()
     })
 })

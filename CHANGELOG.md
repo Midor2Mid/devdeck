@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Reopening a TypeScript or JavaScript file right after closing the last one is instant again.**
+  The language worker now waits a minute before stopping (first error underline 20-40 ms
+  instead of 0.5-0.8 s); it still frees its memory a minute after the last script tab closes.
+- **Closing a terminal no longer leaves a pipe handle behind** in the app until quit
+  (25 closes: +0 pipes, +19 OS handles, was +25 and +44).
+
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

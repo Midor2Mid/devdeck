@@ -819,7 +819,25 @@ function killEntry(e: Live): void {
     } catch {
         /* already dead */
     }
+    closeInputPipe(e.proc)
     reapTree(e.proc)
+}
+
+/**
+ * node-pty's Windows kill (the non-conpty.dll path) marks its input socket
+ * unreadable but never destroys it, so every closed pane kept one pipe handle
+ * in main until quit: 25 closes, +25 pipe and +44 OS handles; destroying it
+ * here, +0 pipe and +19 OS handles, nothing else changed (perf-2027-01-02).
+ * It reaches into a private field, so any shape it does not expect is skipped.
+ */
+export function closeInputPipe(proc: unknown): void {
+    try {
+        const agent = (proc as { _agent?: { _inSocket?: { destroyed?: boolean; destroy?: () => void } } })._agent
+        const sock = agent?._inSocket
+        if (sock && !sock.destroyed && typeof sock.destroy === "function") sock.destroy()
+    } catch {
+        /* not node-pty's Windows agent, or already torn down */
+    }
 }
 
 export function killPty(id: string): void {

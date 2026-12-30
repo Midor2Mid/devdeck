@@ -79,7 +79,10 @@ export function isBigScript(name: string, chars: number): boolean {
  * Language ids whose models feed Monaco's TypeScript worker. The colour-only
  * big-script ids (LARGE_TS / LARGE_JS) never reach it, so they do not count.
  */
-const WORKER_LANGS = new Set(["typescript", "javascript"])
+export const WORKER_LANGS: ReadonlySet<string> = new Set(["typescript", "javascript"])
+
+/** How long the TS/JS worker outlives the last script model (perf-2027-01-02). */
+export const SCRIPT_WORKER_IDLE_MS = 60_000
 
 /**
  * Whether to stop the TS/JS worker now: true only on the step from "some model

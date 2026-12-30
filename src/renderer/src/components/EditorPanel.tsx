@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type SetStateAction } from "react"
-import { isBigScript, openPaths, scriptWorkerStep, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
+import { isBigScript, openPaths, SCRIPT_WORKER_IDLE_MS, scriptWorkerStep, WORKER_LANGS, slotOf, staleModels, unsavedNames, updateSlot, type EditorSlots } from "../editorSlots"
 import Editor, { type OnMount } from "@monaco-editor/react"
 import { marked } from "marked"
 import DOMPurify from "dompurify"
@@ -316,6 +316,8 @@ export function EditorPanel(): JSX.Element {
     const openKey = openPaths(slots).join("\n")
     // Whether a model still fed the TS/JS worker at the last pass below.
     const scriptsLiveRef = useRef(false)
+    // A pending worker stop (see below); a script model opening cancels it.
+    const stopTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     useEffect(() => {
         const m = monacoRef.current
         if (!m) return
@@ -334,10 +336,23 @@ export function EditorPanel(): JSX.Element {
         const langs = m.editor.getModels().filter((x) => !x.isDisposed()).map((x) => x.getLanguageId())
         const step = scriptWorkerStep(scriptsLiveRef.current, langs)
         scriptsLiveRef.current = step.live
+        // The stop waits a minute: reopening a .ts right after closing the
+        // last one respawned the worker, 516-834 ms to the first squiggle vs
+        // 20-54 warm (perf-2027-01-02). The delay holds ~56 MB for 60 s.
+        if (step.live && stopTimerRef.current) {
+            clearTimeout(stopTimerRef.current)
+            stopTimerRef.current = undefined
+        }
         if (step.stop) {
-            for (const d of [m.languages.typescript.typescriptDefaults, m.languages.typescript.javascriptDefaults]) {
-                d.setCompilerOptions(d.getCompilerOptions())
-            }
+            if (stopTimerRef.current) clearTimeout(stopTimerRef.current)
+            stopTimerRef.current = setTimeout(() => {
+                stopTimerRef.current = undefined
+                const live = m.editor.getModels().some((x) => !x.isDisposed() && WORKER_LANGS.has(x.getLanguageId()))
+                if (live) return
+                for (const d of [m.languages.typescript.typescriptDefaults, m.languages.typescript.javascriptDefaults]) {
+                    d.setCompilerOptions(d.getCompilerOptions())
+                }
+            }, SCRIPT_WORKER_IDLE_MS)
         }
     }, [openKey])
     const revealLineRef = useRef<number | null>(null)
