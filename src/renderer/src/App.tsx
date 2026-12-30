@@ -49,6 +49,7 @@ import { ContextMenuLayer } from "./components/ContextMenu"
 import { startScrollbackKeeper } from "./scrollbackRuntime"
 import { shellOwnsChord } from "../../shared/termClipboard"
 import { zoomChordStep } from "./zoomKeys"
+import { resizeFromPane } from "./components/SplitView"
 
 /** A key event aimed at a terminal: xterm's input textarea lives inside `.xterm`. */
 function inTerminal(target: EventTarget | null): boolean {
@@ -571,6 +572,22 @@ export function App(): JSX.Element {
                 e.preventDefault()
                 e.stopPropagation()
                 s.jumpToTerm(target)
+                return
+            }
+            // Ctrl+Alt+Shift+arrows — move the focused pane's divider that way,
+            // 5% a press (splitKeys.ts). The keyboard could make panes and not
+            // size them (ux 2027-01-05 #5). Same gates as Alt+arrows below:
+            // not behind a window, not while a pane is zoomed over the others.
+            if (e.ctrlKey && e.altKey && e.shiftKey && PANE_DIRS[e.code]) {
+                if (pageCovered()) return
+                const s = useStore.getState()
+                if (s.view !== "terminal" || !s.activeId || s.zoomedPane) return
+                const from = s.activePane(s.activeId)
+                if (!from) return
+                // Taken either way, so a lone pane's chord never types into the shell.
+                e.preventDefault()
+                e.stopPropagation()
+                resizeFromPane(from, PANE_DIRS[e.code])
                 return
             }
             // Alt+arrows — move focus to the pane in that direction, by what is

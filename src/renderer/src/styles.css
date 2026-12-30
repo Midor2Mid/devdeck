@@ -6543,6 +6543,13 @@ body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts .to
     --separator-border: var(--border-soft);
     --focus-border: var(--accent);
 }
+/* A divider is a keyboard separator (SplitView.tsx): Tab reaches it and the
+   arrows move it, so it draws the same 2px accent ring as every control,
+   inset because the sash is only 8px across. */
+.split-view .sash:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
 
 /* Quiet scrollbars */
 ::-webkit-scrollbar {

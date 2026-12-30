@@ -129,6 +129,8 @@ function specialWiring(keys: string): { file: string; needle: string } | undefin
             return { file: APP, needle: `e.key === "F1") && e.shiftKey` }
         case "Alt + arrows":
             return { file: APP, needle: `e.altKey && !mod && PANE_DIRS[e.code]` }
+        case "Ctrl + Alt + Shift + arrows":
+            return { file: APP, needle: `e.ctrlKey && e.altKey && e.shiftKey && PANE_DIRS[e.code]` }
         case "Alt + 1 … 9":
             return { file: APP, needle: `e.altKey && !mod && /^Digit[1-9]$/.test(e.code)` }
         // Matched on the physical key: with Ctrl+Alt held, `e.key` is the

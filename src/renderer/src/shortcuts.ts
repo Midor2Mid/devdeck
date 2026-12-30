@@ -84,7 +84,9 @@ export function shortcutGroups(viewNames: string[]): ShortcutGroup[] {
                 ["Alt + 1 … 9", "Jump to a session in this project (9 = the last)"],
                 // Windows Terminal's own pane chord; Alt+B / Alt+F still move by
                 // word in readline shells.
-                ["Alt + arrows", "Move focus to the pane in that direction"]
+                ["Alt + arrows", "Move focus to the pane in that direction"],
+                // Also from a focused divider: Tab to it and use the arrows.
+                ["Ctrl + Alt + Shift + arrows", "Resize the focused pane - moves its divider that way"]
             ]
         },
         {
