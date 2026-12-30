@@ -61,7 +61,7 @@ import { SECTIONS, isSection, settingFocusStep, type Section } from "../settings
 import { FontFamilyNote } from "./FontFamilyNote"
 import { focusSettingRow } from "./settingTarget"
 import { confirm } from "../confirm"
-import { focusRoving, listKey } from "../roving"
+import { focusRoving, listKey, radioKey } from "../roving"
 import { ctrlZReachesUndo, removeFromStore, removeStepWithUndo, removeWithUndo, removedLabel, scopedUpdate } from "../listUndo"
 import { runLatestUndo, useToasts } from "../toast"
 
@@ -2106,6 +2106,25 @@ const EXPIRY_OPTIONS: { value: DeviceTtlDays; label: string }[] = [
     { value: 0, label: "Never" }
 ]
 
+/**
+ * Arrow-key roving for a `role="radiogroup"` of buttons: the key both moves
+ * the focus and chooses (`choose(j)`), as a native radio group does. The
+ * siblings are found on the DOM, since the group's buttons are its children.
+ */
+function radioGroupKey(
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+    count: number,
+    choose: (j: number) => void
+): void {
+    const j = radioKey(e.key, index, count)
+    if (j === null) return
+    e.preventDefault()
+    choose(j)
+    const items = Array.from(e.currentTarget.parentElement?.children ?? []) as HTMLElement[]
+    focusRoving(items, j)
+}
+
 function RemoteSection(): JSX.Element {
     const remote = useSettings((s) => s.remote)
     const setRemote = useSettings((s) => s.setRemote)
@@ -2148,6 +2167,21 @@ function RemoteSection(): JSX.Element {
     // removed rather than left as a tested export nothing called.
     const { onTailnet, staleBind, unencryptedLan, viaTunnel } = deriveRemoteBindView(status, remote.bind, remote.tls)
     const pairing = remotePairingView(remote.enabled, status?.running, remoteBindError)
+    const bindOpts = bindOptionsFor(BIND_OPTIONS, remote.bind)
+    // The one Tab stop of each radio group: the chosen option, or the first
+    // when the stored value matches none (so the group is never unreachable).
+    const bindStop = Math.max(0, bindOpts.findIndex((o) => o.value === remote.bind))
+    const expiryStop = Math.max(0, EXPIRY_OPTIONS.findIndex((o) => o.value === remote.deviceTtlDays))
+    // "Replaced" is news about a token nothing serves yet. Once a server runs
+    // it serves the new one and the sentence is stale, so the next stop shows
+    // the plain "Shown while the server runs." instead.
+    const serverRunning = status?.running === true
+    useEffect(() => {
+        if (serverRunning) setRegenerated(false)
+    }, [serverRunning])
+    // Only when nothing can be serving the new token: remote off, or a server
+    // KNOWN to be stopped. While the status is still unasked it is not said.
+    const showReplaced = regenerated && (!remote.enabled || status?.running === false)
     const tunnel = status?.tunnel
     const host = onTailnet ? bound : (status?.lan[0] ?? "")
     const scheme = remote.tls ? "https" : "http"
@@ -2342,20 +2376,26 @@ function RemoteSection(): JSX.Element {
                 (not a compact pill row) so the exposure each one carries is
                 readable before it's picked, not discovered after. */}
             <div className="remote-subhead">Network</div>
-            {/* A chosen card, like the theme cards: ring + check, and
-                aria-pressed, so the choice that decides what is exposed is
-                as plain to a screen reader as it is to the eye. */}
-            <div className="bind-options" role="group" aria-label="Network">
-                {bindOptionsFor(BIND_OPTIONS, remote.bind).map((opt) => (
+            {/* A chosen card, like the theme cards: ring + check. To a screen
+                reader it is a radio group (aria-checked, one Tab stop, arrows
+                choose), so the choice that decides what is exposed is as plain
+                to it as it is to the eye. */}
+            <div className="bind-options" role="radiogroup" aria-label="Network">
+                {bindOpts.map((opt, i) => (
                     <button
                         key={opt.value}
                         type="button"
+                        role="radio"
                         className={
                             "bind-option" +
                             (remote.bind === opt.value ? " on" : "") +
                             (opt.warn ? " warn" : "")
                         }
-                        aria-pressed={remote.bind === opt.value}
+                        aria-checked={remote.bind === opt.value}
+                        tabIndex={i === bindStop ? 0 : -1}
+                        onKeyDown={(e) =>
+                            radioGroupKey(e, i, bindOpts.length, (j) => setRemote({ bind: bindOpts[j].value }))
+                        }
                         onClick={() => setRemote({ bind: opt.value })}
                     >
                         {remote.bind === opt.value && <Icon name="check" size={12} className="card-check" />}
@@ -2376,13 +2416,20 @@ function RemoteSection(): JSX.Element {
             )}
 
             <div className="remote-subhead">Device expiry</div>
-            <div className="remote-seg" role="group" aria-label="Device expiry">
-                {EXPIRY_OPTIONS.map((opt) => (
+            <div className="remote-seg" role="radiogroup" aria-label="Device expiry">
+                {EXPIRY_OPTIONS.map((opt, i) => (
                     <button
                         key={opt.value}
                         type="button"
+                        role="radio"
                         className={remote.deviceTtlDays === opt.value ? "on" : ""}
-                        aria-pressed={remote.deviceTtlDays === opt.value}
+                        aria-checked={remote.deviceTtlDays === opt.value}
+                        tabIndex={i === expiryStop ? 0 : -1}
+                        onKeyDown={(e) =>
+                            radioGroupKey(e, i, EXPIRY_OPTIONS.length, (j) =>
+                                setRemote({ deviceTtlDays: EXPIRY_OPTIONS[j].value })
+                            )
+                        }
                         onClick={() => setRemote({ deviceTtlDays: opt.value })}
                     >
                         {opt.label}
@@ -2429,7 +2476,7 @@ function RemoteSection(): JSX.Element {
                             </>
                         ) : (
                             <span className="muted small">
-                                {regenerated
+                                {showReplaced
                                     ? "Replaced. The old token no longer pairs; the new one is used when the server starts."
                                     : remote.enabled
                                       ? "Shown while the server runs."

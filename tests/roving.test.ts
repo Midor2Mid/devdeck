@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { listKey, stripKey, treeKey, type TreeRow } from "../src/renderer/src/roving"
+import { listKey, radioKey, stripKey, treeKey, type TreeRow } from "../src/renderer/src/roving"
 
 describe("stripKey", () => {
     it("moves with the arrows, wrapping at both ends", () => {
@@ -68,5 +68,21 @@ describe("listKey (Settings nav)", () => {
     it("does nothing for an empty list or focus outside it", () => {
         expect(listKey("ArrowDown", 0, 0)).toBeNull()
         expect(listKey("ArrowDown", -1, 3)).toBeNull()
+    })
+})
+
+describe("radioKey", () => {
+    it("moves on both axes, wrapping, as a native radio group", () => {
+        expect(radioKey("ArrowDown", 0, 3)).toBe(1)
+        expect(radioKey("ArrowRight", 2, 3)).toBe(0)
+        expect(radioKey("ArrowUp", 0, 3)).toBe(2)
+        expect(radioKey("ArrowLeft", 1, 3)).toBe(0)
+    })
+    it("jumps with Home and End and ignores other keys", () => {
+        expect(radioKey("Home", 2, 3)).toBe(0)
+        expect(radioKey("End", 0, 3)).toBe(2)
+        expect(radioKey(" ", 0, 3)).toBeNull()
+        expect(radioKey("ArrowDown", -1, 3)).toBeNull()
+        expect(radioKey("ArrowDown", 0, 0)).toBeNull()
     })
 })

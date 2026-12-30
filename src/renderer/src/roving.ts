@@ -39,6 +39,22 @@ export function listKey(key: string, index: number, count: number): number | nul
     return null
 }
 
+/**
+ * A key on option `index` of a `role="radiogroup"` of `count`: as a native
+ * radio group, Down/Right go to the next option and Up/Left to the previous
+ * (wrapping), Home/End jump. The caller both focuses AND chooses the option -
+ * in a radio group the selection follows the focus. Null when the key is not
+ * the group's.
+ */
+export function radioKey(key: string, index: number, count: number): number | null {
+    if (count === 0 || index < 0) return null
+    if (key === "ArrowDown" || key === "ArrowRight") return (index + 1) % count
+    if (key === "ArrowUp" || key === "ArrowLeft") return (index - 1 + count) % count
+    if (key === "Home") return 0
+    if (key === "End") return count - 1
+    return null
+}
+
 /** One visible tree row: its depth (1 = top), and for a folder whether it is open. */
 export interface TreeRow {
     level: number
