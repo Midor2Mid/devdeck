@@ -5,23 +5,28 @@
 - **Settings opened from the palette lands on its section:** "Settings: About" at the
   smallest window shows About selected in the sidebar with the focus ring on it, not on
   Appearance, and Esc returns focus to where you were before the palette.
-- **Reduced motion stops the last moving things:** with Windows' "Show animations" off,
+- **Reduced motion stops more moving things:** with Windows' "Show animations" off,
   the terminal cursor and the editor caret stop blinking and the editor scrolls without
-  easing. They follow the setting while DevDeck is open.
+  easing, following the setting while DevDeck is open; toasts and the pipeline bar
+  appear without sliding in, and the Overview chevrons, launch cards and progress and
+  usage bars stop moving. Colour fades still run.
 - **Remote pairing says what is true when the server isn't running:** no "Scan the QR
   code above" without a QR, the reason it didn't start is in the status box, and the
-  pairing token is shown (Show/Copy) only while the server runs. Regenerate stays
-  available whenever remote is on, so a leaked token can be replaced before the server
+  pairing token is shown (Show/Copy) only while the server runs. Regenerate is always
+  available, remote on or off, so a leaked token can be replaced before the server
   starts again. "Auto (legacy)" is listed only on installs that are using it.
 - **The selected Network card is marked like the theme cards**, with a ring and a check,
   and every single-choice group in Settings (Network, Device expiry, AI agent / Normal)
-  tells a screen reader which option is selected.
+  tells a screen reader which option is selected. Network and Device expiry are radio
+  groups: one Tab stop, and the arrow keys choose.
 - **Split panes can be resized from the keyboard:** Tab to the divider and use the arrows,
   or press Ctrl+Alt+Shift+arrows in a pane. F1 lists the chord.
 - **The palette finds what you typed:** "git" lists the Git settings first instead of
   "Go to Editor", "pane" puts "Zoom the focused pane" above a project whose folder path
   happens to contain the letters, and "split" finds the new Split right and Split down
-  commands. Abbreviations such as "gtt" and "gte" still reach Go to Terminal.
+  commands. Abbreviations such as "gtt" and "gte" still reach Go to Terminal, and a
+  word's consonants from its first letter ("stg" Settings, "sc" Shortcuts, "tmnl"
+  Terminal) reach that word.
 - **Settings > Shortcuts sets each key in its own chip, as F1 does.** In both, a long
   description ("Recent project", "Find anything") puts its explanation on a second line,
   and F1 is wider, so no row wraps to six lines.

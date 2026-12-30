@@ -121,8 +121,10 @@ component definitions hold under every theme/style:
 
 A **global motion layer** underlies all of them: floating surfaces ease/scale
 in, interactions give press feedback, and all of that motion is disabled under
-`prefers-reduced-motion` (colour-only hover transitions still run: they move
-nothing). Motion is purposeful and brief — never decoration that
+`prefers-reduced-motion`: entrances (toasts, the pipeline bar, menus,
+modals), the press scale, the launch cards' hover lift, chevron turns and bar
+fills all land at their end state at once. Colour and opacity transitions
+still run: they move nothing. Motion is purposeful and brief — never decoration that
 costs scan-speed.
 
 The brand mark is an **ensō** — a single quietly-imperfect brush ring.
@@ -693,8 +695,8 @@ rather than left to be discovered:
 | **Line being acted on** (a diff row in Changes) | 2px accent **inset left stripe** on the row |
 | **Selected list row** (the Changes file list, the palette) | 2px accent **inset left stripe** plus the `--bg-3` fill; the fill alone is hover |
 | **Setting reached from the palette** (a Settings form row, `.setting-target`) | 2px accent **inset left stripe only** - no fill, no radius: a form row is not a list row, and a filled block mid-form reads as hover. **One-shot**: set once on arrival, never re-applied by revisiting the section, and cleared on the next `pointerdown`, `keydown` or `wheel` inside Settings. Static (no flash), so it holds under reduced motion; forced colours restate it as a `Highlight` outline |
-| **Chosen card** (Settings theme/style, Remote's Network cards) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner, and `aria-pressed`; Modern Pro restates the ring beside its card elevation. A risky Network card keeps its `--danger` left stripe under the ring |
-| **Chosen segment / choice button** (any single-choice group: expiry, run mode, theme and style cards) | its form marker above **plus `aria-pressed`** on every button of the group, so the choice is exposed and not only drawn |
+| **Chosen card** (Settings theme/style, Remote's Network cards) | 2px accent **ring** (border + 1px inset) **plus a `check` icon** in the corner, and `aria-pressed` (Network: `role="radio"` + `aria-checked`, see below); Modern Pro restates the ring beside its card elevation. A risky Network card keeps its `--danger` left stripe under the ring |
+| **Chosen segment / choice button** (any single-choice group: expiry, run mode, theme and style cards) | its form marker above **plus `aria-pressed`** on every button of the group, so the choice is exposed and not only drawn. Remote's Network cards and Device expiry are a `role="radiogroup"` of `role="radio"` with `aria-checked`: one Tab stop on the chosen option, and the arrows (Home/End) move and choose, as a native radio group does |
 | **Chosen swatch** (project identity colour) | 2px `--text` **outline ring**, offset 2px; **dashed** when the colour is the automatic one. Keyboard focus keeps the accent ring, and a focused chosen swatch adds the `--text` ring one step further out |
 | **Current view with no key of its own** (none today) | the **More** key takes the view keys' 2px underline (`.deck-tool.on`). Derived from `DECK_VIEWS`, so it is dormant while every view has a key and returns by itself if one is demoted |
 
@@ -1549,9 +1551,11 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
 
 - **A pairing claim follows the server, not the checkbox:** Remote's panel
   says "Scan the QR code above" and shows the pairing token (Show, Copy) only
-  while the server is running. Regenerate stays whenever remote is enabled,
-  running or not: a leaked token must be replaceable before the server is
-  exposed again. Enabled but refused, it says
+  while the server is running. Regenerate is always there, remote on or off,
+  server running or not: a leaked token must be replaceable before the server
+  is exposed again. "Replaced. ..." is said only while nothing serves the new
+  token (remote off, or the server known to be stopped), and clears once the
+  server runs. Enabled but refused, it says
   "Server: not running", that there is no QR until it runs, and the refusal's
   own words. Not yet asked is "Server: checking…", never "stopped".
   `remotePairingView` (remoteBindView.ts) owns the copy.

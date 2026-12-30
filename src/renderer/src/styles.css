@@ -4552,8 +4552,11 @@ button.swatch:not(:disabled):active {
     width: 100%;
     table-layout: fixed;
 }
+/* 250px: the longest chord, `Ctrl + Alt + Shift + arrows`, measures 225px of
+   chips, and a chord never wraps, so at 220px it ran 5px into the description
+   column. 250 holds it plus the cell's 18px gutter. */
 .shortcuts-table td:first-child {
-    width: 220px;
+    width: 250px;
     vertical-align: top;
 }
 /* Group heading in Settings -> Shortcuts (Global / Terminal / Editor /
@@ -4672,7 +4675,10 @@ button.swatch:not(:disabled):active {
     background: transparent;
     border: 1px solid var(--border);
     border-radius: var(--radius, 8px);
-    padding: 9px 12px;
+    /* The right padding keeps the text clear of the chosen card's check. On
+       every card, not only the chosen one, so choosing never re-wraps the
+       descriptions and the cards keep their heights. */
+    padding: 9px 28px 9px 12px;
     cursor: pointer;
 }
 .bind-option:hover {
@@ -4682,15 +4688,11 @@ button.swatch:not(:disabled):active {
    corner check the theme and style cards use. It was the segment's tint +
    weight, and the tint is 1.2:1 on Washi, so the most consequential choice in
    Settings was the least visible one (ux 2027-01-05 #4). The title keeps the
-   weight as a second channel; the right padding keeps it clear of the check.
-   A risky card keeps its --danger left stripe under the ring. */
+   weight as a second channel. A risky card keeps its --danger left stripe
+   under the ring (.bind-option.warn, later at the same specificity). */
 .bind-option.on {
     border-color: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent);
-    padding-right: 28px;
-}
-.bind-option.warn.on {
-    border-left-color: var(--danger);
 }
 .bind-option-title {
     font-size: var(--fs-body);
@@ -6392,6 +6394,14 @@ kbd {
 .shortcut-desc {
     font-size: var(--fs-body);
 }
+/* In F1 the label takes the row's slack and wraps inside it, so the chips
+   always sit in one right-hand column; with wrap + space-between alone a long
+   label pushed its chips onto a second line, left-aligned, and the eye could
+   not scan one column for keys. */
+.shortcut-row .shortcut-desc {
+    flex: 1 1 0;
+    min-width: 0;
+}
 /* ux-round: shell */
 /* A binding is a row of key chips joined by a --muted "+", never wrapped
    mid-chord. */
@@ -7152,6 +7162,12 @@ button:not(:disabled):not([aria-disabled="true"]):active { transform: scale(var(
 
 @media (prefers-reduced-motion: reduce) {
     .modal-backdrop, .modal, .drawer-backdrop, .drawer, .ctx-menu, .agent-menu { animation: none; }
+    /* Everything else that moves rather than recolours: the toast and pipeline
+       bar slide in, the Overview group chevron turns, and the pipeline and
+       usage bars grow. Under reduced motion each lands at its end state. */
+    .toast, .pipeline-bar { animation: none; }
+    .ov-chev, .pipeline-progress-fill, .usage-bar-fill { transition: none; }
+    .launch-card:hover { transform: none; }
 
     button:not(:disabled):not([aria-disabled="true"]):active,
     .task-chip:not(:disabled):active { transform: none; }
