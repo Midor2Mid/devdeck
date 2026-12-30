@@ -2,6 +2,9 @@
 // The palette is intentionally theme-independent — the chip is a self-contained
 // filled tile carrying its own contrast, so a project keeps the same identity color
 // across every theme (recognition consistency), which is why colors are NOT theme tokens.
+// "Its own contrast" is held by tests/themeContrast.test.ts: every fg on its bg is
+// >= 4.5:1, because the monogram is 10px text. Ochre, sage, teal and moss were
+// 3.45-3.98 and were darkened in the same hue, so no project changes colour family.
 
 export type PaletteKey =
     | "clay" | "ochre" | "sage" | "teal" | "steel"
@@ -14,14 +17,14 @@ export interface PaletteEntry {
 
 export const PALETTE: Record<PaletteKey, PaletteEntry> = {
     clay: { bg: "#b0614a", fg: "#ffffff" },
-    ochre: { bg: "#a8853e", fg: "#ffffff" },
-    sage: { bg: "#6d8a68", fg: "#ffffff" },
-    teal: { bg: "#478a8a", fg: "#ffffff" },
+    ochre: { bg: "#8e7034", fg: "#ffffff" },
+    sage: { bg: "#627c5e", fg: "#ffffff" },
+    teal: { bg: "#417e7e", fg: "#ffffff" },
     steel: { bg: "#5a7196", fg: "#ffffff" },
     indigo: { bg: "#6a6aa0", fg: "#ffffff" },
     plum: { bg: "#8a5a82", fg: "#ffffff" },
     rose: { bg: "#a85a6e", fg: "#ffffff" },
-    moss: { bg: "#79894a", fg: "#ffffff" },
+    moss: { bg: "#6d7b43", fg: "#ffffff" },
     stone: { bg: "#7a756e", fg: "#ffffff" }
 }
 

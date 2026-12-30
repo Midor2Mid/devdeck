@@ -167,6 +167,11 @@ accent plus every swatch in `ACCENT_PRESETS[mode]`:
   ratio is hue-blind, so this is measured separately — Sumi's old accent and
   clay were ΔE 2.2, the same colour to most eyes;
 - `--bg`→`--bg-2` and `--bg`→`--bg-3` step at least 1.05:1;
+- every **project chip** colour (`projectIdentity.ts` `PALETTE`, theme-
+  independent by design) carries its white monogram at **≥ 4.5:1** - the
+  monogram is 10px text. Ochre, sage, teal and moss were 3.45-3.98 and were
+  darkened in their own hue (`#8e7034`, `#627c5e`, `#417e7e`, `#6d7b43`), so no
+  project changed colour family;
 - every ANSI ink is ≥ 4.5:1 on the terminal ground, `brightBlack` ≥ 3:1, and a
   bright is never fainter than its normal (Washi's used to be);
 - a terminal selection — which is also how a find hit shows — is ≥ 1.5:1 from
@@ -270,6 +275,12 @@ rather than as focus (Sumi's ring and fill were both `#d0965a`). On
 `button.accent` and `✓ Approve` the ring keeps its 2px shape and offset and
 takes `--text`, which separates from any accent a user can pick - the same
 answer the disabled deck views already use.
+
+**A focused field wears one ring.** Text fields take the same 2px focus ring as
+every control, and nothing else: their border no longer turns accent and Modern
+no longer adds a glow, which together drew two or three accent rings around one
+find box (ux 01-02). The address bar's borderless field lends its ring to its
+wrapper; the rule is the same.
 
 **A user can pick their own accent**, so no rule above may depend on the shipped
 value. None does: every tier is a *form* first (a fill, a stripe, a glyph) and
@@ -382,8 +393,12 @@ or code-shaped.
 - **heading (15px):** modal titles and section headers, ~600 weight.
 - **body (13px):** the default — buttons, rows, labels.
 - **small (12px):** secondary rows, toolbar buttons, hints.
-- **label (11px):** uppercase, letter-spaced section titles (PROJECTS, AGENTS).
-- **micro (10px):** the floor — chips, tags, counters. Nothing in chrome is
+- **label (11px):** uppercase, letter-spaced section titles (PROJECTS, AGENTS),
+  and **form labels** - the name of a control (`Command`, `Args`, `Stored API
+  key`) in `--muted`. A form label is not a chip: at micro in `--faint` it was
+  the hardest text to read on a screen full of inputs.
+- **micro (10px):** the floor — chips, tags, counters, and nothing that names a
+  control. Nothing in chrome is
   smaller. Every UI size comes from `--fs-title/body/sm/label/micro`; a
   `font-size: Npx` literal is allowed only for display sizes (14px and up:
   empty-state headings, glyph icons).

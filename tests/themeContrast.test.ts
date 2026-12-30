@@ -11,6 +11,7 @@ import {
     ACCENT_PRESET_NAMES,
     type Theme
 } from "../src/renderer/src/themes"
+import { PALETTE } from "../src/renderer/src/projectIdentity"
 
 // The floors every skin is held to, on BOTH grounds rows sit on (--bg for the
 // chrome, --bg-2 for content and modals). Measuring on --bg alone is how
@@ -257,5 +258,16 @@ describe("carrying an accent across the audit-2 palette change", () => {
         expect(accentAcross("#5fb3ff", "slate", "sumi")).toBe("#5fb3ff")
         // A hand-typed colour is a choice and stays.
         expect(accentAcross("#123456", "slate", "washi")).toBe("#123456")
+    })
+})
+
+// The project chip is theme-independent (projectIdentity.ts) and carries its own
+// contrast, so it is held here rather than per theme: a 10px monogram is text.
+describe("project chip palette", () => {
+    it("every chip's monogram is >= 4.5:1 on its own tile", () => {
+        const fails = Object.entries(PALETTE)
+            .map(([k, { bg, fg }]) => [k, r2(contrast(fg, bg))] as const)
+            .filter(([, c]) => c < TEXT)
+        expect(fails).toEqual([])
     })
 })

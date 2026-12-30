@@ -25,6 +25,10 @@
 - **Toasts work from the keyboard.** Dismiss is a real button, a "needs you" toast's
   sentence is a button that opens the session, and that toast no longer times out
   while you hover or focus it. Only the parts you can click look clickable.
+- **Form labels are larger** (11 px, secondary text) in Startup commands, Settings'
+  navigation headings and pipeline gates; 10 px is kept for chips and counters.
+- **Ochre, sage, teal and moss project chips are a shade darker,** so the white
+  initials on every chip colour clear 4.5:1 (they were 3.45-3.98).
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

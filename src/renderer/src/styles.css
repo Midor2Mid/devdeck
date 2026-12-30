@@ -168,11 +168,9 @@ textarea {
     outline: none;
     transition: border-color 0.15s ease;
 }
-input:focus,
-textarea:focus,
-select:focus {
-    border-color: var(--accent);
-}
+/* A focused field shows ONE accent mark: the focus ring below. Its border
+   used to turn accent as well (and Modern added a glow), so a focused find box
+   or comment field wore two accent rings around one control (ux 01-02 nit 6). */
 ::placeholder {
     color: var(--faint);
 }
@@ -761,7 +759,11 @@ button .ic,
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
-    word-break: break-word;
+    /* Wraps at any character, the way the terminal it previews does. An idle
+       shell's tail is "PS C:\Users\...", one long path after a short word:
+       wrapping at the space left a lone "PS" line and the path cut on the
+       second, so the two lines showed almost nothing. */
+    word-break: break-all;
 }
 
 /* DASHED, where attention is solid: the two were both 2px left rules separated
@@ -2618,10 +2620,12 @@ button .ic,
 .cmd-edit-grid .cmd-command-input {
     grid-column: 2 / -1;
 }
+/* A form label names its control, so it is label size in --muted, not the
+   micro/--faint pair that chips and counters wear (ux 01-02 #7). */
 .cmd-edit-grid label {
-    font-size: var(--fs-micro);
+    font-size: var(--fs-label);
     letter-spacing: 0.5px;
-    color: var(--faint);
+    color: var(--muted);
     text-align: right;
 }
 .cmd-edit-grid input,
@@ -2639,9 +2643,9 @@ button .ic,
     margin-top: 6px;
 }
 .cmd-key-label {
-    font-size: var(--fs-micro);
+    font-size: var(--fs-label);
     letter-spacing: 0.5px;
-    color: var(--faint);
+    color: var(--muted);
     flex: none;
 }
 .cmd-key-row + .agent-warn {
@@ -4302,10 +4306,10 @@ button .ic,
     box-shadow: inset 2px 0 0 var(--accent);
 }
 /* ux-round: panels - group headings in the nav (Workspace, Agents,
-   Connections, App): the bare uppercase micro-label, which DESIGN.md gives to
-   classification. The first sits under the title, so only later ones space. */
+   Connections, App): uppercase and letter-spaced at label size, DESIGN.md's
+   section-title role (it was micro, the chip/counter floor). The first sits under the title, so only later ones space. */
 .settings-nav-group {
-    font-size: var(--fs-micro);
+    font-size: var(--fs-label);
     font-weight: 600;
     letter-spacing: var(--ls-label);
     text-transform: uppercase;
@@ -4797,7 +4801,6 @@ button.swatch:not(:disabled):active {
    may override the ring's shape, never its existence". A border-colour change
    alone is colour on a hairline. */
 .browser-address:focus-within {
-    border-color: var(--accent);
     outline: 2px solid var(--accent);
     outline-offset: 2px;
 }
@@ -5586,7 +5589,7 @@ input.browser-url:focus-visible {
     flex-wrap: wrap;
 }
 .pipe-gate-label {
-    font-size: var(--fs-micro);
+    font-size: var(--fs-label);
     letter-spacing: 0.5px;
     text-transform: uppercase;
     color: var(--faint);
@@ -6142,16 +6145,6 @@ input.browser-url:focus-visible {
 [data-style="modern"] .toast {
     border-radius: 10px;
     box-shadow: var(--elev-2);
-}
-[data-style="modern"] input:focus,
-[data-style="modern"] select:focus,
-[data-style="modern"] textarea:focus,
-[data-style="modern"] .browser-address:focus-within {
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-/* The wrapper carries the ring; the borderless field inside it must not add a second. */
-[data-style="modern"] input.browser-url:focus {
-    box-shadow: none;
 }
 /* ---------- shortcuts cheat-sheet + kbd ---------- */
 kbd {
