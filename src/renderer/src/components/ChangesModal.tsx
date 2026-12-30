@@ -5,8 +5,10 @@ import { Modal, ModalBoundary } from "./Modal"
 import { ipcMessage } from "../../../shared/ipcError"
 import type { ChangeFile } from "../../../preload/index"
 import { CommentableDiff, CommentQueueBar } from "./DiffComments"
-import { changeWord } from "../changesView"
+import { changeTag, changeWord, changesGate, changesTotal, rowStat, splitChangePath, type LineStat } from "../changesView"
 import { confirm } from "../confirm"
+import { missingProjectAt, useFolderStates } from "../folderStates"
+import { locateProject } from "./FolderNotice"
 
 /**
  * Review a repo's pending changes (a project or a worktree): see each file's
@@ -43,6 +45,8 @@ function ChangesBody(): JSX.Element | null {
     const [msg, setMsg] = useState("")
     const [busy, setBusy] = useState(false)
     const [note, setNote] = useState("")
+    // Line counts: undefined = not read yet, null = git couldn't count.
+    const [stats, setStats] = useState<Record<string, LineStat> | null | undefined>(undefined)
     // Select the stable array and filter in a memo — filtering *inside* the
     // selector returns a fresh array every render, which zustand reads as a new
     // value and spins into an infinite update loop (React #185).
@@ -55,6 +59,11 @@ function ChangesBody(): JSX.Element | null {
     const handoffAgent = aiAgents.some((a) => a.id === handoffTo) ? handoffTo : (aiAgents[0]?.id ?? "")
 
     const cwd = target?.cwd
+    // The folder probe already knows when a project's folder is gone; every
+    // action here assumes a tree exists, so that fact gates them. Stable
+    // selectors: the store's own array, and a string-or-null derived from it.
+    const projects = useStore((s) => s.projects)
+    const missingId = useFolderStates((s) => missingProjectAt(cwd, projects, s.states))
 
     // Focus starts on the file list, where review starts. The Modal's own
     // "first control" was the head's refresh button, outlined in accent as if
@@ -91,11 +100,16 @@ function ChangesBody(): JSX.Element | null {
         setReadError("")
         setFiles(list)
         setSel((prev) => list.find((f) => f.path === prev?.path) ?? list[0] ?? null)
+        // Sizes are a second read that can fail on its own; a failure there
+        // says "not counted", it never empties the list.
+        window.api.git.changeStats(cwd).then(setStats, () => setStats(null))
     }, [cwd])
 
     useEffect(() => {
+        // Nothing to read in a folder that is not there; the body says so.
+        if (missingId) return
         refresh()
-    }, [refresh])
+    }, [refresh, missingId])
 
     useEffect(() => {
         if (cwd && sel) window.api.git.fileDiff(cwd, sel.path, sel.staged, sel.untracked).then(setPatch)
@@ -138,10 +152,16 @@ function ChangesBody(): JSX.Element | null {
     // === 0` alone made an unreadable tree behave exactly like a clean one - the
     // same collapse this change exists to remove, one `??` further down. The AI
     // actions and the commit read the tree themselves; let them try.
-    const nothingToActOn = files !== null && files.length === 0
     const stagedCount = fileList.filter((f) => f.staged).length
+    const gate = changesGate({ folderMissing: !!missingId, files, msg, busy })
+    const total = files && files.length > 0 ? changesTotal(files.map((f) => f.path), stats) : null
+    // aria-disabled, not disabled: a disabled button takes no hover or focus,
+    // so its tip - the reason - could never be read. Handlers guard instead.
+    const ai = (kind: "review" | "explain" | "commit" | "pr"): void => {
+        if (!gate.ai) aiOnDiff(cwd, kind, handoffAgent)
+    }
     const commit = async (): Promise<void> => {
-        if (!msg.trim()) return
+        if (gate.commit) return
         setBusy(true)
         // Staging anything is taken as "commit exactly this"; with nothing staged
         // we keep the stage-everything behaviour.
@@ -180,7 +200,14 @@ function ChangesBody(): JSX.Element | null {
             initialFocus="dialog"
         >
             <div className="modal-head">
-                <span id="changes-modal-title">Diff · {target.label}</span>
+                <span id="changes-modal-title">
+                    Diff · {target.label}
+                    {total && (
+                        <span className="ch-total" data-tip={total.tip}>
+                            {total.text}
+                        </span>
+                    )}
+                </span>
                 <div>
                     <button className="btn-min" onClick={refresh}>refresh</button>
                     <button className="btn-min" aria-label="Close" data-tip="Close (Esc)" onClick={() => close()}>×</button>
@@ -197,7 +224,17 @@ function ChangesBody(): JSX.Element | null {
                     aria-activedescendant={selIndex >= 0 ? `ch-file-${selIndex}` : undefined}
                     onKeyDown={onListKey}
                 >
-                    {files === null ? (
+                    {missingId ? (
+                        <div className="ch-gone">
+                            <span>
+                                DevDeck can&rsquo;t find this folder: <code>{cwd}</code>. There are no
+                                changes to read until it is located.
+                            </span>
+                            <button className="btn-min" onClick={() => void locateProject(missingId)}>
+                                Locate&hellip;
+                            </button>
+                        </div>
+                    ) : files === null ? (
                         <div className="muted sidebar-empty">
                             {readError
                                 ? `Couldn't read the working tree - ${readError}`
@@ -206,7 +243,11 @@ function ChangesBody(): JSX.Element | null {
                     ) : files.length === 0 ? (
                         <div className="muted sidebar-empty">Working tree clean - nothing to review.</div>
                     ) : (
-                        files.map((f, i) => (
+                        files.map((f, i) => {
+                            const { dir, base } = splitChangePath(f.path)
+                            const tag = changeTag(f.label)
+                            const size = rowStat(stats, f.path)
+                            return (
                             <div
                                 key={f.path}
                                 id={`ch-file-${i}`}
@@ -215,14 +256,29 @@ function ChangesBody(): JSX.Element | null {
                                 className={"ch-file" + (sel?.path === f.path ? " sel" : "")}
                                 onClick={() => setSel(f)}
                             >
-                                {/* The word is the marker; the tint only repeats it. git's code stays in the tip. */}
-                                <span className={"ch-stat s-" + f.label.toLowerCase()} data-tip={`git status ${f.code.trim() || "??"}`}>
-                                    {changeWord(f.label)}
+                                <span className="ch-path" data-tip={f.path}>
+                                    {dir && <span className="ch-dir">{dir}</span>}
+                                    <span className="ch-base">{base}</span>
                                 </span>
-                                <span className="ch-path" data-tip={f.path}>{f.path}</span>
+                                {/* The word is the marker; the tint only repeats it. "modified"
+                                    is the unmarked default (its word is in the tip), so the
+                                    file name keeps the room. git's code stays in the tip. */}
+                                {tag ? (
+                                    <span className={"ch-stat s-" + f.label.toLowerCase()} data-tip={`git status ${f.code.trim() || "??"}`}>
+                                        {tag}
+                                    </span>
+                                ) : (
+                                    <span className="sr-only">{changeWord(f.label)}</span>
+                                )}
+                                {size && (
+                                    <span className="ch-lines" data-tip={size.tip}>
+                                        {size.text}
+                                    </span>
+                                )}
                                 {f.staged && <span className="ch-staged" data-tip="Staged">●</span>}
                             </div>
-                        ))
+                            )
+                        })
                     )}
                 </div>
 
@@ -279,10 +335,10 @@ function ChangesBody(): JSX.Element | null {
 
             <div className="ch-ai">
                 <span className="ch-ai-label">AI</span>
-                <button className="btn-min" disabled={nothingToActOn} onClick={() => aiOnDiff(cwd, "review", handoffAgent)} data-tip="Have an agent review this diff">Review</button>
-                <button className="btn-min" disabled={nothingToActOn} onClick={() => aiOnDiff(cwd, "explain", handoffAgent)}>Explain</button>
-                <button className="btn-min" disabled={nothingToActOn} onClick={() => aiOnDiff(cwd, "commit", handoffAgent)}>Commit msg</button>
-                <button className="btn-min" disabled={nothingToActOn} onClick={() => aiOnDiff(cwd, "pr", handoffAgent)}>PR description</button>
+                <button className="btn-min" aria-disabled={!!gate.ai} onClick={() => ai("review")} data-tip={gate.ai ?? "Have an agent review this diff"}>Review</button>
+                <button className="btn-min" aria-disabled={!!gate.ai} onClick={() => ai("explain")} data-tip={gate.ai ?? "Have an agent explain this diff"}>Explain</button>
+                <button className="btn-min" aria-disabled={!!gate.ai} onClick={() => ai("commit")} data-tip={gate.ai ?? "Have an agent write a commit message for this diff"}>Commit msg</button>
+                <button className="btn-min" aria-disabled={!!gate.ai} onClick={() => ai("pr")} data-tip={gate.ai ?? "Have an agent write a pull request description for this diff"}>PR description</button>
                 {/* Hand the diff to a *different* agent than the one that wrote it —
                     a second opinion from another model, not the same one re-reading
                     its own work. The prompt says so when the agents differ. */}
@@ -299,7 +355,12 @@ function ChangesBody(): JSX.Element | null {
                     </label>
                 )}
                 <span className="spacer" style={{ flex: 1 }} />
-                <button className="btn-min" onClick={() => openPr(cwd, target.label)} data-tip="Push branch and open a pull request">
+                <button
+                    className="btn-min"
+                    aria-disabled={!!missingId}
+                    onClick={() => !missingId && openPr(cwd, target.label)}
+                    data-tip={missingId ? (gate.ai ?? undefined) : "Push branch and open a pull request"}
+                >
                     Open PR ↗
                 </button>
             </div>
@@ -317,7 +378,7 @@ function ChangesBody(): JSX.Element | null {
                     onChange={(e) => setMsg(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && commit()}
                 />
-                <button className="accent" disabled={!msg.trim() || busy || nothingToActOn} onClick={commit}>
+                <button className="accent" aria-disabled={!!gate.commit} data-tip={gate.commit ?? undefined} onClick={commit}>
                     {stagedCount > 0 ? `Commit staged (${stagedCount})` : "Commit all"}
                 </button>
                 {note && <span className="ch-note">{note}</span>}

@@ -2,6 +2,7 @@
 // out of the components so they are testable without a renderer.
 import type { DiffRow } from "./diffComments"
 import { normDir } from "../../shared/paths"
+import type { LineStat } from "../../shared/lineStat"
 
 /**
  * git's file-section header: the plumbing above the first hunk that names the
@@ -168,4 +169,95 @@ export function sliceDiffRows(rows: readonly DiffRow[], cap: number, mustShow: I
     // This also covers a remainder of hidden headers only ("0 more lines").
     if (hiddenLines <= DIFF_ROW_SLACK) return { shown: rows.length, hiddenLines: 0 }
     return { shown, hiddenLines }
+}
+
+/** A change path as the list draws it: the directory gives way, the file name holds. Pure. */
+export function splitChangePath(path: string): { dir: string; base: string } {
+    const slash = path.replace(/\/+$/, "").lastIndexOf("/")
+    return slash < 0 ? { dir: "", base: path } : { dir: path.slice(0, slash + 1), base: path.slice(slash + 1) }
+}
+
+/**
+ * The word beside a row, or "" for `modified`: 18 of 21 rows said the same
+ * word, and it cost the file name its room. The commonest state is the
+ * unmarked one; new / deleted / renamed keep the word (and its tint).
+ */
+export function changeTag(label: string): string {
+    const w = changeWord(label)
+    return w === "modified" ? "" : w
+}
+
+export type { LineStat }
+
+/**
+ * One row's size. `stats` undefined = not read yet (nothing shown), null = the
+ * read failed (nothing per row; the head says so once). A file the read did
+ * not cover, or one it could not count, says "?" - a blank there would read
+ * as "no lines changed".
+ */
+export function rowStat(
+    stats: Readonly<Record<string, LineStat>> | null | undefined,
+    path: string
+): { text: string; tip: string } | null {
+    if (!stats) return null
+    const s = stats[path]
+    if (s === undefined || s === null) return { text: "?", tip: "Couldn't count this file's lines" }
+    if (s === "binary") return { text: "binary", tip: "Binary file - no line count" }
+    return { text: `+${s.add} −${s.del}`, tip: `${s.add} line${s.add === 1 ? "" : "s"} added, ${s.del} removed` }
+}
+
+/**
+ * The head's summary: "21 files · +137 −22". The total sums only what was
+ * counted, and says so when anything was not - a total over a partial count
+ * must not read as the whole.
+ */
+export function changesTotal(
+    paths: readonly string[],
+    stats: Readonly<Record<string, LineStat>> | null | undefined
+): { text: string; tip?: string } {
+    const n = paths.length
+    const files = `${n} file${n === 1 ? "" : "s"}`
+    if (stats === undefined) return { text: files }
+    if (stats === null) return { text: `${files} · lines not counted`, tip: "git couldn't count the changed lines" }
+    let add = 0
+    let del = 0
+    let uncounted = 0
+    for (const p of paths) {
+        const s = stats[p]
+        if (s && s !== "binary") {
+            add += s.add
+            del += s.del
+        } else if (s !== "binary") uncounted++
+    }
+    const sum = `${files} · +${add} −${del}`
+    if (!uncounted) return { text: sum }
+    return { text: sum + " · some not counted", tip: `${uncounted} file${uncounted === 1 ? "" : "s"} could not be counted` }
+}
+
+/**
+ * Why each Changes action is off, or null when it is on. One predicate per
+ * control so its tip and its guard cannot drift (DESIGN.md, Disabled
+ * controls). An unread tree (`files === null`) gates nothing: the agents and
+ * the commit read the tree themselves.
+ */
+export function changesGate(args: {
+    folderMissing: boolean
+    files: readonly unknown[] | null
+    msg: string
+    busy: boolean
+}): { ai: string | null; commit: string | null } {
+    if (args.folderMissing) {
+        const r = "The project's folder isn't there - Locate it first"
+        return { ai: r, commit: r }
+    }
+    const clean = args.files !== null && args.files.length === 0
+    const ai = clean ? "Nothing to review - the working tree is clean" : null
+    const commit = clean
+        ? "Nothing to commit - the working tree is clean"
+        : args.busy
+          ? "Wait for the last git action to finish"
+          : !args.msg.trim()
+            ? "Type a commit message first"
+            : null
+    return { ai, commit }
 }

@@ -144,3 +144,73 @@ describe("relPath / relKey", () => {
         expect(relPath("C:/proj", "C:\\proj")).toBe("")
     })
 })
+
+import { splitChangePath, changeTag, rowStat, changesTotal, changesGate } from "../src/renderer/src/changesView"
+
+describe("splitChangePath", () => {
+    it("keeps the file name whole and the directory separate", () => {
+        expect(splitChangePath("src/components/Component1WithALongName.tsx")).toEqual({
+            dir: "src/components/",
+            base: "Component1WithALongName.tsx"
+        })
+        expect(splitChangePath("README.md")).toEqual({ dir: "", base: "README.md" })
+    })
+})
+
+describe("changeTag", () => {
+    it("leaves modified unmarked and words the rest", () => {
+        expect(changeTag("Modified")).toBe("")
+        expect(changeTag("Untracked")).toBe("new")
+        expect(changeTag("Deleted")).toBe("deleted")
+    })
+})
+
+describe("rowStat", () => {
+    it("shows nothing before the read and nothing per row after a failed one", () => {
+        expect(rowStat(undefined, "a")).toBeNull()
+        expect(rowStat(null, "a")).toBeNull()
+    })
+    it("says ? for a file the count did not cover - never a blank that reads as zero", () => {
+        expect(rowStat({}, "a")?.text).toBe("?")
+        expect(rowStat({ a: null }, "a")?.text).toBe("?")
+    })
+    it("shows counts and binary", () => {
+        expect(rowStat({ a: { add: 3, del: 1 } }, "a")?.text).toBe("+3 −1")
+        expect(rowStat({ a: "binary" }, "a")?.text).toBe("binary")
+    })
+})
+
+describe("changesTotal", () => {
+    it("is files only until counted, and says when counting failed", () => {
+        expect(changesTotal(["a", "b"], undefined)).toEqual({ text: "2 files" })
+        expect(changesTotal(["a"], null).text).toBe("1 file · lines not counted")
+    })
+    it("sums the counted files and flags a partial total", () => {
+        expect(changesTotal(["a", "b", "c"], { a: { add: 3, del: 1 }, b: { add: 1, del: 0 }, c: "binary" })).toEqual({
+            text: "3 files · +4 −1"
+        })
+        const partial = changesTotal(["a", "b"], { a: { add: 3, del: 1 }, b: null })
+        expect(partial.text).toBe("2 files · +3 −1 · some not counted")
+        expect(partial.tip).toBe("1 file could not be counted")
+    })
+})
+
+describe("changesGate", () => {
+    const base = { folderMissing: false, files: [1] as unknown[] | null, msg: "fix", busy: false }
+    it("is all on with changes and a message", () => {
+        expect(changesGate(base)).toEqual({ ai: null, commit: null })
+    })
+    it("names why Commit is off", () => {
+        expect(changesGate({ ...base, msg: " " }).commit).toBe("Type a commit message first")
+        expect(changesGate({ ...base, busy: true }).commit).toBe("Wait for the last git action to finish")
+    })
+    it("gates on a clean tree but never on an unread one", () => {
+        expect(changesGate({ ...base, files: [] }).ai).toMatch(/working tree is clean/)
+        expect(changesGate({ ...base, files: null })).toEqual({ ai: null, commit: null })
+    })
+    it("gates everything on a missing folder", () => {
+        const g = changesGate({ ...base, folderMissing: true })
+        expect(g.ai).toMatch(/folder isn't there/)
+        expect(g.commit).toBe(g.ai)
+    })
+})
