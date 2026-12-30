@@ -27,7 +27,9 @@ import { Icon } from "./Icon"
 import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip } from "../missionSentence"
 import { summarizeSessions } from "../sessionSummary"
-import { changesView, gitMissingAcross, rememberChanges, rememberedChanges } from "../missionChanges"
+import { changesView, gitMissingAcross, goneProjectsKey, rememberChanges, rememberedChanges } from "../missionChanges"
+import { useFolderStates } from "../folderStates"
+import { locateProject } from "./FolderNotice"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
 import { gitRowView, projectsDueForRead, quietProjects } from "../missionGitRow"
 import { viewOnOpenFromMission } from "../projectSwitcher"
@@ -385,7 +387,11 @@ export function MissionControl(): JSX.Element {
     // In-flight projects git re-read after the session's report (see changesView).
     const [reread, setReread] = useState<ReadonlySet<string>>(() => new Set())
     const gitMissing = gitMissingAcross(projects, gitMissingBy)
-    const review = changesView(projects, changes, fresh, { gitMissing, inFlight, reread })
+    // The store's own map (stable); the Set is derived outside the selector.
+    const folderStates = useFolderStates((s) => s.states)
+    const goneKey = goneProjectsKey(projects, folderStates, heads)
+    const gone = useMemo(() => new Set(goneKey ? goneKey.split("|") : []), [goneKey])
+    const review = changesView(projects, changes, fresh, { gitMissing, inFlight, reread, folderMissing: gone })
     // A session just reported changed files in a project git last called
     // clean: re-read that project now instead of at the next 10 s tick.
     useEffect(() => {
@@ -873,7 +879,16 @@ export function MissionControl(): JSX.Element {
                                         {p.name}
                                     </button>
                                     {v.note ? (
-                                        <span className="mission-git-note">{v.note}</span>
+                                        <>
+                                            <span className="mission-git-note">{gone.has(p.id) ? "folder not found" : v.note}</span>
+                                            {/* The banner's own verb, so the row offers the one
+                                                act that can change its state. */}
+                                            {gone.has(p.id) && (
+                                                <button className="btn-min" onClick={() => void locateProject(p.id)}>
+                                                    Locate&hellip;
+                                                </button>
+                                            )}
+                                        </>
                                     ) : (
                                         <>
                                             <span className="mission-git-branch" data-tip={v.branch}>

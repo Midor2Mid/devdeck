@@ -42,3 +42,24 @@ describe("rememberedChanges", () => {
         expect(rememberedChanges().ux3).toBe(2)
     })
 })
+
+import { goneProjectsKey } from "../src/renderer/src/missionChanges"
+
+describe("a project whose folder is gone", () => {
+    it("leaves Uncommitted changes instead of reading as couldn't check", () => {
+        const gone = new Set(["demo"])
+        expect(changesView(projects, { ux3: 2, demo: null }, { ux3: true, demo: true }, { folderMissing: gone })).toEqual({
+            kind: "rows",
+            rows: [{ id: "ux3", text: "2 changed files", rechecking: false }]
+        })
+        expect(changesView(projects, { ux3: 0, demo: null }, { ux3: true, demo: true }, { folderMissing: gone })).toEqual({
+            kind: "none",
+            rechecking: false
+        })
+    })
+    it("is known from the folder probe or git's headline", () => {
+        expect(goneProjectsKey(projects, { demo: "missing" }, {})).toBe("demo")
+        expect(goneProjectsKey(projects, {}, { ux3: { kind: "no-folder" }, demo: { kind: "ok" } })).toBe("ux3")
+        expect(goneProjectsKey(projects, { ux3: "ok" }, { demo: null })).toBe("")
+    })
+})

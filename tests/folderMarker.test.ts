@@ -51,3 +51,18 @@ describe("sameStates", () => {
         expect(sameStates({}, {})).toBe(true)
     })
 })
+
+import { missingProjectAt } from "../src/renderer/src/folderStates"
+
+describe("missingProjectAt", () => {
+    const projects = [{ id: "a", path: "C:/proj/a" }, { id: "b", path: "C:/proj/b" }]
+    it("names the project only when its own folder is missing", () => {
+        expect(missingProjectAt("c:\\proj\\a\\", projects, { a: "missing" })).toBe("a")
+        expect(missingProjectAt("C:/proj/a", projects, { a: "ok" })).toBeNull()
+        expect(missingProjectAt("C:/proj/a", projects, {})).toBeNull()
+    })
+    it("never gates a path that is not a project folder (a worktree)", () => {
+        expect(missingProjectAt("C:/proj/a-wt", projects, { a: "missing" })).toBeNull()
+        expect(missingProjectAt(undefined, projects, { a: "missing" })).toBeNull()
+    })
+})

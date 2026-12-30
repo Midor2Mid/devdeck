@@ -1,5 +1,6 @@
 import { create } from "zustand"
 import type { FolderState } from "../../preload/index"
+import { sameDir } from "../../shared/paths"
 
 /**
  * What the folder probe last reported, by project id.
@@ -68,4 +69,20 @@ export function folderMarker(state: FolderState | undefined): FolderMarker | nul
     if (state === "missing") return { state, pill: "FOLDER MISSING", qualified: true }
     if (state === "unchecked") return { state, pill: "UNCHECKED", qualified: false }
     return null
+}
+
+/**
+ * The id of the project whose folder IS `cwd` when the probe last found that
+ * folder missing, else null. A string or null so it can be a zustand selector's
+ * result as-is. A worktree or any path that is not a project's own folder gets
+ * null: only `missing` gates anything, and only for the folder it was read for.
+ */
+export function missingProjectAt(
+    cwd: string | undefined,
+    projects: readonly { id: string; path: string }[],
+    states: Readonly<Record<string, FolderState>>
+): string | null {
+    if (!cwd) return null
+    const p = projects.find((x) => sameDir(x.path, cwd))
+    return p && states[p.id] === "missing" ? p.id : null
 }

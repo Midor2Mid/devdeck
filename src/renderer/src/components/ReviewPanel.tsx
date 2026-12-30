@@ -2,6 +2,8 @@ import { useEffect, useState } from "react"
 import { Modal } from "./Modal"
 import { useStore } from "../store"
 import { DEFAULT_LENSES, lensesFor } from "../reviewLenses"
+import { useFolderStates } from "../folderStates"
+import { locateProject } from "./FolderNotice"
 
 /**
  * Fan the active project's uncommitted changes out to a panel of agent reviewers,
@@ -13,6 +15,9 @@ export function ReviewPanel(): JSX.Element {
     const activeProject = useStore((s) => s.projects.find((p) => p.id === s.activeId))
     const startReview = useStore((s) => s.startReview)
 
+    // A folder the probe found missing has no tree to review: two agent
+    // sessions would start in a directory that does not exist.
+    const folderMissing = useFolderStates((s) => (activeProject ? s.states[activeProject.id] === "missing" : false))
     const [selected, setSelected] = useState<Set<string>>(() => new Set(DEFAULT_LENSES))
     // `null` means "we do not know" — no project, or a read that failed. The
     // nullable type was already here and then collapsed at both ends: the
@@ -28,7 +33,7 @@ export function ReviewPanel(): JSX.Element {
     const [paths, setPaths] = useState<string[] | null | undefined>(undefined)
 
     useEffect(() => {
-        if (activeProject) {
+        if (activeProject && !folderMissing) {
             setLoading(true)
             window.api.git
                 .status(activeProject.path)
@@ -45,7 +50,7 @@ export function ReviewPanel(): JSX.Element {
             setChanges(null)
             setLoading(false)
         }
-    }, [activeProject])
+    }, [activeProject, folderMissing])
 
     const toggle = (id: string): void =>
         setSelected((prev) => {
@@ -64,7 +69,19 @@ export function ReviewPanel(): JSX.Element {
     // user should still be allowed to do when the app does not know — the
     // reviewers read the tree themselves, and refusing to start on the strength
     // of a failed `git status` is the app blocking work on evidence it lacks.
-    const canStart = !!activeProject && (hasChanges || unknown) && picked > 0
+    const canStart = !!activeProject && !folderMissing && (hasChanges || unknown) && picked > 0
+    // Why Start is off, per DESIGN.md's disabled-controls rule (null = on).
+    const startOff = !activeProject
+        ? "No project selected"
+        : folderMissing
+          ? "The project's folder isn't there - Locate it first"
+          : loading || paths === undefined
+            ? "Reading the working tree…"
+            : !hasChanges && !unknown
+              ? "No uncommitted changes to review"
+              : picked === 0
+                ? "Pick at least one lens"
+                : null
 
     return (
         // Focus goes to the window, not a button: the lenses arrive after the first read,
@@ -83,6 +100,14 @@ export function ReviewPanel(): JSX.Element {
             <div className="review-body">
                 {!activeProject ? (
                     <div className="muted switcher-empty">No project selected.</div>
+                ) : folderMissing ? (
+                    <div className="muted switcher-empty">
+                        DevDeck can&rsquo;t find this folder: <code>{activeProject.path}</code>. Locate it
+                        before starting a review.{" "}
+                        <button className="btn-min" onClick={() => void locateProject(activeProject.id)}>
+                            Locate&hellip;
+                        </button>
+                    </div>
                 ) : loading || paths === undefined ? (
                     <div className="muted switcher-empty">Reading the working tree…</div>
                 ) : !hasChanges && !unknown ? (
@@ -110,14 +135,17 @@ export function ReviewPanel(): JSX.Element {
             </div>
             <div className="review-foot">
                 <span className="muted small">
-                    Starts {picked} agent session{picked === 1 ? "" : "s"} on your plan · read each in the grid
+                    {folderMissing
+                        ? "Starts nothing until the folder is found"
+                        : `Starts ${picked} agent session${picked === 1 ? "" : "s"} on your plan · read each in the grid`}
                 </span>
                 <div className="review-actions">
                     <button onClick={() => close(false)}>Cancel</button>
                     <button
                         className="accent"
-                        onClick={() => startReview(offered.filter((id) => selected.has(id)))}
-                        disabled={!canStart}
+                        onClick={() => canStart && startReview(offered.filter((id) => selected.has(id)))}
+                        aria-disabled={!canStart}
+                        data-tip={startOff ?? undefined}
                     >
                         Start review ▸
                     </button>

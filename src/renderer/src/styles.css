@@ -8504,6 +8504,34 @@ button.swatch {
     font-size: var(--fs-sm);
     color: var(--muted);
 }
+/* The folder-missing sentence: lead line (with the path) and the reason on
+   its own line, so the bar stays two lines at 150% instead of three. */
+.notice-bar-lead,
+.notice-bar-more {
+    display: block;
+}
+.notice-bar-lead {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+    white-space: pre;
+}
+/* One unbroken run: the head gives way first (middle ellipsis, as in the
+   palette), the last two segments never break - a path broken at its hyphen
+   read as two folders. */
+.notice-bar-path {
+    display: inline-flex;
+    min-width: 0;
+    white-space: nowrap;
+}
+.notice-bar-path-head {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.notice-bar-path-tail {
+    flex: none;
+}
 .notice-bar-action {
     flex: none;
     border: none;

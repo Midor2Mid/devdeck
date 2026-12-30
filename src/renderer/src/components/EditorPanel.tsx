@@ -26,6 +26,7 @@ import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
 import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
 import { editorErrorText, editorSaveErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../editorFile"
 import { choose } from "../confirm"
+import { useFolderStates } from "../folderStates"
 
 interface OpenFile {
     path: string
@@ -236,6 +237,9 @@ export function EditorPanel(): JSX.Element {
     // Open files are kept per project (see editorSlots.ts): one shared list left
     // project A's files open, and saveable, beside project B's tree.
     const projectId = activeProject?.id ?? ""
+    // The banner above already says the folder is gone. The tree's two
+    // failures and the how-to line were the same fact three more times.
+    const folderMissing = useFolderStates((s) => (projectId ? s.states[projectId] === "missing" : false))
     const [slots, setSlots] = useState<EditorSlots<OpenFile>>({})
     const { files, activePath } = slotOf(slots, projectId)
     // Same shapes as the useState setters they replace. Each binds the project
@@ -588,17 +592,23 @@ export function EditorPanel(): JSX.Element {
             <div className="editor-tree">
                 <div className="tree-root-label">{activeProject.name}</div>
                 {/* A failed read says so: no markers must not read as a clean tree. */}
-                {treeChanges.byKey === null && (
-                    <div className="tree-git-note" data-tip={treeChanges.error}>
-                        Couldn't read git status - change markers are off
-                    </div>
+                {folderMissing ? (
+                    <div className="tree-empty">Folder not found - use Locate&hellip; above.</div>
+                ) : (
+                    <>
+                        {treeChanges.byKey === null && (
+                            <div className="tree-git-note" data-tip={treeChanges.error}>
+                                Couldn't read git status - change markers are off
+                            </div>
+                        )}
+                        <FileTree
+                            dir={activeProject.path}
+                            projectPath={activeProject.path}
+                            onOpen={open}
+                            changes={treeChanges}
+                        />
+                    </>
                 )}
-                <FileTree
-                    dir={activeProject.path}
-                    projectPath={activeProject.path}
-                    onOpen={open}
-                    changes={treeChanges}
-                />
             </div>
             <div
                 className="editor-main"
@@ -838,6 +848,8 @@ export function EditorPanel(): JSX.Element {
                             />
                         )}
                     </div>
+                ) : folderMissing ? (
+                    <div className="empty-state" />
                 ) : (
                     <div className="empty-state">
                         <p className="muted">Select a file from the tree to edit it.</p>

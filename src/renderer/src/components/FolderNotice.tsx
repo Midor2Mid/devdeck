@@ -4,6 +4,26 @@ import { confirm } from "../confirm"
 import { toast } from "../toast"
 import { refreshFolderStates, useFolderStates } from "../folderStates"
 import { Icon } from "./Icon"
+import { splitPathTail } from "../pathEllipsis"
+
+/**
+ * Ask main to point a project at its folder again (the banner's Locate…, and
+ * the same verb wherever a missing folder is the reason something is off).
+ */
+export async function locateProject(projectId: string): Promise<void> {
+    const r = await window.api.projects.relocate(projectId)
+    if (r.outcome === "duplicate") {
+        toast("That folder is already open as another project.")
+        return
+    }
+    if (r.outcome !== "relocated") return
+    // Main's reply is the whole truth about the project list, which is what
+    // every projects:* mutator in the store does with it. The probe is
+    // re-run at once rather than waiting for the next poll, so the bar
+    // leaves with the condition instead of fifteen seconds after it.
+    useStore.setState({ projects: r.store.projects, activeId: r.store.activeId })
+    void refreshFolderStates()
+}
 
 /**
  * The active project's folder is not there.
@@ -31,20 +51,8 @@ export function FolderNotice(): JSX.Element | null {
     const state = useFolderStates((s) => (project ? s.states[project.id] : undefined))
     if (!project || state !== "missing") return null
 
-    const locate = async (): Promise<void> => {
-        const r = await window.api.projects.relocate(project.id)
-        if (r.outcome === "duplicate") {
-            toast("That folder is already open as another project.")
-            return
-        }
-        if (r.outcome !== "relocated") return
-        // Main's reply is the whole truth about the project list, which is what
-        // every projects:* mutator in the store does with it. The probe is
-        // re-run at once rather than waiting for the next poll, so the bar
-        // leaves with the condition instead of fifteen seconds after it.
-        useStore.setState({ projects: r.store.projects, activeId: r.store.activeId })
-        void refreshFolderStates()
-    }
+    const locate = (): Promise<void> => locateProject(project.id)
+    const path = splitPathTail(project.path)
 
     const forget = async (): Promise<void> => {
         const ok = await confirm({
@@ -63,8 +71,20 @@ export function FolderNotice(): JSX.Element | null {
         <div className="notice-bar" role="status">
             <Icon name="folder" size={14} />
             <span className="notice-bar-text">
-                DevDeck can&rsquo;t find this folder. <code>{project.path}</code> It may have
-                moved, been renamed, or be on a drive that isn&rsquo;t connected.
+                {/* The path is one unbroken run whose head gives way (it broke
+                    at the hyphen in "ux5-gone" at 150%), and the sentence that
+                    follows starts its own line, so the bar is two lines at most. */}
+                <span className="notice-bar-lead">
+                    DevDeck can&rsquo;t find{" "}
+                    <code className="notice-bar-path" data-tip={project.path}>
+                        <span className="notice-bar-path-head">{path.head}</span>
+                        <span className="notice-bar-path-tail">{path.tail}</span>
+                    </code>
+                    .
+                </span>{" "}
+                <span className="notice-bar-more">
+                    It may have moved, been renamed, or be on a drive that isn&rsquo;t connected.
+                </span>
             </span>
             <button type="button" className="notice-bar-action" onClick={() => void locate()}>
                 Locate&hellip;

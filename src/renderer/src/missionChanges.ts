@@ -77,9 +77,19 @@ export function changesView(
     projects: { id: string }[],
     changes: Readonly<Record<string, number | null>>,
     fresh: Readonly<Record<string, true>>,
-    opts: { gitMissing?: boolean; inFlight?: ReadonlySet<string>; reread?: ReadonlySet<string> } = {}
+    opts: {
+        gitMissing?: boolean
+        inFlight?: ReadonlySet<string>
+        reread?: ReadonlySet<string>
+        folderMissing?: ReadonlySet<string>
+    } = {}
 ): ChangesView {
     if (opts.gitMissing) return { kind: "no-git" }
+    // A project whose folder is gone has no tree, so it is not in this
+    // section at all: listing it as "couldn't check for changes" with Diff and
+    // Review offered disagreed with "folder not found" two sections down, and
+    // the actions assumed a tree. Its one row is in "at rest", with Locate.
+    if (opts.folderMissing?.size) projects = projects.filter((p) => !opts.folderMissing!.has(p.id))
     const answered = (id: string): boolean =>
         id in changes && !(changes[id] === 0 && opts.inFlight?.has(id) && !opts.reread?.has(id))
     const rows: ChangeRow[] = projects
@@ -95,4 +105,21 @@ export function changesView(
     if (rows.length) return { kind: "rows", rows }
     if (projects.some((p) => !answered(p.id))) return { kind: "checking" }
     return { kind: "none", rechecking: projects.some((p) => !fresh[p.id]) }
+}
+
+/**
+ * Projects whose folder is known to be gone, from either reading that says
+ * so: the folder probe (`missing`) or git's headline (`no-folder`). Sorted
+ * ids joined by "|", so a component can memoise the Set on a string. Pure.
+ */
+export function goneProjectsKey(
+    projects: readonly { id: string }[],
+    folderStates: Readonly<Record<string, string>>,
+    heads: Readonly<Record<string, { kind: string } | null | undefined>>
+): string {
+    return projects
+        .filter((p) => folderStates[p.id] === "missing" || heads[p.id]?.kind === "no-folder")
+        .map((p) => p.id)
+        .sort()
+        .join("|")
 }
