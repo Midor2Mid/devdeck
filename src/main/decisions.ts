@@ -9,7 +9,6 @@
 //      phone link, minutes pass between the card being shown and the tap. If the
 //      TUI redrew or somebody answered at the desk, the digit no longer means
 //      what the card said, and we refuse rather than fire it blind.
-import { createHash } from "crypto"
 import { detectApprovalBlock } from "../shared/approval"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
 import { getTail, isLivePty, isPasting, tailDigest, tailWindow, writePty } from "./pty"
@@ -34,10 +33,6 @@ export interface PendingDecision extends DecisionView {
     termId: string
     tailHash: string
     createdAt: number
-    /** sha256 of the prompt block alone (question + option lines). */
-    blockSig: string
-    /** The block's last line, located in the stream to tell a redraw from a leftover. */
-    anchor: string
 }
 
 const pending = new Map<string, PendingDecision>()
@@ -45,49 +40,44 @@ const pending = new Map<string, PendingDecision>()
 const consumed = new Map<string, string>()
 
 /**
- * Prompts a session has had answered, by the prompt's OWN text and where in the
- * stream the answer happened: termId -> [{ sig, at }].
+ * Where in each session's cleaned stream its last answer was sent:
+ * termId -> absolute position (pty `tailWindow().end` at the moment of answer).
  *
- * The spent id above cannot do this job. An id is a hash of the whole 16-line
- * window, so ONE new line under an answered menu (the agent's "Done.", a shell
- * prompt) gives a new id that was never spent - and `clearDecision`, reached
- * on every status change, drops the spent id anyway. That is how an answered
- * card came back live about 6 s later over an idle shell (UX pass 7, item 1).
+ * The spent id above cannot keep an answered prompt down on its own. An id is a
+ * hash of the whole 16-line window, so ONE new line under an answered menu (the
+ * agent's "Done.", a shell prompt) gives a new id that was never spent - and
+ * `clearDecision`, reached on every status change, drops the spent id anyway.
+ * That is how an answered card came back live about 6 s later over an idle
+ * shell (UX pass 7, item 1).
  *
- * A record here is dropped only when the session's stream restarts or the
- * session is forgotten. The same prompt is offered again only once it has been
- * DRAWN again after the answer (its last line found past `at` in the stream).
- * The cost, accepted: an agent that re-asks the identical question in place,
- * with no byte of redraw, gets no card; the session is still flagged and can be
- * answered in its terminal.
+ * So the rule is positional and ignores what the prompt says: a prompt is
+ * offered only if EVERY row of it (question, each option row, the y/n line) was
+ * drawn after the session's last answer. Anything drawn before was either the
+ * prompt just answered or one the agent moved past. No signature is involved,
+ * so text appended to a row cannot make an old prompt look new. Dropped only
+ * when the session's stream restarts or the session is forgotten. The cost,
+ * accepted: an agent that re-asks in place with no byte of redraw gets no card;
+ * the session is still flagged and can be answered in its terminal.
  */
-const spentBlocks = new Map<string, { sig: string; at: number }[]>()
-/** Records kept per session; a session answers prompts one at a time. */
-const SPENT_KEEP = 8
-
-function blockSig(kind: string, block: readonly string[]): string {
-    return createHash("sha256").update(kind + "\n" + block.join("\n")).digest("hex")
-}
+const answeredAt = new Map<string, number>()
 
 /**
- * True when this prompt block is one the session already answered and has not
- * been drawn since. A stream that went backwards (a restart reset the tail)
- * drops the session's records: positions from the old stream mean nothing.
+ * True when some row of this prompt was drawn before the session's last answer.
+ * A stream that went backwards (a restart reset the tail) drops the record:
+ * positions from the old stream mean nothing.
  */
-function stillSpent(termId: string, sig: string, anchor: string): boolean {
-    const list = spentBlocks.get(termId)
-    if (!list) return false
+function drawnBeforeAnswer(termId: string, block: readonly string[]): boolean {
+    const at = answeredAt.get(termId)
+    if (at === undefined) return false
     const w = tailWindow(termId)
-    const spent = list.filter((r) => r.sig === sig)
-    if (spent.length === 0) return false
-    const at = Math.max(...spent.map((r) => r.at))
     if (w.end < at) {
-        spentBlocks.delete(termId)
+        answeredAt.delete(termId)
         return false
     }
-    const idx = w.text.lastIndexOf(anchor)
-    const drawnAt = idx < 0 ? -1 : w.end - (w.text.length - idx)
-    return drawnAt < at
+    return block.some((row) => {
+        const idx = w.text.lastIndexOf(row)
+        return idx < 0 || w.end - (w.text.length - idx) < at
+    })
 }
 
 export function decisionFor(termId: string): PendingDecision | null {
@@ -106,7 +96,7 @@ export function decisionFor(termId: string): PendingDecision | null {
  * are told the screen is gone, so it is where the record is dropped.
  *
  * This does NOT weaken the once-only rule: an answered prompt is also held in
- * `spentBlocks`, which a status change does not clear, so leaving attention and
+ * `answeredAt`, which a status change does not clear, so leaving attention and
  * coming back does not re-offer it. Only the prompt being drawn again does.
  */
 export function clearDecision(termId: string): void {
@@ -117,11 +107,11 @@ export function clearDecision(termId: string): void {
 /**
  * Forget a session entirely - its decision, its spent ids, and the prompts it
  * answered. For a session whose process ended: unlike `clearDecision`, which a
- * status change reaches, this is the only thing that drops `spentBlocks`.
+ * status change reaches, this is the only thing that drops `answeredAt`.
  */
 export function forgetDecisions(termId: string): void {
     clearDecision(termId)
-    spentBlocks.delete(termId)
+    answeredAt.delete(termId)
 }
 
 /**
@@ -144,11 +134,9 @@ export function refreshDecision(
         return null
     }
     const prompt = found.prompt
-    const sig = blockSig(prompt.kind, found.block)
-    const anchor = found.block[found.block.length - 1]
     // Checked before the id, and not cleared by a status change: an answered
     // prompt still on screen must not come back whatever else was printed.
-    if (stillSpent(termId, sig, anchor)) {
+    if (drawnBeforeAnswer(termId, found.block)) {
         pending.delete(termId)
         return null
     }
@@ -170,7 +158,7 @@ export function refreshDecision(
     //
     // Nothing is cleared here: dropping the spent record is exactly what would
     // let this id be minted again. `clearDecision` drops spent ids when the
-    // session leaves attention; `spentBlocks` (checked above) is what keeps an
+    // session leaves attention; `answeredAt` (checked above) is what keeps an
     // answered prompt from returning across that.
     if (consumed.has(id)) return null
 
@@ -181,8 +169,6 @@ export function refreshDecision(
         question: prompt.question,
         tail,
         tailHash,
-        blockSig: sig,
-        anchor,
         options: [
             { label: "Approve", send: prompt.approve },
             { label: "Deny", send: prompt.deny }
@@ -348,9 +334,7 @@ export function consumeDecision(decisionId: string, send: string): ConsumeResult
     if (tailDigest(d.termId, WINDOW) !== d.tailHash) return { ok: false, reason: "moved-on" }
     consumed.set(d.id, d.termId)
     pending.delete(d.termId)
-    const spent = (spentBlocks.get(d.termId) ?? []).filter((r) => r.sig !== d.blockSig)
-    spent.push({ sig: d.blockSig, at: tailWindow(d.termId).end })
-    spentBlocks.set(d.termId, spent.slice(-SPENT_KEEP))
+    answeredAt.set(d.termId, tailWindow(d.termId).end)
     // `option.send`, not the `send` argument. The two are byte-identical - the
     // find above is an exact string match - but returning main's own copy makes
     // "the caller never writes a client-supplied string" true by construction

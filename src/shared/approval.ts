@@ -35,18 +35,26 @@ export interface ApprovalPrompt {
 const OPTION = /^[❯›»▶>*\s-]*(\d+)[.)]\s+(\S.*)$/
 const YES = /^(yes|allow|proceed|approve|continue|run|grant|ok)\b/i
 const NO = /^(no|deny|cancel|reject|don'?t|stop|skip|abort)\b/i
-// A y/n prompt token: "(y/n)", "[y/n]", "y / n", "(yes/no)".
-const YESNO = /(?:^|[\s([])y\s*\/\s*n(?:[)\]]|\b)|\(yes\/no\)/i
+// A y/n prompt token that ENDS its line: "(y/n)", "[y/N]", "y / n", "(yes/no)",
+// optionally followed by ":" or "?". A line where anything follows the token -
+// "Overwrite? (y/n) y", the echoed answer - is not a question still waiting.
+const YESNO = /(?:^|[\s([])(?:y\s*\/\s*n|yes\/no)[)\]]?\s*[:?]?$/i
 
-/** Wrapped lines a last option may span (a ~46-column phone fit needs 1-2). */
+/** Wrapped lines one option may span (a ~46-column phone fit needs 1-2). */
 const MAX_WRAP = 2
-// An idle shell's prompt: "PS C:\\x>", "user@host:~/x$", "C:\\x>". Never part of
+/** Chrome lines that may sit under the options: a border and a key-hint footer. */
+const MAX_TRAIL = 2
+// An idle shell's prompt: "PS C:\x>", "user@host:~/x$", "C:\x>". Never part of
 // an option, so it is never joined to one as a "wrap".
 const SHELL_PROMPT = /^(PS\s.*>|[A-Za-z]:\\.*>|\S*[@:~]\S*[$#%])\s*$/
-// A key-hint footer: "Esc to cancel · Tab to amend", "Enter to confirm".
-const KEY_HINT = /\b(esc|enter|tab|ctrl\+\w+|shift\+\w+|↑|↓)\b.*\bto\b/i
+// A key-hint footer, matched as the WHOLE line: "Esc to cancel",
+// "Esc to cancel · Tab to amend". Anchored, because a loose "a key word, then
+// 'to'" let ordinary output ("Press enter to continue the build") count as
+// chrome, and chrome under a menu is what keeps a stale menu reading live.
+const HINT = String.raw`(?:esc|enter|tab|space|ctrl\+\w+|shift\+\w+|↑\s*/?\s*↓|←\s*/?\s*→)\s+to\s+(?:cancel|confirm|amend|select|navigate|explain|go back|edit|add(?: \w+){0,2})`
+const KEY_HINT = new RegExp(`^${HINT}(?:\\s*[·•|]\\s*${HINT})*$`, "i")
 
-/** A line that is TUI chrome, not content: no letter or digit, or a key hint. */
+/** A line that is TUI chrome, not content: no letter or digit, or a key-hint footer. */
 function isChrome(l: string): boolean {
     return !/[\p{L}\p{N}]/u.test(l) || KEY_HINT.test(l)
 }
@@ -67,84 +75,118 @@ export function detectApprovalBlock(tail: string): { prompt: ApprovalPrompt; blo
         .map((l) => l.trim())
         .filter(Boolean)
     if (lines.length === 0) return null
-    const last = lines[lines.length - 1]
 
     // --- Numbered menu (Claude Code / Codex permission prompt) ---
-    const opts: { num: number; text: string; line: number }[] = []
-    lines.forEach((l, i) => {
-        const m = l.match(OPTION)
-        if (m) opts.push({ num: Number(m[1]), text: m[2].trim(), line: i })
-    })
-    // Re-join each option with the lines it wrapped onto.
-    //
-    // An option is not one line: a terminal hard-wraps it at `cols`, and the
-    // phone's own `fit()` resizes the host pty to roughly 46 columns on a 390px
-    // screen. At that width "3. No, and tell Claude what to do differently
-    // (esc)" wraps, the `(esc)` lands on a continuation line that matches no
-    // OPTION, and this function used to read the option as truncated - so
-    // `escMarker` went false and Deny silently stopped sending Esc and started
-    // sending the digit of the No option. Esc rejects and returns; that digit is
-    // "No, and tell Claude what to do differently", which is a different thing
-    // to do to a live agent, under the same button.
-    //
-    // Conservative, per this module's contract: a continuation is only a line
-    // that sits BETWEEN two options (or after the last one), matches no OPTION
-    // itself, and is not a question. Nothing here loosens a gate - the joined
-    // text still has to satisfy YES/NO, `live` and the question/marker rule.
-    //
-    // The LAST option is the one whose "continuation" can be the agent's next
-    // output rather than a wrap, so it is held to more: no more than
-    // MAX_WRAP lines, never past an option that already ends in its `(esc)`
-    // marker (the marker is the end of the option), and never a shell prompt.
-    let lastEnd = -1
-    for (let k = 0; k < opts.length; k++) {
-        const isLast = k + 1 === opts.length
-        const from = opts[k].line + 1
-        const to = isLast ? lines.length : opts[k + 1].line
-        const parts: string[] = []
-        let i = from
-        for (; i < to; i++) {
-            const l = lines[i]
-            if (OPTION.test(l) || l.endsWith("?")) break
-            if (isLast) {
-                const sofar = `${opts[k].text} ${parts.join(" ")}`
-                if (parts.length >= MAX_WRAP || /\(esc\)\s*$/i.test(sofar) || SHELL_PROMPT.test(l) || isChrome(l)) break
-            }
-            parts.push(l)
-        }
-        if (parts.length > 0) opts[k].text = `${opts[k].text} ${parts.join(" ")}`.trim()
-        if (isLast) lastEnd = i
-    }
-    if (opts.length >= 2) {
-        // The options must be the last thing on screen. Below them only the
-        // TUI's own chrome may follow -- a box border, a lone pointer glyph, a
-        // key-hint line. Anything else (a line of output, a shell prompt) means
-        // the agent already moved past the prompt and it is stale. This used to
-        // allow ANY two lines, which let "Done." plus an idle shell prompt under
-        // an answered menu read as a live question (UX pass 7, item 1).
-        const live = lastEnd >= 0 && lines.slice(lastEnd).every(isChrome)
+    const menu = finalMenu(lines)
+    if (menu) {
+        const { opts, question } = menu
         const yes = opts.find((o) => YES.test(o.text))
         const no = opts.find((o) => NO.test(o.text) || /\(esc\)/i.test(o.text))
         const escMarker = opts.some((o) => /\(esc\)/i.test(o.text))
-        // A preceding question ("Do you want to proceed?") or the "(esc)" marker
-        // is what separates a real prompt from a numbered list in prose.
-        const questionLine = lines.slice(0, opts[0].line).reverse().find((l) => l.endsWith("?"))
-        if (live && yes && no && (escMarker || questionLine)) {
+        // A question directly above the menu, or the "(esc)" marker, is what
+        // separates a real prompt from a numbered list in prose.
+        if (yes && no && (escMarker || question)) {
             return {
                 prompt: {
                     kind: "menu",
-                    question: questionLine ?? "Permission requested",
+                    question: question ?? "Permission requested",
                     approve: String(yes.num), // number key selects+confirms in the TUI
                     deny: escMarker ? "\x1b" : String(no.num) // Esc = the "(esc)" reject option
                 },
-                block: [...(questionLine ? [questionLine] : []), ...lines.slice(opts[0].line, lastEnd)]
+                // The question and the option rows as drawn, unjoined: output
+                // that followed cannot change what this prompt was.
+                block: [...(question ? [question] : []), ...opts.map((o) => o.raw)]
             }
         }
+        return null
     }
 
     // --- Simple y/n prompt (raw shell / tools) ---
+    const last = lines[lines.length - 1]
     if (YESNO.test(last)) {
         return { prompt: { kind: "yesno", question: last, approve: "y\r", deny: "n\r" }, block: [last] }
     }
     return null
+}
+
+interface MenuOption {
+    num: number
+    /** The option's text, joined with the rows it wrapped onto. */
+    text: string
+    /** The option's own row, unjoined. */
+    raw: string
+}
+
+/**
+ * The ONE menu that ends the tail, or null when the tail does not end in one.
+ *
+ * Isolated rather than "every numbered line in the window": two menus in one
+ * window (the one just answered, then the next) used to be read as one, so the
+ * question could come from the first, Approve from one and Deny from the other.
+ * Here the menu is walked back from its last option while the numbers count
+ * down by one, and must reach option 1; the question is the line directly
+ * above it.
+ *
+ * Wraps. A terminal hard-wraps an option at `cols` (the phone's fit makes that
+ * about 46), and a wrapped "(esc)" read as no marker made Deny send a digit
+ * instead of Esc. A row BETWEEN two options that is not itself an option, a
+ * question or a shell prompt is the upper option's wrap (at most MAX_WRAP).
+ * Below the LAST option a row is a wrap only if it completes that option's
+ * "(esc)" marker; anything else there could just as well be what the agent
+ * printed after the menu was answered, and is treated as exactly that.
+ *
+ * Under the options only TUI chrome may follow: at most MAX_TRAIL rows of
+ * border, lone glyph or key-hint footer. Any other row means the agent has
+ * moved past the prompt, and it is stale.
+ */
+function finalMenu(lines: string[]): { opts: MenuOption[]; question: string | null } | null {
+    // Skip trailing chrome, then the last option's (esc)-completing wrap.
+    let end = lines.length
+    let trail = 0
+    while (end > 0 && isChrome(lines[end - 1]) && !OPTION.test(lines[end - 1])) {
+        end--
+        if (++trail > MAX_TRAIL) return null
+    }
+    let lastIdx = end - 1
+    const tailWrap: string[] = []
+    while (lastIdx >= 0 && !OPTION.test(lines[lastIdx])) {
+        tailWrap.unshift(lines[lastIdx])
+        if (tailWrap.length > MAX_WRAP) return null
+        lastIdx--
+    }
+    if (lastIdx < 0) return null
+    const lastMatch = lines[lastIdx].match(OPTION)!
+    if (tailWrap.length > 0) {
+        const own = lastMatch[2].trim()
+        const joined = `${own} ${tailWrap.join(" ")}`
+        const ok =
+            !/\(esc\)\s*$/i.test(own) &&
+            /\(esc\)\s*$/i.test(joined) &&
+            tailWrap.every((l) => !l.endsWith("?") && !SHELL_PROMPT.test(l))
+        if (!ok) return null
+    }
+
+    const opts: MenuOption[] = [
+        { num: Number(lastMatch[1]), text: [lastMatch[2].trim(), ...tailWrap].join(" "), raw: lines[lastIdx] }
+    ]
+    let i = lastIdx - 1
+    let wrap: string[] = []
+    while (opts[0].num > 1 && i >= 0) {
+        const l = lines[i]
+        const m = l.match(OPTION)
+        if (m) {
+            if (Number(m[1]) !== opts[0].num - 1) return null
+            // "(esc)" ends an option, so nothing after it is its wrap.
+            if (wrap.length > 0 && /\(esc\)\s*$/i.test(m[2])) return null
+            opts.unshift({ num: Number(m[1]), text: [m[2].trim(), ...wrap].join(" "), raw: l })
+            wrap = []
+        } else {
+            if (l.endsWith("?") || SHELL_PROMPT.test(l) || wrap.length >= MAX_WRAP) return null
+            wrap.unshift(l)
+        }
+        i--
+    }
+    if (opts[0].num !== 1 || opts.length < 2 || wrap.length > 0) return null
+    const above = i >= 0 ? lines[i] : ""
+    return { opts, question: above.endsWith("?") ? above : null }
 }

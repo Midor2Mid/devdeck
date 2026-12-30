@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest"
 import { cleanTail, lastLines } from "../src/shared/tail"
-import { detectApproval } from "../src/shared/approval"
+import { detectApproval, detectApprovalBlock } from "../src/shared/approval"
 
 // UX pass 7, item 1: an answered Approve/Deny card came back, live, about 6 s
 // later over an idle shell prompt. These are the exact ConPTY bytes the
@@ -65,6 +65,49 @@ describe("an answered prompt followed by output", () => {
     })
 })
 
+// Security review of the first fix: a stale or mixed prompt must never read live.
+describe("the classifier reads only the menu that ends the screen", () => {
+    it("two different menus in one window: question, Approve and Deny all come from the last", () => {
+        const t = [
+            "Do you want to delete build/?",
+            "1. Yes",
+            "2. No, and tell Claude what to do differently (esc)",
+            "Deleted build/.",
+            "Do you want to run the tests?",
+            "1. Run them",
+            "2. Skip"
+        ].join("\n")
+        const r = detectApprovalBlock(t)
+        expect(r?.prompt).toEqual({ kind: "menu", question: "Do you want to run the tests?", approve: "1", deny: "2" })
+        expect(r?.block).toEqual(["Do you want to run the tests?", "1. Run them", "2. Skip"])
+    })
+
+    it("a menu that does not count down to 1 is not a menu", () => {
+        const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "some output", "3. No, never (esc)"].join("\n")
+        expect(detectApproval(t)).toBeNull()
+    })
+
+    it("output that merely mentions a key under the options is not chrome", () => {
+        const t = [...["Do you want to proceed?", "1. Yes", "2. No (esc)"], "Press enter to continue the build"].join("\n")
+        expect(detectApproval(t)).toBeNull()
+    })
+
+    it("more chrome than a border and a footer is not a live prompt", () => {
+        const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "───", "───", "───"].join("\n")
+        expect(detectApproval(t)).toBeNull()
+    })
+
+    it("output after a marker-less last option is not absorbed as its wrap", () => {
+        const t = ["Allow running this command?", "1. Yes", "2. No", "Deleted build/."].join("\n")
+        expect(detectApproval(t)).toBeNull()
+    })
+
+    it("an echoed y/n answer is not a waiting question", () => {
+        expect(detectApproval("Overwrite build/? (y/n) y")).toBeNull()
+        expect(detectApproval("Overwrite build/? [y/N]")?.kind).toBe("yesno")
+    })
+})
+
 // Main's side: the stream the decision registry reads, fed chunk by chunk.
 let stream = ""
 let streamEnd = 0
@@ -113,6 +156,27 @@ describe("an answered decision cannot come back (main)", () => {
         // whole-tail id) without drawing the prompt again.
         feed("\x1b[?25l\x1b[?25h ")
         clearDecision("t1")
+        expect(refreshDecision("t1", "waiting", true)).toBeNull()
+    })
+
+    it("appending text to the answered menu's last row does not make it new", () => {
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        clearDecision("t1")
+        // Bytes on the same row (no line break): the rows' text changes, so any
+        // signature of it would too - position does not.
+        feed(" differently")
+        feed("\x1b[?25l(esc)")
+        expect(refreshDecision("t1", "waiting", true)).toBeNull()
+    })
+
+    it("a menu only partly redrawn after the answer is still refused", () => {
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        // Only the last option row repainted (a cursor-addressed redraw).
+        feed("\x1b[10;1H  2. No, and tell Claude what to do differently (esc)")
         expect(refreshDecision("t1", "waiting", true)).toBeNull()
     })
 
