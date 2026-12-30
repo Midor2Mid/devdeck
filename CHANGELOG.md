@@ -30,8 +30,8 @@
 - **A large diff opens without freezing the Changes window.** It draws the first 2,000
   rows, says how many more lines are not shown, and offers "Show 2,000 more" and
   "Show all". A row with a queued comment is always drawn, wherever it is.
-- **Settings > Terminal shows what scrollback costs:** about N MB of memory per full
-  pane at the number you type (about 12 MB at 10,000 lines, 123 MB at 100,000).
+- **Settings > Terminal shows what scrollback costs:** the memory one full pane holds
+  at the number you type (about 12 MB at 10,000 lines, 123 MB at 100,000).
 - **"Start all" starts the sessions.** For agents with no resume command it started
   nothing and said "nothing to resume"; it now starts each one in a new conversation,
   as each pane's own Start does.
