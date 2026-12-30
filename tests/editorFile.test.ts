@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { editorErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../src/renderer/src/editorFile"
+import { editorErrorText, editorSaveErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../src/renderer/src/editorFile"
 
 describe("UTF-8 BOM round trip", () => {
     it("strips a leading BOM into a flag, and puts it back on save", () => {
@@ -76,5 +76,29 @@ describe("shortFileName", () => {
         expect(out.startsWith("a-very-long")).toBe(true)
         expect(out.endsWith(".test.tsx")).toBe(true)
         expect(out).toContain("…")
+    })
+})
+
+describe("editorSaveErrorText", () => {
+    const wrap = (m: string): Error => new Error(`Error invoking remote method 'fs:write': Error: ${m}`)
+    const tmp = "'C:\\p\\readonly.txt.36992.be84e2f0.tmp' -> 'C:\\p\\readonly.txt'"
+    it.each(["EPERM", "EACCES", "EROFS"])("%s says read-only and keeps the temp name out", (code) => {
+        const t = editorSaveErrorText(wrap(`${code}: operation not permitted, rename ${tmp}`), "readonly.txt")
+        expect(t).toMatch(/^readonly\.txt is read-only or locked, so it was not saved\. Your edits are still in the tab/)
+        expect(t).not.toMatch(/\.tmp|EPERM|EACCES|EROFS/)
+    })
+    it("EBUSY names the other program", () => {
+        expect(editorSaveErrorText(wrap("EBUSY: resource busy or locked, open 'x'"), "a.ts")).toBe(
+            "a.ts is open in another program, so it was not saved. Your edits are still in the tab."
+        )
+    })
+    it("ENOSPC names the disk", () => {
+        expect(editorSaveErrorText(wrap("ENOSPC: no space left on device"), "a.ts")).toMatch(/^The disk is full, so a\.ts was not saved/)
+    })
+    it("ENOENT names the folder", () => {
+        expect(editorSaveErrorText(wrap("ENOENT: no such file or directory, open 'x'"), "a.ts")).toMatch(/^a\.ts's folder no longer exists/)
+    })
+    it("passes an unknown error through unwrapped", () => {
+        expect(editorSaveErrorText(wrap("Something odd"))).toBe("Something odd")
     })
 })

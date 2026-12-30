@@ -15,6 +15,13 @@
 - **View > Zoom In / Zoom Out / Actual Size** (Ctrl+= / Ctrl+- / Ctrl+0, 80-150%),
   remembered with the window. In the Terminal view those keys still size the
   terminal's text; the View menu zooms the interface from anywhere.
+- **Saving a read-only or locked file says so in a sentence** ("is read-only or
+  locked, so it was not saved. Your edits are still in the tab") instead of
+  Node's EPERM text with an internal temp-file name. Busy, full-disk and
+  missing-folder saves get their own sentences.
+- **Six more error messages lost "Error invoking remote method..."** (stage in
+  Changes, the Extend-agent modal, Remote devices, MCP removal, the remote
+  server's bind error). A test now keeps raw IPC messages out of the renderer.
 ## 0.27.0 - 2026-12-30
 
 - **Closing an editor tab with unsaved edits asks first.** The close button

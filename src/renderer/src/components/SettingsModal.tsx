@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ipcMessage } from "../../../shared/ipcError"
 import QRCode from "qrcode"
 import {
     useSettings,
@@ -123,7 +124,7 @@ function DevdeckMcpBlock(): JSX.Element {
             setNote(`Removed from ${project.name}/.mcp.json.`)
             setTimeout(() => setNote(""), 5000)
         } catch (e) {
-            setErr(`Couldn't remove it from ${project.name}/.mcp.json: ${(e as Error)?.message ?? e}`)
+            setErr(`Couldn't remove it from ${project.name}/.mcp.json: ${ipcMessage(e, "no reason given")}`)
         }
     }
     // Why Add is off, or null when it is on. The token is minted the first time
@@ -2180,7 +2181,7 @@ function RemoteSection(): JSX.Element {
         try {
             setPairingTok(await window.api.devices.regeneratePairingToken())
         } catch (err) {
-            setDeviceActionError(`Regenerate failed: ${(err as Error)?.message ?? String(err)}`)
+            setDeviceActionError(`Regenerate failed: ${ipcMessage(err, "no reason given")}`)
         }
     }
 
@@ -2193,7 +2194,7 @@ function RemoteSection(): JSX.Element {
                 (err) =>
                     on &&
                     setDeviceActionError(
-                        `Pairing token failed: ${(err as Error)?.message ?? String(err)}`
+                        `Pairing token failed: ${ipcMessage(err, "no reason given")}`
                     )
             )
         return () => {
@@ -2282,7 +2283,7 @@ function RemoteSection(): JSX.Element {
             // swallowing it left the input silently reverting to the old
             // name on the next 5s poll with no explanation at all, which is
             // its own kind of confusing. Surface it the same way.
-            setDeviceActionError(`Rename failed: ${(err as Error)?.message ?? String(err)}`)
+            setDeviceActionError(`Rename failed: ${ipcMessage(err, "no reason given")}`)
         }
     }
 
@@ -2297,7 +2298,7 @@ function RemoteSection(): JSX.Element {
             await window.api.devices.revoke(id)
             await refreshDevices()
         } catch (err) {
-            setDeviceActionError(`Revoke failed: ${(err as Error)?.message ?? String(err)}`)
+            setDeviceActionError(`Revoke failed: ${ipcMessage(err, "no reason given")}`)
         }
     }
 

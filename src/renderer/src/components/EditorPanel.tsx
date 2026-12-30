@@ -24,7 +24,7 @@ import { Icon } from "./Icon"
 import { focusRoving, stripKey, treeKey } from "../roving"
 import { useTreeChanges, type TreeChanges } from "./useTreeChanges"
 import { changeFor, changeLetter, changeWord, relKey, relPath } from "../changesView"
-import { editorErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../editorFile"
+import { editorErrorText, editorSaveErrorText, joinBom, settleDirtyClose, shortFileName, splitBom } from "../editorFile"
 import { choose } from "../confirm"
 
 interface OpenFile {
@@ -452,7 +452,7 @@ export function EditorPanel(): JSX.Element {
             if (msg.includes(CHANGED_ON_DISK)) {
                 setConflict(path)
             } else {
-                setError(editorErrorText(e, file.name))
+                setError(editorSaveErrorText(e, file.name))
             }
             return false
         }

@@ -121,7 +121,7 @@ function ChangesBody(): JSX.Element | null {
             done = await fn()
         } catch (e) {
             setBusy(false)
-            setNote(`${fail} - ${(e as Error).message}`)
+            setNote(`${fail} - ${ipcMessage(e, "no reason given")}`)
             refresh()
             return
         }

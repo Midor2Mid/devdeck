@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { ipcMessage } from "../../../shared/ipcError"
 import { useStore } from "../store"
 import { Modal, ModalBoundary } from "./Modal"
 import type { CatalogEntry, DiscoveredItem, InstalledItem, ItemKind, ExtendScope } from "../../../preload/index"
@@ -54,7 +55,7 @@ function ExtendAgentBody(): JSX.Element {
             setItems(await window.api.extend.preview(repo, ref))
         } catch (e) {
             setItems([])
-            setError((e as Error).message || "Failed to load repository.")
+            setError(ipcMessage(e, "Failed to load repository."))
         } finally {
             setBusy("")
         }
@@ -67,7 +68,7 @@ function ExtendAgentBody(): JSX.Element {
             await window.api.extend.install(sourceRepo, sourceRef, { kind: item.kind, name: item.name, sourcePath: item.sourcePath }, scope, projectPath)
             refreshInstalled()
         } catch (e) {
-            setError((e as Error).message || "Install failed.")
+            setError(ipcMessage(e, "Install failed."))
         } finally {
             setBusy("")
         }
@@ -79,7 +80,7 @@ function ExtendAgentBody(): JSX.Element {
             await window.api.extend.remove(item, projectPath)
             refreshInstalled()
         } catch (e) {
-            setError((e as Error).message || "Remove failed.")
+            setError(ipcMessage(e, "Remove failed."))
         } finally {
             setBusy("")
         }

@@ -25,7 +25,7 @@ export function joinBom(text: string, bom: boolean | undefined): string {
 }
 
 /**
- * The sentence an open or save failure shows: Electron's IPC wrapper removed,
+ * The sentence an open failure shows: Electron's IPC wrapper removed,
  * and for the two refusals the editor makes on purpose (too large, binary) the
  * next step named, because the file is fine and the user still wants it open.
  */
@@ -35,6 +35,27 @@ export function editorErrorText(err: unknown, name?: string): string {
     const size = /^File too large to open \((\d+) KB\)/.exec(msg)
     if (size) return `${what} is ${size[1]} KB, over the editor's 2 MB limit. Open it in another editor.`
     if (msg.startsWith("Binary file")) return `${what} is a binary file, so the text editor won't open it. Open it in the app that made it.`
+    return msg
+}
+
+/**
+ * The sentence a failed SAVE shows. Separate from `editorErrorText` because the
+ * same errno means something else on open: "was not saved" after a refused
+ * read would be a claim about an action that never happened.
+ *
+ * A write error arrives as Node's text, which names the atomic-write temp file
+ * (`x.txt.36992.be84e2f0.tmp`) - a DevDeck internal the user never made. The
+ * code is the fact; the sentence says what it means for the edits.
+ */
+export function editorSaveErrorText(err: unknown, name?: string): string {
+    const msg = ipcMessage(err, "Couldn't save this file.")
+    const what = name ?? "This file"
+    const code = /^(EPERM|EACCES|EROFS|EBUSY|ENOSPC|ENOENT)\b/.exec(msg)?.[1]
+    if (code === "EPERM" || code === "EACCES" || code === "EROFS")
+        return `${what} is read-only or locked, so it was not saved. Your edits are still in the tab - clear the read-only flag, or copy them out.`
+    if (code === "EBUSY") return `${what} is open in another program, so it was not saved. Your edits are still in the tab.`
+    if (code === "ENOSPC") return `The disk is full, so ${what} was not saved. Your edits are still in the tab.`
+    if (code === "ENOENT") return `${what}'s folder no longer exists, so it was not saved. Your edits are still in the tab.`
     return msg
 }
 

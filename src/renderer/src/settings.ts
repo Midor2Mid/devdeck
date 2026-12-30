@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { ipcMessage } from "../../shared/ipcError"
 import { toast } from "./toast"
 import {
     applyTheme,
@@ -1045,7 +1046,7 @@ export const useSettings = create<SettingsState>((set, get) => {
                 set({ remoteBindError: result.ok ? null : (result.reason ?? "Failed to start.") })
             }
         } catch (err) {
-            if (mySeq === applySeq) set({ remoteBindError: (err as Error)?.message ?? String(err) })
+            if (mySeq === applySeq) set({ remoteBindError: ipcMessage(err, "Failed to start.") })
         }
     }
     // Debounced: `setRemote` fires on every keystroke in fields like Port, and
