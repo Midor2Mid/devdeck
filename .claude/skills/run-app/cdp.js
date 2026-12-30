@@ -352,7 +352,14 @@ async function withApp(
     warnStale()
     const seeded = seed ? seedProject(seed) : null
     if (seeded) userDataDir = seeded.userDataDir
-    const args = [".", `--remote-debugging-port=${debugPort}`]
+    // Windows marks a fully covered window hidden, and Chromium then paints nothing:
+    // terminals stay blank and openTerminal() times out because of what is in front.
+    const args = [
+        ".",
+        `--remote-debugging-port=${debugPort}`,
+        "--disable-backgrounding-occluded-windows",
+        "--disable-features=CalculateNativeWinOcclusion"
+    ]
     if (userDataDir) args.push(`--user-data-dir=${userDataDir}`)
     const proc = spawn(electronPath, [...args, ...extraArgs], {
         cwd: PROJ,
