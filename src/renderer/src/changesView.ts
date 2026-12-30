@@ -181,25 +181,62 @@ export const CHANGE_ROW_CAP = 300
 export const CHANGE_ROW_STEP = 500
 export const CHANGE_ROW_SLACK = 100
 
-/** What the Changes list mounts: files [0, shown), and what the cut hides. */
+/** Rows drawn on each side of a selection past the cut. */
+export const CHANGE_ROW_WINDOW = 25
+
+/**
+ * What the Changes list mounts: files [0, head), and, when the selection lies
+ * past that, files [from, to) around it, with `gap` undrawn files between.
+ */
 export interface ChangeSlice {
-    shown: number
+    head: number
+    window: { from: number; to: number } | null
+    /** Files between the head and the window; 0 when they meet or there is no window. */
+    gap: number
+    /** Every file not drawn: the gap plus the tail after the last drawn row. */
     hidden: number
-    /** Staged files past the cut: the commit button counts them, so the cut must say so. */
+    /** Staged files not drawn: the commit button counts them, so the cut must say so. */
     hiddenStaged: number
 }
 
 /**
- * The prefix of `files` to mount under `cap`, widened to the selected row so
- * Down / End never select a row that is not drawn. Pure.
+ * The rows of `files` to mount under `cap`. A selection past the cap (Down
+ * across the cut, End) draws a window of CHANGE_ROW_WINDOW rows each side of
+ * it rather than every row up to it: End on 2,959 files had mounted them all,
+ * the 22.5k nodes the cap exists to prevent. Pure.
  */
 export function sliceChangeRows(files: readonly { staged: boolean }[], cap: number, selIndex = -1): ChangeSlice {
-    let shown = Math.min(files.length, Math.max(0, Math.floor(cap)))
-    if (Number.isInteger(selIndex) && selIndex >= shown && selIndex < files.length) shown = selIndex + 1
-    if (files.length - shown <= CHANGE_ROW_SLACK) return { shown: files.length, hidden: 0, hiddenStaged: 0 }
+    const n = files.length
+    let head = Math.min(n, Math.max(0, Math.floor(cap)))
+    if (n - head <= CHANGE_ROW_SLACK) head = n
+    let window: ChangeSlice["window"] = null
+    if (Number.isInteger(selIndex) && selIndex >= head && selIndex < n) {
+        let from = Math.max(head, selIndex - CHANGE_ROW_WINDOW)
+        let to = Math.min(n, selIndex + CHANGE_ROW_WINDOW + 1)
+        // A gap or tail no bigger than a window is drawn rather than marked.
+        if (from - head <= CHANGE_ROW_WINDOW) from = head
+        if (n - to <= CHANGE_ROW_WINDOW) to = n
+        window = { from, to }
+    }
+    const drawnTo = window ? window.to : head
+    const gap = window ? window.from - head : 0
     let hiddenStaged = 0
-    for (let i = shown; i < files.length; i++) if (files[i].staged) hiddenStaged++
-    return { shown, hidden: files.length - shown, hiddenStaged }
+    for (let i = head; i < n; i++) {
+        const undrawn = i >= drawnTo || (window !== null && i < window.from)
+        if (undrawn && files[i].staged) hiddenStaged++
+    }
+    return { head, window, gap, hidden: gap + (n - drawnTo), hiddenStaged }
+}
+
+/** The file indices to mount, in order, with a `gap` entry where undrawn files sit between. Pure. */
+export function changeRowPlan(slice: ChangeSlice): ({ index: number } | { gap: number })[] {
+    const out: ({ index: number } | { gap: number })[] = []
+    for (let i = 0; i < slice.head; i++) out.push({ index: i })
+    if (slice.window) {
+        if (slice.gap > 0) out.push({ gap: slice.gap })
+        for (let i = slice.window.from; i < slice.window.to; i++) out.push({ index: i })
+    }
+    return out
 }
 
 /** A change path as the list draws it: the directory gives way, the file name holds. Pure. */

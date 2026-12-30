@@ -244,18 +244,21 @@ describe("retargetChanges", () => {
     })
 })
 
-import { sliceChangeRows, CHANGE_ROW_CAP, CHANGE_ROW_SLACK } from "../src/renderer/src/changesView"
+import { sliceChangeRows, changeRowPlan, CHANGE_ROW_CAP, CHANGE_ROW_SLACK, CHANGE_ROW_WINDOW } from "../src/renderer/src/changesView"
 
 describe("sliceChangeRows", () => {
     const rows = (n: number, staged: number[] = []): { staged: boolean }[] =>
         Array.from({ length: n }, (_, i) => ({ staged: staged.includes(i) }))
+    const drawn = (s: ReturnType<typeof sliceChangeRows>): number[] =>
+        changeRowPlan(s).flatMap((r) => ("index" in r ? [r.index] : []))
 
     it("draws a short list whole", () => {
-        expect(sliceChangeRows(rows(40), CHANGE_ROW_CAP)).toEqual({ shown: 40, hidden: 0, hiddenStaged: 0 })
+        expect(sliceChangeRows(rows(40), CHANGE_ROW_CAP)).toEqual({ head: 40, window: null, gap: 0, hidden: 0, hiddenStaged: 0 })
     })
 
     it("cuts a long list at the cap and counts the staged files it hides", () => {
-        expect(sliceChangeRows(rows(2959, [5, 400, 2958]), CHANGE_ROW_CAP)).toEqual({ shown: 300, hidden: 2659, hiddenStaged: 2 })
+        const s = sliceChangeRows(rows(2959, [5, 400, 2958]), CHANGE_ROW_CAP)
+        expect(s).toEqual({ head: 300, window: null, gap: 0, hidden: 2659, hiddenStaged: 2 })
     })
 
     it("never cuts off a remainder within the slack", () => {
@@ -263,10 +266,39 @@ describe("sliceChangeRows", () => {
         expect(sliceChangeRows(rows(CHANGE_ROW_CAP + CHANGE_ROW_SLACK + 1), CHANGE_ROW_CAP).hidden).toBe(CHANGE_ROW_SLACK + 1)
     })
 
-    it("widens to the selected row, so keyboard selection is always drawn", () => {
-        expect(sliceChangeRows(rows(2000), 300, 300).shown).toBe(301)
-        expect(sliceChangeRows(rows(2000), 300, 1999)).toEqual({ shown: 2000, hidden: 0, hiddenStaged: 0 })
-        expect(sliceChangeRows(rows(2000), 300, -1).shown).toBe(300)
-        expect(sliceChangeRows(rows(2000), Infinity).shown).toBe(2000)
+    it("End on 2,959 files draws the head and a window at the end, not every row", () => {
+        const s = sliceChangeRows(rows(2959, [10, 1000, 2950]), 300, 2958)
+        expect(s.window).toEqual({ from: 2958 - CHANGE_ROW_WINDOW, to: 2959 })
+        expect(s.gap).toBe(2958 - CHANGE_ROW_WINDOW - 300)
+        expect(s.hidden).toBe(s.gap)
+        // 1000 is in the gap; 2950 is drawn in the window; 10 in the head.
+        expect(s.hiddenStaged).toBe(1)
+        const d = drawn(s)
+        expect(d.length).toBe(300 + CHANGE_ROW_WINDOW + 1)
+        expect(d).toContain(2958)
+        expect(changeRowPlan(s).filter((r) => "gap" in r)).toEqual([{ gap: s.gap }])
+    })
+
+    it("Down across the cut draws the next row with no gap, and a tail after it", () => {
+        const s = sliceChangeRows(rows(2000), 300, 300)
+        expect(s.window).toEqual({ from: 300, to: 300 + CHANGE_ROW_WINDOW + 1 })
+        expect(s.gap).toBe(0)
+        expect(s.hidden).toBe(2000 - (300 + CHANGE_ROW_WINDOW + 1))
+        expect(drawn(s)).toEqual(Array.from({ length: 300 + CHANGE_ROW_WINDOW + 1 }, (_, i) => i))
+    })
+
+    it("a selection mid-list is drawn with its neighbours, in index order", () => {
+        const s = sliceChangeRows(rows(2000, [1000, 1500]), 300, 1000)
+        expect(s.window).toEqual({ from: 1000 - CHANGE_ROW_WINDOW, to: 1000 + CHANGE_ROW_WINDOW + 1 })
+        expect(s.hidden).toBe(2000 - 300 - (2 * CHANGE_ROW_WINDOW + 1))
+        expect(s.hiddenStaged).toBe(1)
+        const d = drawn(s)
+        expect(d).toEqual([...d].sort((a, b) => a - b))
+    })
+
+    it("Home, a selection inside the head, and Show all draw no window", () => {
+        expect(sliceChangeRows(rows(2000), 300, 0).window).toBeNull()
+        expect(sliceChangeRows(rows(2000), 300, -1).head).toBe(300)
+        expect(sliceChangeRows(rows(2000), Infinity, 1999)).toEqual({ head: 2000, window: null, gap: 0, hidden: 0, hiddenStaged: 0 })
     })
 })

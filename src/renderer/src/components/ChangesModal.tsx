@@ -9,6 +9,7 @@ import {
     CHANGE_ROW_CAP,
     CHANGE_ROW_STEP,
     changeTag,
+    changeRowPlan,
     changeWord,
     changesGate,
     changesTotal,
@@ -242,6 +243,13 @@ function ChangesBody(): JSX.Element | null {
     const selIndex = fileList.findIndex((f) => f.path === sel?.path)
     // Widened to the selection, so Down / End past the cut draw the row they select.
     const cut = sliceChangeRows(fileList, rowCap, selIndex)
+    // The button that was clicked unmounts with the cut ("Show all") or may,
+    // and focus left on a removed node falls to <body>: outside the modal's
+    // trap, so Esc, Tab and the arrows stopped working. Back to the list.
+    const showMore = (cap: number): void => {
+        setRowCap(cap)
+        requestAnimationFrame(() => listRef.current?.focus())
+    }
 
     return (
         <Modal
@@ -300,7 +308,17 @@ function ChangesBody(): JSX.Element | null {
                     ) : files.length === 0 ? (
                         <div className="muted sidebar-empty">Working tree clean - nothing to review.</div>
                     ) : (
-                        files.slice(0, cut.shown).map((f, i) => {
+                        changeRowPlan(cut).map((row) => {
+                            // Undrawn files between the head and the selection's
+                            // window: a marker, hidden from the listbox's options.
+                            if ("gap" in row)
+                                return (
+                                    <div key="gap" className="diff-more ch-gap" aria-hidden="true">
+                                        {row.gap.toLocaleString()} {row.gap === 1 ? "file" : "files"} not shown
+                                    </div>
+                                )
+                            const i = row.index
+                            const f = files[i]
                             const { dir, base } = splitChangePath(f.path)
                             const tag = changeTag(f.label)
                             const size = rowStat(stats, f.path)
@@ -353,11 +371,11 @@ function ChangesBody(): JSX.Element | null {
                             {cut.hiddenStaged > 0 && `, ${cut.hiddenStaged.toLocaleString()} of them staged`}
                         </span>
                         {cut.hidden > CHANGE_ROW_STEP && (
-                            <button className="btn-min" onClick={() => setRowCap(cut.shown + CHANGE_ROW_STEP)}>
+                            <button className="btn-min" onClick={() => showMore(cut.head + CHANGE_ROW_STEP)}>
                                 Show {CHANGE_ROW_STEP.toLocaleString()} more
                             </button>
                         )}
-                        <button className="btn-min" onClick={() => setRowCap(Infinity)}>
+                        <button className="btn-min" onClick={() => showMore(Infinity)}>
                             Show all
                         </button>
                     </div>

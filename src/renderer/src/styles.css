@@ -5959,6 +5959,8 @@ input.browser-url:focus-visible {
 }
 /* .diff-more's dashed rule and copy, fitted to the narrow column. */
 .ch-more { flex-wrap: wrap; flex: none; margin: 0 6px 6px; }
+/* Files skipped between the first rows and a selection drawn past the cut. */
+.ch-gap { margin: 4px 0; }
 .ch-file {
     display: flex;
     align-items: center;
