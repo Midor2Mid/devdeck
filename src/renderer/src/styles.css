@@ -2043,7 +2043,11 @@ button .ic,
 /* A slot in the column above the copy, never a layer behind it: centred
    behind the text, the ring's stroke ran through the Editor's "Select a file
    from the tree" line. First contact made the same move first. */
-.empty-state::before {
+/* First contact only. On the Editor and the Live board the broken ring sat
+   above "Select a file..." right after a view switch - exactly where a loader
+   would be - and read as one. Those states name their next step; the
+   sentence is enough. First contact is where the ring is the brand. */
+.empty-state.first-contact::before {
     content: "";
     flex: none;
     width: 96px;

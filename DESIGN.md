@@ -242,8 +242,10 @@ Three things fall out of that, and all three were live defects:
   existing `--muted` → `--text` ink step carry it.
 
 The cuts this rule required, recorded so they are not quietly re-added:
-`.topbar-brand` and the `.empty-state` ensō watermark (brand is not an act) →
-`--muted`; `.sb-changes` and `.sb-pull.behind` (facts about the repo) → `--text`
+`.topbar-brand` and the first-contact ensō watermark (brand is not an act) →
+`--muted` (the watermark is on first contact only: on the Editor and Live board
+empty states a broken ring read as a loading spinner, so they carry the sentence
+alone); `.sb-changes` and `.sb-pull.behind` (facts about the repo) → `--text`
 with the accent only on hover; `+ Claude` and its split-button caret → ghost;
 `.wt-tag`'s `main` chip → the bare-uppercase classification tier (it was a
 `--moss` fill borrowing `--on-accent`, which only worked while that ink was a
