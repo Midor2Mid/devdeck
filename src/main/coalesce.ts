@@ -6,12 +6,17 @@
  * made right after a stage, an agent's write or a file save would get counts
  * read before that change. So a call that lands while a run is going waits
  * for one fresh run queued behind it, and every call landing in that window
- * shares that same queued run. Three overlapping `git:changeStats` calls on a
- * 2,959-file tree cost 4.9-5.4 s run side by side; here they cost at most two
- * runs back to back, and usually the second is shared by everyone.
+ * shares that same queued run. A call within `joinMs` of a run's start joins
+ * that run outright: nothing can have changed in between that the run did not
+ * also see, and queueing it made three simultaneous asks two back-to-back runs
+ * (measured 6.3 s, against 4.6-4.8 s for three side by side and ~3.2 s for one).
  */
-export function coalescePerKey<R>(fn: (key: string) => Promise<R>): (key: string) => Promise<R> {
-    const state = new Map<string, { running: Promise<R>; next?: Promise<R> }>()
+export function coalescePerKey<R>(
+    fn: (key: string) => Promise<R>,
+    { joinMs = 50, now = () => Date.now() }: { joinMs?: number; now?: () => number } = {}
+): (key: string) => Promise<R> {
+    type Entry = { running: Promise<R>; startedAt: number; next?: Promise<R> }
+    const state = new Map<string, Entry>()
     const noop = (): void => {}
 
     const start = (key: string): Promise<R> => {
@@ -23,7 +28,7 @@ export function coalescePerKey<R>(fn: (key: string) => Promise<R>): (key: string
         } catch (e) {
             running = Promise.reject(e)
         }
-        const entry: { running: Promise<R>; next?: Promise<R> } = { running }
+        const entry: Entry = { running, startedAt: now() }
         state.set(key, entry)
         running
             .finally(() => {
@@ -36,6 +41,7 @@ export function coalescePerKey<R>(fn: (key: string) => Promise<R>): (key: string
     return (key) => {
         const s = state.get(key)
         if (!s) return start(key)
+        if (now() - s.startedAt <= joinMs) return s.running
         // The slot is cleared by `running`'s finally, registered before this
         // then, so start() below finds it empty and claims it.
         if (!s.next) s.next = s.running.then(noop, noop).then(() => start(key))

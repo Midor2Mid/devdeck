@@ -17,8 +17,10 @@ const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0))
 describe("coalescePerKey", () => {
     it("calls during a run share one fresh run queued behind it, never the stale one", async () => {
         const g = gated()
-        const run = coalescePerKey(g.fn)
+        let t = 0
+        const run = coalescePerKey(g.fn, { now: () => t })
         const a = run("repo")
+        t = 1000
         const b = run("repo")
         const c = run("repo")
         expect(g.starts).toEqual(["repo"])
@@ -29,6 +31,19 @@ describe("coalescePerKey", () => {
         g.release(1)
         expect(await b).toBe("repo#2")
         expect(await c).toBe("repo#2")
+    })
+
+    it("calls within joinMs of a run's start share that run", async () => {
+        const g = gated()
+        let t = 0
+        const run = coalescePerKey(g.fn, { joinMs: 50, now: () => t })
+        const a = run("repo")
+        t = 50
+        const b = run("repo")
+        expect(g.starts).toEqual(["repo"])
+        g.release(0)
+        expect(await a).toBe("repo#1")
+        expect(await b).toBe("repo#1")
     })
 
     it("different keys never wait for each other", async () => {
@@ -54,11 +69,14 @@ describe("coalescePerKey", () => {
 
     it("a failure reaches its callers, frees the key, and the queued run still happens", async () => {
         let n = 0
-        const run = coalescePerKey(async (k: string) => {
-            n++
-            if (n === 1) throw new Error("index.lock")
-            return `${k}#${n}`
-        })
+        const run = coalescePerKey(
+            async (k: string) => {
+                n++
+                if (n === 1) throw new Error("index.lock")
+                return `${k}#${n}`
+            },
+            { joinMs: -1 }
+        )
         const a = run("k")
         const b = run("k")
         await expect(a).rejects.toThrow("index.lock")
