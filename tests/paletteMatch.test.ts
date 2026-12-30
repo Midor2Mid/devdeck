@@ -7,12 +7,15 @@ import {
     rankByTier,
     filterMatches,
     bestRowIndex,
+    maxSubsequenceSpan,
+    namePathTier,
     TIER_EXACT,
     TIER_PREFIX,
     TIER_WORD_START,
     TIER_SUBSTRING,
     TIER_SUBSEQUENCE
 } from "../src/renderer/src/paletteMatch"
+import { paletteSettingRows, rankSettingRows } from "../src/renderer/src/settingsPalette"
 
 // The palette's static command titles, in the order CommandPalette authors them
 // (agent/ssh/pipeline/theme/style rows are generated and left out). The guard
@@ -33,6 +36,8 @@ const COMMANDS = [
     "Jump to the agent waiting longest",
     "Review with agents… — reviewers read the diff (uses agent sessions)",
     "Zoom the focused pane",
+    "Split right",
+    "Split down",
     "Reopen the last closed session",
     "Open prompt composer",
     "AI usage — tokens & cost",
@@ -147,18 +152,19 @@ describe("rankByTier over the real command list", () => {
         // Each pair: the query, the strangers it used to list above the real hit.
         expect(matchTier(live, "mcp")).toBeNull()
         expect(matchTier("Zoom the focused pane", "mcp")).toBeNull()
-        // "Open prompt composer" keeps m-p-t-c-o-m-p inside 7 characters, a
-        // scatter tight enough to stay listed (last, after "Settings: MCP").
-        expect(matchTier("Open prompt composer", "mcp")).toBe(TIER_SUBSEQUENCE)
+        // "Open prompt composer" keeps m-p-t-c-o-m-p inside 7 characters. That
+        // stayed listed under the old 3-per-letter cap; a 3-letter query now
+        // allows 5 (ux 2027-01-05 #6), so it goes too.
+        expect(matchTier("Open prompt composer", "mcp")).toBeNull()
         expect(matchTier("Diff — uncommitted changes in the active project", "mcp")).toBeNull()
         expect(matchTier(live, "ssh")).toBeNull()
         expect(matchTier("Review with agents… — reviewers read the diff (uses agent sessions)", "ssh")).toBeNull()
         expect(matchTier("Keep shell output between runs", "hook")).toBeNull()
         expect(matchTier("Keep shell output between runs", "tunnel")).toBeNull()
-        // `port` over "Style: Modern Pro (current)" spans 12 of an allowed 14,
-        // so the cap does not reach it; it stays a last-tier match.
-        expect(matchTier("Style: Modern Pro (current)", "port")).toBe(TIER_SUBSEQUENCE)
-        expect(rankByTier(COMMANDS, "mcp", id)).toEqual(["Open prompt composer"])
+        // `port` over "Style: Modern Pro (current)" spans 12: inside the old
+        // cap of 14, outside the short-query cap of 6.
+        expect(matchTier("Style: Modern Pro (current)", "port")).toBeNull()
+        expect(rankByTier(COMMANDS, "mcp", id)).toEqual([])
         expect(rankByTier(COMMANDS, "ssh", id)).toEqual([])
     })
 
@@ -172,8 +178,25 @@ describe("rankByTier over the real command list", () => {
     it("an acronym is exempt from the span cap; a tight scatter is inside it", () => {
         expect(matchTier("Terminal font size", "tfs")).toBe(TIER_SUBSEQUENCE)
         expect(matchTier("Reopen the last closed session", "rtlcs")).toBe(TIER_SUBSEQUENCE)
-        expect(matchTier("abcdefghijk", "aek")).toBe(TIER_SUBSEQUENCE) // span 10 <= 11
-        expect(matchTier("abcdefghijklm", "aem")).toBeNull() // span 12 > 11
+        // Up to SHORT_QUERY letters: length + 2.
+        expect(maxSubsequenceSpan("aek")).toBe(5)
+        expect(matchTier("abcdef", "aef")).toBe(TIER_SUBSEQUENCE) // span 5 <= 5
+        expect(matchTier("abcdefg", "aeg")).toBeNull() // span 6 > 5
+        expect(matchTier("abcdefghijk", "aek")).toBeNull() // span 10: inside the old cap of 11
+        // Longer queries keep three per letter plus two.
+        expect(maxSubsequenceSpan("aeimr")).toBe(17)
+        expect(matchTier("abcdefghijklmnopqr", "aeimr")).toBe(TIER_SUBSEQUENCE) // span 17
+        expect(matchTier("abcdefghijklmnopqrs", "aeims")).toBeNull() // span 18
+    })
+
+    it("an acronym's runs may be longer than one letter, under the same word-skip cap", () => {
+        // g, t, then "te": seven characters, three word starts.
+        expect(matchTier("Go to Terminal", "gte")).toBe(TIER_SUBSEQUENCE)
+        expect(matchTier("Terminal font size", "tefosi")).toBe(TIER_SUBSEQUENCE)
+        // A run must START a word: the "i" of "editor" does not.
+        expect(matchTier("Go to Editor", "git")).toBeNull()
+        // Two words skipped between runs is still refused.
+        expect(matchTier("axxxx bxxxx cxxxx dxxxx", "adx")).toBeNull()
     })
 
     it("an acronym may skip at most one word between initials (review 0.27 #2)", () => {
@@ -192,9 +215,45 @@ describe("rankByTier over the real command list", () => {
         expect(matchTier("axxxx qxxxx wxxxx zxxxx axxxx cxxxx", "ac")).toBe(TIER_SUBSEQUENCE)
     })
 
+    it("short queries list the rows that say the word, not scattered letters (ux 2027-01-05 #6)", () => {
+        // `git` listed Go to Editor, Jump to the agent waiting longest and Diff
+        // ahead of every Git row; none of them says git.
+        expect(rankByTier(COMMANDS, "git", id)).toEqual([])
+        expect(matchTier("Go to Editor", "git")).toBeNull()
+        expect(matchTier("Jump to the agent waiting longest", "git")).toBeNull()
+        expect(matchTier("Diff — uncommitted changes in the active project", "git")).toBeNull()
+        // So the first rows a `git` query renders are the Settings ones that say Git.
+        const settings = rankSettingRows(paletteSettingRows(true), "git", 8)
+        expect(settings.length).toBeGreaterThan(0)
+        for (const r of settings) expect(r.hay.toLowerCase()).toContain("git")
+        expect(settings.map((r) => r.title)).toContain("Settings: Git")
+        // `pane` ranks the pane command first.
+        expect(top("pane")).toBe("Zoom the focused pane")
+        // `split` finds both split commands.
+        expect(rankByTier(COMMANDS, "split", id).slice(0, 2)).toEqual(["Split right", "Split down"])
+    })
+
     it("abbreviations keep working", () => {
         expect(top("gtt")).toBe("Go to Terminal")
         expect(top("gte")).toBe("Go to Terminal") // authored order breaks the tie with "Go to Editor"
+    })
+})
+
+describe("namePathTier (project rows)", () => {
+    const path = "D:\\Personal\\ux5proj\\plain-shop"
+    it("does not match a path's scattered letters (ux 2027-01-05 #6)", () => {
+        // p-a-n-e is spread over "Personal" and "plain": in a path that is noise.
+        expect(namePathTier("ux5-plain", "D:\\Personal\\aaa\\pxaxnxe", "pane")).toBeNull()
+        expect(namePathTier("ux5-plain", path, "pane")).toBeNull()
+    })
+    it("still matches a folder name typed contiguously, and the name any way", () => {
+        expect(namePathTier("shop", path, "ux5proj")).toBe(TIER_WORD_START)
+        expect(namePathTier("shop", path, "proj")).toBe(TIER_SUBSTRING)
+        expect(namePathTier("ux5-plain", path, "plain")).toBe(TIER_WORD_START)
+        expect(namePathTier("devdeck", path, "dvd")).toBe(TIER_SUBSEQUENCE)
+    })
+    it("takes the better of the two", () => {
+        expect(namePathTier("shop", "D:\\shop", "shop")).toBe(TIER_EXACT)
     })
 })
 

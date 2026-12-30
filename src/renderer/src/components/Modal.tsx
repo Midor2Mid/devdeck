@@ -3,6 +3,7 @@ import { RegionBoundary } from "./RegionBoundary"
 import { closeLayer, isTopLayer, layerBelow, openLayer } from "../overlayStack"
 import { lastInput } from "../inputModality"
 import { focusables, keepTabInside } from "../tabTrap"
+import { takeFocusReturn } from "../focusReturn"
 
 /**
  * The boundary a modal wraps ITSELF in.
@@ -72,8 +73,11 @@ export function Modal({
      * "dialog" focuses the dialog itself rather than its first control - for a
      * modal whose controls arrive asynchronously, where "first" would land on
      * whatever happened to be rendered at mount (usually the close button).
+     * Any other string is a selector for the control to focus, falling back
+     * to "first" when nothing matches - Settings focuses its open section's
+     * nav item, which is the nav's one Tab stop.
      */
-    initialFocus?: "first" | "dialog"
+    initialFocus?: "first" | "dialog" | (string & {})
     children: React.ReactNode
 }): JSX.Element {
     const ref = useRef<HTMLDivElement>(null)
@@ -83,7 +87,9 @@ export function Modal({
     const onCloseRef = useRef(onClose)
     onCloseRef.current = onClose
     useEffect(() => {
-        const prev = document.activeElement as HTMLElement | null
+        // A window opened by a palette command returns to what opened the
+        // palette: the palette itself is already gone (focusReturn.ts).
+        const prev = takeFocusReturn(document.activeElement as HTMLElement | null)
         const el = ref.current
         // autofocus the first focusable, else the dialog itself
         // A modal opened with the mouse does not start with a focus ring on its
@@ -92,7 +98,11 @@ export function Modal({
         // Programmatic focus matches :focus-visible, so the dialog itself takes
         // focus instead; Tab goes to the first control from there. A text field
         // still takes focus, because typing is what that modal is for.
-        let first = initialFocus === "dialog" || !el ? undefined : focusables(el)[0]
+        const wanted =
+            el && initialFocus !== "first" && initialFocus !== "dialog"
+                ? el.querySelector<HTMLElement>(initialFocus)
+                : null
+        let first = initialFocus === "dialog" || !el ? undefined : (wanted ?? focusables(el)[0])
         if (first && lastInput() === "pointer" && !isTextEntry(first)) first = undefined
         ;(first ?? el)?.focus()
         const layer = openLayer(() => ref.current)

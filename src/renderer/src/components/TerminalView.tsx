@@ -79,9 +79,10 @@ function launchPrimaryAgent(newTab: (agentId: string) => void, repeat: boolean):
 /**
  * Split the active pane, or answer why not. The buttons and the chords both
  * come here, so a chord cannot reach a split the button refuses, and a refused
- * gesture answers with the fix rather than a second copy of the tip.
+ * gesture answers with the fix rather than a second copy of the tip. The
+ * palette's Split commands come here too, for the same reason.
  */
-function requestSplit(dir: "row" | "col", agentId: string): void {
+export function requestSplit(dir: "row" | "col", agentId: string): void {
     const s = useStore.getState()
     const tab = s.activeId ? s.activeTab(s.activeId) : undefined
     const reason = splitBlockedReason(s.termLayout, !!tab)

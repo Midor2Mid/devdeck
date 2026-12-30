@@ -2713,13 +2713,32 @@ function keepFocusAfterRemove(target: EventTarget, content: HTMLElement | null):
 
 export function SettingsModal(): JSX.Element {
     const s = useSettings()
-    const [section, setSection] = useState<Section>("appearance")
+    // Opened at a section (the palette's "Settings: X"), the first frame is
+    // already that section: starting on Appearance and switching in an effect
+    // left the Modal's initial focus on Appearance while the stripe moved on.
+    const [section, setSection] = useState<Section>(() =>
+        s.settingsSection && isSection(s.settingsSection) ? s.settingsSection : "appearance"
+    )
     // One scroller serves every section, so without this a section opened at
     // the previous one's offset - partway down its second card, heading and
     // intro off screen. Layout effect: reset before paint, no visible jump.
     const contentRef = useRef<HTMLDivElement>(null)
     useLayoutEffect(() => {
         contentRef.current?.scrollTo(0, 0)
+    }, [section])
+
+    // The nav scrolls, and at 900x600 "Settings: About" opened with the
+    // active item below the fold: no visible stripe, and the only ring on
+    // Appearance. Keep the open section's item in view, and when the nav has
+    // focus on another item (a deep link switched the section under it),
+    // move focus with the section so ring and stripe agree.
+    const navRef = useRef<HTMLDivElement>(null)
+    useLayoutEffect(() => {
+        const item = navRef.current?.querySelector<HTMLElement>(".settings-nav-item.active")
+        if (!item) return
+        item.scrollIntoView({ block: "nearest" })
+        const focused = document.activeElement
+        if (focused !== item && focused instanceof HTMLElement && focused.matches(".settings-nav-item")) item.focus()
     }, [section])
 
     // Honour a deep-link (e.g. the palette's "Edit pipelines…"), so a buried
@@ -2771,11 +2790,17 @@ export function SettingsModal(): JSX.Element {
     }, [])
 
     return (
-        <Modal onClose={s.closeSettings} className="settings-modal" labelledBy="settings-modal-title">
+        <Modal
+            onClose={s.closeSettings}
+            className="settings-modal"
+            labelledBy="settings-modal-title"
+            initialFocus=".settings-nav-item.active"
+        >
                 {/* One Tab stop (the open section), arrows between sections:
                     fifteen stops stood between the modal and its first field. */}
                 <div
                     className="settings-nav"
+                    ref={navRef}
                     onKeyDown={(e) => {
                         const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>(".settings-nav-item")]
                         const to = listKey(e.key, items.indexOf(e.target as HTMLButtonElement), items.length)

@@ -66,34 +66,37 @@ function isSubsequence(t: string, q: string): boolean {
 }
 
 /**
- * The query's characters in order among the text's word initials: `tfs` ->
- * "Terminal font size". An acronym is exempt from the character span cap, but
- * not from a word one: each typed initial may skip at most
- * `MAX_SKIPPED_INITIALS` words after the previous one. Without it `bap` hit
+ * The query read as word starts: each typed run is the start of a word of `t`,
+ * in order - `tfs` -> "Terminal font size" (one letter per word), `gte` ->
+ * "Go to Terminal" (g, t, then "te"). An acronym is exempt from the character
+ * span cap, but not from a word one: between two runs at most
+ * `MAX_SKIPPED_INITIALS` words may be stepped over. Without it `bap` hit
  * "Live board - every terminal across projects" (b, then a and p four words
  * on), the same strewn-letter match the character cap exists to refuse.
+ *
+ * A run may be longer than one letter so the tight span for short queries
+ * (`maxSubsequenceSpan`) does not cost the abbreviations people type: `gte`
+ * spans 7 characters of "Go to Terminal" but is three word starts.
  */
 function isInitials(t: string, q: string): boolean {
     if (!PLAIN_WORD.test(q)) return false
-    const initials = words(t).map((w) => [...w][0])
+    const ws = words(t).map((w) => [...w])
     const chars = [...q]
-    // Try every start: the first occurrence of the first initial is not always
-    // the one with a tight run after it.
-    for (let start = initials.indexOf(chars[0]); start !== -1; start = initials.indexOf(chars[0], start + 1)) {
-        let prev = start
-        let ok = true
-        for (const c of chars.slice(1)) {
-            const next = initials.indexOf(c, prev + 1)
-            if (next === -1) return false
-            if (next - prev - 1 > MAX_SKIPPED_INITIALS) {
-                ok = false
-                break
+    // Depth-first over (query position, word to try): the inputs are a
+    // palette title and a few typed letters, so the search stays tiny.
+    const from = (qi: number, prev: number): boolean => {
+        if (qi === chars.length) return true
+        const last = prev < 0 ? ws.length - 1 : Math.min(ws.length - 1, prev + 1 + MAX_SKIPPED_INITIALS)
+        for (let j = prev + 1; j <= last; j++) {
+            const w = ws[j]
+            // Every length of run this word can take, longest last.
+            for (let k = 0; k < w.length && qi + k < chars.length && w[k] === chars[qi + k]; k++) {
+                if (from(qi + k + 1, j)) return true
             }
-            prev = next
         }
-        if (ok) return true
+        return false
     }
-    return false
+    return from(0, -1)
 }
 
 /**
@@ -103,13 +106,30 @@ function isInitials(t: string, q: string): boolean {
 export const MAX_SKIPPED_INITIALS = 1
 
 /**
+ * Queries this short or shorter get the tight span below. Three or four
+ * letters are almost always a word being typed, not an abbreviation, and an
+ * abbreviation of that length is an acronym, which `isInitials` judges on its
+ * own terms.
+ */
+export const SHORT_QUERY = 4
+
+/**
  * The widest window (last matched index minus first) a scattered match may
- * span: three characters per typed one, plus two. Keeps `gtt` -> "Go to
- * Terminal" (span 6) and `reopen` -> "Reopen the..." while refusing letters
- * strewn across a sentence.
+ * span.
+ *
+ * Short queries (up to `SHORT_QUERY` characters) get their length plus two:
+ * one or two stray letters, a typo's worth. At three per typed character,
+ * `git` (span 11) found g..i..t in "Go to Editor" and "Jump to the agent
+ * waiting longest", which listed above every row that said Git, and `pane`
+ * reached a project whose path held p..a..n..e (ux 2027-01-05 #6). Longer
+ * queries keep three per character plus two, which keeps `reopen` ->
+ * "Reopen the..." while refusing letters strewn across a sentence. `gtt` ->
+ * "Go to Terminal" no longer fits the short span; it is an acronym, and
+ * `isInitials` still finds it.
  */
 export function maxSubsequenceSpan(q: string): number {
-    return [...q].length * 3 + 2
+    const n = [...q].length
+    return n <= SHORT_QUERY ? n + 2 : n * 3 + 2
 }
 
 /**
@@ -164,6 +184,24 @@ export function rankByTier<T>(rows: readonly T[], q: string, hay: (r: T) => stri
     return scored.map((s) => s.r)
 }
 
+/**
+ * The tier for a row whose text is a NAME followed by a filesystem PATH (a
+ * palette project row). The name is matched like any title; the path only
+ * contiguously (exact, prefix, word-start, substring). A path is a long run of
+ * letters nobody reads, so any short query scatters through it: `pane`
+ * listed the project `ux5-plain` above "Zoom the focused pane" from the
+ * letters of its folder names (ux 2027-01-05 #6). Typing part of a folder
+ * name still finds the project.
+ */
+export function namePathTier(name: string, path: string, q: string): MatchTier | null {
+    const byName = matchTier(name, q)
+    const byPath = matchTier(path, q)
+    const pathTier = byPath === null || byPath === TIER_SUBSEQUENCE ? null : byPath
+    if (byName === null) return pathTier
+    if (pathTier === null) return byName
+    return Math.min(byName, pathTier) as MatchTier
+}
+
 /** Keep the rows that match, in their incoming order. */
 export function filterMatches<T>(rows: readonly T[], q: string, hay: (r: T) => string): T[] {
     return rows.filter((r) => matchTier(hay(r), q) !== null)
@@ -196,20 +234,23 @@ export function bestRowIndex<T>(rows: readonly T[], q: string, hay: (r: T) => st
  * A deferred row gets the cursor only when no other row matched better than
  * scattered letters and it matched strictly better than they did - so `font`
  * lands on "Terminal font family", while `term` stays on "Go to Terminal"
- * even though "Terminal font family" starts with it.
+ * even though "Terminal font family" starts with it. `tierOf` overrides how a
+ * row is scored (project rows use `namePathTier`); by default it is `matchTier`
+ * over `hay`.
  */
 export function bestRowIndexDeferring<T>(
     rows: readonly T[],
     q: string,
     hay: (r: T) => string,
-    deferred: (r: T) => boolean
+    deferred: (r: T) => boolean,
+    tierOf: (r: T) => MatchTier | null = (r) => matchTier(hay(r), q)
 ): number {
     let main = -1
     let mainTier = Infinity
     let tail = -1
     let tailTier = Infinity
     rows.forEach((r, i) => {
-        const tier = matchTier(hay(r), q)
+        const tier = tierOf(r)
         if (tier === null) return
         if (deferred(r)) {
             if (tier < tailTier) {

@@ -15,7 +15,7 @@ import { declaredFor } from "../declaredSignal"
 import type { DeclaredSignal } from "../../../shared/attention"
 import { sessionDir, worktreeLeaf } from "../worktree"
 import { paletteEmpty } from "../probeView"
-import { bestRowIndexDeferring, filterMatches, rankByTier } from "../paletteMatch"
+import { bestRowIndexDeferring, filterMatches, matchTier, namePathTier, rankByTier } from "../paletteMatch"
 import { paletteSettingRows, rankSettingRows, type PaletteSetting } from "../settingsPalette"
 import { pointerStep, type PointerAt } from "../hoverSelect"
 import { contextMenu } from "../contextmenu"
@@ -34,6 +34,8 @@ import { useProjectScan } from "../runProject"
 import { paletteLaunches } from "../paletteLaunch"
 import { plural } from "../plural"
 import { zoomCommands } from "../zoomKeys"
+import { requestSplit } from "./TerminalView"
+import { handOffFocus } from "../focusReturn"
 
 /**
  * The ONE search surface: sessions, projects and commands, behind `Ctrl+K`.
@@ -112,6 +114,11 @@ type Row =
     | { kind: "command"; id: string; hay: string; command: Command; run: () => void }
     | { kind: "setting"; id: string; hay: string; setting: PaletteSetting; run: () => void }
 
+/** How well a row answers `q`: a project by name and path apart, any other row by its hay. */
+function rowTier(r: Row, q: string): ReturnType<typeof matchTier> {
+    return r.kind === "project" ? namePathTier(r.project.name, r.project.path, q) : matchTier(r.hay, q)
+}
+
 export function CommandPalette(): JSX.Element {
     const store = useStore()
     const agents = useSettings((s) => s.agents)
@@ -141,6 +148,10 @@ export function CommandPalette(): JSX.Element {
     const declared = useStore((s) => s.declared)
     const folderStates = useFolderStates((s) => s.states)
     const close = (): void => store.setPaletteOpen(false)
+    // What had focus when the palette opened, read during the first render,
+    // before the input takes it. Handed to a window a command opens, so its
+    // Esc comes back here rather than to <body> (focusReturn.ts).
+    const [opener] = useState(() => document.activeElement as HTMLElement | null)
 
     const [q, setQ] = useState("")
     const [sel, setSel] = useState(0)
@@ -284,6 +295,10 @@ export function CommandPalette(): JSX.Element {
         cmds.push({ id: "act:pending", section: "Actions", title: "Jump to the agent waiting longest", kbd: "Ctrl+Shift+J", run: () => store.jumpToPending() })
         cmds.push({ id: "act:review-panel", section: "Actions", title: "Review with agents… — reviewers read the diff (uses agent sessions)", kbd: "Ctrl+Shift+R", run: () => store.setReviewOpen(true) })
         cmds.push({ id: "act:zoom", section: "Actions", title: "Zoom the focused pane", kbd: "Ctrl+Shift+Z", run: () => { store.setView("terminal"); store.toggleZoomPane() } })
+        // F1 listed both split chords and searching "split" found nothing. Through
+        // requestSplit, so the palette is refused exactly where the chord is.
+        cmds.push({ id: "act:split-right", section: "Actions", title: "Split right", kbd: "Ctrl+Shift+\\", run: () => { store.setView("terminal"); requestSplit("row", SHELL) } })
+        cmds.push({ id: "act:split-down", section: "Actions", title: "Split down", kbd: "Ctrl+Shift+-", run: () => { store.setView("terminal"); requestSplit("col", SHELL) } })
         cmds.push({ id: "act:reopen", section: "Actions", title: "Reopen the last closed session", run: () => store.reopenLastClosed() })
         cmds.push({ id: "act:composer", section: "Actions", title: "Open prompt composer", kbd: "Ctrl+Shift+I", run: () => { store.setView("terminal"); store.setComposerOpen(true) } })
         // These panels existed only as unlabelled deck icons, so searching
@@ -403,7 +418,9 @@ export function CommandPalette(): JSX.Element {
         const hay = (r: Row): string => r.hay
         return [
             { label: "Sessions", rows: filterMatches(sessionRows, q, hay) },
-            { label: "Projects", rows: filterMatches(projectRows, q, hay) },
+            // Name and path are matched apart: a path's letters scatter under
+            // any short query, so the path counts only when typed contiguously.
+            { label: "Projects", rows: projectRows.filter((r) => rowTier(r, q) !== null) },
             // Commands carry no attention or recency claim, so match strength
             // may order them: `Reopen` must list "Reopen the last closed
             // session" above Live board's long title, which only contains the
@@ -447,7 +464,7 @@ export function CommandPalette(): JSX.Element {
         // Trimmed, as the matcher trims: a query of spaces filters nothing, so
         // it is the empty query and keeps the flip-back preselect.
         if (q.trim() !== "") {
-            setSel(bestRowIndexDeferring(rows, q, (r) => r.hay, (r) => r.kind === "setting"))
+            setSel(bestRowIndexDeferring(rows, q, (r) => r.hay, (r) => r.kind === "setting", (r) => rowTier(r, q)))
             return
         }
         const prev = previousProjectId(mru, activeId)
@@ -472,6 +489,7 @@ export function CommandPalette(): JSX.Element {
         // Only the fixed command ids are logged; a session/project row or a
         // dynamic id (new:<agent>, theme:<id>...) fails the allow-list and is skipped.
         if (r.kind === "command") trackIfAllowed(`palette.run:${r.id}`)
+        if (opener && opener !== document.body) handOffFocus(opener)
         r.run()
         close()
     }
@@ -527,20 +545,25 @@ export function CommandPalette(): JSX.Element {
                         onChange={(e) => setQ(e.target.value)}
                     />
                     {/* The one piece of switcher chrome that survives, because
-                        Ctrl+O is a chord nobody has met on first run. One verb
-                        for one act: this button, the palette entry, the deck
-                        control, Ctrl+O and the OS dialog's own title all read
-                        `Open folder`. */}
-                    <button
-                        className="switcher-add"
-                        data-tip="Open a folder as a project (Ctrl+O)"
-                        onClick={() => {
-                            void store.addProject()
-                            close()
-                        }}
-                    >
-                        Open folder…
-                    </button>
+                        Ctrl+O is a chord few people have met. One verb for one
+                        act: this button, the palette entry, the deck control,
+                        Ctrl+O and the OS dialog's own title all read `Open
+                        folder`. Not on first run: there the Commands list
+                        opens on the same act, preselected and showing Ctrl+O,
+                        and two "Open folder…" a row apart asked which one was
+                        real (ux 2027-01-05 #8). */}
+                    {hasProjects && (
+                        <button
+                            className="switcher-add"
+                            data-tip="Open a folder as a project (Ctrl+O)"
+                            onClick={() => {
+                                void store.addProject()
+                                close()
+                            }}
+                        >
+                            Open folder…
+                        </button>
+                    )}
                 </div>
                 <div
                     className="palette-list"

@@ -55,6 +55,8 @@ export const PALETTE_IDS = [
     "act:pending",
     "act:review-panel",
     "act:zoom",
+    "act:split-right",
+    "act:split-down",
     "act:reopen",
     "act:composer",
     "act:usage",
