@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest"
 import { jumpTarget } from "../src/renderer/src/jumpTarget"
 import { promptContext } from "../src/renderer/src/missionTail"
+import { detectApprovalBlock } from "../src/shared/approval"
 
 describe("Ctrl+Shift+J target (UX pass 7, item 7)", () => {
     it("takes the deck's ranked wants first", () => {
@@ -20,21 +21,35 @@ describe("Ctrl+Shift+J target (UX pass 7, item 7)", () => {
 })
 
 describe("what the asking tile shows (UX pass 7, item 5)", () => {
-    const tail = [
-        "Reading src/a.ts ...",
-        "Edit file src/a.ts",
-        "Do you want to make this edit?",
-        "1. Yes",
-        "2. No, and tell Claude what to do differently (esc)"
-    ].join("\n")
-    it("is the lines above the question, not the Deny option", () => {
-        expect(promptContext(tail, "Do you want to make this edit?")).toBe("Reading src/a.ts ...\nEdit file src/a.ts")
+    const ctx = (tail: string): string => {
+        const b = detectApprovalBlock(tail)
+        return b ? promptContext(b) : "(no prompt)"
+    }
+    it("is the lines above the question, not the Deny option, marked when cut", () => {
+        const tail = [
+            "Reading src/a.ts ...",
+            "Planning",
+            "Edit file src/a.ts",
+            "Do you want to make this edit?",
+            "1. Yes",
+            "2. No, and tell Claude what to do differently (esc)"
+        ].join("\n")
+        expect(ctx(tail)).toBe("…\nPlanning\nEdit file src/a.ts")
     })
-    it("uses the lines above the first option when there is no question", () => {
-        const t = ["Bash command", "rm -rf build", "1. Yes", "2. No (esc)"].join("\n")
-        expect(promptContext(t, "Permission requested")).toBe("Bash command\nrm -rf build")
+    it("with no question, is the lines above THIS menu's option 1, not an earlier numbered list", () => {
+        const tail = [
+            "Plan:",
+            "1. Refactor the parser",
+            "2. Add tests",
+            "Bash command",
+            "rm -rf build",
+            "1. Yes",
+            "2. No (esc)"
+        ].join("\n")
+        expect(ctx(tail)).toBe("…\nBash command\nrm -rf build")
     })
-    it("is empty when nothing is above", () => {
-        expect(promptContext("Proceed?\n1. Yes\n2. No", "Proceed?")).toBe("")
+    it("is empty when nothing is above, with no ellipsis", () => {
+        expect(ctx("Proceed?\n1. Yes\n2. No")).toBe("")
+        expect(promptContext({})).toBe("")
     })
 })

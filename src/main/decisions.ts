@@ -168,6 +168,8 @@ export function refreshDecision(
         kind: prompt.kind,
         question: prompt.question,
         tail,
+        context: found.context,
+        contextCut: found.contextCut,
         tailHash,
         options: [
             { label: "Approve", send: prompt.approve },

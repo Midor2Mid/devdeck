@@ -434,36 +434,24 @@ export function promptFor(s: AnySession, status: DeckKeyStatus): DecisionPrompt 
     return { kind: d.kind, question: d.question, approve: approve.send, deny: deny.send, decisionId: d.id }
 }
 
-// A numbered option row, as approval.ts reads one.
-const OPTION_ROW = /^[❯›»▶>*\s-]*\d+[.)]\s+\S/
-
 /**
- * What a prompt asks you to approve: up to two lines directly above its
- * question (or above its first option when it has none), from the screen main
- * classified. Pure; "" when there is nothing above.
+ * What a prompt asks you to approve, as the tile shows it: the lines main
+ * found directly above the question (or above option 1), with an explicit
+ * "…" when lines above those were left out. "" when there are none.
  *
- * The tile's peek is the screen's last line, and for a numbered menu that is
- * the Deny option - so a NEEDS YOU tile read "2. No, and tell Claude what to do
- * differently (esc)" over a generic question and an Approve button, while the
- * thing being approved ("Edit file src/a.ts", the command) sat just above,
- * unshown (UX pass 7, item 5).
+ * Not re-parsed here. The tile's peek is the screen's last line, which for a
+ * numbered menu is the Deny option (UX pass 7, item 5); a second parse in the
+ * renderer could also pick an EARLIER numbered list than the one being asked,
+ * so the context comes from the same parse that found the prompt.
  */
-export function promptContext(tail: string, question: string): string {
-    const lines = tail
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean)
-    let at = lines.lastIndexOf(question)
-    if (at < 0) at = lines.findIndex((l) => OPTION_ROW.test(l))
-    if (at <= 0) return ""
-    return lines
-        .slice(Math.max(0, at - 2), at)
-        .filter((l) => !OPTION_ROW.test(l))
-        .join("\n")
+export function promptContext(d: { context?: string[]; contextCut?: boolean }): string {
+    const lines = d.context ?? []
+    if (lines.length === 0) return ""
+    return (d.contextCut ? "…\n" : "") + lines.join("\n")
 }
 
 /** promptContext for the decision main holds for this terminal, or "". */
 export function decisionContext(termId: string): string {
     const d = decisions.get(termId)
-    return d ? promptContext(d.tail, d.question) : ""
+    return d ? promptContext(d) : ""
 }

@@ -69,7 +69,30 @@ export function detectApproval(tail: string): ApprovalPrompt | null {
  * block to remember a prompt it has had answered by the prompt's own text,
  * not by the whole screen around it, which changes with every new line.
  */
-export function detectApprovalBlock(tail: string): { prompt: ApprovalPrompt; block: string[] } | null {
+/** How many screen lines above a prompt describe what it asks about. */
+const CONTEXT_LINES = 2
+
+/**
+ * The lines directly above row `top` (the question, or the first option):
+ * what the prompt is asking about - "Edit file src/a.ts", the command. Taken
+ * here, from the one parse that found the menu, so no surface re-parses the
+ * tail and picks a different (earlier) numbered list. `cut` says lines above
+ * these were left out.
+ */
+function contextAbove(lines: string[], top: number): { context: string[]; contextCut: boolean } {
+    const from = Math.max(0, top - CONTEXT_LINES)
+    return { context: lines.slice(from, top), contextCut: from > 0 }
+}
+
+export interface ApprovalBlock {
+    prompt: ApprovalPrompt
+    /** The question and option rows as drawn (the y/n line for a y/n prompt). */
+    block: string[]
+    context: string[]
+    contextCut: boolean
+}
+
+export function detectApprovalBlock(tail: string): ApprovalBlock | null {
     const lines = tail
         .split("\n")
         .map((l) => l.trim())
@@ -79,7 +102,7 @@ export function detectApprovalBlock(tail: string): { prompt: ApprovalPrompt; blo
     // --- Numbered menu (Claude Code / Codex permission prompt) ---
     const menu = finalMenu(lines)
     if (menu) {
-        const { opts, question } = menu
+        const { opts, question, top } = menu
         const yes = opts.find((o) => YES.test(o.text))
         const no = opts.find((o) => NO.test(o.text) || /\(esc\)/i.test(o.text))
         const escMarker = opts.some((o) => /\(esc\)/i.test(o.text))
@@ -95,7 +118,8 @@ export function detectApprovalBlock(tail: string): { prompt: ApprovalPrompt; blo
                 },
                 // The question and the option rows as drawn, unjoined: output
                 // that followed cannot change what this prompt was.
-                block: [...(question ? [question] : []), ...opts.map((o) => o.raw)]
+                block: [...(question ? [question] : []), ...opts.map((o) => o.raw)],
+                ...contextAbove(lines, top)
             }
         }
         return null
@@ -104,7 +128,11 @@ export function detectApprovalBlock(tail: string): { prompt: ApprovalPrompt; blo
     // --- Simple y/n prompt (raw shell / tools) ---
     const last = lines[lines.length - 1]
     if (YESNO.test(last)) {
-        return { prompt: { kind: "yesno", question: last, approve: "y\r", deny: "n\r" }, block: [last] }
+        return {
+            prompt: { kind: "yesno", question: last, approve: "y\r", deny: "n\r" },
+            block: [last],
+            ...contextAbove(lines, lines.length - 1)
+        }
     }
     return null
 }
@@ -139,7 +167,7 @@ interface MenuOption {
  * border, lone glyph or key-hint footer. Any other row means the agent has
  * moved past the prompt, and it is stale.
  */
-function finalMenu(lines: string[]): { opts: MenuOption[]; question: string | null } | null {
+function finalMenu(lines: string[]): { opts: MenuOption[]; question: string | null; top: number } | null {
     // Skip trailing chrome, then the last option's (esc)-completing wrap.
     let end = lines.length
     let trail = 0
@@ -187,6 +215,8 @@ function finalMenu(lines: string[]): { opts: MenuOption[]; question: string | nu
         i--
     }
     if (opts[0].num !== 1 || opts.length < 2 || wrap.length > 0) return null
+    // `i` is the row above option 1: the question when it is one.
     const above = i >= 0 ? lines[i] : ""
-    return { opts, question: above.endsWith("?") ? above : null }
+    const question = above.endsWith("?") ? above : null
+    return { opts, question, top: question ? i : i + 1 }
 }

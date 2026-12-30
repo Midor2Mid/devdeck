@@ -26,6 +26,13 @@ export interface DecisionView {
     kind: "menu" | "yesno"
     question: string
     tail: string
+    /**
+     * The screen lines directly above the prompt (what it asks about), from
+     * main's own parse. Optional: a client older than this field gets none.
+     */
+    context?: string[]
+    /** True when lines above `context` were left out. */
+    contextCut?: boolean
     options: DecisionOption[]
 }
 
