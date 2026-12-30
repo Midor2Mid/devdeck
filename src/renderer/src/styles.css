@@ -7659,6 +7659,12 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     border-radius: var(--radius, 8px);
     padding: 8px;
 }
+/* An empty column gives width to one with cards: at 150% four equal columns
+   left Todo ~200px, three of them empty, and its Dispatch was cut to
+   "Dispato". It keeps enough to read its own instruction and be a drop target. */
+.board-col:has(.board-col-empty) {
+    flex-grow: 0.6;
+}
 .board-col-head {
     display: flex;
     align-items: baseline;
@@ -7670,9 +7676,14 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     flex-direction: column;
     gap: 6px;
 }
+/* Sized to its content, placeholder included: a fixed two rows cut the
+   placeholder mid-word and gave the composer a scrollbar of its own inside a
+   column that also scrolls. It grows with a pasted checklist up to a cap. */
 .board-add-input {
-    resize: vertical;
-    min-height: 44px;
+    resize: none;
+    field-sizing: content;
+    min-height: 3.6em;
+    max-height: 12em;
     background: var(--bg-3);
     color: var(--text);
     border: 1px solid var(--border);
@@ -7729,6 +7740,7 @@ button:not(:disabled):active { transform: scale(var(--press-scale)); }
     min-height: 0;
 }
 .board-card {
+    container-type: inline-size;
     background: var(--panel);
     border: 1px solid var(--border-soft);
     border-radius: var(--radius, 7px);
@@ -7782,14 +7794,24 @@ button.board-card-title:active {
     padding: 2px 6px;
     min-width: 0;
 }
-/* One line at every width: wrapping at 900px left the delete glyph alone on a
-   second row. The Dispatch label is what gives way (see .board-dispatch). */
+/* One line down to a 280px card: wrapping at 900px left the delete glyph alone
+   on a second row, so the agent name gives way first (see .board-dispatch).
+   Below that the foot wraps (the @container rule below) - clipping the verb
+   itself was worse than a second row. */
 .board-card-foot {
     display: flex;
     align-items: center;
     gap: 6px;
     flex-wrap: nowrap;
     min-width: 0;
+}
+/* A narrow card (150% zoom, a 900px window) wraps the foot rather than
+   clipping its verb; at ordinary widths the agent name still gives way first. */
+@container (max-width: 280px) {
+    .board-card-foot {
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
 }
 .board-card-foot > .board-btn {
     flex: none;
