@@ -200,3 +200,141 @@ describe("an answered decision cannot come back (main)", () => {
         expect(again!.id).not.toBe(d.id)
     })
 })
+
+// Security pass on the positional rule: it located each row with
+// `lastIndexOf(row)`, a SUBSTRING search, so one new row drawn after the answer
+// that merely CONTAINED the spent rows' text moved them all "after the answer".
+// Output the agent prints (a file it cats) can append a "3." row under the
+// answered menu that quotes its question and options; the menu walk accepts
+// 3 -> 2 -> 1, and the answered question came back live with Approve = "1".
+describe("the positional rule locates rows by line, not by substring (main)", () => {
+    beforeEach(() => {
+        stream = ""
+        streamEnd = 0
+        forgetDecisions("t1")
+    })
+
+    it("a new row quoting the spent menu's rows does not revive it", () => {
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        feed(
+            "\r\n3. Do you want to make this edit? 1. Yes 2. No, and tell Claude what to do differently (esc)"
+        )
+        expect(refreshDecision("t1", "waiting", true)).toBeNull()
+    })
+
+    it("a prompt drawn wholly after the answer is still offered", () => {
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        feed("\r\nDone.\r\nRun the tests?\r\n  1. Yes\r\n  2. No (esc)")
+        expect(refreshDecision("t1", "attention", true)?.question).toBe("Run the tests?")
+    })
+})
+
+// Review items (functional). Fixture shapes are best-effort transcriptions of
+// each TUI's approval layout, not captured bytes: Codex's numbered overlay
+// with a "Press enter to confirm or esc to cancel" footer, and Gemini CLI's
+// framed "Allow execution of: '…'?" box with a ● pointer.
+describe("other agents' menus and footers", () => {
+    const CODEX = [
+        "Would you like to run the following command?",
+        "$ git push origin main",
+        "› 1. Yes, proceed (y)",
+        "  2. Yes, and don't ask again for this command (a)",
+        "  3. No, and tell Codex what to do differently (esc)",
+        "Press enter to confirm or esc to cancel"
+    ]
+
+    it("reads Codex's menu under its press/or footer", () => {
+        const r = detectApprovalBlock(CODEX.join("\n"))
+        expect(r?.prompt).toMatchObject({ kind: "menu", approve: "1", deny: "\x1b" })
+        expect(r?.context).toEqual(["Would you like to run the following command?", "$ git push origin main"])
+    })
+
+    it("output after Codex's footer is still stale", () => {
+        expect(detectApproval([...CODEX, "Pushed 3 commits."].join("\n"))).toBeNull()
+    })
+
+    it("a 'press … or …' line that is not a key hint is not chrome", () => {
+        const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "Press enter to continue or esc to quit the build"]
+        expect(detectApproval(t.join("\n"))).toBeNull()
+    })
+
+    it("reads Gemini's framed menu", () => {
+        const t = [
+            "╭──────────────────────────────────────────╮",
+            "│ ?  Shell  rm -rf build                   │",
+            "│                                          │",
+            "│ Allow execution of: 'rm'?                │",
+            "│                                          │",
+            "│ ● 1. Yes, allow once                     │",
+            "│   2. Yes, allow always                   │",
+            "│   3. No, suggest changes (esc)           │",
+            "╰──────────────────────────────────────────╯"
+        ].join("\n")
+        const r = detectApprovalBlock(t)
+        expect(r?.prompt).toEqual({ kind: "menu", question: "Allow execution of: 'rm'?", approve: "1", deny: "\x1b" })
+        expect(r?.context).toEqual(["╭──────────────────────────────────────────╮", "?  Shell  rm -rf build"])
+    })
+
+    it("text under Gemini's closed box is still stale", () => {
+        const t = ["│ Allow execution of: 'rm'? │", "│ ● 1. Yes, allow once │", "│ 2. No (esc) │", "╰────╯", "Removed build."]
+        expect(detectApproval(t.join("\n"))).toBeNull()
+    })
+})
+
+describe("cursor-addressed repaint fragments under a menu", () => {
+    const MENU = "Do you want to proceed?\r\n❯ 1. Yes\r\n  2. No, and tell Claude what to do differently (esc)\r\n╰────────╯\r\nEsc to cancel"
+
+    it("a live menu survives the selection arrow moving several times", () => {
+        // Each press: address the new row, paint the arrow; address the old row, blank it.
+        let t = cleanTail("", MENU, 4000)
+        for (let i = 0; i < 4; i++) t = cleanTail(t, `\x1b[${5 + (i % 2)};2H❯\x1b[${6 - (i % 2)};2H `, 4000)
+        expect(detectApproval(lastLines(t, 16))?.approve).toBe("1")
+    })
+
+    it("a fragment with a letter or digit is still output, not chrome", () => {
+        let t = cleanTail("", MENU, 4000)
+        t = cleanTail(t, "\x1b[9;1H12s)", 4000)
+        expect(detectApproval(lastLines(t, 16))).toBeNull()
+    })
+
+    it("a long border is still counted against the chrome cap", () => {
+        const t = ["Do you want to proceed?", "1. Yes", "2. No (esc)", "───", "───", "───"].join("\n")
+        expect(detectApproval(t)).toBeNull()
+    })
+})
+
+describe("a pane restart starts a new stream (main)", () => {
+    beforeEach(() => {
+        stream = ""
+        streamEnd = 0
+        forgetDecisions("t1")
+    })
+
+    it("a new process's prompt is not judged by the old process's answer position", async () => {
+        const { EventEmitter } = await import("node:events")
+        const { forgetOnSpawn } = await import("../src/main/decisions")
+        const events = new EventEmitter()
+        forgetOnSpawn(events)
+        // Old process: long output, a prompt, answered far into the stream.
+        feed("x".repeat(3000) + "\r\n")
+        PROMPT_CHUNKS.forEach(feed)
+        const d = refreshDecision("t1", "attention", true)!
+        expect(answerDecision("t1", d.id, "1")).toEqual({ ok: true })
+        // Restart: pty.ts emits "spawn", then resets the stream to 0.
+        events.emit("spawn", { id: "t1", file: "pwsh.exe", args: [] })
+        stream = ""
+        streamEnd = 0
+        // New process: its prompt is drawn below the old answer's position, but
+        // the stream has already run past it by the time anyone looks.
+        feed("Reading src/b.ts ...\r\n")
+        feed("\r\nEdit file src/b.ts\r\nDo you want to make this edit?\r\n  1. Yes\r\n  2. No (esc)")
+        // Blank rows (a TUI clearing below its box) carry the end past it.
+        feed("\r\n".repeat(1800))
+        expect(streamEnd).toBeGreaterThan(3200)
+        expect(refreshDecision("t1", "attention", true)?.question).toBe("Do you want to make this edit?")
+    })
+})

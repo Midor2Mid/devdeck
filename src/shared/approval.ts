@@ -32,7 +32,7 @@ export interface ApprovalPrompt {
 
 // A numbered option line, tolerant of a leading pointer glyph / bullet / spaces:
 //   "❯ 1. Yes"   "  2. No, and tell Claude… (esc)"   "3) Allow"
-const OPTION = /^[❯›»▶>*\s-]*(\d+)[.)]\s+(\S.*)$/
+const OPTION = /^[❯›»▶>*●\s-]*(\d+)[.)]\s+(\S.*)$/
 const YES = /^(yes|allow|proceed|approve|continue|run|grant|ok)\b/i
 const NO = /^(no|deny|cancel|reject|don'?t|stop|skip|abort)\b/i
 // A y/n prompt token that ENDS its line: "(y/n)", "[y/N]", "y / n", "(yes/no)",
@@ -48,11 +48,37 @@ const MAX_TRAIL = 2
 // an option, so it is never joined to one as a "wrap".
 const SHELL_PROMPT = /^(PS\s.*>|[A-Za-z]:\\.*>|\S*[@:~]\S*[$#%])\s*$/
 // A key-hint footer, matched as the WHOLE line: "Esc to cancel",
-// "Esc to cancel · Tab to amend". Anchored, because a loose "a key word, then
-// 'to'" let ordinary output ("Press enter to continue the build") count as
-// chrome, and chrome under a menu is what keeps a stale menu reading live.
-const HINT = String.raw`(?:esc|enter|tab|space|ctrl\+\w+|shift\+\w+|↑\s*/?\s*↓|←\s*/?\s*→)\s+to\s+(?:cancel|confirm|amend|select|navigate|explain|go back|edit|add(?: \w+){0,2})`
-const KEY_HINT = new RegExp(`^${HINT}(?:\\s*[·•|]\\s*${HINT})*$`, "i")
+// "Esc to cancel · Tab to amend", and Codex's "Press enter to confirm or esc to
+// cancel". Anchored, because a loose "a key word, then 'to'" let ordinary
+// output ("Press enter to continue the build") count as chrome, and chrome
+// under a menu is what keeps a stale menu reading live. "Press" and "or" are
+// only accepted around a full key + "to" + chrome-verb hint, so the verbs stay
+// the gate.
+const HINT = String.raw`(?:press\s+)?(?:esc|enter|tab|space|ctrl\+\w+|shift\+\w+|↑\s*/?\s*↓|←\s*/?\s*→)\s+to\s+(?:cancel|confirm|amend|select|navigate|explain|go back|edit|add(?: \w+){0,2})`
+const KEY_HINT = new RegExp(`^${HINT}(?:(?:\\s*[·•|,]\\s*|\\s+or\\s+)${HINT})*$`, "i")
+
+// A box frame's vertical edge (Gemini CLI draws its prompt inside one).
+const FRAME_EDGE = /^[│┃║]\s*|\s*[│┃║]$/g
+
+/**
+ * One terminal row as the classifier reads it: trimmed, with a box frame's
+ * vertical edges removed, or "" when the row carries nothing to read.
+ *
+ * "Nothing" includes a fragment of at most two glyphs with no letter or digit
+ * ("❯", "│", "─"): ConPTY repaints a moved selection arrow or a box edge with a
+ * bare cursor-address, which tail.ts turns into a line of its own. Kept, three
+ * arrow presses pushed a live menu past MAX_TRAIL. Such a row says nothing
+ * about whether the agent moved on, so ignoring it cannot make output that
+ * DOES say so (any letter or digit, or a real border) read as chrome.
+ *
+ * Exported so main can count rows the same way when it locates a prompt in
+ * the stream (decisions.ts): the two must agree on which rows exist.
+ */
+export function promptRow(raw: string): string {
+    const l = raw.trim().replace(FRAME_EDGE, "").trim()
+    if (l.length <= 2 && !/[\p{L}\p{N}]/u.test(l)) return ""
+    return l
+}
 
 /** A line that is TUI chrome, not content: no letter or digit, or a key-hint footer. */
 function isChrome(l: string): boolean {
@@ -90,13 +116,17 @@ export interface ApprovalBlock {
     block: string[]
     context: string[]
     contextCut: boolean
+    /**
+     * How many rows (non-empty by `promptRow`), counted from the END of the tail, start at the
+     * prompt's top row (the question, or option 1, or the y/n line). Main uses
+     * it to find where that row begins in the stream. A count, not the row's
+     * text: a text search finds the row inside any later line that quotes it.
+     */
+    linesFromTop: number
 }
 
 export function detectApprovalBlock(tail: string): ApprovalBlock | null {
-    const lines = tail
-        .split("\n")
-        .map((l) => l.trim())
-        .filter(Boolean)
+    const lines = tail.split("\n").map(promptRow).filter(Boolean)
     if (lines.length === 0) return null
 
     // --- Numbered menu (Claude Code / Codex permission prompt) ---
@@ -119,7 +149,8 @@ export function detectApprovalBlock(tail: string): ApprovalBlock | null {
                 // The question and the option rows as drawn, unjoined: output
                 // that followed cannot change what this prompt was.
                 block: [...(question ? [question] : []), ...opts.map((o) => o.raw)],
-                ...contextAbove(lines, top)
+                ...contextAbove(lines, top),
+                linesFromTop: lines.length - top
             }
         }
         return null
@@ -131,7 +162,8 @@ export function detectApprovalBlock(tail: string): ApprovalBlock | null {
         return {
             prompt: { kind: "yesno", question: last, approve: "y\r", deny: "n\r" },
             block: [last],
-            ...contextAbove(lines, lines.length - 1)
+            ...contextAbove(lines, lines.length - 1),
+            linesFromTop: 1
         }
     }
     return null

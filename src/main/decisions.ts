@@ -9,7 +9,7 @@
 //      phone link, minutes pass between the card being shown and the tap. If the
 //      TUI redrew or somebody answered at the desk, the digit no longer means
 //      what the card said, and we refuse rather than fire it blind.
-import { detectApprovalBlock } from "../shared/approval"
+import { detectApprovalBlock, promptRow } from "../shared/approval"
 import { windowCut } from "../shared/tail"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
 import { getTail, isLivePty, isPasting, tailDigest, tailWindow, writePty } from "./pty"
@@ -63,11 +63,21 @@ const consumed = new Map<string, string>()
 const answeredAt = new Map<string, number>()
 
 /**
- * True when some row of this prompt was drawn before the session's last answer.
+ * True when the prompt's top row (question, option 1 or the y/n line) began
+ * before the session's last answer. The stream is linear, so a top row drawn
+ * after the answer means every row under it was too.
+ *
+ * The row is found by COUNTING non-empty lines back from the end of the same
+ * text the classifier read, never by searching for its text: `lastIndexOf(row)`
+ * matched the row inside any later line that quoted it, so one new "3." row
+ * carrying the spent question and options moved them all "after the answer"
+ * and the answered menu came back live. A row that cannot be located is
+ * treated as drawn before (refused).
+ *
  * A stream that went backwards (a restart reset the tail) drops the record:
  * positions from the old stream mean nothing.
  */
-function drawnBeforeAnswer(termId: string, block: readonly string[]): boolean {
+function drawnBeforeAnswer(termId: string, linesFromTop: number): boolean {
     const at = answeredAt.get(termId)
     if (at === undefined) return false
     const w = tailWindow(termId)
@@ -75,10 +85,20 @@ function drawnBeforeAnswer(termId: string, block: readonly string[]): boolean {
         answeredAt.delete(termId)
         return false
     }
-    return block.some((row) => {
-        const idx = w.text.lastIndexOf(row)
-        return idx < 0 || w.end - (w.text.length - idx) < at
-    })
+    const start = nthLineStartFromEnd(w.text, linesFromTop)
+    return start < 0 || w.end - (w.text.length - start) < at
+}
+
+/** Index in `text` where its n-th row (by `promptRow`, as the classifier counts) from the end starts, or -1. */
+function nthLineStartFromEnd(text: string, n: number): number {
+    if (n < 1) return -1
+    const lines = text.split("\n")
+    let start = text.length + 1
+    for (let i = lines.length - 1; i >= 0; i--) {
+        start -= lines[i].length + 1
+        if (promptRow(lines[i]) && --n === 0) return start
+    }
+    return -1
 }
 
 export function decisionFor(termId: string): PendingDecision | null {
@@ -116,6 +136,20 @@ export function forgetDecisions(termId: string): void {
 }
 
 /**
+ * Forget a session's decisions whenever a new process is spawned under its id.
+ *
+ * A restart resets the pty's stream position to 0, but `answeredAt` kept the
+ * old stream's position: once the new stream passed it, a fresh prompt drawn
+ * below it was judged "drawn before the answer" and never offered. Positions
+ * from a previous process mean nothing, and neither does anything it spent.
+ * pty.ts emits "spawn" synchronously, before the stream resets, so no refresh
+ * can run between the two.
+ */
+export function forgetOnSpawn(events: { on(event: "spawn", listener: (d: { id: string }) => void): unknown }): void {
+    events.on("spawn", (d) => forgetDecisions(d.id))
+}
+
+/**
  * Re-derive the pending decision for one session. Returns null — and forgets any
  * previous decision — when the session is not eligible or the prompt is gone.
  */
@@ -137,7 +171,7 @@ export function refreshDecision(
     const prompt = found.prompt
     // Checked before the id, and not cleared by a status change: an answered
     // prompt still on screen must not come back whatever else was printed.
-    if (drawnBeforeAnswer(termId, found.block)) {
+    if (drawnBeforeAnswer(termId, found.linesFromTop)) {
         pending.delete(termId)
         return null
     }

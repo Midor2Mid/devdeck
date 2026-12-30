@@ -19,7 +19,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { answerDecision, decisionFor, forgetDecisions, publishDecisions, startDecisionRefresh } from "./decisions"
+import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -871,6 +871,9 @@ function registerIpc(): void {
     ptyMgr.ptyEvents.on("spawn", (d: { file: string; args: string[] }) => {
         diagnostics.noteShellSpawn(d.file, d.args)
     })
+    // A new process under an id starts a new stream: what the old one answered
+    // (and where) must not judge the new one's prompts.
+    forgetOnSpawn(ptyMgr.ptyEvents)
     ptyMgr.ptyEvents.on("exit", (d: { id: string; exitCode: number; stale?: boolean }) => {
         // Recorded for every exit including a stale one: a stale exit is still a
         // process that really died with that code, and the diagnostics question
