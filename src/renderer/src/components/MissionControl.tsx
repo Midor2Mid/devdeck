@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ApproveButtons } from "./ApproveButtons"
 import { glossaryTip } from "../glossary"
 import { useStore, SHELL } from "../store"
@@ -161,6 +161,9 @@ export function MissionControl(): JSX.Element {
     // back to "Checking…". `fresh` is which projects this mount has re-read.
     const [changes, setChanges] = useState<Record<string, number | null>>(rememberedChanges)
     const [fresh, setFresh] = useState<Record<string, true>>({})
+    // Set from the newest answer: git missing is a fact about this machine, so
+    // one project's read speaks for all of them.
+    const [gitMissing, setGitMissing] = useState(false)
     const answer = (id: string, n: number | null): void => {
         rememberChanges(id, n)
         setChanges((prev) => ({ ...prev, [id]: n }))
@@ -180,7 +183,11 @@ export function MissionControl(): JSX.Element {
                     // that does not resolve). `g.isRepo ? g.changes : 0` threw the
                     // null away, because a missing folder is ALSO isRepo:false,
                     // and reported 0 uncommitted changes for a folder that is gone.
-                    .then((g) => on && answer(p.id, g.changes))
+                    .then((g) => {
+                        if (!on) return
+                        setGitMissing(!!g.gitMissing)
+                        answer(p.id, g.changes)
+                    })
                     // The IPC itself failing is the same unknown as a failed
                     // `git status` inside it — record it, don't leave the row
                     // showing the last number as though it were current.
@@ -367,7 +374,29 @@ export function MissionControl(): JSX.Element {
     // repo mid-rebase or holding an index.lock was reported as reviewed.
     // `undefined` (not polled yet) is still excluded: that is a gap of one
     // interval on mount, not an answer.
-    const review = changesView(projects, changes, fresh)
+    const inFlightKey = sessions
+        .filter((s) => (changedBySession[s.termId] ?? 0) > 0)
+        .map((s) => s.projectId)
+        .sort()
+        .join("|")
+    const inFlight = useMemo(() => new Set(inFlightKey ? inFlightKey.split("|") : []), [inFlightKey])
+    const review = changesView(projects, changes, fresh, { gitMissing, inFlight })
+    // A session just reported changed files in a project git last called
+    // clean: re-read that project now instead of at the next 10 s tick.
+    useEffect(() => {
+        if (view !== "mission") return
+        let on = true
+        for (const p of projects) {
+            if (!inFlight.has(p.id) || changes[p.id] !== 0) continue
+            window.api.git
+                .status(p.path)
+                .then((g) => on && answer(p.id, g.changes))
+                .catch(() => on && answer(p.id, null))
+        }
+        return () => {
+            on = false
+        }
+    }, [view, inFlight])
 
     // A project row's name opens that project. The rows looked like a project
     // list and did nothing (audit2 NEWUSER-4).
@@ -756,6 +785,10 @@ export function MissionControl(): JSX.Element {
                     // Never answered is unknown, not zero: saying "no changes"
                     // before git has answered was a false claim on every launch.
                     <div className="muted mission-empty">Checking your projects for changes…</div>
+                ) : review.kind === "no-git" ? (
+                    <div className="muted mission-empty">
+                        Git was not found on PATH, so DevDeck can't check your projects for changes.
+                    </div>
                 ) : review.kind === "none" ? (
                     <div className="muted mission-empty">
                         No uncommitted changes across your projects{review.rechecking ? "" : "."}
@@ -851,7 +884,7 @@ export function MissionControl(): JSX.Element {
             {ownership && ownership.files.length > 0 && (
                 <div className="mission-section">
                     <div className="mission-head">
-                        <span className="section-label">IN-FLIGHT CHANGES</span>
+                        <span className="section-label">In-flight changes</span>
                         {/* The claim and the fact behind it, in the same place. The
                             count used to be the whole dirty tree seen twice, so it
                             went red on any dirty repo with two sessions; it now

@@ -36,16 +36,31 @@ export interface ChangeRow {
 
 export type ChangesView =
     | { kind: "checking" }
+    /** git could not be run, so no project's changes can be known. */
+    | { kind: "no-git" }
     | { kind: "none"; rechecking: boolean }
     | { kind: "rows"; rows: ChangeRow[] }
 
+/**
+ * `gitMissing`: git could not be run at all. Every count is then unknown for
+ * the same reason, and one sentence saying so beats a "couldn't check" row per
+ * project - and it is never "No uncommitted changes".
+ *
+ * `inFlight`: projects one of whose sessions has changed files right now. A 0
+ * for such a project is older than that evidence (the two polls run on
+ * different clocks), so it is treated as not yet answered rather than letting
+ * the section say "No uncommitted changes" under a tile that says CHANGED.
+ */
 export function changesView(
     projects: { id: string }[],
     changes: Readonly<Record<string, number | null>>,
-    fresh: Readonly<Record<string, true>>
+    fresh: Readonly<Record<string, true>>,
+    opts: { gitMissing?: boolean; inFlight?: ReadonlySet<string> } = {}
 ): ChangesView {
+    if (opts.gitMissing) return { kind: "no-git" }
+    const answered = (id: string): boolean => id in changes && !(changes[id] === 0 && opts.inFlight?.has(id))
     const rows: ChangeRow[] = projects
-        .filter((p) => p.id in changes && changes[p.id] !== 0)
+        .filter((p) => answered(p.id) && changes[p.id] !== 0)
         .map((p) => {
             const n = changes[p.id]
             return {
@@ -55,6 +70,6 @@ export function changesView(
             }
         })
     if (rows.length) return { kind: "rows", rows }
-    if (projects.some((p) => !(p.id in changes))) return { kind: "checking" }
+    if (projects.some((p) => !answered(p.id))) return { kind: "checking" }
     return { kind: "none", rechecking: projects.some((p) => !fresh[p.id]) }
 }

@@ -16,6 +16,7 @@ import type { GitStatus } from "../../preload/index"
 export function deckGitNote(git: GitStatus | null, failed: boolean, hasPath: boolean): string | null {
     if (!hasPath) return null
     if (git === null) return failed ? "couldn't read git" : "reading git…"
+    if (git.gitMissing) return "git not found"
     if (git.isRepo) return null
     // A failed re-read keeps the last answer with changes: null, which would
     // otherwise read as a missing folder.

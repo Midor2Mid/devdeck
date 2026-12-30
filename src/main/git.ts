@@ -26,6 +26,11 @@ export interface GitStatus {
      * to branch or diff from, but "not a git repository" would be untrue.
      */
     unborn?: boolean
+    /**
+     * True when git itself could not be run (not on PATH). Every other field is
+     * then unknown, not "not a repository": nobody could ask the folder.
+     */
+    gitMissing?: boolean
 }
 
 export interface PullResult {
@@ -215,6 +220,13 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
     return new Promise((resolve) => {
         execGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd, ...OPTS }, (err, stdout) => {
             if (err) {
+                // No git at all is a third failure, and the one that must not be
+                // reported as a fact about the folder: with git absent every
+                // folder read as "not a git repository" with 0 changes.
+                if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+                    resolve({ isRepo: false, branch: "", changes: null, upstream: "", ahead: 0, behind: 0, gitMissing: true })
+                    return
+                }
                 // Two very different failures land here and `execFile` cannot
                 // tell them apart: a folder that simply is not a git repo (the
                 // common case) and a cwd that does not exist at all. This

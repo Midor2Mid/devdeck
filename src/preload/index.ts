@@ -314,6 +314,11 @@ export interface GitStatus {
      * to branch or diff from, but "not a git repository" would be untrue.
      */
     unborn?: boolean
+    /**
+     * True when git itself could not be run (not on PATH). Every other field is
+     * then unknown, not "not a repository": nobody could ask the folder.
+     */
+    gitMissing?: boolean
 }
 /** Outcome of a fast-forward pull. */
 export interface PullResult {

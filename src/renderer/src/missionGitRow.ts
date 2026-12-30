@@ -50,6 +50,7 @@ export function gitRowView(r: GitHeadlineResult | null | undefined, now: number)
     if (r === undefined) return { ...EMPTY, note: "reading git…" }
     if (r === null || r.kind === "unknown") return { ...EMPTY, note: "couldn't read git" }
     if (r.kind === "not-repo") return { ...EMPTY, note: "not a git repository" }
+    if (r.kind === "no-git") return { ...EMPTY, note: "git not found" }
     const h = r.head
     const branch = h.branch ?? `detached at ${h.detachedAt ?? "?"}`
     let sync = ""

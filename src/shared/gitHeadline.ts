@@ -32,3 +32,5 @@ export type GitHeadlineResult =
     | { kind: "ok"; head: GitHeadline }
     | { kind: "not-repo" }
     | { kind: "unknown" }
+    /** git itself could not be run: nothing is known about the folder. */
+    | { kind: "no-git" }

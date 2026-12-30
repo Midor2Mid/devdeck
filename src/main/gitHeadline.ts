@@ -27,6 +27,8 @@ interface Run {
     ok: boolean
     /** git's exit code when it ran and failed; undefined for spawn errors and timeouts. */
     code?: number
+    /** git itself could not be spawned (absent from PATH). */
+    noGit?: boolean
     stdout: string
     stderr: string
 }
@@ -43,13 +45,14 @@ function git(cwd: string, args: string[]): Promise<Run> {
         // no fsmonitor or signature-verification program from repo config.
         const bin = gitBin()
         if (!bin) {
-            resolve({ ok: false, stdout: "", stderr: "git not found on PATH" })
+            resolve({ ok: false, noGit: true, stdout: "", stderr: "git not found on PATH" })
             return
         }
         const env = readOnlyGitEnv()
         execFile(bin, [...READ_ONLY_GIT_CONFIG, ...args], { cwd, env, ...OPTS }, (err, stdout, stderr) => {
             const code = err && typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : undefined
-            resolve({ ok: !err, code, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
+            const noGit = !!err && (err as { code?: unknown }).code === "ENOENT"
+            resolve({ ok: !err, code, noGit, stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
         })
     })
 }
@@ -97,6 +100,7 @@ export async function readHeadline(cwd: string): Promise<GitHeadlineResult> {
     // exits 1 (and prints nothing) for a detached HEAD instead of erroring.
     const sym = await git(cwd, ["symbolic-ref", "-q", "--short", "HEAD"])
     if (!sym.ok) {
+        if (sym.noGit) return { kind: "no-git" }
         if (NOT_A_REPO.test(sym.stderr)) return { kind: "not-repo" }
         if (sym.code !== 1) return { kind: "unknown" }
         // Detached HEAD.
