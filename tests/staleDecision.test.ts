@@ -487,4 +487,33 @@ describe("a cached y/n decision does not hide a newer menu (main)", () => {
         noteTypedInput("t1", "2")
         expect(answerDecision("t1", d.id, "1").ok).toBe(false)
     })
+
+    it("a refresh during the partial redraw does not erase the menu", async () => {
+        const { menuWaiting } = await import("../src/main/decisions")
+        PROMPT_CHUNKS.forEach(feed)
+        expect(refreshDecision("t1", "attention", true)?.kind).toBe("menu")
+        feed("\r\nredrawing")
+        expect(refreshDecision("t1", "attention", true)).toBeNull()
+        expect(menuWaiting("t1")).toBe(true)
+    })
+
+    it("the menu memory lapses after the grace period and ends with an answer", async () => {
+        const { noteTypedInput, menuWaiting } = await import("../src/main/decisions")
+        vi.useFakeTimers()
+        try {
+            PROMPT_CHUNKS.forEach(feed)
+            refreshDecision("t1", "attention", true)
+            feed("\r\nmoved on")
+            refreshDecision("t1", "attention", true)
+            vi.advanceTimersByTime(3100)
+            expect(menuWaiting("t1")).toBe(false)
+            PROMPT_CHUNKS.forEach(feed)
+            refreshDecision("t1", "attention", true)
+            noteTypedInput("t1", "1")
+            feed("\r\nmoved on")
+            expect(menuWaiting("t1")).toBe(false)
+        } finally {
+            vi.useRealTimers()
+        }
+    })
 })

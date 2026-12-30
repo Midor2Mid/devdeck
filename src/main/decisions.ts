@@ -63,6 +63,15 @@ const consumed = new Map<string, string>()
 const answeredAt = new Map<string, number>()
 
 /**
+ * When each session last showed a numbered menu, kept apart from `pending`:
+ * a refresh that lands mid-repaint clears `pending`, and the input guard
+ * (`promptKind`) must not forget the menu with it. Dropped when the menu is
+ * answered or the session forgotten; otherwise it lapses after MENU_GRACE_MS.
+ */
+const menuSeenAt = new Map<string, number>()
+const MENU_GRACE_MS = 3000
+
+/**
  * True when the prompt's top row (question, option 1 or the y/n line) began
  * before the session's last answer. The stream is linear, so a top row drawn
  * after the answer means every row under it was too.
@@ -133,6 +142,7 @@ export function clearDecision(termId: string): void {
 export function forgetDecisions(termId: string): void {
     clearDecision(termId)
     answeredAt.delete(termId)
+    menuSeenAt.delete(termId)
 }
 
 /**
@@ -169,6 +179,7 @@ export function refreshDecision(
         return null
     }
     const prompt = found.prompt
+    if (prompt.kind === "menu") menuSeenAt.set(termId, Date.now())
     // Checked before the id, and not cleared by a status change: an answered
     // prompt still on screen must not come back whatever else was printed.
     if (drawnBeforeAnswer(termId, found.linesFromTop)) {
@@ -387,8 +398,11 @@ function promptKind(termId: string): "menu" | "yesno" | null {
     // a menu is still pending. Over-counting only hides a card or refuses an
     // upload until the next refresh.
     const fresh = detectApprovalBlock(getTail(termId, WINDOW))?.prompt.kind ?? null
+    if (fresh === "menu") menuSeenAt.set(termId, Date.now())
     const cached = pending.get(termId)?.kind ?? null
-    return fresh === "menu" || cached === "menu" ? "menu" : (fresh ?? cached)
+    const seen = menuSeenAt.get(termId)
+    const recent = seen !== undefined && Date.now() - seen < MENU_GRACE_MS
+    return fresh === "menu" || cached === "menu" || recent ? "menu" : (fresh ?? cached)
 }
 
 /**
@@ -413,6 +427,7 @@ export function noteTypedInput(termId: string, data: string): void {
     const d = pending.get(termId)
     if (d) consumed.set(d.id, termId)
     pending.delete(termId)
+    menuSeenAt.delete(termId)
     answeredAt.set(termId, tailWindow(termId).end)
 }
 
@@ -444,6 +459,7 @@ export function consumeDecision(decisionId: string, send: string): ConsumeResult
     if (tailDigest(d.termId, WINDOW) !== d.tailHash) return { ok: false, reason: "moved-on" }
     consumed.set(d.id, d.termId)
     pending.delete(d.termId)
+    menuSeenAt.delete(d.termId)
     answeredAt.set(d.termId, tailWindow(d.termId).end)
     // `option.send`, not the `send` argument. The two are byte-identical - the
     // find above is an exact string match - but returning main's own copy makes
