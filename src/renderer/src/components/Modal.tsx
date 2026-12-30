@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react"
 import { RegionBoundary } from "./RegionBoundary"
 import { closeLayer, isTopLayer, layerBelow, openLayer } from "../overlayStack"
 import { lastInput } from "../inputModality"
+import { focusables, keepTabInside } from "../tabTrap"
 
 /**
  * The boundary a modal wraps ITSELF in.
@@ -85,21 +86,13 @@ export function Modal({
         const prev = document.activeElement as HTMLElement | null
         const el = ref.current
         // autofocus the first focusable, else the dialog itself
-        const focusables = (): HTMLElement[] =>
-            el
-                ? Array.from(
-                      el.querySelectorAll<HTMLElement>(
-                          'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
-                      )
-                  ).filter((n) => n.offsetParent !== null)
-                : []
         // A modal opened with the mouse does not start with a focus ring on its
         // first button - Settings drew the accent on "Appearance", AI usage on
         // "Today" while "7 days" was selected (audit2 VISUAL-12, CONTROLS-10).
         // Programmatic focus matches :focus-visible, so the dialog itself takes
         // focus instead; Tab goes to the first control from there. A text field
         // still takes focus, because typing is what that modal is for.
-        let first = initialFocus === "dialog" ? undefined : focusables()[0]
+        let first = initialFocus === "dialog" || !el ? undefined : focusables(el)[0]
         if (first && lastInput() === "pointer" && !isTextEntry(first)) first = undefined
         ;(first ?? el)?.focus()
         const layer = openLayer(() => ref.current)
@@ -111,21 +104,7 @@ export function Modal({
                 onCloseRef.current()
                 return
             }
-            if (e.key === "Tab" && el) {
-                const f = focusables()
-                if (f.length === 0) {
-                    e.preventDefault()
-                    return
-                }
-                const active = document.activeElement as HTMLElement
-                if (e.shiftKey && active === f[0]) {
-                    e.preventDefault()
-                    f[f.length - 1].focus()
-                } else if (!e.shiftKey && active === f[f.length - 1]) {
-                    e.preventDefault()
-                    f[0].focus()
-                }
-            }
+            if (el) keepTabInside(el, e)
         }
         el?.addEventListener("keydown", onKey)
         // Escape with focus outside still closes the top modal - otherwise the

@@ -4,8 +4,10 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { GlossaryLayer, useGlossary } from "../src/renderer/src/components/GlossaryModal"
 import { ReviewPanel } from "../src/renderer/src/components/ReviewPanel"
 import { ShortcutsModal } from "../src/renderer/src/components/ShortcutsModal"
+import { modalOpen } from "../src/renderer/src/overlayStack"
 
 /** Effects collected from a render, and the element its refs point at (see "takes the typing"). */
 const rendered = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], el: null as unknown }))
@@ -34,7 +36,7 @@ const parse = (file: string): ts.SourceFile =>
 /** The helpers App and the terminal share, as plain functions that see the stand-in stores. */
 const helpers = (): string[] =>
     parse(join(SRC, "appWindows.ts"))
-        .statements.filter(ts.isFunctionDeclaration)
+        .statements.filter((s) => !ts.isImportDeclaration(s))
         .map((f) => f.getText().replace(/^export /, ""))
 
 /** The conditions of the branches under test, as App.tsx writes them. */
@@ -83,7 +85,7 @@ function press(open: Open, keys: Partial<KeyboardEvent>): Open {
     const now = { ...open }
     const { useStore, useGlossary } = stores(now)
     const e = { shiftKey: false, preventDefault: () => {}, stopPropagation: () => {}, ...keys }
-    new Function("e", "mod", "useStore", "useGlossary", handler())(e, !!keys.ctrlKey, useStore, useGlossary)
+    new Function("e", "mod", "useStore", "useGlossary", "modalOpen", handler())(e, !!keys.ctrlKey, useStore, useGlossary, modalOpen)
     return now
 }
 
@@ -163,6 +165,7 @@ describe.each([
  */
 describe.each([
     ["shortcuts", "shortcuts-modal", () => createElement(ShortcutsModal, { onClose: () => {} })],
+    ["glossary", "shortcuts-modal", () => createElement(GlossaryLayer)],
     ["review", "review-panel", () => createElement(ReviewPanel)]
 ] as const)("the %s window takes the typing while it is open", (_name, cls, element) => {
     afterEach(() => vi.unstubAllGlobals())
@@ -187,6 +190,8 @@ describe.each([
         vi.stubGlobal("window", { addEventListener: () => {}, removeEventListener: () => {} })
         rendered.el = dialog
         rendered.effects = []
+        useGlossary.setState(useGlossary.getInitialState(), true)
+        useGlossary.getInitialState().open = true // a server render reads the initial state
         const html = renderToStaticMarkup(element())
         const undo = rendered.effects.map((run) => run())
         return {

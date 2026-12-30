@@ -1,8 +1,6 @@
-import { useEffect, useRef } from "react"
 import { create } from "zustand"
 import { GLOSSARY } from "../glossary"
-import { ModalBoundary } from "./Modal"
-import { useLayer, useLayerEscape } from "./usePopover"
+import { Modal, ModalBoundary } from "./Modal"
 
 /**
  * Open state for the glossary, kept out of the main store (like contextmenu.ts):
@@ -32,52 +30,24 @@ export function GlossaryLayer(): JSX.Element | null {
 }
 
 // Same frame as the keyboard-shortcuts window: the two are the app's whole
-// built-in help, and they should read as a pair.
+// built-in help, and they should read as a pair. Focus goes to the window, not to Close:
+// a space typed out of habit would press that.
 function GlossaryBody({ onClose }: { onClose: () => void }): JSX.Element {
-    const layerRef = useRef<HTMLDivElement>(null)
-    const layer = useLayer(true, layerRef)
-    useLayerEscape(layer, true, onClose)
-
-    // The Close button takes focus, so hand it back on the way out: to the
-    // palette or terminal it came from, unless something else has it by then.
-    const before = useRef(document.activeElement)
-    useEffect(() => {
-        const from = before.current
-        return () => {
-            const lost = !document.activeElement || document.activeElement === document.body
-            if (lost && from instanceof HTMLElement && from.isConnected) from.focus()
-        }
-    }, [])
-
     return (
-        <div className="switcher-backdrop" onMouseDown={onClose}>
-            <div
-                ref={layerRef}
-                className="shortcuts-modal"
-                role="dialog"
-                aria-label="What DevDeck's words mean"
-                onMouseDown={(e) => e.stopPropagation()}
-            >
-                <div className="shortcuts-head">
-                    <h3>What the words mean</h3>
-                    {/* Focus moves into the window, so the next keys do not go
-                        to a terminal behind it. */}
-                    <button onClick={onClose} autoFocus>
-                        Close
-                    </button>
-                </div>
-                <dl className="glossary-list">
-                    {GLOSSARY.map((t) => (
-                        <div key={t.id} className="glossary-row">
-                            <dt>{t.word}</dt>
-                            <dd>{t.means}</dd>
-                        </div>
-                    ))}
-                </dl>
-                <p className="muted small shortcuts-foot">
-                    Shift+F1 opens this list from anywhere.
-                </p>
+        <Modal onClose={onClose} className="shortcuts-modal" backdrop="switcher" initialFocus="dialog" labelledBy="glossary-title">
+            <div className="shortcuts-head">
+                <h3 id="glossary-title">What the words mean</h3>
+                <button onClick={onClose}>Close</button>
             </div>
-        </div>
+            <dl className="glossary-list">
+                {GLOSSARY.map((t) => (
+                    <div key={t.id} className="glossary-row">
+                        <dt>{t.word}</dt>
+                        <dd>{t.means}</dd>
+                    </div>
+                ))}
+            </dl>
+            <p className="muted small shortcuts-foot">Shift+F1 opens this list from anywhere.</p>
+        </Modal>
     )
 }

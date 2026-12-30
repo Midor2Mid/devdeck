@@ -63,12 +63,14 @@ export function layerCount(): number {
  * blocking you while leaving it up (ux 2026-12-30 #3). The scrim already says
  * nothing behind it can be used; the keyboard now agrees.
  *
- * `except` is a selector for a modal the caller's key is meant to replace.
+ * `except` is a selector for a modal the caller's key is meant to replace;
+ * `within` counts only modals inside an element matching it.
  */
-export function modalOpen(except?: string): boolean {
+export function modalOpen(except?: string, within?: string): boolean {
     return layers.some((l) => {
         const el = l.el()
-        return el?.getAttribute("aria-modal") === "true" && !(except && el.matches(except))
+        if (el?.getAttribute("aria-modal") !== "true") return false
+        return !(except && el.matches(except)) && !(within && !el.closest(within))
     })
 }
 

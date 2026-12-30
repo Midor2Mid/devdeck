@@ -45,7 +45,7 @@ function press(code: string, up: Up[], extra: Partial<KeyboardEvent> = {}): { di
     }
     visit(parse("components/TerminalView.tsx"))
     expect(handlers).toHaveLength(1)
-    const helpers = parse("appWindows.ts").statements.filter(ts.isFunctionDeclaration).map((f) => f.getText().replace(/^export /, ""))
+    const helpers = parse("appWindows.ts").statements.filter((s) => !ts.isImportDeclaration(s)).map((f) => f.getText().replace(/^export /, ""))
 
     const did: string[] = []
     const note = (what: string) => (): void => void did.push(what)

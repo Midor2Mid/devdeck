@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { useStore } from "./store"
-import { modalOpen } from "./overlayStack"
 import { nextSession } from "./deck"
 import { orderByMru } from "./projectMru"
 import { decisionSignature, setDecisions } from "./missionTail"
@@ -41,7 +40,7 @@ import { ChangesModal } from "./components/ChangesModal"
 import { PrModal } from "./components/PrModal"
 import { Toasts } from "./components/Toasts"
 import { ShortcutsModal } from "./components/ShortcutsModal"
-import { toggleWindow } from "./appWindows"
+import { closeWindows, dialogOpen, pageCovered, toggleWindow, windowsHidden } from "./appWindows"
 import { GlossaryLayer, useGlossary } from "./components/GlossaryModal"
 import { ConfirmDialog } from "./components/ConfirmDialog"
 import { PromptDialog } from "./components/PromptDialog"
@@ -327,6 +326,12 @@ export function App(): JSX.Element {
             // otherwise point `activeId` at a project that no longer exists.
             const s = useStore.getState()
             if (s.projects.some((p) => p.id === cmd.projectId)) {
+                // Not behind a dialog: it may be about the project you would leave.
+                if (dialogOpen()) {
+                    toast("Close the open window first, then switch project.")
+                    return
+                }
+                closeWindows()
                 void s.setActiveProject(cmd.projectId)
             }
         })
@@ -410,6 +415,9 @@ export function App(): JSX.Element {
     // cycle. Every one of them is published in shortcuts.ts, which is what the
     // F1 overlay and Settings read — with ONE deliberate exception, the
     // Ctrl+Shift+P alias below.
+    // A key that acts on the page does nothing while a window covers it
+    // (pageCovered), and one that opens a window does nothing under a dialog
+    // that would hide it (windowsHidden).
     useEffect(() => {
         const handler = (e: KeyboardEvent): void => {
             const mod = e.ctrlKey || e.metaKey
@@ -439,12 +447,14 @@ export function App(): JSX.Element {
             // Shift+F1 is the glossary, F1 the shortcuts: help's two halves.
             if ((e.code === "F1" || e.key === "F1") && e.shiftKey) {
                 e.preventDefault()
+                if (windowsHidden()) return
                 const g = useGlossary.getState()
                 g.setOpen(!g.open)
                 return
             }
             if (e.code === "F1" || e.key === "F1") {
                 e.preventDefault()
+                if (windowsHidden()) return
                 // The glossary paints over the shortcuts, so F1 replaces it
                 // rather than opening them where nobody can see them.
                 const g = useGlossary.getState()
@@ -489,6 +499,7 @@ export function App(): JSX.Element {
             if (mod && e.shiftKey && e.code === "KeyI") {
                 e.preventDefault()
                 e.stopPropagation()
+                if (pageCovered()) return
                 const s = useStore.getState()
                 if (!s.activeId) return
                 const open = !s.composerOpen
@@ -502,6 +513,8 @@ export function App(): JSX.Element {
             if (mod && e.shiftKey && e.code === "KeyK") {
                 e.preventDefault()
                 e.stopPropagation()
+                // Starting a walk closes the palette, so that one may be open.
+                if (pageCovered(true)) return
                 if (!e.repeat) useStore.getState().cycleProject()
                 return
             }
@@ -511,6 +524,7 @@ export function App(): JSX.Element {
             if (mod && e.shiftKey && e.code === "KeyJ") {
                 e.preventDefault()
                 e.stopPropagation()
+                if (pageCovered()) return
                 useStore.getState().jumpToPending()
                 return
             }
@@ -520,6 +534,7 @@ export function App(): JSX.Element {
                 if (s.view !== "terminal") return
                 e.preventDefault()
                 e.stopPropagation()
+                if (pageCovered()) return
                 s.toggleZoomPane()
                 return
             }
@@ -527,7 +542,10 @@ export function App(): JSX.Element {
             // way the tab bar reads. Alt is otherwise unbound here; the window
             // now has a menu bar, but its mnemonics are F and H, so no digit
             // collides with one.
+            // Behind a window neither Alt chord is ours, and neither is taken:
+            // Alt+Down opens a dropdown in Settings.
             if (e.altKey && !mod && /^Digit[1-9]$/.test(e.code)) {
+                if (pageCovered()) return
                 const s = useStore.getState()
                 if (!s.activeId) return
                 const target = paneAtIndex(s.tabsFor(s.activeId), Number(e.code.slice(5)))
@@ -542,6 +560,7 @@ export function App(): JSX.Element {
             // while a pane is zoomed: the other panes are behind the zoom, so
             // "the one to the right" is not a question the screen can answer.
             if (e.altKey && !mod && PANE_DIRS[e.code]) {
+                if (pageCovered()) return
                 const s = useStore.getState()
                 if (s.view !== "terminal" || !s.activeId || s.zoomedPane) return
                 const from = s.activePane(s.activeId)
@@ -589,9 +608,9 @@ export function App(): JSX.Element {
                 const dv = DECK_VIEWS[idx]
                 if (dv) {
                     e.preventDefault()
-                    // Swallowed under a modal: switching the view behind a
-                    // dialog moves you away from the thing blocking you.
-                    if (modalOpen()) return
+                    // Swallowed under a window: switching the view behind it
+                    // moves you away from the thing blocking you.
+                    if (pageCovered()) return
                     if (!viewKeysLive(useStore.getState().projects)) {
                         // Gating it stopped the app naming a view it was not
                         // showing, but it left the chord answering with nothing
@@ -617,6 +636,10 @@ export function App(): JSX.Element {
             }
             // Ctrl+Tab / Ctrl+Shift+Tab — cycle agent sessions (deck alt-tab).
             if (mod && e.code === "Tab") {
+                if (pageCovered()) {
+                    e.preventDefault()
+                    return
+                }
                 const s = useStore.getState()
                 // Every session, shells included: a cycle that silently skips half
                 // the panes is a cycle you cannot trust to reach the one you want.

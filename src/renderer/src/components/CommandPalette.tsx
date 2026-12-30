@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { useLayer } from "./usePopover"
+import { useLayer, useLayerEscape } from "./usePopover"
+import { keepTabInside } from "../tabTrap"
 import { useStore, SHELL, type TermLayout, type AnySession } from "../store"
 import { useSettings, sshCommand } from "../settings"
 import { THEMES, STYLES } from "../themes"
@@ -145,7 +146,8 @@ export function CommandPalette(): JSX.Element {
     const inputRef = useRef<HTMLInputElement>(null)
     const listRef = useRef<HTMLDivElement>(null)
     const layerRef = useRef<HTMLDivElement>(null)
-    useLayer(true, layerRef)
+    const layer = useLayer(true, layerRef)
+    useLayerEscape(layer, true, close)
     // Where the pointer last was, so hover-select can tell a mouse that moved
     // from a list that scrolled underneath one that did not. Starts empty on
     // every open, which is what makes the palette appearing under a resting
@@ -467,7 +469,7 @@ export function CommandPalette(): JSX.Element {
                     // identity that is really a position, which is the argument
                     // `shortSessionLabel`'s own doc makes against launch-order
                     // numerals.
-                    if (e.key === "Escape") return close()
+                    keepTabInside(e.currentTarget, e)
                     // Nothing matched: the arrows have nowhere to go, and
                     // `Math.min(rows.length - 1, …)` would park the cursor on -1.
                     if (!rows.length) return
