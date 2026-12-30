@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.2 - 2026-12-30
 
 - **An answered Approve/Deny card no longer comes back.** About 6 s after you answered,
   the same card could reappear, live, over an idle shell prompt; its button would have
