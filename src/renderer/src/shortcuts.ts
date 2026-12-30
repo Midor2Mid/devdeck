@@ -118,3 +118,16 @@ export function keyParts(keys: string): string[] {
         .map((k) => k.trim())
         .filter((k) => k !== "")
 }
+
+/**
+ * A row's description as what it does and, after the first spaced " - ", how.
+ * `"Recent project - hold Ctrl and tap K to walk back, ..."` -> label "Recent
+ * project", note "hold Ctrl and tap K ...". Beside its key chips the whole
+ * sentence wrapped to six lines in F1's half-width column (ux 2027-01-05 #7);
+ * both references set the note as a second, quieter line under the row.
+ */
+export function descParts(desc: string): { label: string; note: string | null } {
+    const at = desc.indexOf(" - ")
+    if (at < 0) return { label: desc, note: null }
+    return { label: desc.slice(0, at), note: desc.slice(at + 3) }
+}

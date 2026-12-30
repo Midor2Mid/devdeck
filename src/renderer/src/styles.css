@@ -4554,6 +4554,7 @@ button.swatch:not(:disabled):active {
 }
 .shortcuts-table td:first-child {
     width: 220px;
+    vertical-align: top;
 }
 /* Group heading in Settings -> Shortcuts (Global / Terminal / Editor /
    Database). Quieter than the section's h3 so the groups read as divisions of
@@ -6320,9 +6321,10 @@ kbd {
     color: var(--text);
     white-space: nowrap;
 }
+/* Wider than the 640px it was: two columns of rows with key chips need the
+   room, and the long "how" of a row now sits on its own line beneath it. */
 .shortcuts-modal {
-    width: 640px;
-    max-width: 92vw;
+    width: min(760px, 92vw);
     max-height: 80vh;
     overflow-y: auto;
     background: var(--bg-2);
@@ -6361,10 +6363,19 @@ kbd {
 }
 .shortcut-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 2px 12px;
     padding: 4px 0;
+}
+/* The "how" half of a description (descParts): a full-width second line. */
+.shortcut-row .shortcut-note {
+    flex-basis: 100%;
+}
+.shortcuts-table .shortcut-note {
+    display: block;
+    margin-top: 2px;
 }
 .shortcut-desc {
     font-size: var(--fs-body);

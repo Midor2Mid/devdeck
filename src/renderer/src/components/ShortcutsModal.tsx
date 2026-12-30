@@ -1,5 +1,6 @@
 import { DECK_VIEWS } from "./ViewKeys"
-import { shortcutGroups, keyParts } from "../shortcuts"
+import { shortcutGroups, descParts } from "../shortcuts"
+import { Keys } from "./Keys"
 import { Modal, ModalBoundary } from "./Modal"
 
 // The list itself lives in ../shortcuts.ts, shared with Settings -> Shortcuts so
@@ -35,22 +36,21 @@ function ShortcutsBody({ onClose }: { onClose: () => void }): JSX.Element {
                 {GROUPS.map((g) => (
                     <div key={g.title} className="shortcuts-group">
                         <div className="shortcuts-group-title">{g.title}</div>
-                        {g.items.map(([keys, desc]) => (
-                            <div key={keys} className="shortcut-row">
-                                <span className="shortcut-desc">{desc}</span>
-                                {/* One chip per key, separators outside the chips
-                                    in --muted: a reference list should not
-                                    make the eye parse punctuation as keys. */}
-                                <span className="shortcut-keys">
-                                    {keyParts(keys).map((k, i) => (
-                                        <span key={i} className="shortcut-key">
-                                            {i > 0 && <span className="shortcut-plus" aria-hidden="true">+</span>}
-                                            <kbd>{k}</kbd>
-                                        </span>
-                                    ))}
-                                </span>
-                            </div>
-                        ))}
+                        {g.items.map(([keys, desc]) => {
+                            const { label, note } = descParts(desc)
+                            return (
+                                <div key={keys} className="shortcut-row">
+                                    <span className="shortcut-desc">{label}</span>
+                                    {/* One chip per key, separators outside the
+                                        chips in --muted: a reference list should
+                                        not make the eye parse punctuation as keys. */}
+                                    <Keys keys={keys} />
+                                    {/* The how, under the row and across its
+                                        full width, not squeezed beside the chips. */}
+                                    {note && <span className="shortcut-note muted small">{note}</span>}
+                                </div>
+                            )
+                        })}
                     </div>
                 ))}
             </div>

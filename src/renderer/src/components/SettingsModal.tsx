@@ -19,7 +19,8 @@ import {
 import { useStore } from "../store"
 import { DiagnosticsNote, useCopyDiagnostics } from "./CopyDiagnostics"
 import { THEMES, STYLES, ACCENT_PRESETS, ACCENT_PRESET_NAMES } from "../themes"
-import { shortcutGroups } from "../shortcuts"
+import { descParts, shortcutGroups } from "../shortcuts"
+import { Keys } from "./Keys"
 import { DECK_VIEWS } from "./ViewKeys"
 import type { McpServer } from "../../../preload/index"
 import { MCP_CATALOG, addServer } from "../mcpCatalog"
@@ -3228,14 +3229,20 @@ export function SettingsModal(): JSX.Element {
                                     <h4>{g.title}</h4>
                                     <table className="shortcuts-table">
                                         <tbody>
-                                            {g.items.map(([k, v]) => (
-                                                <tr key={k}>
-                                                    <td>
-                                                        <kbd>{k}</kbd>
-                                                    </td>
-                                                    <td>{v}</td>
-                                                </tr>
-                                            ))}
+                                            {g.items.map(([k, v]) => {
+                                                const { label, note } = descParts(v)
+                                                return (
+                                                    <tr key={k}>
+                                                        <td>
+                                                            <Keys keys={k} />
+                                                        </td>
+                                                        <td>
+                                                            {label}
+                                                            {note && <span className="shortcut-note muted small">{note}</span>}
+                                                        </td>
+                                                    </tr>
+                                                )
+                                            })}
                                         </tbody>
                                     </table>
                                 </div>

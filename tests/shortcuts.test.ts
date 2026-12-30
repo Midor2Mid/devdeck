@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { shortcutGroups, keyParts } from "../src/renderer/src/shortcuts"
+import { shortcutGroups, keyParts, descParts } from "../src/renderer/src/shortcuts"
 
 /**
  * The shortcut reference is shown in two places (the F1 overlay and Settings ->
@@ -84,5 +84,22 @@ describe("keyParts", () => {
     it("splits every binding in the reference into non-empty keys", () => {
         for (const g of shortcutGroups(["Mission", "Terminal"]))
             for (const [keys] of g.items) expect(keyParts(keys).every((k) => k.length > 0)).toBe(true)
+    })
+})
+
+describe("descParts (ux 2027-01-05 #7)", () => {
+    it("splits a row into what it does and how, at the first spaced dash", () => {
+        expect(descParts("Recent project - hold Ctrl and tap K to walk back, release to switch, Esc to stay")).toEqual({
+            label: "Recent project",
+            note: "hold Ctrl and tap K to walk back, release to switch, Esc to stay"
+        })
+        expect(descParts("Next tab")).toEqual({ label: "Next tab", note: null })
+        // A hyphen inside a word is not the separator.
+        expect(descParts("Find-in-page")).toEqual({ label: "Find-in-page", note: null })
+    })
+
+    it("lists the pane resize chord under Terminal", () => {
+        const t = shortcutGroups(DECK).find((g) => g.title === "Terminal")!
+        expect(t.items.map(([k]) => k)).toContain("Ctrl + Alt + Shift + arrows")
     })
 })
