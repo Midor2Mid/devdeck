@@ -11,7 +11,7 @@
  * but it is the weakest evidence the user meant this row, so it ranks last.
  * Lower is better; `null` is "not a match at all" and the row is filtered out.
  */
-export type MatchTier = 0 | 1 | 2 | 3 | 4
+export type MatchTier = 0 | 1 | 2 | 3 | 4 | 5
 
 /** The text IS the query (case-insensitive, trimmed). */
 export const TIER_EXACT = 0
@@ -21,8 +21,15 @@ export const TIER_PREFIX = 1
 export const TIER_WORD_START = 2
 /** The query appears contiguously somewhere: `pen th` in "Reopen the...". */
 export const TIER_SUBSTRING = 3
+/**
+ * The query is one word's consonant skeleton, from its first letter: `stg` ->
+ * "Settings". Below substring, but above a scatter: anchored and confined to
+ * one word, it is evidence the user meant that word, so Settings rows keep it
+ * where they drop scattered letters (`rankSettingRows`).
+ */
+export const TIER_SKELETON = 4
 /** The query's characters appear in order, scattered. */
-export const TIER_SUBSEQUENCE = 4
+export const TIER_SUBSEQUENCE = 5
 
 /**
  * Words of `t`, split on anything that is not a letter, a combining mark or a
@@ -100,6 +107,35 @@ function isInitials(t: string, q: string): boolean {
 }
 
 /**
+ * The query read as one word's consonant skeleton: it starts a word of `t`
+ * and the rest of it, all consonants, appears in order inside that same word
+ * - `stg` -> "Settings", `sc` -> "Shortcuts", `tmnl` -> "Terminal", `cmpr` ->
+ * "composer". Vowel-dropped abbreviations of a long word overrun the short
+ * span cap (`stg` spans 6 of "settings" against 5), and `isInitials` cannot
+ * reach them because the letters are mid-word.
+ *
+ * Both conditions are what keep the scatter out: anchored at a word start and
+ * confined to one word, `mcp` cannot assemble itself from "prompt composer";
+ * and a vowel after the first letter means the user is typing a word, not
+ * skeletonising one, so `aek`, `git`, `pane` and `port` stay under the cap.
+ */
+function isSkeleton(t: string, q: string): boolean {
+    const chars = [...q]
+    if (chars.length < 2 || !/^\p{L}+$/u.test(q) || /[aeiou]/.test(chars.slice(1).join(""))) return false
+    return words(t).some((w) => {
+        const wc = [...w]
+        if (wc[0] !== chars[0]) return false
+        let i = 1
+        for (const c of chars.slice(1)) {
+            while (i < wc.length && wc[i] !== c) i++
+            if (i === wc.length) return false
+            i++
+        }
+        return true
+    })
+}
+
+/**
  * Words an acronym may step over between two typed initials: `rtlcs` and `tfs`
  * skip none, `gt` -> "Go to Terminal" skips one ("to").
  */
@@ -163,6 +199,7 @@ export function matchTier(text: string, q: string): MatchTier | null {
     if (t.includes(query)) return TIER_SUBSTRING
     // The subsequence test keeps the raw query (spaces included) so a typed
     // space still has to be a space somewhere in the text, as it always did.
+    if (isSkeleton(t, query)) return TIER_SKELETON
     if (isSubsequence(t, q.toLowerCase()) || isInitials(t, query)) return TIER_SUBSEQUENCE
     return null
 }
@@ -187,7 +224,8 @@ export function rankByTier<T>(rows: readonly T[], q: string, hay: (r: T) => stri
 /**
  * The tier for a row whose text is a NAME followed by a filesystem PATH (a
  * palette project row). The name is matched like any title; the path only
- * contiguously (exact, prefix, word-start, substring). A path is a long run of
+ * contiguously (exact, prefix, word-start, substring), never by skeleton or
+ * scatter. A path is a long run of
  * letters nobody reads, so any short query scatters through it: `pane`
  * listed the project `ux5-plain` above "Zoom the focused pane" from the
  * letters of its folder names (ux 2027-01-05 #6). Typing part of a folder
@@ -196,7 +234,7 @@ export function rankByTier<T>(rows: readonly T[], q: string, hay: (r: T) => stri
 export function namePathTier(name: string, path: string, q: string): MatchTier | null {
     const byName = matchTier(name, q)
     const byPath = matchTier(path, q)
-    const pathTier = byPath === null || byPath === TIER_SUBSEQUENCE ? null : byPath
+    const pathTier = byPath === null || byPath >= TIER_SKELETON ? null : byPath
     if (byName === null) return pathTier
     if (pathTier === null) return byName
     return Math.min(byName, pathTier) as MatchTier

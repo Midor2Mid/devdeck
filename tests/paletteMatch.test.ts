@@ -13,6 +13,7 @@ import {
     TIER_PREFIX,
     TIER_WORD_START,
     TIER_SUBSTRING,
+    TIER_SKELETON,
     TIER_SUBSEQUENCE
 } from "../src/renderer/src/paletteMatch"
 import { paletteSettingRows, rankSettingRows } from "../src/renderer/src/settingsPalette"
@@ -233,6 +234,34 @@ describe("rankByTier over the real command list", () => {
         expect(rankByTier(COMMANDS, "split", id).slice(0, 2)).toEqual(["Split right", "Split down"])
     })
 
+    it("a word's consonant skeleton reaches it (review ux 0.27.4)", () => {
+        expect(matchTier("Open Settings", "stg")).toBe(TIER_SKELETON)
+        expect(matchTier("Settings: Shortcuts", "sc")).toBe(TIER_SKELETON)
+        expect(matchTier("Keyboard shortcuts (F1)", "sc")).toBe(TIER_SKELETON)
+        expect(matchTier("Go to Terminal", "tmnl")).toBe(TIER_SKELETON)
+        expect(matchTier("Open prompt composer", "cmpr")).toBe(TIER_SKELETON)
+        expect(top("stg")).toBe("Open Settings")
+        // `sc` is also "search": both are listed, in authored order.
+        expect(rankByTier(COMMANDS, "sc", id)).toContain("Keyboard shortcuts (F1)")
+        expect(rankSettingRows(paletteSettingRows(true), "stg", 8).length).toBeGreaterThan(0)
+        expect(rankSettingRows(paletteSettingRows(true), "sc", 8).map((r) => r.title)).toContain("Settings: Shortcuts")
+    })
+
+    it("the skeleton stays inside one word, from its first letter, with no vowel typed", () => {
+        // Anchored: "abstracting" holds t-c-g (span 7), but does not start with t.
+        expect(matchTier("abstracting", "tcg")).toBeNull()
+        // One word: m from nothing, c from "composer", p from "prompt".
+        expect(matchTier("Open prompt composer", "mcp")).toBeNull()
+        // A vowel after the first letter is a word being typed, so the caps hold.
+        expect(matchTier("abcdefghijk", "aek")).toBeNull()
+        expect(matchTier("Go to Editor", "git")).toBeNull()
+        expect(matchTier("Style: Modern Pro (current)", "port")).toBeNull()
+        // Not across a word boundary either: s-t-g over "set tag".
+        expect(matchTier("set xx tag", "stg")).toBeNull()
+        // And a path's skeleton is still not a project match.
+        expect(namePathTier("shop", "D:\\Settings\\shop", "stg")).toBeNull()
+    })
+
     it("abbreviations keep working", () => {
         expect(top("gtt")).toBe("Go to Terminal")
         expect(top("gte")).toBe("Go to Terminal") // authored order breaks the tie with "Go to Editor"
@@ -250,7 +279,7 @@ describe("namePathTier (project rows)", () => {
         expect(namePathTier("shop", path, "ux5proj")).toBe(TIER_WORD_START)
         expect(namePathTier("shop", path, "proj")).toBe(TIER_SUBSTRING)
         expect(namePathTier("ux5-plain", path, "plain")).toBe(TIER_WORD_START)
-        expect(namePathTier("devdeck", path, "dvd")).toBe(TIER_SUBSEQUENCE)
+        expect(namePathTier("devdeck", path, "dvd")).toBe(TIER_SKELETON)
     })
     it("takes the better of the two", () => {
         expect(namePathTier("shop", "D:\\shop", "shop")).toBe(TIER_EXACT)
