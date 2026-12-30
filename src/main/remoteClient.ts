@@ -98,6 +98,10 @@ export const CLIENT_HTML = `<!doctype html>
   /* Basis 0 on the status: a long one shrinks to an ellipsis instead of wrapping the header or pushing the tools off. */
   @media (max-width:440px){ header{flex-wrap:wrap;row-gap:8px} nav#nav{order:9;flex-basis:100%;margin-left:0} #status{flex:1 1 0;min-width:9ch;margin-left:0;text-align:right} }
   nav#nav::-webkit-scrollbar{display:none}
+  /* The terminal view has no tabs, so the title takes the room they had: the
+     32% cap cut "Fix the flaky login test" to "Fix the flaky ..." beside 145px
+     of nothing, on the screen where you approve what it names. */
+  body.v-term header .brand{max-width:none;flex:1 1 0}
   nav#nav button{flex:none;padding:5px 10px;font-size:13px;color:var(--mu);border-color:transparent}
   nav#nav button.active{color:var(--tx);border-color:var(--bd)}
   #files-view{flex:1;display:none;flex-direction:column;min-height:0;overflow:auto;padding:12px;gap:8px}

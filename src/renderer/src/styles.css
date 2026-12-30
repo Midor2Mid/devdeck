@@ -767,6 +767,9 @@ button .ic,
        (measured in the app, 0.27.1 review). Prose is cut mid-word at the line
        end, as the terminal itself cuts it. */
     word-break: break-all;
+    /* A prompt's context is two screen lines ("Edit file src/a.ts" above the
+       question); keep them two lines. A one-line peek is unaffected. */
+    white-space: pre-line;
 }
 
 /* DASHED, where attention is solid: the two were both 2px left rules separated
@@ -5434,7 +5437,9 @@ input.browser-url:focus-visible {
 /* ---------- Pipeline runner bar ---------- */
 .pipeline-bar {
     position: fixed;
-    bottom: 38px;
+    /* Above the whole deck, which is two rows now; it was a 38px literal from
+       when the deck was one, and sat on the key row. Same token as .toasts. */
+    bottom: calc(var(--deck-h, 38px) + 8px);
     left: 50%;
     transform: translateX(-50%);
     z-index: 65;
@@ -6314,6 +6319,16 @@ kbd {
     flex-direction: column;
     gap: 8px;
     max-width: 340px;
+}
+/* A modal owns the screen. Toasts sat above every modal (70 over 50/60) and
+   landed on its footer - "Commit all" hit-tested to a "needs you" toast, so
+   the click opened a terminal instead of committing. While a modal or the
+   palette is open they go under its scrim: still read out (live region),
+   still on the deck's "wants you", but not over the controls you are using.
+   The exception is a removal toast's Undo, which the open window just caused
+   (Settings), so it stays reachable by pointer as well as Ctrl+Z. */
+body:has(.modal-backdrop, .switcher-backdrop) .toasts:not(:has(.toast-undo)) {
+    z-index: 49;
 }
 .toast {
     display: flex;
@@ -9231,5 +9246,21 @@ button.swatch {
     }
     .tab-dot.status-not-running {
         background: GrayText !important;
+    }
+    /* A swatch's colour IS its content - the thing being chosen. Forced
+       colours emptied all six accent swatches and the three theme cards into
+       identical hollow shapes. */
+    .theme-swatch,
+    .theme-swatch span,
+    .swatch {
+        forced-color-adjust: none;
+    }
+    /* Approve and Deny became the same outlined button; Approve is the one
+       accent action, so it keeps a filled form in system colours. */
+    .ov-approve-yes {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+        border-color: Highlight;
     }
 }

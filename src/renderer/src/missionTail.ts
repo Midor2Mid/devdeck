@@ -433,3 +433,37 @@ export function promptFor(s: AnySession, status: DeckKeyStatus): DecisionPrompt 
     if (!approve || !deny) return null
     return { kind: d.kind, question: d.question, approve: approve.send, deny: deny.send, decisionId: d.id }
 }
+
+// A numbered option row, as approval.ts reads one.
+const OPTION_ROW = /^[❯›»▶>*\s-]*\d+[.)]\s+\S/
+
+/**
+ * What a prompt asks you to approve: up to two lines directly above its
+ * question (or above its first option when it has none), from the screen main
+ * classified. Pure; "" when there is nothing above.
+ *
+ * The tile's peek is the screen's last line, and for a numbered menu that is
+ * the Deny option - so a NEEDS YOU tile read "2. No, and tell Claude what to do
+ * differently (esc)" over a generic question and an Approve button, while the
+ * thing being approved ("Edit file src/a.ts", the command) sat just above,
+ * unshown (UX pass 7, item 5).
+ */
+export function promptContext(tail: string, question: string): string {
+    const lines = tail
+        .split("\n")
+        .map((l) => l.trim())
+        .filter(Boolean)
+    let at = lines.lastIndexOf(question)
+    if (at < 0) at = lines.findIndex((l) => OPTION_ROW.test(l))
+    if (at <= 0) return ""
+    return lines
+        .slice(Math.max(0, at - 2), at)
+        .filter((l) => !OPTION_ROW.test(l))
+        .join("\n")
+}
+
+/** promptContext for the decision main holds for this terminal, or "". */
+export function decisionContext(termId: string): string {
+    const d = decisions.get(termId)
+    return d ? promptContext(d.tail, d.question) : ""
+}

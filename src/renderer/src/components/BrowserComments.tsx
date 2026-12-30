@@ -225,9 +225,15 @@ export function CommentList(props: {
                     )}
                     <code className="comment-sel">{c.selector}</code>
                     <span className="comment-note">{c.note || quotedText(c.text)}</span>
-                    <span className="tab-close" onClick={() => props.onRemove(c.id)}>
+                    <button
+                        type="button"
+                        className="tab-close"
+                        aria-label={`Remove comment on ${c.selector}`}
+                        data-tip="Remove comment"
+                        onClick={() => props.onRemove(c.id)}
+                    >
                         ×
-                    </span>
+                    </button>
                 </div>
                 )
             })}

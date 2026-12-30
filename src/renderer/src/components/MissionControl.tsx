@@ -13,7 +13,8 @@ import {
     relTime,
     sortForFollow,
     awaitedTermIds,
-    promptFor
+    promptFor,
+    decisionContext
 } from "../missionTail"
 import { buildOwnership, oncePerKey, type OwnershipMap } from "../ownership"
 import { baselineOf, nextChangedCounts } from "../agentSignals"
@@ -679,7 +680,9 @@ export function MissionControl(): JSX.Element {
                                         </pre>
                                     ) : (
                                         <div className="mission-tile-peek">
-                                            {getTail(s.termId) || (
+                                            {/* Asking: what is being approved, not the
+                                                last screen line (which is the Deny option). */}
+                                            {(prompt && decisionContext(s.termId)) || getTail(s.termId) || (
                                                 <span className="muted">
                                                     {st.kind === "not-running"
                                                         ? "Not started - open it to run."
@@ -963,8 +966,16 @@ export function MissionControl(): JSX.Element {
                                 </span>
                             ))}
                             {devPorts.map((p) => (
-                                <span key={"p" + p.port} className="mission-chip" data-tip={p.name ? `${p.name} · pid ${p.pid}` : `pid ${p.pid}`}>
+                                // The owner in the chip's text, not only its tip: a
+                                // hover tip on a span is unreadable by keyboard or
+                                // touch, and "who holds :3011" is the whole question
+                                // when a dev server says EADDRINUSE.
+                                <span key={"p" + p.port} className="mission-chip">
                                     :{p.port}
+                                    <span className="muted small">
+                                        {" "}
+                                        {p.name ? `${p.name} · pid ${p.pid}` : `pid ${p.pid}`}
+                                    </span>
                                 </span>
                             ))}
                             {otherPorts.length > 0 && (

@@ -47,7 +47,7 @@ function ActionToast({ t }: { t: ToastItem }): JSX.Element {
     const dismiss = useToasts((s) => s.dismiss)
     const clock = useToastClock(t.ttl ?? 6000, () => dismiss(t.id))
     return (
-        <div className="toast" {...clock}>
+        <div className={"toast" + (t.ctrlZ ? " toast-undo" : "")} {...clock}>
             <span className="toast-text">
                 {t.text}
                 {t.ctrlZ && <span className="sr-only">. Press Ctrl+Z to undo.</span>}
