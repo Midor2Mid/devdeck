@@ -145,7 +145,7 @@ describe("relPath / relKey", () => {
     })
 })
 
-import { splitChangePath, changeTag, rowStat, changesTotal, changesGate } from "../src/renderer/src/changesView"
+import { splitChangePath, changeTag, rowStat, changesTotal, changesGate, refusalAnswer, retargetChanges, NEEDS_MESSAGE } from "../src/renderer/src/changesView"
 
 describe("splitChangePath", () => {
     it("keeps the file name whole and the directory separate", () => {
@@ -212,5 +212,34 @@ describe("changesGate", () => {
         const g = changesGate({ ...base, folderMissing: true })
         expect(g.ai).toMatch(/folder isn't there/)
         expect(g.commit).toBe(g.ai)
+    })
+})
+
+describe("refusalAnswer", () => {
+    it("goes to the message box when the message is the only thing missing", () => {
+        const g = changesGate({ folderMissing: false, files: [{}], msg: " ", busy: false })
+        expect(g.commit).toBe(NEEDS_MESSAGE)
+        expect(refusalAnswer(g.commit)).toBe("focus")
+    })
+    it("says the reason when the fix is not on screen", () => {
+        expect(refusalAnswer(changesGate({ folderMissing: true, files: null, msg: "x", busy: false }).commit)).toBe("toast")
+        expect(refusalAnswer(changesGate({ folderMissing: false, files: [], msg: "x", busy: false }).ai)).toBe("toast")
+    })
+    it("is null when nothing is refused", () => {
+        expect(refusalAnswer(null)).toBeNull()
+    })
+})
+
+describe("retargetChanges", () => {
+    it("moves a window on the old folder to the located one", () => {
+        expect(retargetChanges({ cwd: "C:\\old\\proj", label: "proj" }, "c:/old/proj", "D:/new/proj")).toEqual({
+            cwd: "D:/new/proj",
+            label: "proj"
+        })
+    })
+    it("leaves a window on another folder, and no window, alone", () => {
+        const t = { cwd: "C:/other", label: "o" }
+        expect(retargetChanges(t, "C:/old", "D:/new")).toBe(t)
+        expect(retargetChanges(null, "C:/old", "D:/new")).toBeNull()
     })
 })

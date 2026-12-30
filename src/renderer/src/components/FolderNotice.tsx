@@ -5,6 +5,7 @@ import { toast } from "../toast"
 import { refreshFolderStates, useFolderStates } from "../folderStates"
 import { Icon } from "./Icon"
 import { splitPathTail } from "../pathEllipsis"
+import { retargetChanges } from "../changesView"
 
 /**
  * Ask main to point a project at its folder again (the banner's Locate…, and
@@ -17,11 +18,18 @@ export async function locateProject(projectId: string): Promise<void> {
         return
     }
     if (r.outcome !== "relocated") return
+    const was = useStore.getState().projects.find((p) => p.id === projectId)?.path
+    const now = r.store.projects.find((p) => p.id === projectId)?.path
     // Main's reply is the whole truth about the project list, which is what
     // every projects:* mutator in the store does with it. The probe is
     // re-run at once rather than waiting for the next poll, so the bar
     // leaves with the condition instead of fifteen seconds after it.
-    useStore.setState({ projects: r.store.projects, activeId: r.store.activeId })
+    // An open Changes window on the old path moves with the project in the
+    // same update: otherwise the next render sees the path as no longer
+    // "missing" (no project owns it) and re-reads the folder that is gone.
+    const s = useStore.getState()
+    const changesTarget = was && now ? retargetChanges(s.changesTarget, was, now) : s.changesTarget
+    useStore.setState({ projects: r.store.projects, activeId: r.store.activeId, changesTarget })
     void refreshFolderStates()
 }
 

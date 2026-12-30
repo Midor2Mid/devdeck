@@ -243,9 +243,9 @@ Three things fall out of that, and all three were live defects:
 
 The cuts this rule required, recorded so they are not quietly re-added:
 `.topbar-brand` and the first-contact ensō watermark (brand is not an act) →
-`--muted` (the watermark is on first contact only: on the Editor and Live board
-empty states a broken ring read as a loading spinner, so they carry the sentence
-alone); `.sb-changes` and `.sb-pull.behind` (facts about the repo) → `--text`
+`--muted` (the watermark is on first contact only: every other `.empty-state` -
+the Editor, the Live board, the Task board and Overview - carries the sentence
+alone, because there a broken ring read as a loading spinner); `.sb-changes` and `.sb-pull.behind` (facts about the repo) → `--text`
 with the accent only on hover; `+ Claude` and its split-button caret → ghost;
 `.wt-tag`'s `main` chip → the bare-uppercase classification tier (it was a
 `--moss` fill borrowing `--on-accent`, which only worked while that ink was a
@@ -661,7 +661,11 @@ What that means in practice:
   the exact moment the click proves one is needed — and a stranger clicks before
   they hover long enough to have read it. **The click answers for itself:** offer
   the fix, not a second copy of the reason. Seven view keys that answered a click
-  with nothing at all were the product's first ten seconds.
+  with nothing at all were the product's first ten seconds. Where the fix is a
+  field on screen the click goes to it (an empty commit message focuses the
+  message box; no lens picked focuses the first lens); where it is not (a clean
+  tree, a missing folder, a git action still running) the click raises the
+  reason as a toast under one key, so repeated clicks replace rather than stack.
 - An `aria-label` must be **permanent**, not conditional on being enabled, and it
   must survive a visible label collapsing at narrow widths: `display: none` takes
   the text out of the accessibility tree with it.
@@ -762,6 +766,44 @@ light theme. Diff text is set with `font-variant-ligatures: none` — code is
 shown as typed, in every skin. Known gap: the rows are mouse-only; keyboard entry
 (a roving tabindex on `.diff`, arrows to move, Enter to comment, Shift+arrows to
 extend) is a filed follow-up, not a precedent.
+
+### The Changes list
+
+Each row is the file name first (it never shrinks), its directory before it in
+`--faint` (it gives way first), then the status word, the size, and the staged
+slot.
+
+- **`modified` is the unmarked tier.** Most rows are modified, so the word on
+  every one of them was noise beside the rows that differ. `new`, `deleted`,
+  `renamed`, `copied` carry a word (the tint only repeats it); a modified row
+  carries none, and an `sr-only` span says "modified" to a screen reader. The
+  porcelain code stays in the word's tip.
+- **Size is a fact, not a state:** `+n −m` per row in `--faint` mono, tabular
+  figures, no tint (a big change is not a bad one). `?` is a file that could not
+  be counted, never a zero. The head carries the total beside - not inside - the
+  dialog title, with only the figures in mono and the words in the UI face;
+  "lines not counted" when the count failed, "some not counted" when part did.
+- **The staged dot has a fixed slot on every row**, filled only when staged, so
+  the figures keep one right edge down the list.
+- **A missing folder gates the Changes window, Review with agents and the
+  Mission row's git line.** Their actions are aria-disabled with the reason in
+  the tip; the one act offered is **Locate…**. A successful Locate moves an open
+  Changes window to the found folder; it never re-reads the one that is gone,
+  and the head shows no total while the folder is missing.
+
+### The dead terminal bar
+
+A pane whose process has ended shows the dead bar. Its accent follows the fix:
+
+- **Restart takes the accent only after a normal exit** (`restartIsAct`). After
+  a fast fail it would only fail again.
+- **The shell itself was the fault** (killed at start - an antivirus - or not
+  found): **Terminal settings** takes the accent, and Restart and Resume are
+  ghosts.
+- **The folder is missing:** Locate… is a ghost here, because the folder
+  banner's Locate… already holds the frame's accent for the same act.
+- The dead pane's cursor takes the ground colour: a blinking cursor in a pane
+  that takes no input claims a live shell.
 
 ### Mission tile state chip
 

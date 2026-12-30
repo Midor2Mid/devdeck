@@ -5,10 +5,11 @@ import { Modal, ModalBoundary } from "./Modal"
 import { ipcMessage } from "../../../shared/ipcError"
 import type { ChangeFile } from "../../../preload/index"
 import { CommentableDiff, CommentQueueBar } from "./DiffComments"
-import { changeTag, changeWord, changesGate, changesTotal, rowStat, splitChangePath, type LineStat } from "../changesView"
+import { changeTag, changeWord, changesGate, changesTotal, refusalAnswer, rowStat, splitChangePath, type LineStat } from "../changesView"
 import { confirm } from "../confirm"
 import { missingProjectAt, useFolderStates } from "../folderStates"
 import { locateProject } from "./FolderNotice"
+import { useToasts } from "../toast"
 
 /**
  * Review a repo's pending changes (a project or a worktree): see each file's
@@ -74,9 +75,27 @@ function ChangesBody(): JSX.Element | null {
     useEffect(() => {
         listRef.current?.focus()
     }, [])
+    const msgRef = useRef<HTMLInputElement>(null)
+
+    // Each refresh asks for sizes again; only the latest answer may land. An
+    // older reply (a slow count, or one for the folder before a Locate) would
+    // otherwise paint another tree's figures beside this list.
+    const statsReq = useRef(0)
+    // A new folder starts unread: the old list and sizes are not this one's.
+    useEffect(() => {
+        statsReq.current++
+        setFiles(null)
+        setStats(undefined)
+        setReadError("")
+        setSel(null)
+    }, [cwd])
 
     const refresh = useCallback(async () => {
         if (!cwd) return
+        // The figures on screen describe the tree before this read; "counting"
+        // is truer than a stale total while it runs.
+        const req = ++statsReq.current
+        setStats(undefined)
         // A failed read (transient lock, missing git, timeout) rejects rather
         // than resolving empty (see main/changes.ts's listChanges). Catching it
         // to [] put the words "Working tree clean - nothing to review" in front
@@ -102,7 +121,10 @@ function ChangesBody(): JSX.Element | null {
         setSel((prev) => list.find((f) => f.path === prev?.path) ?? list[0] ?? null)
         // Sizes are a second read that can fail on its own; a failure there
         // says "not counted", it never empties the list.
-        window.api.git.changeStats(cwd).then(setStats, () => setStats(null))
+        window.api.git.changeStats(cwd).then(
+            (s) => req === statsReq.current && setStats(s),
+            () => req === statsReq.current && setStats(null)
+        )
     }, [cwd])
 
     useEffect(() => {
@@ -154,14 +176,25 @@ function ChangesBody(): JSX.Element | null {
     // actions and the commit read the tree themselves; let them try.
     const stagedCount = fileList.filter((f) => f.staged).length
     const gate = changesGate({ folderMissing: !!missingId, files, msg, busy })
-    const total = files && files.length > 0 ? changesTotal(files.map((f) => f.path), stats) : null
+    // Not on a missing folder: the list body says the folder is gone, and a head
+    // still reading "21 files" would contradict it.
+    const total = !missingId && files && files.length > 0 ? changesTotal(files.map((f) => f.path), stats) : null
     // aria-disabled, not disabled: a disabled button takes no hover or focus,
     // so its tip - the reason - could never be read. Handlers guard instead.
+    // A refused click still answers (DESIGN.md, Disabled controls): it goes to
+    // the fix when the fix is on screen, else it says why. One toast key, so
+    // repeated clicks replace rather than stack.
+    const refuse = (reason: string | null): boolean => {
+        const how = refusalAnswer(reason)
+        if (how === "focus") msgRef.current?.focus()
+        else if (how === "toast") useToasts.getState().push({ text: reason!, key: "changes-refused" })
+        return how !== null
+    }
     const ai = (kind: "review" | "explain" | "commit" | "pr"): void => {
-        if (!gate.ai) aiOnDiff(cwd, kind, handoffAgent)
+        if (!refuse(gate.ai)) aiOnDiff(cwd, kind, handoffAgent)
     }
     const commit = async (): Promise<void> => {
-        if (gate.commit) return
+        if (refuse(gate.commit)) return
         setBusy(true)
         // Staging anything is taken as "commit exactly this"; with nothing staged
         // we keep the stage-everything behaviour.
@@ -200,11 +233,16 @@ function ChangesBody(): JSX.Element | null {
             initialFocus="dialog"
         >
             <div className="modal-head">
-                <span id="changes-modal-title">
-                    Diff · {target.label}
+                {/* The total sits beside the title, not in it: the title is the
+                    dialog's accessible name, and a count does not belong there. */}
+                <span>
+                    <span id="changes-modal-title">Diff · {target.label}</span>
                     {total && (
                         <span className="ch-total" data-tip={total.tip}>
-                            {total.text}
+                            {/* Only the figures are machine values; the words stay in the UI face. */}
+                            {total.text.split(/(\+\d+ −\d+)/).map((part, i) =>
+                                i % 2 ? <span key={i} className="ch-figs">{part}</span> : part
+                            )}
                         </span>
                     )}
                 </span>
@@ -260,9 +298,10 @@ function ChangesBody(): JSX.Element | null {
                                     {dir && <span className="ch-dir">{dir}</span>}
                                     <span className="ch-base">{base}</span>
                                 </span>
-                                {/* The word is the marker; the tint only repeats it. "modified"
-                                    is the unmarked default (its word is in the tip), so the
-                                    file name keeps the room. git's code stays in the tip. */}
+                                {/* "modified" is the unmarked tier (DESIGN.md, The Changes
+                                    list): the other states carry a word, which the tint only
+                                    repeats, and a modified row says so to a screen reader
+                                    alone. git's code stays in the tip. */}
                                 {tag ? (
                                     <span className={"ch-stat s-" + f.label.toLowerCase()} data-tip={`git status ${f.code.trim() || "??"}`}>
                                         {tag}
@@ -275,7 +314,11 @@ function ChangesBody(): JSX.Element | null {
                                         {size.text}
                                     </span>
                                 )}
-                                {f.staged && <span className="ch-staged" data-tip="Staged">●</span>}
+                                {/* A slot on every row, filled on staged ones, so the figures
+                                    before it keep one right edge down the list. */}
+                                <span className="ch-staged" data-tip={f.staged ? "Staged" : undefined} aria-hidden={!f.staged}>
+                                    {f.staged ? "●" : ""}
+                                </span>
                             </div>
                             )
                         })
@@ -358,7 +401,7 @@ function ChangesBody(): JSX.Element | null {
                 <button
                     className="btn-min"
                     aria-disabled={!!missingId}
-                    onClick={() => !missingId && openPr(cwd, target.label)}
+                    onClick={() => !refuse(missingId ? gate.ai : null) && openPr(cwd, target.label)}
                     data-tip={missingId ? (gate.ai ?? undefined) : "Push branch and open a pull request"}
                 >
                     Open PR ↗
@@ -367,6 +410,7 @@ function ChangesBody(): JSX.Element | null {
 
             <div className="ch-commit">
                 <input
+                    ref={msgRef}
                     value={msg}
                     placeholder={
                         stagedCount > 0

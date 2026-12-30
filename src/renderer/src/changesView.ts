@@ -1,7 +1,7 @@
 // How the Changes window and the editor's file tree present git's facts, kept
 // out of the components so they are testable without a renderer.
 import type { DiffRow } from "./diffComments"
-import { normDir } from "../../shared/paths"
+import { normDir, sameDir } from "../../shared/paths"
 import type { LineStat } from "../../shared/lineStat"
 
 /**
@@ -232,6 +232,30 @@ export function changesTotal(
     const sum = `${files} · +${add} −${del}`
     if (!uncounted) return { text: sum }
     return { text: sum + " · some not counted", tip: `${uncounted} file${uncounted === 1 ? "" : "s"} could not be counted` }
+}
+
+/** The one refusal whose fix is in reach: the message box beside the button. */
+export const NEEDS_MESSAGE = "Type a commit message first"
+
+/**
+ * How a click on a refused (aria-disabled) action answers, per DESIGN.md's
+ * "the click answers for itself": when the fix is a field on screen, go to it;
+ * otherwise say the reason, since a click that does nothing reads as broken.
+ * null = not refused. Pure.
+ */
+export function refusalAnswer(reason: string | null): "focus" | "toast" | null {
+    if (!reason) return null
+    return reason === NEEDS_MESSAGE ? "focus" : "toast"
+}
+
+/**
+ * The Changes window's target once a project's folder has been located: the
+ * same window, now on the folder that exists. A target on any other folder is
+ * left alone (same object back, so the store does not see a change). Pure.
+ */
+export function retargetChanges<T extends { cwd: string }>(target: T | null, oldPath: string, newPath: string): T | null {
+    if (!target || !sameDir(target.cwd, oldPath)) return target
+    return { ...target, cwd: newPath }
 }
 
 /**

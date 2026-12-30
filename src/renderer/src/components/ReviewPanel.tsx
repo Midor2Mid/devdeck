@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Modal } from "./Modal"
 import { useStore } from "../store"
 import { DEFAULT_LENSES, lensesFor } from "../reviewLenses"
 import { useFolderStates } from "../folderStates"
 import { locateProject } from "./FolderNotice"
+import { useToasts } from "../toast"
 
 /**
  * Fan the active project's uncommitted changes out to a panel of agent reviewers,
@@ -82,6 +83,15 @@ export function ReviewPanel(): JSX.Element {
               : picked === 0
                 ? "Pick at least one lens"
                 : null
+    const bodyRef = useRef<HTMLDivElement>(null)
+    // A refused Start still answers (DESIGN.md, Disabled controls): with no lens
+    // picked the fix is on screen, so go to it; otherwise say why.
+    const start = (): void => {
+        if (canStart) startReview(offered.filter((id) => selected.has(id)))
+        else if (startOff === "Pick at least one lens")
+            bodyRef.current?.querySelector<HTMLInputElement>("input[type=checkbox]")?.focus()
+        else if (startOff) useToasts.getState().push({ text: startOff, key: "review-refused" })
+    }
 
     return (
         // Focus goes to the window, not a button: the lenses arrive after the first read,
@@ -97,7 +107,7 @@ export function ReviewPanel(): JSX.Element {
                 <span id="review-panel-title" className="review-title">Review with agents</span>
                 <span className="muted small">{activeProject ? activeProject.name : "No project"}</span>
             </div>
-            <div className="review-body">
+            <div className="review-body" ref={bodyRef}>
                 {!activeProject ? (
                     <div className="muted switcher-empty">No project selected.</div>
                 ) : folderMissing ? (
@@ -143,7 +153,7 @@ export function ReviewPanel(): JSX.Element {
                     <button onClick={() => close(false)}>Cancel</button>
                     <button
                         className="accent"
-                        onClick={() => canStart && startReview(offered.filter((id) => selected.has(id)))}
+                        onClick={start}
                         aria-disabled={!canStart}
                         data-tip={startOff ?? undefined}
                     >

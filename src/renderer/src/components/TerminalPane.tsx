@@ -1444,12 +1444,15 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
                 <div ref={deadBarRef} className="dead-bar">
                     <span className="dead-bar-text">{deadCopy.text}</span>
                     <div className="dead-bar-actions">
+                        {/* The shell itself is the fault here (killed at start, or not
+                            found), so the setting is the fix and takes the frame's one
+                            accent; Resume would only meet the same shell again. */}
                         {deadCopy.offerSettings && (
-                            <button onClick={() => openSettings("terminal")}>Terminal settings</button>
+                            <button className="accent" onClick={() => openSettings("terminal")}>Terminal settings</button>
                         )}
                         {canResumeAgent ? (
                             <>
-                                <button className="accent" onClick={() => resolveHold("resume")}>
+                                <button className={deadCopy.offerSettings ? undefined : "accent"} onClick={() => resolveHold("resume")}>
                                     Resume
                                 </button>
                                 <button onClick={() => resolveHold("fresh")}>Start fresh</button>

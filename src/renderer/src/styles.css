@@ -5987,13 +5987,12 @@ input.browser-url:focus-visible {
     color: var(--faint);
 }
 .ch-total {
-    font-family: var(--font-mono);
     font-size: var(--fs-sm);
-    font-variant-numeric: tabular-nums;
     color: var(--muted);
     font-weight: 400;
     margin-left: var(--sp-sm);
 }
+.ch-figs { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 /* The folder is gone: the sentence and the one act that fixes it. */
 .ch-gone {
     display: flex;
@@ -6028,7 +6027,9 @@ input.browser-url:focus-visible {
     color: var(--on-accent);
     border-color: var(--accent);
 }
-.ch-staged { color: var(--ok-ink); font-size: var(--fs-micro); flex: none; }
+/* A fixed slot, present on every row, so a staged dot never pushes the line
+   counts out of their column. */
+.ch-staged { color: var(--ok-ink); font-size: var(--fs-micro); flex: none; width: 1em; text-align: center; }
 .ch-diff { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .ch-diff-bar {
     display: flex;
@@ -7098,13 +7099,14 @@ body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts .to
 /* Press feedback — transform only, so it never clobbers a component's own
    transition. --press-scale is the one press for every button; the old
    scale(0.997) moved a 30px button by a tenth of a pixel, which nobody sees. */
-button:not(:disabled):active { transform: scale(var(--press-scale)); }
+/* An aria-disabled control is inert: it does not press down either. */
+button:not(:disabled):not([aria-disabled="true"]):active { transform: scale(var(--press-scale)); }
 .task-chip:not(:disabled):active { transform: scale(var(--press-scale)); }
 
 @media (prefers-reduced-motion: reduce) {
     .modal-backdrop, .modal, .drawer-backdrop, .drawer, .ctx-menu, .agent-menu { animation: none; }
 
-    button:not(:disabled):active,
+    button:not(:disabled):not([aria-disabled="true"]):active,
     .task-chip:not(:disabled):active { transform: none; }
 }
 
