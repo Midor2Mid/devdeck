@@ -5233,21 +5233,6 @@ input.browser-url:focus-visible {
     flex: none;
 }
 
-/* Two buttons where there was one. No accent: a region crash is not the app's
-   one thing to act on while seven other views still work. */
-.region-crash-actions {
-    display: flex;
-    gap: var(--sp-sm);
-    margin-top: var(--sp-md);
-}
-
-/* ---------- Copy diagnostics ----------
-   Zero new tokens. The only marker here is form: the dashed rule that already
-   means "this value is qualified" everywhere else in the app, reused for a
-   record that is admitting it is partial. A warning colour would be a hue this
-   matrix cannot spare — in all three themes the accent IS amber or clay. */
-.diag-note {
-    margin: var(--sp-md) 0 0;
 /* The deck's crash, as the bar it replaced: a notice-bar row (stripe + glyph,
    no new token), never taller than its content. As a card it was `flex: 1` and
    took half the window from the view it says "still works". The fallback text
@@ -5264,6 +5249,21 @@ input.browser-url:focus-visible {
     overflow: auto;
 }
 
+/* Two buttons where there was one. No accent: a region crash is not the app's
+   one thing to act on while seven other views still work. */
+.region-crash-actions {
+    display: flex;
+    gap: var(--sp-sm);
+    margin-top: var(--sp-md);
+}
+
+/* ---------- Copy diagnostics ----------
+   Zero new tokens. The only marker here is form: the dashed rule that already
+   means "this value is qualified" everywhere else in the app, reused for a
+   record that is admitting it is partial. A warning colour would be a hue this
+   matrix cannot spare — in all three themes the accent IS amber or clay. */
+.diag-note {
+    margin: var(--sp-md) 0 0;
     color: var(--faint);
     font-size: var(--fs-sm);
     line-height: var(--lh-body);

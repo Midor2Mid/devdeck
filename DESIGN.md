@@ -1290,6 +1290,12 @@ on the right. Two exist today — persistence is off for the session
 (`PersistBlockedBar`), and a save was refused because the file changed on disk
 (the editor's conflict bar).
 
+A **region that is a bar crashes as a bar.** The deck's region boundary is
+`compact`: one `.notice-bar.failed` row ("The deck stopped. Your sessions are
+still running ...", Try again, Copy diagnostics), `flex: none`. As the region
+card it was `flex: 1` and took half the window from the view it said still
+worked, while telling the user to reload with no way to.
+
 A **failure** (an open or save that did not happen) is a notice bar with
 `.failed`: the stripe takes the semantic `--danger` and the glyph is `alert`
 (a circle with a bar), never `help` - a question mark asks, a failure states.
@@ -1304,12 +1310,6 @@ only the non-destructive one is accent; the other takes `.secondary` and stays
 `--muted`. A bar that fades, or that colors itself red, is the wrong answer: the
 first hides a condition that is still true, the second re-introduces the
 attention color the accent already owns.
-
-A **region that is a bar crashes as a bar.** The deck's region boundary is
-`compact`: one `.notice-bar.failed` row ("The deck stopped. Your sessions are
-still running ...", Try again, Copy diagnostics), `flex: none`. As the region
-card it was `flex: 1` and took half the window from the view it said still
-worked, while telling the user to reload with no way to.
 
 A machine-readable value inside the sentence (a filename, a path) is set in
 `--font-mono` via `<code>`, per the sans-for-names/mono-for-values rule.
