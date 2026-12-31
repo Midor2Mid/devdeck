@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest"
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest"
 import { spawnSync } from "node:child_process"
 import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, lstatSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -16,10 +16,6 @@ import {
 } from "../scripts/worktree.mjs"
 
 const git = (args: string[], cwd: string) => spawnSync("git", args, { cwd, encoding: "utf8" })
-
-// Above the 8 s the app itself gives a single git call (worktrees.ts), so on a
-// busy machine git's answer decides the test, not the clock.
-vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 })
 
 /**
  * Built by git once, then copied for each test: a copy costs no git process,

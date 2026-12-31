@@ -21,10 +21,6 @@ const git = (args: string[], cwd: string): void => {
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
 }
 
-// Above the 8 s the app itself gives a single git call (worktrees.ts), so on a
-// busy machine git's answer decides the test, not the clock.
-vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 })
-
 /** An empty, configured repo: built by git once and copied, which saves each test four git processes. */
 let template = ""
 beforeAll(() => {
