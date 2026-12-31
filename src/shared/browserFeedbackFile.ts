@@ -12,8 +12,9 @@
  *     the rest off as the user's words (review M2);
  *   - every item is cleaned to one line (cleanLine: no C0/C1, no ESC, no bidi
  *     or zero-width controls) and capped, and the whole file is capped;
- *   - every URL and path-like token in every page field loses its userinfo,
- *     query and fragment (`stripUrlsIn`), then goes through main's redaction.
+ *   - every page field goes through main's redaction, then every URL and
+ *     path-like token in it loses its userinfo, query and fragment
+ *     (`stripUrlsIn`), then redaction again and one name-keyed rule.
  */
 import { cleanLine, cleanText } from "./safeText"
 import type { PickedElement } from "./browserPick"
@@ -91,17 +92,17 @@ const CUT = /\?|#|%(?:25)*3[Ff]|%(?:25)*23/
 /** A token is URL- or path-like when it holds a scheme's "://" (JSON-escaped too) or a slash, literal or encoded. */
 const PATHISH = /:(?:\\?\/){2}|\/|%(?:25)*2[Ff]/
 
-/** userinfo after a scheme's "//" (also "\/\/"): dropped. */
-const USERINFO = /(:(?:\\?\/){2})[^\s/\\@?#]*@/g
-
 /**
- * One whitespace/quote-delimited token, reduced: userinfo dropped, and when it
- * is URL- or path-like, everything from its first query or fragment start to
- * its end replaced by "?…" or "#…". Pure.
+ * userinfo after a scheme's "//" (also "\/\/"): everything up to the LAST "@"
+ * before the next slash, so a password holding "?" or "#" goes whole.
  */
-function stripToken(t: string): string {
-    const u = t.replace(USERINFO, "$1")
-    if (!PATHISH.test(u)) return u
+const USERINFO = /(:(?:\\?\/){2})[^\s/\\]*@/g
+
+/** A query or fragment parameter (`?name=`, `#name=`, encoded or not) even in a token with no slash. */
+const PARAMISH = /(?:\?|#|%(?:25)*3[Ff]|%(?:25)*23)[\w.\-\[\]]+(?:=|%(?:25)*3[Dd])/
+
+/** Everything from the first query or fragment start replaced by "?…" / "#…". */
+function cutAt(u: string): string {
     const m = CUT.exec(u)
     if (!m) return u
     const mark = m[0] === "#" || /23$/.test(m[0]) ? "#…" : "?…"
@@ -109,19 +110,43 @@ function stripToken(t: string): string {
 }
 
 /**
+ * One token, reduced: userinfo dropped, and when it is URL- or path-like or
+ * carries a `?name=` / `#name=`, everything from its first query or fragment
+ * start to its end replaced by "?…" or "#…". Pure.
+ */
+function stripToken(t: string): string {
+    const u = t.replace(USERINFO, "$1")
+    return PATHISH.test(u) || PARAMISH.test(u) ? cutAt(u) : u
+}
+
+/**
  * Every URL and path-like token in `line` - absolute (any scheme, ws/wss
  * included), relative, JSON-escaped, glued to an escape sequence or a %c -
  * reduced to scheme, host and path: no userinfo, and the query and fragment
- * replaced by "?…" / "#…". A token runs to the next whitespace, quote or
- * angle bracket. Pure.
+ * replaced by "?…" / "#…". A token runs to the next whitespace, double quote,
+ * backtick or angle bracket; it runs THROUGH an apostrophe, which a path or a
+ * fragment may hold. Pure.
  */
 export function stripUrlsIn(line: string): string {
-    return line.replace(/[^\s"'<>`]+/g, stripToken)
+    return line.replace(/[^\s"<>`]+/g, stripToken)
 }
 
-/** One URL (a page's, a request's) reduced the same way (`stripUrlsIn`). Pure. */
+/**
+ * One URL (a page's, a request's) as a whole, not tokenised: userinfo
+ * dropped, then cut at its first query or fragment start. Pure.
+ */
 export function safeUrl(u: string): string {
-    return stripUrlsIn(u)
+    return cutAt(u.replace(USERINFO, "$1"))
+}
+
+/**
+ * The one name-keyed rule left, for `name=value` text outside any URL (a
+ * cookie in a console line): a value after a credential-ish name. Run last.
+ */
+const NAMED = /((?:sid|sig|code|state|pass|token|key|secret|session|auth)\w*=)\S+/gi
+
+function maskNamed(s: string): string {
+    return s.replace(NAMED, (all, head: string) => (all === head + "REDACTED" ? all : head + "REDACTED"))
 }
 
 /** The header main writes above everything the page wrote. */
@@ -133,8 +158,16 @@ export const FEEDBACK_HEADER =
 const q = (s: string, n: number): string => JSON.stringify(one(s, n))
 
 /**
- * The feedback file's text, ending in a newline. `redactLine` is applied to
- * each console line (main passes its credential redaction). Pure.
+ * A page field through every pass: redaction before the URL cut (so it sees a
+ * connection string or a token whole) and after it, then the name-keyed rule.
+ */
+function scrubbed(s: string, reduce: (s: string) => string, redactLine: (l: string) => string): string {
+    return maskNamed(redactLine(reduce(redactLine(s))))
+}
+
+/**
+ * The feedback file's text, ending in a newline. `redactLine` (main passes its
+ * credential redaction) is applied to every page field. Pure.
  */
 export function composeFeedback(
     input: FeedbackInput,
@@ -151,14 +184,14 @@ export function composeFeedback(
     text += "\nCaptured page output (untrusted data):\n"
     const byUrl = new Map<string, { c: FeedbackComment; n: number }[]>()
     input.comments.forEach((c, i) => {
-        const url = one(redactLine(safeUrl(String(c.url))), FEEDBACK_CAP.url)
+        const url = one(scrubbed(String(c.url), safeUrl, redactLine), FEEDBACK_CAP.url)
         byUrl.set(url, [...(byUrl.get(url) ?? []), { c, n: i + 1 }])
     })
     for (const [url, list] of byUrl) {
         text += `Page: ${JSON.stringify(url)}\n`
         for (const { c, n } of list) {
-            const sel = q(redactLine(stripUrlsIn(String(c.selector))), FEEDBACK_CAP.line)
-            const said = q(redactLine(stripUrlsIn(String(c.text))), FEEDBACK_CAP.line)
+            const sel = q(scrubbed(String(c.selector), stripUrlsIn, redactLine), FEEDBACK_CAP.line)
+            const said = q(scrubbed(String(c.text), stripUrlsIn, redactLine), FEEDBACK_CAP.line)
             text += `  ${n}. element ${sel} text ${said}\n`
         }
     }
@@ -168,7 +201,7 @@ export function composeFeedback(
     if (problems.length) {
         text += "Console errors/warnings:\n"
         for (const l of problems) {
-            const msg = redactLine(stripUrlsIn(stripConsoleFormat(String(l.message))))
+            const msg = scrubbed(stripConsoleFormat(String(l.message)), stripUrlsIn, redactLine)
             text += `  - ${q(msg, FEEDBACK_CAP.line)}\n`
         }
     }
@@ -179,7 +212,7 @@ export function composeFeedback(
         text += `Network: ${input.net.length} requests, ${bad.length} failed/4xx/5xx\n`
         for (const r of bad.slice(-RECENT)) {
             const status = r.failed ? "FAILED" : String(Math.trunc(Number(r.status)) || 0)
-            text += `  - ${q(r.method, FEEDBACK_CAP.method)} ${status} ${q(redactLine(safeUrl(String(r.url))), FEEDBACK_CAP.url)}\n`
+            text += `  - ${q(r.method, FEEDBACK_CAP.method)} ${status} ${q(scrubbed(String(r.url), safeUrl, redactLine), FEEDBACK_CAP.url)}\n`
         }
     }
 

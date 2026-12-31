@@ -281,7 +281,7 @@ describe("safeUrl / stripUrlsIn: scheme, host and path only", () => {
         expect(safeUrl("https://example.com/#id_token=abc")).toBe("https://example.com/#…")
         expect(safeUrl("https://example.com/#/cb?accessToken=zzz&tab=2")).toBe("https://example.com/#…")
         expect(safeUrl("https://a.test/x")).toBe("https://a.test/x")
-        expect(safeUrl("ftp://u:p@host.test/x")).toBe("ftp://host.test/x")
+        expect(safeUrl("ftp://u:p@example.com/x")).toBe("ftp://example.com/x")
     })
 
     it("leaves text that is not URL- or path-like alone", () => {
@@ -332,7 +332,13 @@ describe("no query or fragment content survives, in any page field", () => {
         ["single-quoted url", "url='/cb?sid=leak17'"],
         ["unquoted next=", "next=/cb?code=leak18 x"],
         ["%E9 before an encoded query", "next=%E9%2Fcb%3Ftoken%253Dleak19"],
-        ["quoted value with %26", "href='https://x.test/a?k=leak20%26tail'"]
+        ["quoted value with %26", "href='https://x.test/a?k=leak20%26tail'"],
+        ["a query param in a token with no slash", "see x.test?token=leak21 now"],
+        ["an encoded #name= with no slash", "page%23code%3Dleak22"],
+        ["an apostrophe in the path", "https://x.test/o'brien/cb?token=leak23"],
+        ["an apostrophe in the fragment", "https://x.test/cb#it's&token=leak24"],
+        ["cookie text", "cookie sid=leak25; path=/"],
+        ["a credential name outside any URL", "access_token=leak26 and apiKey=leak27"]
     ] as const
 
     for (const [name, s] of leaks) {
@@ -359,6 +365,28 @@ describe("no query or fragment content survives, in any page field", () => {
             { redactLine }
         )
         expect(t).not.toMatch(/ghp_sel1|ghp_txt2|ghp_con3|ghp_url4|ghp_net5/)
+    })
+
+    it("safeUrl cuts the whole input, not a token of it", () => {
+        expect(safeUrl("https://x.test/a b?token=leak28")).toBe("https://x.test/a b?…")
+        expect(safeUrl("https://x.test/o'brien#frag")).toBe("https://x.test/o'brien#…")
+    })
+
+    it("drops a password that holds # and ? whole, with main's real redact()", () => {
+        const real = { redactLine: (l: string): string => redact(l) }
+        const s = "db: postgres://admin:p#ss?word9@db.internal:5432/app?sslmode=require"
+        const t = composeFeedback(
+            { comments: [{ ...comment, url: s, text: s }], console: [{ level: 3, message: s }], net: null, screenshot: null },
+            real
+        )
+        expect(t).not.toMatch(/p#ss|word9|ss\?word|sslmode/)
+        expect(t).toContain("db.internal:5432/app?…")
+        // Without redact() too: the stripper alone takes the whole userinfo.
+        expect(stripUrlsIn(s)).toBe("db: postgres://db.internal:5432/app?…")
+    })
+
+    it("keeps text that only looks a little like a parameter", () => {
+        expect(stripUrlsIn("don't stop, it's fine")).toBe("don't stop, it's fine")
     })
 
     it("with main's real redact(): a Bearer token and a PEM block in console text", () => {
