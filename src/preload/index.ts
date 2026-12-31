@@ -488,6 +488,15 @@ const api = {
     pty: {
         create: (opts: PtyCreateOpts): void => ipcRenderer.send("pty:create", opts),
         input: (id: string, data: string): void => ipcRenderer.send("pty:input", { id, data }),
+        /**
+         * Type a prompt built from other people's text (a page) into an agent:
+         * main writes it, as one line, only if an agent is in that pane now.
+         */
+        sendToAgent: (
+            id: string,
+            text: string
+        ): Promise<{ ok: true } | { ok: false; reason: "invalid" | "not-running" | "pasting" | "exited" }> =>
+            ipcRenderer.invoke("pty:sendToAgent", id, text),
         resize: (id: string, cols: number, rows: number): void =>
             ipcRenderer.send("pty:resize", { id, cols, rows }),
         kill: (id: string): void => ipcRenderer.send("pty:kill", { id }),

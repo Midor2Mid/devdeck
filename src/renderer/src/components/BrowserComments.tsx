@@ -203,10 +203,13 @@ export function useBrowserComments(
             toast(`Not sent to ${target} - ${SEND_REFUSED[refused]}. Your comments are still here.`)
             return
         }
-        // sendToTerm returns false when the session has gone. Ignoring it
-        // cleared the user's typed comments into the void and showed "sent".
-        if (!sendToTerm(termId, text)) {
-            toast(`Not sent to ${target} - ${SEND_REFUSED.gone}. Your comments are still here.`)
+        // Main types it only into a live agent, as one line (main/agentSend.ts):
+        // page text typed into the bare shell an agent left would run.
+        // A refusal keeps the comments; ignoring it once cleared them into
+        // the void and showed "sent".
+        const r = await sendToTerm(termId, text)
+        if (!r.ok) {
+            toast(`Not sent to ${target} - ${r.error}. Your comments are still here.`)
             return
         }
         setSent(target)

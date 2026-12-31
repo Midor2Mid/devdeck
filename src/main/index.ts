@@ -4,6 +4,8 @@ import { webContents, nativeTheme } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
+import { sendToAgentPty, type AgentSendResult } from "./agentSend"
+import { agentAlive } from "./agentAlive"
 import { detectGitBash, gitBashProblem } from "./gitBash"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
 import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
@@ -986,6 +988,17 @@ function registerIpc(): void {
         // Through typeInto: a prompt answered by hand is spent like a tapped one.
         const p = payload as { id?: unknown; data?: unknown } | null
         if (p && typeof p.id === "string" && typeof p.data === "string") typeInto(p.id, p.data)
+    })
+    // A prompt built from page text, typed into an agent only after main has
+    // checked an agent is there (agentSend.ts). Main window only.
+    ipcMain.handle("pty:sendToAgent", (e, termId: unknown, text: unknown): Promise<AgentSendResult> => {
+        if (!mainWindow || e.sender !== mainWindow.webContents) return Promise.resolve({ ok: false, reason: "invalid" })
+        return sendToAgentPty(termId, text, {
+            isLivePty: ptyMgr.isLivePty,
+            isPasting: ptyMgr.isPasting,
+            agentAlive: (id) => agentAlive(id),
+            write: typeInto
+        })
     })
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
     // Which of these panes' shells are running something (shellBusy.ts), so

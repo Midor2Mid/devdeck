@@ -50,3 +50,18 @@ export function pruneGone(m: AgentGone, snapshot: Readonly<Record<string, { id: 
     }
     return next ?? m
 }
+
+/** Why the renderer will not even ask main to type page text into a pane. */
+export type AgentSendBlock = "gone" | "not-agent"
+
+/**
+ * The renderer's early refusal for text typed into an agent: the pane must be
+ * an agent's, still on a tab, with a process (not held), and not reported
+ * gone. Main re-checks with a live probe; this only spares the round trip and
+ * says why. Pure.
+ */
+export function agentSendBlock(f: { inTab: boolean; isAgent: boolean; held: boolean; gone: boolean }): AgentSendBlock | null {
+    if (!f.inTab || f.held || f.gone) return "gone"
+    if (!f.isAgent) return "not-agent"
+    return null
+}

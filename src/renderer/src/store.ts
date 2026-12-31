@@ -1,5 +1,5 @@
 import { create } from "zustand"
-import { forgetGone, pruneGone, recordGone, type AgentGone } from "./agentGone"
+import { agentSendBlock, forgetGone, pruneGone, recordGone, type AgentGone } from "./agentGone"
 import type { NotifyState, BadgeState, Project, ChangeFile } from "../../preload/index"
 import { useSettings, aiModeAgents, acceptsPromptArg, settingsLoaded, SHELL_LABELS } from "./settings"
 import type { PresetNode, PresetTab, ShellKind } from "./settings"
@@ -750,10 +750,12 @@ interface AppState extends Persisted {
     agentSessions: () => AnySession[]
     sendToAgent: (text: string) => boolean
     /**
-     * Type `text` into exactly `termId`, or nothing: false when no tab holds
-     * that session any more. For a send whose target was named at click time.
+     * Type text built from other people's content (a page) into exactly
+     * `termId`'s agent, or nothing. Refused here when the pane is not a live
+     * agent's; main then writes it as one line only after probing that an
+     * agent is there (main/agentSend.ts). `error` is the toast's clause.
      */
-    sendToTerm: (termId: string, text: string) => boolean
+    sendToTerm: (termId: string, text: string) => Promise<{ ok: true } | { ok: false; error: string }>
     /** Send the same text to every given terminal (fire-to-many). */
     broadcast: (termIds: string[], text: string) => void
     /**
@@ -4392,12 +4394,35 @@ export const useStore = create<AppState>((set, get) => {
             return true
         },
 
-        sendToTerm: (termId, text) => {
+        sendToTerm: async (termId, text) => {
             const s = get()
-            const held = Object.values(s.tabsByProject).some((tabs) => tabs.some((t) => hasLeaf(t.root, termId)))
-            if (!held) return false
-            writePty(termId, text)
-            return true
+            const block = agentSendBlock({
+                inTab: Object.values(s.tabsByProject).some((tabs) => tabs.some((t) => hasLeaf(t.root, termId))),
+                isAgent: isAgentId(s.termAgents[termId] ?? ""),
+                held: s.paneHold[termId] !== undefined || exitCodeOf(termId) !== undefined,
+                gone: termId in s.agentGone
+            })
+            if (block === "gone") return { ok: false, error: "the agent has exited - nothing was sent" }
+            if (block === "not-agent") return { ok: false, error: "that pane is not an agent session - nothing was sent" }
+            let r: Awaited<ReturnType<typeof window.api.pty.sendToAgent>>
+            try {
+                r = await window.api.pty.sendToAgent(termId, text)
+            } catch {
+                return { ok: false, error: "could not reach the terminal - nothing was sent" }
+            }
+            if (r.ok) {
+                noteActed(termId)
+                return r
+            }
+            if (r.reason === "exited") {
+                // The same fact the approval refusal records: every surface stops
+                // calling the shell left behind "waiting".
+                set((st) => ({ agentGone: recordGone(st.agentGone, termId, "") }))
+                return { ok: false, error: "the agent has exited - nothing was sent" }
+            }
+            if (r.reason === "pasting") return { ok: false, error: "a paste is still going in. Send again when it finishes" }
+            if (r.reason === "not-running") return { ok: false, error: "its process is no longer running - nothing was sent" }
+            return { ok: false, error: "there was nothing to send" }
         },
 
         broadcast: (termIds, text) => {
