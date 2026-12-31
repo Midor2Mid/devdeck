@@ -473,3 +473,28 @@ describe("double encoding and quoted values", () => {
         expect(maskCredentialParams('q="blue shoes"')).toBe('q="blue shoes"')
     })
 })
+
+describe("masker regressions", () => {
+    it("masks a credential inside a quoted value under an ordinary name", () => {
+        const a = maskCredentialParams('<a href="/cb?code=leak21">')
+        expect(a).not.toContain("leak21")
+        expect(a).toContain('href="/cb?code=REDACTED"')
+        expect(maskCredentialParams("url='/cb?sid=leak22'")).not.toContain("leak22")
+    })
+
+    it("masks an unquoted value that carries a query of its own", () => {
+        expect(maskCredentialParams("next=/cb?code=leak23 x")).not.toContain("leak23")
+    })
+
+    it("does not fail open on a value that is not valid UTF-8 escaping", () => {
+        expect(maskCredentialParams("next=%E9%2Fcb%3Ftoken%253Dleak24")).not.toContain("leak24")
+        // %74 is "t": only a decode finds the name, and %E9 used to make the decode throw.
+        expect(maskCredentialParams("next=%E9%20%74oken%3Dleak25")).not.toContain("leak25")
+    })
+
+    it("skips only a value that is a redaction marker whole", () => {
+        const t = maskCredentialParams("token=[redacted:jwt].ciphertext.tag")
+        expect(t).not.toContain("ciphertext")
+        expect(maskCredentialParams("token=[redacted:jwt]")).toBe("token=[redacted:jwt]")
+    })
+})

@@ -156,36 +156,45 @@ const PARAM = new RegExp(
     "g"
 )
 
-/** One layer of percent-decoding; the input itself when it is not valid encoding. */
+/**
+ * One layer of percent-decoding, ASCII escapes only (%00-%7F). Tolerant: a
+ * stray "%E9" or a lone "%" stays as it is instead of failing the whole value
+ * (decodeURIComponent throws on those, and "undecodable" must not read as
+ * "nothing nested").
+ */
 function decodeOnce(s: string): string {
-    try {
-        return decodeURIComponent(s)
-    } catch {
-        return s
-    }
+    return s.replace(/%([0-7][0-9A-Fa-f])/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
 }
 
 /**
- * Does `value`, decoded up to three times, hold a credential-named parameter?
- * A redirect target can carry `token%253Dabc` nested one layer deeper than the
- * pattern above reads; any layer that does is reason to mask the whole value.
+ * Does `value` - as it is, or decoded up to three times - hold a
+ * credential-named parameter? A redirect target can carry `/cb?code=abc` or
+ * `token%253Dabc`; any layer that does is reason to mask the whole value.
  */
 function hidesCredential(value: string): boolean {
     let v = value
-    for (let i = 0; i < 3 && v.includes("%"); i++) {
+    for (let i = 0; i <= 3; i++) {
+        if (maskOnce(v) !== v) return true
         const next = decodeOnce(v)
         if (next === v) return false
         v = next
-        if (maskOnce(v) !== v) return true
     }
     return false
 }
 
+/** A value main's redact() already replaced whole: nothing left to mask. */
+const MARKER = /^\[redacted(?::[a-z-]+)?\]$/i
+
 function maskOnce(s: string, deep = false): string {
     return s.replace(PARAM, (all, name: string, eq: string, value: string) => {
-        if (!value || value === "REDACTED" || value.startsWith("[redacted") || value.startsWith("[REDACTED")) return all
-        if (sensitiveParam(name) || (deep && hidesCredential(value))) return `${name}${eq}REDACTED`
-        return all
+        if (!value || value === "REDACTED" || MARKER.test(value)) return all
+        if (sensitiveParam(name)) return `${name}${eq}REDACTED`
+        if (!deep) return all
+        // A quoted value under an ordinary name (href="/cb?code=x") is masked
+        // inside, keeping its quotes and its ordinary parts.
+        const quote = value[0] === '"' || value[0] === "'" ? value[0] : ""
+        if (quote) return `${name}${eq}${quote}${maskCredentialParams(value.slice(1, -1))}${quote}`
+        return hidesCredential(value) ? `${name}${eq}REDACTED` : all
     })
 }
 
