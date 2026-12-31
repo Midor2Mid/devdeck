@@ -1,3 +1,5 @@
+import { chordFor } from "../../shared/chords"
+
 /**
  * Which zoom step a key event asks for: 1 in, -1 out, 0 back to the default,
  * or null when it is not a zoom chord. Read by the interface zoom (App.tsx)
@@ -55,11 +57,13 @@ export interface ZoomCommand {
  * in the Terminal view the same keys size the terminal's text. Pure.
  */
 export function zoomCommands(factor: number | null | undefined, terminalView: boolean): ZoomCommand[] {
-    const kbd = (k: string): string | undefined => (terminalView ? undefined : k)
+    // The same source as View > Zoom's labels, so the menu and the palette agree.
+    const kbd = (a: "zoomIn" | "zoomOut" | "zoomReset"): string | undefined =>
+        chordFor(a, { terminalView }) ?? undefined
     const now = typeof factor === "number" ? ` (now ${Math.round(factor * 100)}%)` : ""
     return [
-        { id: "zoom:in", title: "Zoom interface in", kbd: kbd("Ctrl+="), step: 1 },
-        { id: "zoom:out", title: "Zoom interface out", kbd: kbd("Ctrl+-"), step: -1 },
-        { id: "zoom:reset", title: `Zoom interface back to 100%${now}`, kbd: kbd("Ctrl+0"), step: 0 }
+        { id: "zoom:in", title: "Zoom interface in", kbd: kbd("zoomIn"), step: 1 },
+        { id: "zoom:out", title: "Zoom interface out", kbd: kbd("zoomOut"), step: -1 },
+        { id: "zoom:reset", title: `Zoom interface back to 100%${now}`, kbd: kbd("zoomReset"), step: 0 }
     ]
 }

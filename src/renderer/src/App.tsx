@@ -319,9 +319,19 @@ export function App(): JSX.Element {
         window.api.menu.setRecent(ids.map((id) => ({ id, name: byId.get(id) as string })))
     }, [projects, projectMru, activeId])
 
+    // The menu's chord labels follow the view (shared/chords.ts).
+    useEffect(() => {
+        window.api.menu.setContext({ terminalView: view === "terminal" })
+    }, [view])
+
     useEffect(() => {
         return window.api.menu.onCommand((cmd) => {
-            if (cmd.command !== "project:activate") return
+            // File > Find Anything: the palette, from any focus - a replayed
+            // Ctrl+K would have gone to a focused terminal's shell.
+            if (cmd.command === "palette:open") {
+                toggleWindow("palette")
+                return
+            }
             // Validated here rather than trusted: the menu was built from a
             // list this window sent, but it can be a rebuild behind (a project
             // removed while the menu was open), and `setActiveProject` would

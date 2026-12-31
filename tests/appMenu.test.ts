@@ -93,7 +93,21 @@ describe("the application menu", () => {
         // accelerator would zoom the interface on the same press.
         const zoom = count("click: () => void stepZoom(")
         expect(zoom, "View > Zoom In / Out / Actual Size").toBe(3)
-        expect(count("registerAccelerator: false")).toBe(injected + zoom)
+        // File > Find Anything opens the palette by command (a replayed Ctrl+K
+        // reached a focused terminal's shell); its label is display-only too.
+        const palette = count('click: () => sendMenuCommand({ command: "palette:open" })')
+        expect(palette, "File > Find Anything").toBe(1)
+        expect(count("registerAccelerator: false")).toBe(injected + zoom + palette)
+    })
+
+    it("names each chord from the one source the pill and the palette read", () => {
+        // A literal accelerator on these items is how View > Zoom In kept
+        // saying Ctrl+= in the Terminal view, where Ctrl+= sizes the text.
+        expect(count('toAccelerator(chordFor("palette", menuChordCtx))')).toBe(1)
+        for (const a of ["zoomIn", "zoomOut", "zoomReset"]) {
+            expect(count(`toAccelerator(chordFor("${a}", menuChordCtx))`), a).toBe(1)
+        }
+        expect(code).toContain("ipcMain.on(\"menu:setContext\"")
     })
 
     it("offers Ctrl+O, which was the failing case", () => {

@@ -11,6 +11,7 @@ import { UnreadMark } from "./UnreadMark"
 import { useProjectUnread } from "./useProjectUnread"
 import { unreadTotal } from "../projectUnread"
 import { projectSwitcherItems } from "../projectSwitcher"
+import { chordFor } from "../../../shared/chords"
 
 export function Topbar(): JSX.Element {
     const view = useStore((s) => s.view)
@@ -156,14 +157,16 @@ export function Topbar(): JSX.Element {
                     </>
                 )}
             </div>
+            {/* The chord shown is the one that opens the palette in this view:
+                in Terminal a focused shell owns Ctrl+K. The tip names both. */}
             <button
                 className="cmd-pill"
                 onClick={() => setPaletteOpen(true)}
-                data-tip="Find anything — a session, a project, a command (Ctrl+K)"
+                data-tip="Find anything — a session, a project, a command (Ctrl+K; Ctrl+Shift+P from a terminal)"
             >
                 <Icon name="search" size={14} />
                 <span>Search or run…</span>
-                <span className="cmd-kbd">Ctrl+K</span>
+                <span className="cmd-kbd">{chordFor("palette", { terminalView: view === "terminal" })}</span>
             </button>
         </div>
     )

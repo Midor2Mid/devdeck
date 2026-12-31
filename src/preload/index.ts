@@ -655,6 +655,8 @@ const api = {
     menu: {
         setRecent: (list: { id: string; name: string }[]): void =>
             ipcRenderer.send("menu:setRecent", list),
+        /** Which view is showing, so the menu names the chords that work there (shared/chords.ts). */
+        setContext: (ctx: { terminalView: boolean }): void => ipcRenderer.send("menu:setContext", ctx),
         onCommand: (cb: (cmd: MenuCommand) => void): (() => void) => {
             const handler = (_e: unknown, cmd: MenuCommand): void => cb(cmd)
             ipcRenderer.on("menu:command", handler)

@@ -65,6 +65,7 @@ import * as touched from "./touchedFiles"
 import { removeWorktreeFolder } from "./worktreeRemove"
 import { installedFonts } from "./fonts"
 import { normDir } from "../shared/paths"
+import { chordFor, toAccelerator, type ChordContext } from "../shared/chords"
 import { runFsWorker } from "./fsWorker"
 import * as changes from "./changes"
 import { changeStats } from "./gitNumstat"
@@ -633,10 +634,7 @@ function createWindow(): void {
  * menu act does not widen the bridge. Everything main can ask for this way is
  * something the renderer already does on its own.
  */
-export interface MenuCommand {
-    command: "project:activate"
-    projectId: string
-}
+export type MenuCommand = { command: "project:activate"; projectId: string } | { command: "palette:open" }
 
 function sendMenuCommand(cmd: MenuCommand): void {
     if (!mainWindow || mainWindow.isDestroyed()) return
@@ -688,6 +686,8 @@ function stepZoom(step: ZoomStep): number {
  * when it changes.
  */
 let recentProjects: { id: string; name: string }[] = []
+/** The renderer's view, as far as the menu's chord labels care (shared/chords.ts). */
+let menuChordCtx: ChordContext = { terminalView: false }
 
 /** Version facts for Help -> About. Nothing here leaves the machine. */
 function aboutDetail(): string {
@@ -740,12 +740,15 @@ function buildAppMenu(): void {
                     click: () => sendChord("o")
                 },
                 {
-                    // Same name as the topbar pill and F1: Ctrl+K opens the
-                    // palette, which finds projects AND commands and files.
+                    // Same name as the topbar pill and F1. The label names the
+                    // chord that opens the palette in the current view (Ctrl+K,
+                    // or Ctrl+Shift+P where a terminal owns Ctrl+K), and the
+                    // click is a command, not a replayed Ctrl+K: replayed into
+                    // a focused terminal, Ctrl+K went to the shell.
                     label: "&Find Anything...",
-                    accelerator: "CmdOrCtrl+K",
+                    accelerator: toAccelerator(chordFor("palette", menuChordCtx)),
                     registerAccelerator: false,
-                    click: () => sendChord("k")
+                    click: () => sendMenuCommand({ command: "palette:open" })
                 },
                 {
                     label: "Open &Recent",
@@ -787,19 +790,19 @@ function buildAppMenu(): void {
             submenu: [
                 {
                     label: "Zoom &In",
-                    accelerator: "CmdOrCtrl+=",
+                    accelerator: toAccelerator(chordFor("zoomIn", menuChordCtx)),
                     registerAccelerator: false,
                     click: () => void stepZoom(1)
                 },
                 {
                     label: "Zoom &Out",
-                    accelerator: "CmdOrCtrl+-",
+                    accelerator: toAccelerator(chordFor("zoomOut", menuChordCtx)),
                     registerAccelerator: false,
                     click: () => void stepZoom(-1)
                 },
                 {
                     label: "&Actual Size",
-                    accelerator: "CmdOrCtrl+0",
+                    accelerator: toAccelerator(chordFor("zoomReset", menuChordCtx)),
                     registerAccelerator: false,
                     click: () => void stepZoom(0)
                 }
@@ -1095,6 +1098,14 @@ function registerIpc(): void {
             next.every((p, i) => p.id === recentProjects[i].id && p.name === recentProjects[i].name)
         if (same) return
         recentProjects = next
+        buildAppMenu()
+    })
+    // The view decides which chord a menu label may name (shared/chords.ts).
+    // Rebuilt only on a real change: this fires on every view switch.
+    ipcMain.on("menu:setContext", (_e, ctx: { terminalView?: unknown }) => {
+        const next: ChordContext = { terminalView: ctx?.terminalView === true }
+        if (next.terminalView === menuChordCtx.terminalView) return
+        menuChordCtx = next
         buildAppMenu()
     })
     // --- Title bar follows the theme (osScheme.ts) ---
