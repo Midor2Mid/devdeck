@@ -68,6 +68,32 @@ describe("writeFeedbackFile", () => {
 })
 
 describe("writeFeedbackFile and a linked .devdeck", () => {
+    // Inside the project is not enough: a junction to src/ would receive the
+    // feedback folder's .gitignore of * and drop src/ out of git.
+    it("writes nothing when .devdeck/feedback is a junction to a folder in the project", () => {
+        mkdirSync(join(root, "src"))
+        writeFileSync(join(root, "src", "a.ts"), "x")
+        mkdirSync(join(root, ".devdeck"))
+        symlinkSync(join(root, "src"), join(root, ".devdeck", "feedback"), "junction")
+        try {
+            expect(writeFeedbackFile(root, "body", 8)).toEqual({ refused: "outside" })
+            expect(readdirSync(join(root, "src"))).toEqual(["a.ts"])
+        } finally {
+            rmSync(join(root, ".devdeck", "feedback"), { recursive: false, force: true })
+        }
+    })
+
+    it("writes nothing when .devdeck is a junction to a folder in the project", () => {
+        mkdirSync(join(root, "src"))
+        symlinkSync(join(root, "src"), join(root, ".devdeck"), "junction")
+        try {
+            expect(writeFeedbackFile(root, "body", 9)).toEqual({ refused: "outside" })
+            expect(readdirSync(join(root, "src"))).toEqual([])
+        } finally {
+            rmSync(join(root, ".devdeck"), { recursive: false, force: true })
+        }
+    })
+
     it("writes nothing when .devdeck is a junction out of the project", () => {
         const outside = mkdtempSync(join(tmpdir(), "devdeck-out-"))
         try {
