@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.27.4 - 2026-12-31
 
 - **Settings opened from the palette lands on its section:** "Settings: About" at the
   smallest window shows About selected in the sidebar with the focus ring on it, not on
