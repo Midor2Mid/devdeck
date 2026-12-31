@@ -352,3 +352,24 @@ describe("every page field goes through the URL and credential passes", () => {
         expect(t).not.toMatch(/ghp_sel1|ghp_txt2|c3|ghp_url4|ghp_net5/)
     })
 })
+
+describe("redaction edges", () => {
+    it("masks parameters on both sides of a fragment's ?", () => {
+        const out = safeUrl("https://example.com/#code=abc&redirect=/x?y=1&token=t")
+        expect(out).not.toMatch(/abc|token=t\b/)
+        expect(out).toContain("y=1")
+    })
+
+    it("treats a short credential name as a word inside a longer name", () => {
+        for (const n of ["device_code", "connect.sid", "user_pass", "authCode"]) expect(sensitiveParam(n), n).toBe(true)
+        expect(sensitiveParam("passage")).toBe(false)
+        expect(sensitiveParam("codec")).toBe(false)
+    })
+
+    it("makes ws/wss and upper-case URLs in console lines safe", () => {
+        const msg = "WebSocket connection to 'wss://example.com/live?token=sekret' failed: HTTPS://EXAMPLE.COM/a?apikey=k9"
+        const out = safeUrlsIn(msg)
+        expect(out).not.toMatch(/sekret|k9/)
+        expect(out).toContain("WebSocket connection to 'wss://example.com/live?token=REDACTED' failed")
+    })
+})

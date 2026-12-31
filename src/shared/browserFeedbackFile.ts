@@ -86,7 +86,13 @@ const CRED_WHOLE = new Set(["code", "sid", "sig", "pass", "state"])
 /** Is `name` a parameter whose value is a credential? Pure. */
 export function sensitiveParam(name: string): boolean {
     const n = name.toLowerCase().replace(/[^a-z0-9]/g, "")
-    return CRED_WORD.test(n) || CRED_WHOLE.has(n)
+    if (CRED_WORD.test(n)) return true
+    // The short names as WORDS of the name: device_code, connect.sid, userPass.
+    const words = name
+        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+        .toLowerCase()
+        .split(/[^a-z0-9]+/)
+    return words.some((w) => CRED_WHOLE.has(w))
 }
 
 function maskParams(q: string): string {
@@ -118,7 +124,10 @@ export function safeUrl(u: string): string {
             // its first "?": masked on its own, the route before it kept.
             const h = url.hash.slice(1)
             const at = h.indexOf("?")
-            url.hash = at >= 0 ? h.slice(0, at + 1) + maskParams(h.slice(at + 1)) : maskParams(h)
+            // Both halves: "#code=abc&redirect=/x?y=1" has parameters before it too.
+            const before = at >= 0 ? h.slice(0, at) : h
+            const head = before.includes("=") ? maskParams(before) : before
+            url.hash = at >= 0 ? head + "?" + maskParams(h.slice(at + 1)) : head
         }
         return url.toString()
     } catch {
@@ -134,9 +143,9 @@ export const FEEDBACK_HEADER =
 
 const q = (s: string, n: number): string => JSON.stringify(one(s, n))
 
-/** Every http(s) URL inside a line, made safe (`safeUrl`). Pure. */
+/** Every http(s) or ws(s) URL inside a line, any case, made safe (`safeUrl`). Pure. */
 export function safeUrlsIn(line: string): string {
-    return line.replace(/https?:\/\/[^\s"'<>]+/g, (u) => safeUrl(u))
+    return line.replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, (u) => safeUrl(u))
 }
 
 /**
