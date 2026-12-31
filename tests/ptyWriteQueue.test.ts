@@ -274,11 +274,18 @@ describe("ptyWriteQueue", () => {
 
     it("works with the default scheduler (real timers)", async () => {
         const writes: string[] = []
-        const q = createWriteQueue({ write: (d) => writes.push(d) })
         const big = "r".repeat(DIRECT_MAX + 10)
-        q.write(big)
-        expect(writes.join("").length).toBe(CHUNK_MAX)
-        await new Promise((r) => setTimeout(r, PACE_MS * 10 + 200))
+        // Waits for the queue to say it is done: a fixed sleep lost to a busy machine.
+        await new Promise<void>((done) => {
+            const q = createWriteQueue({
+                write: (d) => writes.push(d),
+                onDrainChange: (draining) => {
+                    if (!draining) done()
+                }
+            })
+            q.write(big)
+            expect(writes.join("").length).toBe(CHUNK_MAX)
+        })
         expect(writes.join("")).toBe(big)
     })
 
