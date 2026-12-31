@@ -28,8 +28,10 @@
   it by its full path typed into the terminal (so an agent in a worktree finds it), and
   only when an agent is really running there and no permission prompt is waiting. The
   button's tip and the confirmation ("Saved to .devdeck/feedback/feedback-….md and sent
-  to fakea 1") say a file was written; a `.devdeck/.gitignore` of your own that does not
-  ignore `feedback/` stops the send and names the line to add. A double click sends once,
+  to fakea 1") say a file was written. The feedback folder carries its own `.gitignore`,
+  rewritten on every send, so no parent ignore rule can let it be committed. A project
+  folder whose name holds characters such as `$`, `;`, `&` or `%` is not typed into the
+  terminal; the toast says where the file was saved instead. A double click sends once,
   and a refusal reads as one sentence. The file marks your notes apart from captured page
   output; every URL in it keeps only its scheme, host and path (query and fragment
   become `?…` / `#…`), and credentials in console lines are masked.

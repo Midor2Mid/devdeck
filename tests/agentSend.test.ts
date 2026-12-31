@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { feedbackFileName, feedbackLine, sendFeedbackToAgent, type AgentSendDeps } from "../src/main/agentSend"
+import { feedbackFileName, feedbackLine, sendFeedbackToAgent, typeablePath, type AgentSendDeps } from "../src/main/agentSend"
 import { agentSendBlock } from "../src/renderer/src/agentGone"
 
 // promptWaiting is decisions.ts's own reading of the screen; its pty is mocked
@@ -147,7 +147,7 @@ describe("sendFeedbackToAgent, main's gate", () => {
             () => ({ refused: "outside" }),
             () => ({ abs: "C:\\p\\..\\x\\feedback-1.md", rel: "x" }),
             () => ({ abs: ".devdeck/feedback/feedback-1.md", rel: "x" }),
-            () => ({ abs: 'C:\\p"\\feedback-1.md', rel: "x" })
+            () => ({ abs: "C:\\p\\notes.md", rel: "x" })
         ]) {
             const d = deps({ saveFeedback: save as AgentSendDeps["saveFeedback"] })
             expect(await sendFeedbackToAgent("t1", "C:/p", HOSTILE, d)).toEqual({ ok: false, reason: "no-file" })
@@ -155,7 +155,23 @@ describe("sendFeedbackToAgent, main's gate", () => {
         }
     })
 
-    it("says so, typing nothing, when .devdeck/.gitignore would let the feedback be committed", async () => {
+    it("refuses to type a path with characters a terminal could act on, and says where the file is", async () => {
+        for (const ch of ["$", "`", ";", "&", "%", "!"]) {
+            const d = deps({
+                saveFeedback: () => ({ abs: `C:\\p${ch}x\\.devdeck\\feedback\\feedback-1.md`, rel: ".devdeck/feedback/feedback-1.md" })
+            })
+            expect(await sendFeedbackToAgent("t1", "C:/p", HOSTILE, d), ch).toEqual({
+                ok: false,
+                reason: "unsafe-path",
+                file: ".devdeck/feedback/feedback-1.md"
+            })
+            expect(d.written).toEqual([])
+            expect(typeablePath(`C:\\p${ch}x`), ch).toBe(false)
+        }
+        expect(typeablePath("C:\\Users\\Zoë\\My Projects (2)\\shop-app_v1.2")).toBe(true)
+    })
+
+    it("says so, typing nothing, when the feedback folder's ignore file cannot be written", async () => {
         const d = deps({ saveFeedback: () => ({ refused: "not-ignored" }) })
         expect(await sendFeedbackToAgent("t1", "C:/p", HOSTILE, d)).toEqual({ ok: false, reason: "not-ignored" })
         expect(d.written).toEqual([])

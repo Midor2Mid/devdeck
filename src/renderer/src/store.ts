@@ -1293,7 +1293,7 @@ export const FEEDBACK_REFUSED: Record<string, string> = {
     "not-running": "its process is no longer running",
     "prompt-waiting": "a permission prompt is waiting: answer it first",
     "no-file": "the feedback file could not be written in the project",
-    "not-ignored": ".devdeck/.gitignore does not ignore feedback/: add a feedback/ line to it",
+    "not-ignored": "the feedback folder's .gitignore could not be written",
     invalid: "there was nothing to send"
 }
 
@@ -4447,6 +4447,12 @@ export const useStore = create<AppState>((set, get) => {
                 // only a prompt drawn after this ends the record; "" when none,
                 // and then any later prompt is a new one (pruneGone).
                 set((st) => ({ agentGone: recordGone(st.agentGone, termId, decisionIdOf(termId) ?? "") }))
+            }
+            if (r.reason === "unsafe-path") {
+                return {
+                    ok: false,
+                    error: `the project's folder name has characters DevDeck won't type into a terminal. The feedback is saved in ${r.file ?? ".devdeck/feedback/"}`
+                }
             }
             return { ok: false, error: FEEDBACK_REFUSED[r.reason] ?? FEEDBACK_REFUSED.invalid }
         },

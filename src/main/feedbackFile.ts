@@ -2,20 +2,19 @@
  * Where the Browser's feedback for an agent is written: a file inside the
  * project, `.devdeck/feedback/feedback-<ms>.md`.
  *
- * - `.devdeck/` gets a `.gitignore` of `*` the first time, so captured page
- *   output (and anything the redaction missed) is never committed. One that
- *   already exists (the user's, perhaps committed) is read, not rewritten: if
- *   it does not keep `feedback/` out of git, nothing is written and the user
- *   is told which line to add (`ignoresFeedback`). Refusing is simpler and
- *   safer than editing their ignore rules or `.git/info/exclude`, which a
- *   worktree does not even have as a folder.
+ * - `.devdeck/feedback/` gets its own `.gitignore` of `*`, written on every
+ *   hand-over, so captured page output (and anything the redaction missed) is
+ *   never committed. The deepest ignore file wins in git, so this holds
+ *   whatever a parent says - a user's `.devdeck/.gitignore` with `!*`
+ *   included - with no parsing of their rules. If it cannot be written,
+ *   nothing is. `.devdeck/` still gets a `.gitignore` of `*` the first time.
  * - The directory is checked to resolve inside the project root after it
  *   exists, so a junction named `.devdeck` cannot carry the file elsewhere.
  * - Only the newest `FEEDBACK_KEEP` files are kept.
  *
  * Plain fs, no Electron: tested against a temp folder.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "fs"
+import { existsSync, mkdirSync, readdirSync, unlinkSync } from "fs"
 import { join } from "path"
 import { atomicWrite } from "./atomic"
 import { isWithinRoots } from "./files"
@@ -30,25 +29,6 @@ function feedbackFiles(dir: string): string[] {
         .sort((a, b) => Number(b.slice(9, -3)) - Number(a.slice(9, -3)))
 }
 
-/** Lines of a .gitignore that ignore everything in `.devdeck/`, or `feedback/` itself. */
-const COVERS = new Set(["*", "/*", "**", "/**", "feedback", "feedback/", "/feedback", "/feedback/", "feedback/*", "feedback/**", "/feedback/*", "/feedback/**"])
-
-/**
- * Does `.devdeck/.gitignore` text keep `feedback/` out of git? A line that
- * covers it, and no negation that could bring any of it back ("!feedback...",
- * or one ending in "*" or ".md"). Conservative by design: a false "no" costs a
- * refused send with the fix named; a false "yes" commits captured page output.
- * Pure.
- */
-export function ignoresFeedback(text: string): boolean {
-    const lines = text
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l && !l.startsWith("#"))
-    const reopens = lines.some((l) => l.startsWith("!") && (/feedback/i.test(l) || l.endsWith("*") || /\.md$/i.test(l)))
-    return !reopens && lines.some((l) => COVERS.has(l))
-}
-
 /**
  * Write `body` under `root`'s `.devdeck/feedback/`. Its absolute path, and
  * the path relative to `root` (forward slashes); or why it was not written.
@@ -61,14 +41,17 @@ export function writeFeedbackFile(root: string, body: string, now: number = Date
     // and the writes with it. isWithinRoots resolves the deepest part that
     // exists, so this sees through a link that is already there.
     if (!isWithinRoots(dir, [root])) return { refused: "outside" }
-    // Before anything is created, too: an ignore file that would let the
-    // folder be committed refuses the write instead of filling it.
-    const ignore = join(devdeck, ".gitignore")
-    if (existsSync(ignore) && !ignoresFeedback(readFileSync(ignore, "utf8"))) return { refused: "not-ignored" }
     mkdirSync(dir, { recursive: true })
     // And again once it exists, for a link created in between.
     if (!isWithinRoots(dir, [root])) return { refused: "outside" }
+    const ignore = join(devdeck, ".gitignore")
     if (!existsSync(ignore)) atomicWrite(ignore, "*\n")
+    // Every time, and before the feedback: no ignore file, no feedback file.
+    try {
+        atomicWrite(join(dir, ".gitignore"), "*\n")
+    } catch {
+        return { refused: "not-ignored" }
+    }
     const name = feedbackFileName(now)
     atomicWrite(join(dir, name), body)
     for (const old of feedbackFiles(dir).slice(FEEDBACK_KEEP)) {

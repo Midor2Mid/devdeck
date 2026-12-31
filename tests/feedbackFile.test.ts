@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, existsSync, symlinkSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { FEEDBACK_KEEP, ignoresFeedback, writeFeedbackFile } from "../src/main/feedbackFile"
+import { execFileSync } from "child_process"
+import { FEEDBACK_KEEP, writeFeedbackFile } from "../src/main/feedbackFile"
 
 let root = ""
 beforeEach(() => {
@@ -19,13 +20,31 @@ describe("writeFeedbackFile", () => {
         expect(readFileSync(join(root, ".devdeck", "feedback", "feedback-1234.md"), "utf8")).toBe("body")
     })
 
-    it("refuses, writing nothing, when an existing .devdeck/.gitignore does not ignore feedback/", () => {
+    it("writes feedback/.gitignore of * every time", () => {
+        writeFeedbackFile(root, "a", 5)
+        const ignore = join(root, ".devdeck", "feedback", ".gitignore")
+        expect(readFileSync(ignore, "utf8")).toBe("*\n")
+        writeFileSync(ignore, "nothing\n")
+        writeFeedbackFile(root, "b", 6)
+        expect(readFileSync(ignore, "utf8")).toBe("*\n")
+    })
+
+    // The deepest ignore file wins in git: a parent that re-includes
+    // everything still leaves the feedback ignored.
+    it("keeps feedback ignored under a parent .devdeck/.gitignore of !* (real git)", () => {
+        const git = (...a: string[]): string =>
+            execFileSync("git", a, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+        try {
+            git("init", "-q")
+        } catch {
+            return // no git on this machine: the other tests still hold
+        }
         mkdirSync(join(root, ".devdeck"))
-        writeFileSync(join(root, ".devdeck", ".gitignore"), "uploads/\n")
-        expect(writeFeedbackFile(root, "body", 5)).toEqual({ refused: "not-ignored" })
-        expect(existsSync(join(root, ".devdeck", "feedback"))).toBe(false)
-        writeFileSync(join(root, ".devdeck", ".gitignore"), "uploads/\nfeedback/\n")
-        expect(writeFeedbackFile(root, "body", 6)).toMatchObject({ rel: ".devdeck/feedback/feedback-6.md" })
+        writeFileSync(join(root, ".devdeck", ".gitignore"), "!*\n")
+        const r = writeFeedbackFile(root, "body", 7)
+        expect(r).toMatchObject({ rel: ".devdeck/feedback/feedback-7.md" })
+        expect(git("check-ignore", ".devdeck/feedback/feedback-7.md").trim()).toBe(".devdeck/feedback/feedback-7.md")
+        expect(git("status", "--porcelain", "--untracked-files=all")).not.toContain("feedback-7.md")
     })
 
     it("keeps .devdeck out of git, without overwriting an existing ignore file", () => {
@@ -45,20 +64,6 @@ describe("writeFeedbackFile", () => {
         expect(existsSync(join(root, ".devdeck", "feedback", "feedback-1006.md"))).toBe(true)
         expect(existsSync(join(root, ".devdeck", "feedback", "feedback-1005.md"))).toBe(false)
         expect(existsSync(join(root, ".devdeck", "feedback", "notes.txt"))).toBe(true)
-    })
-})
-
-describe("ignoresFeedback", () => {
-    it("accepts a line covering everything or feedback/", () => {
-        for (const t of ["*\n", "# mine\n*\n!keep\n", "feedback/\n", "/feedback\r\n", "uploads/\nfeedback/**\n"]) {
-            expect(ignoresFeedback(t), JSON.stringify(t)).toBe(true)
-        }
-    })
-
-    it("refuses no covering line, or a negation that could bring feedback back", () => {
-        for (const t of ["", "uploads/\n", "# *\n", "*\n!feedback/\n", "*\n!*.md\n", "*\n!feedback-*\n", "feedback/\n!*\n"]) {
-            expect(ignoresFeedback(t), JSON.stringify(t)).toBe(false)
-        }
     })
 })
 

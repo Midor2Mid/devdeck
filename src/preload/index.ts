@@ -502,7 +502,17 @@ const api = {
             | { ok: true; file: string }
             | {
                   ok: false
-                  reason: "invalid" | "not-running" | "pasting" | "exited" | "unverified" | "prompt-waiting" | "no-file" | "not-ignored"
+                  reason:
+                      | "invalid"
+                      | "not-running"
+                      | "pasting"
+                      | "exited"
+                      | "unverified"
+                      | "prompt-waiting"
+                      | "no-file"
+                      | "not-ignored"
+                      | "unsafe-path"
+                  file?: string
               }
         > => ipcRenderer.invoke("pty:sendFeedbackToAgent", id, projectPath, input),
         resize: (id: string, cols: number, rows: number): void =>
