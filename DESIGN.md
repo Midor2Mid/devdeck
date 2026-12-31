@@ -1615,10 +1615,13 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
   with a queued comment is always drawn.
 - **A run with no price reads "not priced"** - never `$0` and never a blank.
   It is left out of the total, and its tip says why.
-- **The address field says where a load is going.** From Enter until the
-  load commits, fails or is stopped, the field shows the requested URL at
-  `--muted` with no security indicator (nothing has loaded yet), and after one
-  second the page area says "Connecting to 27.0.0.1:8765…"; after ten, "No
+- **The address field says where a load is going, and never misnames the
+  page on screen.** From Enter until the load commits, fails, aborts or is
+  stopped: where no page is committed, the field shows the requested URL at
+  `--muted` with no security indicator; where one is, the field keeps that
+  page's address and indicator (a page that stalls or vetoes the navigation
+  stays under its own URL). After one second the page area says "Connecting to
+  27.0.0.1:8765…" (or "Loading …" over a page); after ten, "No
   answer from … after n s" with Stop (`connectingNote`). It never gives up on
   its own - a dev server compiling its first page can take longer.
 - **A send names where it goes.** The Browser's → Agent sends to the last

@@ -332,12 +332,15 @@ export function addressView(f: {
     pendingUrl?: string | null
 }): { text: string; indicator: Indicator; pending?: true } {
     const full = f.pageUrl === "about:blank" ? "" : f.pageUrl
+    // A pending load stands in only where no page is committed: over a first
+    // load that never answers the field was blank. Where a page IS on screen,
+    // the field keeps naming it - a page that stalls or vetoes the navigation
+    // stays under its own address, and the destination is said in the page
+    // area instead (connectingNote). No indicator: nothing has loaded.
+    const pendingOnly = !!f.pendingUrl && full === ""
     if (f.draft !== null) return { text: f.draft, indicator: null }
-    if (f.focused) return { text: f.pendingUrl || full, indicator: null }
-    // Until it commits, the field says where it is going - not the page it
-    // left, and not an empty field over a first load that never answers.
-    // No indicator: nothing has loaded to be secure or not.
-    if (f.pendingUrl) return { text: f.pendingUrl, indicator: null, pending: true }
+    if (f.focused) return { text: pendingOnly ? (f.pendingUrl as string) : full, indicator: null }
+    if (pendingOnly) return { text: f.pendingUrl as string, indicator: null, pending: true }
     if (f.overlayUp) return { text: full, indicator: null }
     return { text: displayUrl(f.pageUrl), indicator: securityIndicator(f.pageUrl) }
 }
@@ -395,11 +398,15 @@ export const CONNECT_SLOW_MS = 10_000
  */
 export function connectingNote(
     pendingUrl: string | null | undefined,
-    elapsedMs: number
+    elapsedMs: number,
+    /** A page is committed and on screen: the field names it, so this names the destination. */
+    pageShown = false
 ): { text: string; slow: boolean } | null {
     if (!pendingUrl || elapsedMs < CONNECTING_AFTER_MS) return null
     const where = displayUrl(pendingUrl) || pendingUrl
-    if (elapsedMs < CONNECT_SLOW_MS) return { text: `Connecting to ${where}…`, slow: false }
+    if (elapsedMs < CONNECT_SLOW_MS) {
+        return { text: pageShown ? `Loading ${where}…` : `Connecting to ${where}…`, slow: false }
+    }
     return {
         text: `No answer from ${where} after ${Math.floor(elapsedMs / 1000)} s. Check the address, or keep waiting.`,
         slow: true

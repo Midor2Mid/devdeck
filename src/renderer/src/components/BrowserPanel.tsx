@@ -73,7 +73,11 @@ export function BrowserPanel(): JSX.Element {
         const t = setInterval(() => setNow(Date.now()), 1000)
         return () => clearInterval(t)
     }, [pending])
-    const connecting = overlay ? null : connectingNote(pending?.url, pending ? now - pending.at : 0)
+    const connecting = overlay ? null : connectingNote(
+        pending?.url,
+        pending ? now - pending.at : 0,
+        !!pageUrl && pageUrl !== "about:blank"
+    )
 
     // Ctrl+L and Ctrl+Shift+R while focus is in the panel's own chrome. Inside
     // the page they arrive from main instead (onPageKey). App.tsx steps aside

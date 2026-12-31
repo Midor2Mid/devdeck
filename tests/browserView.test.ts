@@ -327,7 +327,24 @@ describe("addressView while a load is pending", () => {
     })
 
     it("claims no security indicator for a page that has not loaded", () => {
-        expect(addressView({ ...base, pageUrl: "https://a.test/", pendingUrl: "http://b.test/" }).indicator).toBeNull()
+        expect(addressView({ ...base, pageUrl: "about:blank", pendingUrl: "https://b.test/" }).indicator).toBeNull()
+    })
+
+    it("keeps naming the committed page while another load is pending", () => {
+        // A page that stalls or vetoes the navigation must not sit under a URL it is not.
+        expect(addressView({ ...base, pageUrl: "https://github.com/x", pendingUrl: "http://b.test/" })).toEqual({
+            text: "github.com/x",
+            indicator: "secure"
+        })
+        expect(
+            addressView({ ...base, focused: true, pageUrl: "https://a.test/x", pendingUrl: "http://b.test/" }).text
+        ).toBe("https://a.test/x")
+    })
+
+    it("shows the pending address while focused only where no page is committed", () => {
+        expect(addressView({ ...base, focused: true, pageUrl: "", pendingUrl: "http://b.test/" }).text).toBe(
+            "http://b.test/"
+        )
     })
 
     it("lets the user's own draft win", () => {
@@ -341,6 +358,10 @@ describe("connectingNote", () => {
     it("says nothing for the first second, or with nothing pending", () => {
         expect(connectingNote(url, 500)).toBeNull()
         expect(connectingNote(null, 20_000)).toBeNull()
+    })
+
+    it("names the destination as loading when a page is on screen", () => {
+        expect(connectingNote(url, 2000, true)?.text).toBe("Loading 27.0.0.1:8765…")
     })
 
     it("names where it is connecting to", () => {

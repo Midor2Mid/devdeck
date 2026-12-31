@@ -87,7 +87,21 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
     // A load the user asked for, from Enter until it commits, fails or stops.
     // The field shows it and the page area counts it (connectingNote): before
     // this the field went blank for as long as a first load hung.
-    const [pending, setPending] = useState<{ url: string; at: number } | null>(null)
+    const [pending, setPendingState] = useState<{ url: string; at: number } | null>(null)
+    const pendingRef = useRef(pending)
+    const setPending = (p: { url: string; at: number } | null): void => {
+        pendingRef.current = p
+        setPendingState(p)
+    }
+    /** Clear `pending` if it is still the load for `url` (a later Enter owns its own). */
+    const endPendingFor = (url: string): void => {
+        const p = pendingRef.current
+        if (p && sameAddress(p.url, url)) setPending(null)
+    }
+    // A pending load belongs to the project it was asked for in.
+    useEffect(() => {
+        setPending(null)
+    }, [projectId])
 
     // Events are bound once; they read current values through refs.
     const cb = useRef(callbacks)
@@ -236,7 +250,9 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
             const kind = classifyLoadFailure(e.errorCode, url)
             if (kind === "ignore") {
                 // A refused non-web page (the guard in main) says so under the
-                // field; an aborted web load says nothing.
+                // field; an aborted web load says nothing - but it is no longer
+                // pending, and the note must not keep counting it.
+                endPendingFor(url)
                 if (isNonWeb(url)) setPageBlocked(true)
                 endChecking()
                 return
@@ -375,7 +391,16 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
             closeOverlay()
             setPageBlocked(false)
             setPending({ url, at: Date.now() })
-            freshLoad(url)
+            upFailures.current = 0
+            probeReload.current = false
+            // loadURL rejecting for this request (not attached, refused) ends it.
+            try {
+                const p = wvRef.current?.loadURL(url)
+                if (p) p.catch(() => endPendingFor(url))
+                else endPendingFor(url)
+            } catch {
+                endPendingFor(url)
+            }
             wvRef.current?.focus()
         },
         goBack: (): void =>
@@ -420,4 +445,10 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
             setOverlay((o) => (o?.kind === "wait" ? { ...o, phase: "stopped" } : o))
         }
     }
+}
+
+/** Two spellings of one address: Chromium adds the origin's "/" to what was typed. */
+function sameAddress(a: string, b: string): boolean {
+    const norm = (u: string): string => u.replace(/\/$/, "").toLowerCase()
+    return norm(a) === norm(b)
 }
