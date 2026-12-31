@@ -110,13 +110,18 @@ function cutAt(u: string): string {
 }
 
 /**
- * One token, reduced: userinfo dropped, and when it is URL- or path-like or
- * carries a `?name=` / `#name=`, everything from its first query or fragment
- * start to its end replaced by "?…" or "#…". Pure.
+ * One token, reduced: when it is URL- or path-like or carries a `?name=` /
+ * `#name=`, everything from its first query or fragment start to its end
+ * replaced by "?…" or "#…"; then userinfo dropped from what remains. Cut
+ * first: an "@" inside a query (`?email=a@example.com`, `?@example.com`) is not
+ * userinfo, and taking it for one deleted the host and kept the query. The
+ * cost is a password holding "?" or "#" keeping its part before that
+ * character - main's redact() runs before this and takes most of those whole.
+ * Pure.
  */
 function stripToken(t: string): string {
-    const u = t.replace(USERINFO, "$1")
-    return PATHISH.test(u) || PARAMISH.test(u) ? cutAt(u) : u
+    const u = PATHISH.test(t) || PARAMISH.test(t) ? cutAt(t) : t
+    return u.replace(USERINFO, "$1")
 }
 
 /**
@@ -132,18 +137,34 @@ export function stripUrlsIn(line: string): string {
 }
 
 /**
- * One URL (a page's, a request's) as a whole, not tokenised: userinfo
- * dropped, then cut at its first query or fragment start. Pure.
+ * One URL (a page's, a request's) as a whole, not tokenised: cut at its first
+ * query or fragment start, then userinfo dropped (the order is stripToken's).
+ * Pure.
  */
 export function safeUrl(u: string): string {
-    return cutAt(u.replace(USERINFO, "$1"))
+    return cutAt(u).replace(USERINFO, "$1")
+}
+
+/** Characters of one page field read at all: every regex here runs on at most this. */
+export const FIELD_BOUND = 4096
+
+/**
+ * `s` cut to FIELD_BOUND, without the partial token at the cut (it may be the
+ * front half of a URL whose query start fell past the bound). Pure.
+ */
+export function boundField(s: string): string {
+    if (s.length <= FIELD_BOUND) return s
+    const head = s.slice(0, FIELD_BOUND)
+    const space = head.search(/\s\S*$/)
+    return space >= 0 ? head.slice(0, space) : ""
 }
 
 /**
  * The one name-keyed rule left, for `name=value` text outside any URL (a
  * cookie in a console line): a value after a credential-ish name. Run last.
  */
-const NAMED = /((?:sid|sig|code|state|pass|token|key|secret|session|auth)\w*=)\S+/gi
+// A quoted value is taken whole, and an unterminated quote to the end of the field.
+const NAMED = /((?:sid|sig|code|state|pass|token|key|secret|session|auth)\w{0,64}=)(?:"[^"]*"?|'[^']*'?|\S+)/gi
 
 function maskNamed(s: string): string {
     return s.replace(NAMED, (all, head: string) => (all === head + "REDACTED" ? all : head + "REDACTED"))
@@ -162,7 +183,7 @@ const q = (s: string, n: number): string => JSON.stringify(one(s, n))
  * connection string or a token whole) and after it, then the name-keyed rule.
  */
 function scrubbed(s: string, reduce: (s: string) => string, redactLine: (l: string) => string): string {
-    return maskNamed(redactLine(reduce(redactLine(s))))
+    return maskNamed(redactLine(reduce(redactLine(boundField(s)))))
 }
 
 /**
@@ -201,7 +222,7 @@ export function composeFeedback(
     if (problems.length) {
         text += "Console errors/warnings:\n"
         for (const l of problems) {
-            const msg = scrubbed(stripConsoleFormat(String(l.message)), stripUrlsIn, redactLine)
+            const msg = scrubbed(stripConsoleFormat(boundField(String(l.message))), stripUrlsIn, redactLine)
             text += `  - ${q(msg, FEEDBACK_CAP.line)}\n`
         }
     }

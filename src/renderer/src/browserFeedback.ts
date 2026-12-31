@@ -6,6 +6,7 @@ export {
     stripConsoleFormat,
     safeUrl,
     stripUrlsIn,
+    boundField,
     type FeedbackComment,
     type FeedbackInput
 } from "../../shared/browserFeedbackFile"

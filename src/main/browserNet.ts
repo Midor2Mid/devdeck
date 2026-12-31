@@ -28,6 +28,12 @@ const buffers = new Map<number, NetEntry[]>()
 const logs = new Map<number, ConsoleEntry[]>()
 const pending = new Map<number, Map<string, NetEntry>>()
 const CAP = 250
+/**
+ * Longest URL kept for a request. A data: URL or a query-stuffed beacon can
+ * run to megabytes, and every consumer (the feedback file, MCP tools) reads a
+ * few hundred characters at most.
+ */
+export const NET_URL_CAP = 2048
 
 function cap<T>(buf: T[]): void {
     if (buf.length > CAP) buf.splice(0, buf.length - CAP)
@@ -150,7 +156,7 @@ export function attach(id: number): void {
         if (method === "Network.requestWillBeSent") {
             reqs.set(params.requestId, {
                 method: params.request?.method ?? "GET",
-                url: params.request?.url ?? "",
+                url: String(params.request?.url ?? "").slice(0, NET_URL_CAP),
                 status: 0,
                 type: params.type ?? "",
                 failed: false

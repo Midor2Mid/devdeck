@@ -7,6 +7,7 @@ import {
     feedbackInputFrom,
     safeUrl,
     stripUrlsIn,
+    boundField,
     FEEDBACK_CAP,
     markSent,
     markSentIds,
@@ -381,8 +382,39 @@ describe("no query or fragment content survives, in any page field", () => {
         )
         expect(t).not.toMatch(/p#ss|word9|ss\?word|sslmode/)
         expect(t).toContain("db.internal:5432/app?…")
-        // Without redact() too: the stripper alone takes the whole userinfo.
-        expect(stripUrlsIn(s)).toBe("db: postgres://db.internal:5432/app?…")
+        // The stripper alone cuts at the "#" first, so the part of the password
+        // before it stays: the accepted cost of never reading a query's "@" as
+        // userinfo. redact() (above) is what takes it whole.
+        expect(stripUrlsIn(s)).toBe("db: postgres://admin:p#…")
+    })
+
+    it("cuts the query before looking for userinfo: an @ in a query is not one", () => {
+        expect(safeUrl("https://app.test?email=a@example.com&otp=leak29")).toBe("https://app.test?…")
+        expect(safeUrl("https://evil.test?@example.com")).toBe("https://evil.test?…")
+        expect(stripUrlsIn("go https://app.test?email=a@example.com&otp=leak30 now")).toBe("go https://app.test?… now")
+        expect(stripUrlsIn("https://evil.test?@example.com")).toBe("https://evil.test?…")
+    })
+
+    it("reads at most 4 KB of a field, without the token cut in half", () => {
+        const long = "x ".repeat(2040) + "https://x.test/a?token=leak31" + " y".repeat(50)
+        const t = composeFeedback({ comments: [{ ...comment, text: long, selector: long, url: long }], console: [{ level: 3, message: long }], net: null, screenshot: null })
+        expect(t).not.toMatch(/leak31|https:\/\/x\.test\/a\?t/)
+        expect(boundField("a".repeat(5000))).toBe("")
+        expect(boundField("short")).toBe("short")
+    })
+
+    it("masks a quoted value whole, and an unterminated one to the end", () => {
+        const t = composeFeedback({
+            comments: [comment],
+            console: [
+                { level: 3, message: 'set token="leak32 two words" done' },
+                { level: 3, message: "cookie session='leak33 and more" }
+            ],
+            net: null,
+            screenshot: null
+        })
+        expect(t).not.toMatch(/leak32|two words|leak33|and more/)
+        expect(t).toContain("done")
     })
 
     it("keeps text that only looks a little like a parameter", () => {
