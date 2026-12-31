@@ -52,6 +52,9 @@ export function DeckWants(): JSX.Element | null {
     // clock in it: Mission's interval and this component cannot disagree about
     // a stall, because neither of them is what decides one has happened.
     const stallEpoch = useStore((s) => s.stallEpoch)
+    // A refusal saying the agent exited takes a session out of the count.
+    const agentGone = useStore((s) => s.agentGone)
+    void agentGone
     void seen
     void paneHold
     void boardTasks

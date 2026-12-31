@@ -48,8 +48,10 @@ export function useKeyStatus(): KeyStatusOf {
     // A number, so a stable selector. Its change is what repaints a surface
     // when main mints or withdraws a decision (see `keyStatusFor`).
     const decisionEpoch = useStore((s) => s.decisionEpoch)
+    // The stored map itself (a stable reference between changes).
+    const agentGone = useStore((s) => s.agentGone)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    return useCallback((s) => keyStatusFor(s, paneHold), [paneHold, decisionEpoch])
+    return useCallback((s) => keyStatusFor(s, paneHold), [paneHold, decisionEpoch, agentGone])
 }
 
 /**
@@ -63,8 +65,13 @@ export function keyStatusFor(
     s: { termId: string; status: AgentStatus },
     paneHold: Readonly<Record<string, "resume" | "restart">>,
     exitOf: (termId: string) => number | undefined = exitCodeOf,
-    decided: (termId: string) => boolean = hasDecision
+    decided: (termId: string) => boolean = hasDecision,
+    gone: (termId: string) => boolean = (id) => id in useStore.getState().agentGone
 ): DeckKeyStatus {
+    // Main refused an answer because the agent has exited: the dot says what
+    // the tile says (AGENT EXITED), and `promptFor` - gated on this status -
+    // stops relaying the dead agent's last question.
+    if (gone(s.termId)) return "not-running"
     const status = deckKeyStatus(s.status, exitOf(s.termId), paneHold[s.termId])
     // A live agent that finished a turn on a question main has parsed (a
     // numbered menu, a y/n) IS asking: the tile's chip already said NEEDS YOU

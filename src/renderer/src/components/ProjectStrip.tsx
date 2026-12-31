@@ -54,6 +54,8 @@ export function ProjectStrip({ strip }: { strip: DeckStrip }): JSX.Element {
     const pipelineRun = useStore((s) => s.pipelineRun)
     const stallEpoch = useStore((s) => s.stallEpoch)
     const decisionEpoch = useStore((s) => s.decisionEpoch)
+    const agentGone = useStore((s) => s.agentGone)
+    void agentGone
     void seen
     void paneHold
     void boardTasks

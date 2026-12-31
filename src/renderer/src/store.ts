@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import { forgetGone, pruneGone, recordGone, type AgentGone } from "./agentGone"
 import type { NotifyState, BadgeState, Project, ChangeFile } from "../../preload/index"
 import { useSettings, aiModeAgents, acceptsPromptArg, settingsLoaded, SHELL_LABELS } from "./settings"
 import type { PresetNode, PresetTab, ShellKind } from "./settings"
@@ -643,6 +644,17 @@ interface AppState extends Persisted {
      * left to report.
      */
     answered: Record<string, { at: number; keys: string }>
+    /**
+     * Sessions main refused an answer for because the agent has exited -
+     * termId to the refused decision's id (agentGone.ts). Runtime-only. Read
+     * by the tile, the dot and every count, so none of them calls the shell
+     * left behind "waiting for you" right after the toast said it is gone.
+     */
+    agentGone: AgentGone
+    /** A fact that refutes `agentGone` arrived for this pane (typing, a restart, a close). */
+    forgetAgentGone: (termId: string) => void
+    /** Main's decisions changed: a new prompt on a pane means an agent is there again. */
+    pruneAgentGone: (snapshot: Readonly<Record<string, { id: string }>>) => void
     lastAgentTermId: string | null
     notifications: AppNotification[]
     dismissNotification: (id: string) => void
@@ -2569,7 +2581,8 @@ export const useStore = create<AppState>((set, get) => {
             // "This tab is an agent", not "this agent is running" —
             // `hasProcess` above is the other half.
             alive: !!st.termAgents[id],
-            held
+            held,
+            agentGone: id in st.agentGone
         }
     }
 
@@ -2787,6 +2800,17 @@ export const useStore = create<AppState>((set, get) => {
         seen: {},
         paneFocusTick: 0,
         answered: {},
+        agentGone: {},
+        forgetAgentGone: (termId) => {
+            const m = get().agentGone
+            const next = forgetGone(m, termId)
+            if (next !== m) set({ agentGone: next })
+        },
+        pruneAgentGone: (snapshot) => {
+            const m = get().agentGone
+            const next = pruneGone(m, snapshot)
+            if (next !== m) set({ agentGone: next })
+        },
         lastAgentTermId: null,
         closedSessions: [],
         zoomedPane: undefined,
@@ -2882,6 +2906,8 @@ export const useStore = create<AppState>((set, get) => {
 
         noteSpawnAttempt: (id) => {
             neverStarted.delete(id)
+            // A new process in the pane: whatever exited before is not this one.
+            get().forgetAgentGone(id)
             if (spawnedThisRun.has(id)) return
             spawnedThisRun.add(id)
             // A store update, not just the module set: the waiting screen's
@@ -4396,6 +4422,10 @@ export const useStore = create<AppState>((set, get) => {
                 answering.delete(termId)
             }
             if (!r.ok) {
+                // Main has just established the agent is gone (and retired its
+                // decision). Recorded, so the session stops reading as waiting
+                // the moment the prompt it was showing disappears.
+                if (r.reason === "exited") set((s) => ({ agentGone: recordGone(s.agentGone, termId, decisionId) }))
                 toast(`Not sent to ${labelForTerm(termId)} - ${ANSWER_REFUSED[r.reason] ?? "it was refused."}`)
                 return
             }
@@ -5094,6 +5124,7 @@ export const useStore = create<AppState>((set, get) => {
             // close - says so by calling `closePaneSilent`.
             const s = get()
             const label = s.paneLabel(termId)
+            s.forgetAgentGone(termId)
             s.closePaneSilent(termId)
             // This toast's Undo reopens THIS pane, whatever was closed since.
             undoToast(`Closed ${label}`, () => get().reopenLastClosed(termId))

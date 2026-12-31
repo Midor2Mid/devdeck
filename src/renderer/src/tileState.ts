@@ -77,6 +77,12 @@ export interface TileStateInput {
      * while every tile under it still described a live agent.
      */
     held: "resume" | "restart" | undefined
+    /**
+     * Main refused an answer because the agent has exited (agentGone.ts): the
+     * pane's shell lives on, the agent does not. Absent or false when no such
+     * refusal is on record - the shell's own idle reading is then all we have.
+     */
+    agentGone?: boolean
 }
 
 export interface TileState {
@@ -181,6 +187,21 @@ export function resolveTileState(i: TileStateInput, now: number): TileState {
 }
 
 function baseTileState(i: TileStateInput, now: number): TileState {
+    // 0. Main has told us the agent is gone; the shell that hosted it is not.
+    //    First, because every state below describes a live agent, and a
+    //    prompt still on screen is the dead agent's last one. The exit chip's
+    //    own form - quiet, because nothing failed that we know of.
+    if (i.agentGone && i.exitCode === undefined && i.held === undefined) {
+        return {
+            kind: "exited",
+            chip: "AGENT EXITED",
+            mark: "□",
+            tone: "quiet",
+            detail: "The agent has exited, so there is no prompt to answer. Its shell is still open.",
+            // As for any exit: Review if it left something behind, never Reply.
+            actions: i.changedCount == null || i.changedCount > 0 ? ["review"] : []
+        }
+    }
     // 1. Blocked on you, and we know exactly what it asked.
     if (i.prompt) {
         return {
@@ -330,7 +351,7 @@ export function hasProcess(
  */
 export type WantInput = Pick<
     TileStateInput,
-    "status" | "prompt" | "exitCode" | "lastAt" | "awaited" | "alive" | "held"
+    "status" | "prompt" | "exitCode" | "lastAt" | "awaited" | "alive" | "held" | "agentGone"
 >
 
 /** The three ways a session can want you, in the order the app follows them. */
@@ -412,7 +433,9 @@ export const wantRank = (kind: WantKind): number => WANT_RANK[kind]
  * declared `attention` is never demoted - test 3 above takes it first.
  */
 export function wantKind(i: WantInput, now: number, seen = false): WantKind | null {
-    if (!hasProcess(i, i.held)) return null
+    // An agent main reported gone wants nothing: the shell left behind is not
+    // waiting for you, whatever its silence reads as.
+    if (!hasProcess(i, i.held) || i.agentGone) return null
     const stalled = isStalled(i.lastAt, i.alive, i.awaited, now)
     if (!stalled && seen) return null
     if (i.status === "attention" || i.prompt) return "attention"
@@ -445,7 +468,7 @@ export function wantKind(i: WantInput, now: number, seen = false): WantKind | nu
 export type Verdict = "not-running" | "needs-you" | "stalled" | "waiting" | "working" | "idle"
 
 export function sessionVerdict(i: WantInput, now: number): Verdict {
-    if (!hasProcess(i, i.held)) return "not-running"
+    if (!hasProcess(i, i.held) || i.agentGone) return "not-running"
     if (i.status === "attention" || i.prompt) return "needs-you"
     if (isStalled(i.lastAt, i.alive, i.awaited, now)) return "stalled"
     if (i.status === "waiting") return "waiting"

@@ -120,6 +120,8 @@ export function MissionControl(): JSX.Element {
     // the workspace load) and "restart" when a process exits. Either way there
     // is no process behind the tab.
     const paneHold = useStore((st) => st.paneHold)
+    // Stable slice: sessions main reported as having lost their agent.
+    const agentGone = useStore((st) => st.agentGone)
     // The same two facts, through the resolver every other surface reads, so
     // the tile's own dot cannot describe this session differently from its chip.
     // Declared ahead of the sort because the sort reads it too.
@@ -465,7 +467,9 @@ export function MissionControl(): JSX.Element {
             // already asked: is there a process behind this tab? A restored
             // pane's pty died with the previous app process, and every status
             // below "held" describes a running agent.
-            held: paneHold[s.termId]
+            held: paneHold[s.termId],
+            // Main refused an answer because the agent exited (agentGone.ts).
+            agentGone: s.termId in agentGone
         }
         return { s, prompt, keyStatus, input, st: resolveTileState(input, now) }
     })

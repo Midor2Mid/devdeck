@@ -785,8 +785,12 @@ export function TerminalPane({ termId, initialCommand, cwd, focused, onFocus }: 
             // Replies and mouse reports are not typing: a pointer moving over a
             // mouse-tracking program must not dismiss the question.
             if (pendingPasteRef.current && !isNonTypingInput(data)) dropPending()
-            if (!isNonTypingInput(data))
+            if (!isNonTypingInput(data)) {
                 lastOwnInputRef.current = { at: Date.now(), kind: pastingRef.current ? "paste" : "key" }
+                // Typing may start an agent again: "the agent has exited" no
+                // longer holds once you act in the shell it left behind.
+                if (termId in useStore.getState().agentGone) useStore.getState().forgetAgentGone(termId)
+            }
             // xterm also answers the terminal's own queries through onData; those
             // are not the user typing, so they must not clear the inferred label.
             // Forwarding to the pty below is unchanged.

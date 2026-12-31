@@ -359,6 +359,8 @@ export function App(): JSX.Element {
         () =>
             window.api.decisions.onChanged((snap) => {
                 setDecisions(snap)
+                // A new prompt on a pane whose agent was reported gone: one is there again.
+                useStore.getState().pruneAgentGone(snap)
                 // Main re-publishes on every session sync (force), mostly with
                 // nothing changed. Bumping only on a real change keeps every
                 // status reader from repainting for nothing - and is what lets

@@ -847,7 +847,17 @@ which:
 | `attention` | the accent | `NEEDS YOU` · `●`, `ASKING` · `◆` |
 | `warn` | `--clay`, dashed border | `STALLED` · `⋯`, `EXITED n` · `□` |
 | `neutral` | `--text`, no color spend | `CHANGED` · `▤`, `WAITING` · `◇`, `WORKING` · `▶` |
-| `quiet` | `--faint` | `QUIET` · `–`, `NOT RUNNING` · `○`, a clean `EXITED` · `□`, `COULDN'T CHECK` · `?` |
+| `quiet` | `--faint` | `QUIET` · `–`, `NOT RUNNING` · `○`, a clean `EXITED` · `□`, `AGENT EXITED` · `□`, `COULDN'T CHECK` · `?` |
+
+`AGENT EXITED` is the refusal's word made state. When Approve is refused with
+"the agent has exited", main has established the agent is gone while the shell
+that hosted it lives on; without a record the session fell back to the shell's
+idle reading and the tile said `WAITING` with a Reply box one refresh after the
+toast said there was nothing to answer. The refusal is recorded (`agentGone`)
+and outranks every live-agent state: the chip is the quiet exit form, the dot
+reads not running, and no count - strip, sentence, wants-you - includes it. It
+ends only on a fact that refutes it: a new prompt on that pane, typing into it,
+a restart or a close.
 
 `--clay` and `--accent` sit within a hair of each other in both Sumi and
 Washi — the same collision `.mission-tile.stalled`'s dashed-vs-solid rule
