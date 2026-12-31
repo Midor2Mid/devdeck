@@ -14,7 +14,7 @@ export interface GitRowView {
     note?: string
     /** Branch name, or "detached at abc1234". */
     branch: string
-    /** "↑2 ↓1", "no upstream", "upstream gone", or "" when the question has no answer. */
+    /** "2 ahead · 1 behind", "in sync", "no upstream", "upstream gone", or "" when the question has no answer. */
     sync: string
     /** Says what `sync` was measured against, and that DevDeck did not fetch. */
     syncTip: string
@@ -46,6 +46,18 @@ export function commitAgo(now: number, at: number): string {
     return `${Math.floor(d / 365)}y ago`
 }
 
+/**
+ * Ahead / behind as words: bare `↑0 ↓2` in mono was the one figure on the row
+ * a stranger could not read. Only the non-zero counts are named; both zero is
+ * "in sync" (as of the last fetch - the tip says so). Pure.
+ */
+export function syncWords(ahead: number, behind: number): string {
+    const parts: string[] = []
+    if (ahead > 0) parts.push(`${ahead} ahead`)
+    if (behind > 0) parts.push(`${behind} behind`)
+    return parts.length ? parts.join(" · ") : "in sync"
+}
+
 export function gitRowView(r: GitHeadlineResult | null | undefined, now: number): GitRowView {
     if (r === undefined) return { ...EMPTY, note: "reading git…" }
     if (r === null || r.kind === "unknown") return { ...EMPTY, note: "couldn't read git" }
@@ -59,7 +71,7 @@ export function gitRowView(r: GitHeadlineResult | null | undefined, now: number)
     let syncTip = ""
     const u = h.upstream
     if (u.kind === "tracking") {
-        sync = `↑${u.ahead} ↓${u.behind}`
+        sync = syncWords(u.ahead, u.behind)
         syncTip =
             `${u.ahead} commit${u.ahead === 1 ? "" : "s"} ahead of and ${u.behind} behind ${u.name}, ` +
             "as of the last fetch. DevDeck never fetches, so behind can be more than this."

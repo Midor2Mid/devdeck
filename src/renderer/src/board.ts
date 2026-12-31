@@ -334,7 +334,19 @@ export function cardStatusLabel(
  * folded away - the auto-start one spends sessions on a drag, so its state is
  * never hidden. Pure.
  */
-export function boardPrefsSummary(prefs: BoardPrefs, noAiAgents = false): string {
+export function boardPrefsSummary(prefs: BoardPrefs, noAiAgents = false, empty = false): string {
+    // An empty board is the first one a stranger sees, and "Doing starts
+    // nothing · shared checkout" defined neither phrase. Said as a sentence
+    // until the first card exists; the terse form takes over once the
+    // columns are the thing being read.
+    if (empty) {
+        if (!prefs.autoStart || noAiAgents) {
+            return "Dragging a card to Doing does not start an agent. Open Dispatch settings to change that."
+        }
+        return prefs.worktree
+            ? "Dragging a card to Doing starts an agent on it, in its own git worktree."
+            : "Dragging a card to Doing starts an agent on it, in this project's folder."
+    }
     // On, but with no AI preset a drop is refused: say what actually happens.
     const start = !prefs.autoStart
         ? "Doing starts nothing"

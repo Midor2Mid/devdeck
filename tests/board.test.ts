@@ -74,6 +74,16 @@ describe("board prefs summary + empty column hints", () => {
         expect(boardPrefsSummary({ autoStart: false, worktree: false })).toBe("Doing starts nothing · shared checkout")
         expect(boardPrefsSummary({ autoStart: true, worktree: true })).toBe("Doing starts an agent · own worktree")
     })
+    it("says it as a sentence on an empty board, where the terse form defined nothing", () => {
+        expect(boardPrefsSummary({ autoStart: false, worktree: false }, false, true)).toBe(
+            "Dragging a card to Doing does not start an agent. Open Dispatch settings to change that."
+        )
+        expect(boardPrefsSummary({ autoStart: true, worktree: false }, true, true)).toMatch(/does not start an agent/)
+        expect(boardPrefsSummary({ autoStart: true, worktree: true }, false, true)).toBe(
+            "Dragging a card to Doing starts an agent on it, in its own git worktree."
+        )
+        expect(boardPrefsSummary({ autoStart: false, worktree: false }, false, true)).not.toMatch(/shared checkout/)
+    })
     it("Doing's hint follows auto-start; Todo has its own input", () => {
         expect(emptyColumnHint("doing", true)).toMatch(/start an agent/)
         expect(emptyColumnHint("doing", false)).not.toMatch(/agent/)

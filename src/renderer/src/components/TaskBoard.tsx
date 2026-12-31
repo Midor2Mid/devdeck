@@ -387,6 +387,7 @@ export function TaskBoard(): JSX.Element {
                 noAiAgents={aiAgents.length === 0}
                 setPref={(key, value) => setBoardPref(activeProject.id, key, value)}
                 total={boardCostTotal(boardTasks, activeProject.id)}
+                empty={COLUMNS.every((c) => (grouped[c]?.length ?? 0) === 0)}
             />
             <div className="board-cols">
                 {COLUMNS.map((col) => (

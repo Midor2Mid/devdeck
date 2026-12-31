@@ -1470,8 +1470,9 @@ the list is a set of equals, none selected.
 ### Mission's at-rest git line
 
 Each project with no live agent gets **one line** in Mission's "Projects at rest"
-section (`.mission-git-row`): name · branch (branch glyph, mono) · `↑n ↓m` ·
-last commit subject · age. It is the quietest row in Mission on purpose - no
+section (`.mission-git-row`): name · branch (branch glyph, mono) · ahead / behind ·
+last commit subject · age. The counts are words (`2 behind`, `1 ahead · 4
+behind`, `in sync`), never a bare `↑0 ↓2`: only the non-zero counts are named. It is the quietest row in Mission on purpose - no
 surface, no border box, no button, only a `--border-soft` hairline between rows -
 because it is a fact to glance at, not a queue to work (the review rows above it
 carry the box and the actions). No accent anywhere on it. Ink follows the

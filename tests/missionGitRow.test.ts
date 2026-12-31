@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { commitAgo, projectsDueForRead, gitRowView, quietProjects } from "../src/renderer/src/missionGitRow"
+import { commitAgo, projectsDueForRead, gitRowView, quietProjects, syncWords } from "../src/renderer/src/missionGitRow"
 
 const NOW = Date.UTC(2026, 11, 26, 12)
 const MIN = 60_000
@@ -36,7 +36,7 @@ describe("gitRowView - four inputs, four renderings", () => {
         )
         expect(v.note).toBeUndefined()
         expect(v.branch).toBe("main")
-        expect(v.sync).toBe("↑2 ↓0")
+        expect(v.sync).toBe("2 ahead")
         expect(v.syncTip).toMatch(/last fetch/)
         expect(v.syncTip).toMatch(/never fetches/)
         expect(v.subject).toBe("feat: x")
@@ -120,5 +120,16 @@ describe("projectsDueForRead", () => {
         const moved = { id: "a", path: "E:/a" }
         expect(projectsDueForRead([moved, b], last, 1500, 5000)).toEqual([moved, b])
         expect(projectsDueForRead([moved, b], last, 1600, 5000)).toEqual([])
+    })
+})
+
+describe("syncWords", () => {
+    it("names only the non-zero counts, in words", () => {
+        expect(syncWords(0, 2)).toBe("2 behind")
+        expect(syncWords(3, 0)).toBe("3 ahead")
+        expect(syncWords(1, 4)).toBe("1 ahead · 4 behind")
+    })
+    it("says in sync rather than a pair of zeros", () => {
+        expect(syncWords(0, 0)).toBe("in sync")
     })
 })

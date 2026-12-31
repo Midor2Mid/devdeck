@@ -18,10 +18,13 @@ export function BoardControls({
     prefs,
     noAiAgents,
     setPref,
-    total
+    total,
+    empty = false
 }: {
     prefs: BoardPrefs
     noAiAgents: boolean
+    /** No cards yet: the summary is a full sentence (boardPrefsSummary). */
+    empty?: boolean
     setPref: (key: keyof BoardPrefs, value: boolean) => void
     /** Tokens + est. cost over the board's matched sessions; null hides it. */
     total?: { text: string; tip: string } | null
@@ -38,7 +41,7 @@ export function BoardControls({
                 >
                     <Icon name={open ? "chevronDown" : "chevronRight"} size={12} /> Dispatch settings
                 </button>
-                <span className="board-pref-summary">{boardPrefsSummary(prefs, noAiAgents)}</span>
+                <span className="board-pref-summary">{boardPrefsSummary(prefs, noAiAgents, empty)}</span>
                 {total && (
                     <span className="board-cost-total" data-tip={total.tip}>
                         {total.text}
