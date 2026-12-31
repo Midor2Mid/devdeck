@@ -28,6 +28,7 @@ import { SessionModel } from "./SessionModel"
 import { missionSentence, missionSentenceTip } from "../missionSentence"
 import { summarizeSessions } from "../sessionSummary"
 import { changesView, gitMissingAcross, goneProjectsKey, rememberChanges, rememberedChanges } from "../missionChanges"
+import { countSource, type StatusKind } from "../missionCountSource"
 import { useFolderStates } from "../folderStates"
 import { locateProject } from "./FolderNotice"
 import type { SystemInfo, GitHeadlineResult } from "../../../preload/index"
@@ -174,49 +175,68 @@ export function MissionControl(): JSX.Element {
         setChanges((prev) => ({ ...prev, [id]: n }))
         setFresh((prev) => (prev[id] ? prev : { ...prev, [id]: true }))
     }
+    // The typed `git:status` answer per project (id + path), which decides
+    // whether the 8 s change-list poll below may count that project's list
+    // instead of asking `git:status` again - see missionCountSource. Refs: the
+    // poll reads them, nothing renders them.
+    const lastStatus = useRef(new Map<string, StatusKind>())
+    const statusInFlight = useRef(new Set<string>())
+    const countProjects = useRef(projects)
+    countProjects.current = projects
+    const statusKey = (p: { id: string; path: string }): string => p.id + "\0" + p.path
+    const readStatus = (p: { id: string; path: string }): void => {
+        const key = statusKey(p)
+        // Mount, focus and the poll can all ask at once; one read answers them.
+        if (statusInFlight.current.has(key)) return
+        statusInFlight.current.add(key)
+        window.api.git
+            .status(p.path)
+            // `g.changes` is already the honest answer in all four cases -
+            // a count, 0 for a folder that is simply not a repo, and null
+            // when the count is unknown (a failed `git status`, or a cwd
+            // that does not resolve). `g.isRepo ? g.changes : 0` threw the
+            // null away, because a missing folder is ALSO isRepo:false,
+            // and reported 0 uncommitted changes for a folder that is gone.
+            .then((g) => {
+                lastStatus.current.set(key, g)
+                const m = !!g.gitMissing
+                setGitMissingBy((prev) => (prev[p.id] === m ? prev : { ...prev, [p.id]: m }))
+                answer(p.id, g.changes)
+            })
+            // The IPC itself failing is the same unknown as a failed
+            // `git status` inside it — record it, don't leave the row
+            // showing the last number as though it were current.
+            .catch(() => {
+                lastStatus.current.delete(key)
+                answer(p.id, null)
+            })
+            .finally(() => statusInFlight.current.delete(key))
+    }
+    // Typed reads on entering Mission, on a project-list change and on focus.
+    // There is no timer here any more: the periodic count rides the 8 s
+    // change-list poll (fetchOwn below), which already walks these trees.
+    // This ran `git:status` per project every 10 s on top of it - the same
+    // `status -uall` twice for one "N changed", 53 of Mission's 302 spawns a
+    // minute at 8 projects were this.
     useEffect(() => {
         if (view !== "mission") return
-        let on = true
-        const fetchAll = (): void => {
+        const readAll = (): void => {
             if (document.hidden) return
-            for (const p of projects) {
-                window.api.git
-                    .status(p.path)
-                    // `g.changes` is already the honest answer in all four cases -
-                    // a count, 0 for a folder that is simply not a repo, and null
-                    // when the count is unknown (a failed `git status`, or a cwd
-                    // that does not resolve). `g.isRepo ? g.changes : 0` threw the
-                    // null away, because a missing folder is ALSO isRepo:false,
-                    // and reported 0 uncommitted changes for a folder that is gone.
-                    .then((g) => {
-                        if (!on) return
-                        const m = !!g.gitMissing
-                        setGitMissingBy((prev) => (prev[p.id] === m ? prev : { ...prev, [p.id]: m }))
-                        answer(p.id, g.changes)
-                    })
-                    // The IPC itself failing is the same unknown as a failed
-                    // `git status` inside it — record it, don't leave the row
-                    // showing the last number as though it were current.
-                    .catch(() => on && answer(p.id, null))
-            }
+            for (const p of projects) readStatus(p)
         }
-        fetchAll()
-        const iv = setInterval(fetchAll, 10000)
-        const onFocus = (): void => fetchAll()
-        window.addEventListener("focus", onFocus)
+        readAll()
+        window.addEventListener("focus", readAll)
         // The hidden-skip above made the first read a no-op whenever Mission
         // mounted behind another window (Chromium marks a fully covered window
-        // hidden), and nothing asked again until the 10s tick: measured, the
+        // hidden), and nothing asked again until the next tick: measured, the
         // rows arrive 133ms after load when visible and never in 30s while
         // covered. Becoming visible is exactly when the answer is wanted -
         // DeckStatus already listened for it, which is why the status bar had a
         // count while Mission still said "Checking…".
-        document.addEventListener("visibilitychange", onFocus)
+        document.addEventListener("visibilitychange", readAll)
         return () => {
-            on = false
-            clearInterval(iv)
-            window.removeEventListener("focus", onFocus)
-            document.removeEventListener("visibilitychange", onFocus)
+            window.removeEventListener("focus", readAll)
+            document.removeEventListener("visibilitychange", readAll)
         }
     }, [view, projects])
 
@@ -312,6 +332,21 @@ export function MissionControl(): JSX.Element {
             // 17k-file repo. Each session still maps the shared result itself,
             // and a failed read is still null for every session that shares it.
             const changes = oncePerKey((cwd) => window.api.git.changes(cwd))
+            // The review queue's per-project count, from the SAME reads: a
+            // project whose folder a session also works in costs nothing
+            // extra. Only a project git:status last called a readable repo is
+            // counted from its list; the rest, and any list that fails, go
+            // back to git:status, which can say WHY (not a repo, git missing,
+            // unborn, folder gone) where a rejected list cannot.
+            for (const p of countProjects.current) {
+                if (countSource(lastStatus.current.get(statusKey(p))) === "status") {
+                    readStatus(p)
+                    continue
+                }
+                void changes(p.path)
+                    .then((cs) => on && answer(p.id, cs.length))
+                    .catch(() => on && readStatus(p))
+            }
             const entries = await Promise.all(
                 st.agentSessions().map(async (s) => ({
                     termId: s.termId,
@@ -395,7 +430,7 @@ export function MissionControl(): JSX.Element {
     const gone = useMemo(() => new Set(goneKey ? goneKey.split("|") : []), [goneKey])
     const review = changesView(projects, changes, fresh, { gitMissing, inFlight, reread, folderMissing: gone })
     // A session just reported changed files in a project git last called
-    // clean: re-read that project now instead of at the next 10 s tick.
+    // clean: re-read that project now instead of at the next 8 s tick.
     useEffect(() => {
         if (view !== "mission") return
         let on = true
