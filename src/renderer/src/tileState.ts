@@ -16,7 +16,7 @@
 import type { AgentStatus } from "./store"
 import type { ApprovalPrompt } from "./approval"
 import { isStalled, relTime } from "./missionTail"
-import { FASTFAIL } from "./termExit"
+import { FASTFAIL, codeHex, codeShort } from "./termExit"
 
 export type TileActionKind = "approve" | "deny" | "reply" | "review"
 
@@ -100,7 +100,7 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" 
 
 /** The exit chip: clean, fast-fail, or a code. */
 function exited(code: number, changedCount: number | null | undefined): TileState {
-    const hex = "0x" + (code >>> 0).toString(16).toUpperCase()
+    const hex = codeHex(code)
     // Review is the only action a dead process can still be given, and only if
     // it left something behind. Reply is meaningless: nothing is listening.
     //
@@ -135,7 +135,9 @@ function exited(code: number, changedCount: number | null | undefined): TileStat
     }
     return {
         kind: "exited",
-        chip: `EXITED ${code}`,
+        // The dead bar's formatter: hex for a Windows status, so the chip and
+        // the bar name one exit the same way.
+        chip: `EXITED ${codeShort(code)}`,
         mark: "□",
         tone: "warn",
         detail: `The process exited with code ${code} (${hex}).`,

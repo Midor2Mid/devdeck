@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary, restartBoundaryLine, scrollPast, carryText } from "../src/renderer/src/termExit"
+import { exitNotice, FASTFAIL, recordExit, exitCodeOf, clearExit, deadBarCopy, recordNeverStarted, neverStartedOf, restartBoundary, restartBoundaryLine, scrollPast, carryText, codeShort, codeLabel } from "../src/renderer/src/termExit"
 import {
     exitNotice as sharedNotice,
     FASTFAIL as sharedFastfail
@@ -188,5 +188,14 @@ describe("the dead bar names what was missing", () => {
         const c = deadBarCopy({ exitCode: 1, neverStarted: true, missing: "shell", isWindows: true })
         expect(c.text).toMatch(/shell/)
         expect(c.offerSettings).toBe(true)
+    })
+})
+
+describe("codeShort", () => {
+    it("is the decimal inside 0-255 and the hex outside, as the dead bar's label is", () => {
+        expect(codeShort(0)).toBe("0")
+        expect(codeShort(3)).toBe("3")
+        expect(codeShort(-1073740791)).toBe("0xC0000409")
+        expect(codeLabel(-1073740791)).toBe("-1073740791 (0xC0000409)")
     })
 })

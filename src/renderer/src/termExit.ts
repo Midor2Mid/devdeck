@@ -151,9 +151,23 @@ function deadBarText(args: {
  * An exit code as a person reads it: decimal, plus hex when it is a Windows
  * status (outside 0-255), since that is the form you search for (0xC0000409).
  */
-function codeLabel(exitCode: number): string {
+export function codeLabel(exitCode: number): string {
     if (exitCode >= 0 && exitCode <= 255) return String(exitCode)
-    return `${exitCode} (0x${(exitCode >>> 0).toString(16).toUpperCase()})`
+    return `${exitCode} (${codeHex(exitCode)})`
+}
+
+/** The code as Windows writes a status: `0xC000013A`. */
+export function codeHex(exitCode: number): string {
+    return "0x" + (exitCode >>> 0).toString(16).toUpperCase()
+}
+
+/**
+ * The short form, for a chip with room for one number: the decimal for a
+ * process's own code (0-255), the hex for a Windows status. A signed
+ * `-1073741510` is neither searchable nor readable at chip size.
+ */
+export function codeShort(exitCode: number): string {
+    return exitCode >= 0 && exitCode <= 255 ? String(exitCode) : codeHex(exitCode)
 }
 
 /**

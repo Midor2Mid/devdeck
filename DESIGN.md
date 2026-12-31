@@ -855,7 +855,9 @@ above already exists to route around — so `warn` never leans on hue to clear
 `attention`: it is the chip's only dashed tone (`.mtile-chip.tone-warn`), and
 `□` (`EXITED`) is the only glyph that spans two tones, because the
 process-exited fact is the same at any code and only the tone says whether it
-mattered.
+mattered. The code on the chip is the dead bar's (`codeShort`, `termExit.ts`):
+decimal for 0-255, hex for a Windows status - `EXITED 0xC000013A`, never the
+signed `EXITED -1073741510` nobody can read or search for.
 
 `WAITING` keeps `neutral` — no color spend — and the deck key status dot
 section below now agrees with it: that state's dot is a `--text` hollow

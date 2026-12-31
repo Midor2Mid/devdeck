@@ -262,6 +262,15 @@ describe("the exit chip", () => {
         expect(resolveTileState(input({ exitCode: 1 }), NOW).detail).toContain("0x1")
     })
 
+    // The dead bar's formatter (termExit codeShort): a signed NTSTATUS such as
+    // -1073741510 is unreadable at chip size and not what anyone searches for.
+    it("shows a Windows status in hex on the chip, and a small code as itself", () => {
+        expect(resolveTileState(input({ exitCode: -1073741510 }), NOW).chip).toBe("EXITED 0xC000013A")
+        expect(resolveTileState(input({ exitCode: 3221225786 }), NOW).chip).toBe("EXITED 0xC000013A")
+        expect(resolveTileState(input({ exitCode: 255 }), NOW).chip).toBe("EXITED 255")
+        expect(resolveTileState(input({ exitCode: 256 }), NOW).chip).toBe("EXITED 0x100")
+    })
+
     it("marks the Windows fast-fail exit distinctly and names the cause", () => {
         const s = resolveTileState(input({ exitCode: FASTFAIL }), NOW)
         expect(s.chip).toBe("EXITED · KILLED")
