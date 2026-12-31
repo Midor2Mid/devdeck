@@ -93,10 +93,29 @@ const CUT = /\?|#|%(?:25)*3[Ff]|%(?:25)*23/
 const PATHISH = /:(?:\\?\/){2}|\/|%(?:25)*2[Ff]/
 
 /**
- * userinfo after a scheme's "//" (also "\/\/"): everything up to the LAST "@"
- * before the next slash, so a password holding "?" or "#" goes whole.
+ * A scheme's "//" (also JSON-escaped "\/\/") and the authority after it: up to
+ * the first "/" or "\/", whitespace, or the end of the token.
  */
-const USERINFO = /(:(?:\\?\/){2})[^\s/\\]*@/g
+const AUTHORITY = /(:(?:\\?\/){2})((?:[^\s\\/]|\\(?!\/))*)/g
+
+/**
+ * Userinfo, fail closed. When the authority holds an "@" anywhere (or %40),
+ * everything up to the LAST one becomes "[credentials]", and after it only a
+ * host-like run is kept ("…" for the rest). No guess at which "@" is userinfo
+ * and which sits in a query: `redis://:pw%23x@host` and `postgres://u:p?w@h`
+ * lose the whole password, and `https://app.test?email=a@example.com&otp=x` loses
+ * the query with it. Pure.
+ */
+function dropUserinfo(u: string): string {
+    return u.replace(AUTHORITY, (all, slashes: string, seg: string) => {
+        const lit = seg.lastIndexOf("@")
+        const enc = seg.toLowerCase().lastIndexOf("%40")
+        if (lit < 0 && enc < 0) return all
+        const after = lit > enc ? seg.slice(lit + 1) : seg.slice(enc + 3)
+        const host = /^[A-Za-z0-9.\-:[\]]*/.exec(after)?.[0] ?? ""
+        return `${slashes}[credentials]@${host}${host.length < after.length ? "…" : ""}`
+    })
+}
 
 /** A query or fragment parameter (`?name=`, `#name=`, encoded or not) even in a token with no slash. */
 const PARAMISH = /(?:\?|#|%(?:25)*3[Ff]|%(?:25)*23)[\w.\-\[\]]+(?:=|%(?:25)*3[Dd])/
@@ -110,18 +129,13 @@ function cutAt(u: string): string {
 }
 
 /**
- * One token, reduced: when it is URL- or path-like or carries a `?name=` /
- * `#name=`, everything from its first query or fragment start to its end
- * replaced by "?…" or "#…"; then userinfo dropped from what remains. Cut
- * first: an "@" inside a query (`?email=a@example.com`, `?@example.com`) is not
- * userinfo, and taking it for one deleted the host and kept the query. The
- * cost is a password holding "?" or "#" keeping its part before that
- * character - main's redact() runs before this and takes most of those whole.
- * Pure.
+ * One token, reduced: userinfo dropped (`dropUserinfo`), then, when it is URL-
+ * or path-like or carries a `?name=` / `#name=`, everything from its first
+ * query or fragment start to its end replaced by "?…" or "#…". Pure.
  */
 function stripToken(t: string): string {
-    const u = PATHISH.test(t) || PARAMISH.test(t) ? cutAt(t) : t
-    return u.replace(USERINFO, "$1")
+    const u = dropUserinfo(t)
+    return PATHISH.test(u) || PARAMISH.test(u) ? cutAt(u) : u
 }
 
 /**
@@ -137,12 +151,11 @@ export function stripUrlsIn(line: string): string {
 }
 
 /**
- * One URL (a page's, a request's) as a whole, not tokenised: cut at its first
- * query or fragment start, then userinfo dropped (the order is stripToken's).
- * Pure.
+ * One URL (a page's, a request's) as a whole, not tokenised: userinfo dropped
+ * (`dropUserinfo`), then cut at its first query or fragment start. Pure.
  */
 export function safeUrl(u: string): string {
-    return cutAt(u).replace(USERINFO, "$1")
+    return cutAt(dropUserinfo(u))
 }
 
 /** Characters of one page field read at all: every regex here runs on at most this. */

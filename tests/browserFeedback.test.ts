@@ -271,18 +271,18 @@ describe("the feedback file", () => {
             screenshot: null
         })
         expect(t).not.toMatch(/s3cret|zzz|u:pw|q=1/)
-        expect(t).toContain('"https://example.com/p?…"')
+        expect(t).toContain('"https://[credentials]@example.com/p?…"')
         expect(t).toContain('"https://x.test/cb#…"')
     })
 })
 
 describe("safeUrl / stripUrlsIn: scheme, host and path only", () => {
     it("keeps where a page is and drops what its query and fragment carried", () => {
-        expect(safeUrl("https://me:pw@example.com/x?api_key=1&page=5")).toBe("https://example.com/x?…")
+        expect(safeUrl("https://me:pw@example.com/x?api_key=1&page=5")).toBe("https://[credentials]@example.com/x?…")
         expect(safeUrl("https://example.com/#id_token=abc")).toBe("https://example.com/#…")
         expect(safeUrl("https://example.com/#/cb?accessToken=zzz&tab=2")).toBe("https://example.com/#…")
         expect(safeUrl("https://a.test/x")).toBe("https://a.test/x")
-        expect(safeUrl("ftp://u:p@example.com/x")).toBe("ftp://example.com/x")
+        expect(safeUrl("ftp://u:p@example.com/x")).toBe("ftp://[credentials]@example.com/x")
     })
 
     it("leaves text that is not URL- or path-like alone", () => {
@@ -292,7 +292,7 @@ describe("safeUrl / stripUrlsIn: scheme, host and path only", () => {
 
     it("cuts at the first ? or # and keeps what follows the token", () => {
         expect(stripUrlsIn('GET https://u:p@example.com/x?sessionId=abc failed "here"')).toBe(
-            'GET https://example.com/x?… failed "here"'
+            'GET https://[credentials]@example.com/x?… failed "here"'
         )
     })
 })
@@ -382,17 +382,25 @@ describe("no query or fragment content survives, in any page field", () => {
         )
         expect(t).not.toMatch(/p#ss|word9|ss\?word|sslmode/)
         expect(t).toContain("db.internal:5432/app?…")
-        // The stripper alone cuts at the "#" first, so the part of the password
-        // before it stays: the accepted cost of never reading a query's "@" as
-        // userinfo. redact() (above) is what takes it whole.
-        expect(stripUrlsIn(s)).toBe("db: postgres://admin:p#…")
+        // The stripper alone takes the whole userinfo too, up to the last "@".
+        expect(stripUrlsIn(s)).toBe("db: postgres://[credentials]@db.internal:5432/app?…")
     })
 
-    it("cuts the query before looking for userinfo: an @ in a query is not one", () => {
-        expect(safeUrl("https://app.test?email=a@example.com&otp=leak29")).toBe("https://app.test?…")
-        expect(safeUrl("https://evil.test?@example.com")).toBe("https://evil.test?…")
-        expect(stripUrlsIn("go https://app.test?email=a@example.com&otp=leak30 now")).toBe("go https://app.test?… now")
-        expect(stripUrlsIn("https://evil.test?@example.com")).toBe("https://evil.test?…")
+    it("fails closed on any @ in the authority: everything up to the last one goes", () => {
+        const cases = [
+            ["redis://:pw%23x@db.internal", /pw|%23x/],
+            ["postgres://u:p?w@h/db", /u:p|p\?w/],
+            ['{"u":"https:\\/\\/u:p4ss@h\\/x"}', /p4ss/],
+            ["https://app.test?email=a@example.com&otp=leak29", /leak29|otp|email=a/],
+            ["https://evil.test?@example.com", /evil/],
+            ["redis://u:pw%40more@db.internal", /pw|more/]
+        ] as const
+        for (const [s, secret] of cases) {
+            expect(safeUrl(s), s).not.toMatch(secret)
+            expect(stripUrlsIn(`go ${s} now`), s).not.toMatch(secret)
+            expect(stripUrlsIn(`go ${s} now`), s).toContain("[credentials]@")
+        }
+        expect(safeUrl("https://app.test?email=a@example.com&otp=leak29")).toBe("https://[credentials]@example.com…")
     })
 
     it("reads at most 4 KB of a field, without the token cut in half", () => {
