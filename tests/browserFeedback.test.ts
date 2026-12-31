@@ -5,6 +5,9 @@ import {
     dropSent,
     FEEDBACK_CAP,
     markSent,
+    markSentIds,
+    checkBoundSend,
+    projectOfTerm,
     quotedText,
     sendCopy,
     stripConsoleFormat,
@@ -196,5 +199,41 @@ describe("sendCopy", () => {
     it("says why it cannot send, in the accessible name too", () => {
         expect(sendCopy(0, "fakea 1").label).toContain("Unavailable: Add a comment first")
         expect(sendCopy(2, null).label).toContain("Unavailable: No agent session yet")
+    })
+})
+
+describe("a send bound to the session the button named", () => {
+    const bound = { termProject: "p1", activeProject: "p1" }
+
+    it("goes when the session is still where it was and the project is unchanged", () => {
+        expect(checkBoundSend(bound, { termProject: "p1", activeProject: "p1" })).toBeNull()
+    })
+
+    it("refuses when the session closed during the captures", () => {
+        expect(checkBoundSend(bound, { termProject: undefined, activeProject: "p1" })).toBe("gone")
+    })
+
+    it("refuses when the session is no longer in the project it was in", () => {
+        expect(checkBoundSend(bound, { termProject: "p2", activeProject: "p1" })).toBe("moved")
+    })
+
+    it("refuses when the active project changed during the captures", () => {
+        expect(checkBoundSend(bound, { termProject: "p1", activeProject: "p2" })).toBe("project-changed")
+    })
+
+    it("finds which project's tab holds a session, or none", () => {
+        const tabs = { p1: [{ root: ["t1"] }], p2: [{ root: ["t2", "t3"] }] }
+        const has = (root: never, id: string): boolean => (root as string[]).includes(id)
+        expect(projectOfTerm(tabs, "t3", has)).toBe("p2")
+        expect(projectOfTerm(tabs, "t9", has)).toBeUndefined()
+    })
+
+    it("marks as sent only the rows that went out", () => {
+        const rows: { id: string; sentTo?: string }[] = [{ id: "a" }, { id: "b" }, { id: "c", sentTo: "x" }]
+        expect(markSentIds(rows, new Set(["a", "c"]), "fakea 1")).toEqual([
+            { id: "a", sentTo: "fakea 1" },
+            { id: "b" },
+            { id: "c", sentTo: "x" }
+        ])
     })
 })

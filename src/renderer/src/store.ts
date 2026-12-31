@@ -749,6 +749,11 @@ interface AppState extends Persisted {
     paneLabel: (termId: string) => string
     agentSessions: () => AnySession[]
     sendToAgent: (text: string) => boolean
+    /**
+     * Type `text` into exactly `termId`, or nothing: false when no tab holds
+     * that session any more. For a send whose target was named at click time.
+     */
+    sendToTerm: (termId: string, text: string) => boolean
     /** Send the same text to every given terminal (fire-to-many). */
     broadcast: (termIds: string[], text: string) => void
     /**
@@ -4384,6 +4389,14 @@ export const useStore = create<AppState>((set, get) => {
             const id = get().lastAgentTermId
             if (!id) return false
             writePty(id, text)
+            return true
+        },
+
+        sendToTerm: (termId, text) => {
+            const s = get()
+            const held = Object.values(s.tabsByProject).some((tabs) => tabs.some((t) => hasLeaf(t.root, termId)))
+            if (!held) return false
+            writePty(termId, text)
             return true
         },
 

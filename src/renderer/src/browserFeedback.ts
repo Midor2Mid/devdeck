@@ -184,3 +184,45 @@ export function sendCopy(
     }
     return { tip: `Send ${comments} to ${target}`, label: `Send ${comments} to ${target}` }
 }
+
+/** Which project's tab holds `termId`, or undefined when no tab does (closed). Pure. */
+export function projectOfTerm(
+    tabsByProject: Readonly<Record<string, readonly { root: unknown }[]>>,
+    termId: string,
+    hasLeaf: (root: never, termId: string) => boolean
+): string | undefined {
+    return Object.keys(tabsByProject).find((pid) =>
+        tabsByProject[pid].some((t) => hasLeaf(t.root as never, termId))
+    )
+}
+
+/** Why a bound send was not made, in the words its toast uses. */
+export type SendRefusal = "gone" | "moved" | "project-changed"
+
+export const SEND_REFUSED: Record<SendRefusal, string> = {
+    gone: "that session has closed",
+    moved: "that session is no longer where it was when you clicked",
+    "project-changed": "you switched project while it was being prepared"
+}
+
+/**
+ * May a send bound at click time still go? The click named one session; the
+ * capture (network, screenshot) takes real time, in which the session can
+ * close or the user can switch project. Resolving the target again at send
+ * time would type the comments into whichever agent was focused LAST, not the
+ * one the button named. Pure.
+ */
+export function checkBoundSend(
+    bound: { termProject: string; activeProject: string },
+    now: { termProject: string | undefined; activeProject: string }
+): SendRefusal | null {
+    if (now.activeProject !== bound.activeProject) return "project-changed"
+    if (now.termProject === undefined) return "gone"
+    if (now.termProject !== bound.termProject) return "moved"
+    return null
+}
+
+/** Mark as sent only the rows whose ids went out. Pure. */
+export function markSentIds<T extends TrayRow & { id: string }>(rows: T[], ids: ReadonlySet<string>, target: string): T[] {
+    return rows.map((r) => (ids.has(r.id) && !r.sentTo ? { ...r, sentTo: target } : r))
+}

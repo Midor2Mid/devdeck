@@ -3,7 +3,19 @@ import { useStore } from "../store"
 import { Modal } from "./Modal"
 import type { PickedElement } from "../../../shared/browserPick"
 import { judgePick } from "../browserPickFlow"
-import { commentPageLabel, composeFeedback, dropSent, markSent, quotedText, unsent } from "../browserFeedback"
+import {
+    checkBoundSend,
+    commentPageLabel,
+    composeFeedback,
+    dropSent,
+    markSentIds,
+    projectOfTerm,
+    quotedText,
+    SEND_REFUSED,
+    unsent
+} from "../browserFeedback"
+import { hasLeaf } from "../layout"
+import { toast } from "../toast"
 import type { WebviewEl } from "./useBrowserWebview"
 
 // Comment mode: pick an element in the page, write a note, send the notes (with
@@ -21,7 +33,7 @@ export function useBrowserComments(
     wvRef: React.RefObject<WebviewEl>,
     consoleRef: React.RefObject<{ level: number; message: string }[]>
 ) {
-    const sendToAgent = useStore((s) => s.sendToAgent)
+    const sendToTerm = useStore((s) => s.sendToTerm)
     const projectPath = useStore((s) => s.activeProject()?.path ?? "")
     const [commentMode, setCommentMode] = useState(false)
     const [comments, setComments] = useState<PageComment[]>([])
@@ -144,9 +156,27 @@ export function useBrowserComments(
         resumePick()
     }
 
-    const sendToAI = async (lastAgent: string | null | undefined, target: string): Promise<void> => {
+    /**
+     * Send to the session the button named (`termId`, labelled `target`), and
+     * only to it. Bound at the click: the captures below take real time, and
+     * resolving "the last agent" again afterwards could type the comments into
+     * a different session than the one named. Nothing is sent - and the rows
+     * stay unsent - if it closed, moved or the project changed meanwhile.
+     */
+    const sendToAI = async (termId: string | null | undefined, target: string): Promise<void> => {
         const toSend = unsent(comments)
-        if (!toSend.length || !lastAgent || sent) return
+        if (!toSend.length || !termId || sent) return
+        const where = (): { termProject: string | undefined; activeProject: string } => {
+            const s = useStore.getState()
+            return { termProject: projectOfTerm(s.tabsByProject, termId, hasLeaf), activeProject: s.activeId ?? "" }
+        }
+        const atClick = where()
+        if (atClick.termProject === undefined) {
+            toast(`Not sent to ${target} - ${SEND_REFUSED.gone}.`)
+            return
+        }
+        const bound = { termProject: atClick.termProject, activeProject: atClick.activeProject }
+        const ids = new Set(toSend.map((c) => c.id))
         let net: Awaited<ReturnType<typeof window.api.browser.netGet>> | null = null
         try {
             const id = wvRef.current?.getWebContentsId() ?? -1
@@ -168,15 +198,23 @@ export function useBrowserComments(
         // every item before it can be typed into the agent's pty.
         const text = composeFeedback({ comments: toSend, console: consoleRef.current ?? [], net, screenshot })
 
-        // sendToAgent returns false when there is no agent session to send to.
-        // Ignoring it cleared the user's typed comments into the void and showed
-        // "sent".
-        if (!sendToAgent(text)) return
+        const refused = checkBoundSend(bound, where())
+        if (refused) {
+            toast(`Not sent to ${target} - ${SEND_REFUSED[refused]}. Your comments are still here.`)
+            return
+        }
+        // sendToTerm returns false when the session has gone. Ignoring it
+        // cleared the user's typed comments into the void and showed "sent".
+        if (!sendToTerm(termId, text)) {
+            toast(`Not sent to ${target} - ${SEND_REFUSED.gone}. Your comments are still here.`)
+            return
+        }
         setSent(target)
         setTimeout(() => setSent(null), 1500)
         // Kept, marked with where they went: the only other record of the send
-        // is text typed into a terminal in another view.
-        setComments((cs) => markSent(cs, target))
+        // is text typed into a terminal in another view. Only the rows that
+        // went out - one added during the captures was not in this message.
+        setComments((cs) => markSentIds(cs, ids, target))
     }
 
     return {
