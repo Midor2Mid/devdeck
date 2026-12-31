@@ -750,10 +750,11 @@ interface AppState extends Persisted {
     agentSessions: () => AnySession[]
     sendToAgent: (text: string) => boolean
     /**
-     * Type text built from other people's content (a page) into exactly
+     * Hand feedback built from other people's content (a page) to exactly
      * `termId`'s agent, or nothing. Refused here when the pane is not a live
-     * agent's; main then writes it as one line only after probing that an
-     * agent is there (main/agentSend.ts). `error` is the toast's clause.
+     * agent's; main then writes it to a file in the pane's project and types
+     * only a fixed line naming it, after probing that an agent is there and no
+     * prompt is waiting (main/agentSend.ts). `error` is the toast's clause.
      */
     sendToTerm: (termId: string, text: string) => Promise<{ ok: true } | { ok: false; error: string }>
     /** Send the same text to every given terminal (fire-to-many). */
@@ -4396,23 +4397,25 @@ export const useStore = create<AppState>((set, get) => {
 
         sendToTerm: async (termId, text) => {
             const s = get()
+            const pid = Object.keys(s.tabsByProject).find((id) => s.tabsByProject[id].some((t) => hasLeaf(t.root, termId)))
+            const projectPath = s.projects.find((p) => p.id === pid)?.path
             const block = agentSendBlock({
-                inTab: Object.values(s.tabsByProject).some((tabs) => tabs.some((t) => hasLeaf(t.root, termId))),
+                inTab: !!projectPath,
                 isAgent: isAgentId(s.termAgents[termId] ?? ""),
                 held: s.paneHold[termId] !== undefined || exitCodeOf(termId) !== undefined,
                 gone: termId in s.agentGone
             })
             if (block === "gone") return { ok: false, error: "the agent has exited - nothing was sent" }
             if (block === "not-agent") return { ok: false, error: "that pane is not an agent session - nothing was sent" }
-            let r: Awaited<ReturnType<typeof window.api.pty.sendToAgent>>
+            let r: Awaited<ReturnType<typeof window.api.pty.sendFeedbackToAgent>>
             try {
-                r = await window.api.pty.sendToAgent(termId, text)
+                r = await window.api.pty.sendFeedbackToAgent(termId, projectPath as string, text)
             } catch {
                 return { ok: false, error: "could not reach the terminal - nothing was sent" }
             }
             if (r.ok) {
                 noteActed(termId)
-                return r
+                return { ok: true }
             }
             if (r.reason === "exited") {
                 // The same fact the approval refusal records: every surface stops
@@ -4422,6 +4425,8 @@ export const useStore = create<AppState>((set, get) => {
             }
             if (r.reason === "pasting") return { ok: false, error: "a paste is still going in. Send again when it finishes" }
             if (r.reason === "not-running") return { ok: false, error: "its process is no longer running - nothing was sent" }
+            if (r.reason === "prompt-waiting") return { ok: false, error: "A permission prompt is waiting. Answer it first" }
+            if (r.reason === "no-file") return { ok: false, error: "the feedback file could not be written in the project - nothing was sent" }
             return { ok: false, error: "there was nothing to send" }
         },
 

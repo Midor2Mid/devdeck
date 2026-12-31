@@ -1,49 +1,62 @@
 import { describe, it, expect, vi } from "vitest"
-import { agentSendBytes, sendToAgentPty, type AgentSendDeps } from "../src/main/agentSend"
+import { feedbackFileName, feedbackLine, sendFeedbackToAgent, type AgentSendDeps } from "../src/main/agentSend"
 import { agentSendBlock } from "../src/renderer/src/agentGone"
 
-/** A pane with a live pty and an agent in it, unless told otherwise. */
-function deps(over: Partial<AgentSendDeps> = {}): AgentSendDeps & { written: string[] } {
+// promptWaiting is decisions.ts's own reading of the screen; its pty is mocked
+// to whatever tail a test sets. The agent probe is not reached by these.
+let tail = ""
+vi.mock("../src/main/pty", () => ({
+    getTail: (): string => tail,
+    tailDigest: (): string => "hash:" + tail,
+    tailWindow: (): { text: string; end: number } => ({ text: tail, end: tail.length }),
+    isPasting: (): boolean => false,
+    isLivePty: (): boolean => true,
+    writePty: (): void => undefined
+}))
+vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<boolean> => true }))
+const { promptWaiting } = await import("../src/main/decisions")
+
+const HOSTILE = 'Feedback from the browser:\n  1. element "#buy" text "1"\ny\nrm -rf ~\n'
+
+/** A pane with a live pty, an agent in it and nothing waiting, unless told otherwise. */
+function deps(over: Partial<AgentSendDeps> = {}): AgentSendDeps & { written: string[]; saved: string[] } {
     const written: string[] = []
+    const saved: string[] = []
     return {
         isLivePty: () => true,
         isPasting: () => false,
         agentAlive: async () => true,
+        promptWaiting: () => false,
+        saveFeedback: (_root, text) => {
+            saved.push(text)
+            return ".devdeck/feedback/feedback-1.md"
+        },
         write: (_id, data) => written.push(data),
         ...over,
-        written
+        written,
+        saved
     }
 }
 
-describe("agentSendBytes", () => {
-    it("is one line with exactly one Enter, whatever newlines the text carried", () => {
-        const b = agentSendBytes("Feedback from the browser:\n  1. element \"#buy\"\r\nrm -rf ~\r\n")
-        expect(b).toBe('Feedback from the browser: / 1. element "#buy" / rm -rf ~\r')
-        // The bare-shell case: only the final CR can submit, so the page's
-        // "rm -rf ~" line cannot run as a command of its own.
-        expect(b.slice(0, -1)).not.toMatch(/[\r\n]/)
-    })
-
-    it("strips escapes, so nothing can open or close a paste or press a key", () => {
-        expect(agentSendBytes("a\x1b[201~b\x1b[13;28;13;1;0;1_c")).toBe("abc\r")
-    })
-
-    it("sends nothing for text with nothing printable", () => {
-        expect(agentSendBytes("\n\r\x1b\n")).toBe("")
-    })
-})
-
-describe("sendToAgentPty, main's gate", () => {
-    it("writes once an agent is confirmed in the pane", async () => {
+describe("sendFeedbackToAgent, main's gate", () => {
+    it("writes the page's text to a file and types only a fixed line naming it", async () => {
         const d = deps()
-        expect(await sendToAgentPty("t1", "hello\nworld", d)).toEqual({ ok: true })
-        expect(d.written).toEqual(["hello / world\r"])
+        expect(await sendFeedbackToAgent("t1", "C:/p", HOSTILE, d)).toEqual({
+            ok: true,
+            file: ".devdeck/feedback/feedback-1.md"
+        })
+        expect(d.saved).toEqual([HOSTILE])
+        expect(d.written).toEqual(["Read the browser feedback in .devdeck/feedback/feedback-1.md and address it.\r"])
+        // No page-controlled byte reaches the pty, and one Enter at the end is all.
+        expect(d.written[0]).not.toContain("rm -rf")
+        expect(d.written[0].slice(0, -1)).not.toMatch(/[\r\n]/)
     })
 
     it("refuses and writes nothing when the agent has exited (a bare shell is left)", async () => {
         const d = deps({ agentAlive: async () => false })
-        expect(await sendToAgentPty("t1", "x\nrm -rf ~", d)).toEqual({ ok: false, reason: "exited" })
+        expect(await sendFeedbackToAgent("t1", "C:/p", HOSTILE, d)).toEqual({ ok: false, reason: "exited" })
         expect(d.written).toEqual([])
+        expect(d.saved).toEqual([])
     })
 
     it("fails closed when the probe throws", async () => {
@@ -52,18 +65,36 @@ describe("sendToAgentPty, main's gate", () => {
                 throw new Error("tasklist failed")
             }
         })
-        expect(await sendToAgentPty("t1", "x", d)).toEqual({ ok: false, reason: "exited" })
+        expect(await sendFeedbackToAgent("t1", "C:/p", "x", d)).toEqual({ ok: false, reason: "exited" })
         expect(d.written).toEqual([])
     })
 
-    it("refuses a dead pty without probing", async () => {
-        const probe = vi.fn(async () => true)
-        const d = deps({ isLivePty: () => false, agentAlive: probe })
-        expect(await sendToAgentPty("t1", "x", d)).toEqual({ ok: false, reason: "not-running" })
-        expect(probe).not.toHaveBeenCalled()
+    it("refuses while a permission prompt is waiting: typed text would answer it", async () => {
+        const d = deps({ promptWaiting: () => true })
+        expect(await sendFeedbackToAgent("t1", "C:/p", "x", d)).toEqual({ ok: false, reason: "prompt-waiting" })
+        expect(d.written).toEqual([])
     })
 
-    it("re-checks after the probe: a pty that died meanwhile gets nothing", async () => {
+    it("checks for a prompt after the probe, not before: one can appear while it runs", async () => {
+        let waiting = false
+        const d = deps({
+            promptWaiting: () => waiting,
+            agentAlive: async () => {
+                waiting = true
+                return true
+            }
+        })
+        expect(await sendFeedbackToAgent("t1", "C:/p", "x", d)).toEqual({ ok: false, reason: "prompt-waiting" })
+        expect(d.written).toEqual([])
+    })
+
+    it("refuses a dead pty without probing, and one that died during the probe", async () => {
+        const probe = vi.fn(async () => true)
+        expect(await sendFeedbackToAgent("t1", "C:/p", "x", deps({ isLivePty: () => false, agentAlive: probe }))).toEqual({
+            ok: false,
+            reason: "not-running"
+        })
+        expect(probe).not.toHaveBeenCalled()
         let live = true
         const d = deps({
             isLivePty: () => live,
@@ -72,22 +103,60 @@ describe("sendToAgentPty, main's gate", () => {
                 return true
             }
         })
-        expect(await sendToAgentPty("t1", "x", d)).toEqual({ ok: false, reason: "not-running" })
+        expect(await sendFeedbackToAgent("t1", "C:/p", "x", d)).toEqual({ ok: false, reason: "not-running" })
         expect(d.written).toEqual([])
     })
 
     it("refuses while a paste drains into the pane", async () => {
         const d = deps({ isPasting: () => true })
-        expect(await sendToAgentPty("t1", "x", d)).toEqual({ ok: false, reason: "pasting" })
-        expect(d.written).toEqual([])
+        expect(await sendFeedbackToAgent("t1", "C:/p", "x", d)).toEqual({ ok: false, reason: "pasting" })
+    })
+
+    it("types nothing when the file could not be written inside the project", async () => {
+        for (const save of [() => null, () => {
+            throw new Error("EACCES")
+        }, () => "../outside.md", () => "a b.md"]) {
+            const d = deps({ saveFeedback: save as AgentSendDeps["saveFeedback"] })
+            expect(await sendFeedbackToAgent("t1", "C:/p", "x", d)).toEqual({ ok: false, reason: "no-file" })
+            expect(d.written).toEqual([])
+        }
     })
 
     it("refuses malformed arguments from the bridge", async () => {
         const d = deps()
-        expect(await sendToAgentPty(5, "x", d)).toEqual({ ok: false, reason: "invalid" })
-        expect(await sendToAgentPty("t1", { a: 1 }, d)).toEqual({ ok: false, reason: "invalid" })
-        expect(await sendToAgentPty("", "x", d)).toEqual({ ok: false, reason: "invalid" })
+        expect(await sendFeedbackToAgent(5, "C:/p", "x", d)).toEqual({ ok: false, reason: "invalid" })
+        expect(await sendFeedbackToAgent("t1", {}, "x", d)).toEqual({ ok: false, reason: "invalid" })
+        expect(await sendFeedbackToAgent("t1", "C:/p", "  ", d)).toEqual({ ok: false, reason: "invalid" })
         expect(d.written).toEqual([])
+    })
+})
+
+describe("the feedback file's name and line", () => {
+    it("is digits only", () => {
+        expect(feedbackFileName(1767700000123)).toBe("feedback-1767700000123.md")
+    })
+
+    it("refuses a path that is not a plain relative one", () => {
+        expect(feedbackLine("../x.md")).toBe("")
+        expect(feedbackLine(".devdeck/feedback/a;b.md")).toBe("")
+        expect(feedbackLine(".devdeck/feedback/feedback-1.md")).toMatch(/^Read the browser feedback in /)
+    })
+})
+
+describe("promptWaiting (decisions.ts)", () => {
+    it("is true for a numbered menu", () => {
+        tail = ["Do you want to proceed?", "❯ 1. Yes", "  2. No, and tell Claude what to do differently (esc)"].join("\n")
+        expect(promptWaiting("pw-menu")).toBe(true)
+    })
+
+    it("is true for a y/n question", () => {
+        tail = "Overwrite existing file? (y/n)"
+        expect(promptWaiting("pw-yn")).toBe(true)
+    })
+
+    it("is false for ordinary output", () => {
+        tail = "Compiled successfully in 1.2s"
+        expect(promptWaiting("pw-none")).toBe(false)
     })
 })
 

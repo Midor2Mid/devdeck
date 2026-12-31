@@ -509,6 +509,15 @@ export function typeInto(termId: string, data: string): void {
 }
 
 /**
+ * True when the session is showing any permission prompt (a numbered menu or a
+ * y/n), by the same fail-closed reading `menuWaiting` uses. Text typed for
+ * another purpose - a prompt built from a page - would answer it.
+ */
+export function promptWaiting(termId: string): boolean {
+    return promptKind(termId) !== null
+}
+
+/**
  * True when the session is showing a numbered permission menu. Text typed for
  * some other purpose (an uploaded file's path, which carries a timestamp)
  * would select an option: the menu takes a digit as select-and-confirm.

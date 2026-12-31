@@ -1,9 +1,9 @@
 import { cleanLine, cleanText } from "../../shared/safeText"
 import type { PickedElement } from "../../shared/browserPick"
 
-// The "→ Agent" prompt from the Browser panel. Main types it into the agent's
-// pty, as one line and only once it has probed that an agent is there
-// (main/agentSend.ts), and almost all of it is written by
+// The "→ Agent" feedback from the Browser panel. Main writes it to a file in
+// the project and types only a fixed line naming that file, once it has
+// probed that an agent is there (main/agentSend.ts). Almost all of it is written by
 // the page: picked fields, console messages, request URLs and methods. A page
 // that runs console.error("\x1b[Z") would otherwise type Shift+Tab (Claude
 // Code's permission-mode cycle) into the agent, and a "\r" inside a message

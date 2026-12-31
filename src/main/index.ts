@@ -4,7 +4,7 @@ import { webContents, nativeTheme } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
-import { sendToAgentPty, type AgentSendResult } from "./agentSend"
+import { feedbackFileName, sendFeedbackToAgent, type AgentSendResult } from "./agentSend"
 import { agentAlive } from "./agentAlive"
 import { detectGitBash, gitBashProblem } from "./gitBash"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
@@ -21,7 +21,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, typeInto, startDecisionRefresh } from "./decisions"
+import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, promptWaiting, typeInto, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -989,17 +989,35 @@ function registerIpc(): void {
         const p = payload as { id?: unknown; data?: unknown } | null
         if (p && typeof p.id === "string" && typeof p.data === "string") typeInto(p.id, p.data)
     })
-    // A prompt built from page text, typed into an agent only after main has
-    // checked an agent is there (agentSend.ts). Main window only.
-    ipcMain.handle("pty:sendToAgent", (e, termId: unknown, text: unknown): Promise<AgentSendResult> => {
-        if (!mainWindow || e.sender !== mainWindow.webContents) return Promise.resolve({ ok: false, reason: "invalid" })
-        return sendToAgentPty(termId, text, {
-            isLivePty: ptyMgr.isLivePty,
-            isPasting: ptyMgr.isPasting,
-            agentAlive: (id) => agentAlive(id),
-            write: typeInto
-        })
-    })
+    // The Browser's feedback for an agent: written to a file in the project,
+    // and only a fixed line naming it typed - after main has checked an agent
+    // is there and nothing is waiting to be answered (agentSend.ts).
+    ipcMain.handle(
+        "pty:sendFeedbackToAgent",
+        (e, termId: unknown, projectPath: unknown, text: unknown): Promise<AgentSendResult> => {
+            if (!mainWindow || e.sender !== mainWindow.webContents) return Promise.resolve({ ok: false, reason: "invalid" })
+            return sendFeedbackToAgent(termId, projectPath, text, {
+                isLivePty: ptyMgr.isLivePty,
+                isPasting: ptyMgr.isPasting,
+                agentAlive: (id) => agentAlive(id),
+                promptWaiting,
+                saveFeedback: (root, body) => {
+                    // An open project only, and the file must land inside it
+                    // once the folders exist (a junction named .devdeck would
+                    // otherwise carry it elsewhere).
+                    if (!inProject(root)) return null
+                    const dir = join(root, ".devdeck", "feedback")
+                    mkdirSync(dir, { recursive: true })
+                    const name = feedbackFileName(Date.now())
+                    const file = join(dir, name)
+                    if (!files.isWithinRoots(dir, [root])) return null
+                    atomicWrite(file, body)
+                    return `.devdeck/feedback/${name}`
+                },
+                write: typeInto
+            })
+        }
+    )
     ipcMain.on("pty:resize", (_e, { id, cols, rows }) => ptyMgr.resizePty(id, cols, rows))
     // Which of these panes' shells are running something (shellBusy.ts), so
     // closing one can ask first. Unknown ids, agents and idle shells are absent.

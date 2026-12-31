@@ -1,63 +1,75 @@
 /**
- * Typing a prompt the renderer composed from other people's text into an
- * agent's pane - the Browser's "→ Agent", whose text carries page-authored
- * console lines, request URLs and picked element text.
+ * Handing the Browser's "→ Agent" feedback to an agent.
  *
- * Gated here, in main, like the decision gate (`answerDecision`): the renderer
- * only knows what it last saw, and if the agent had exited, the text would be
- * typed into the bare shell left behind and each of its lines run as a
- * command. So the write happens only when the pty is live, no paste is
- * draining into it, and the agent-liveness probe (`agentAlive`) says an agent
- * is in that console now. A probe that throws counts as "not there": fail
- * closed.
+ * The feedback is other people's text: picked element text and selectors,
+ * console lines, request URLs - all authored by the page. None of it is typed
+ * into the pty. It is written to a file inside the project
+ * (`.devdeck/feedback/feedback-<ms>.md`) and the agent is typed ONE fixed,
+ * app-authored line naming that file, then Enter. So no page-controlled byte
+ * can reach the terminal, whatever is listening there.
  *
- * The text is also reduced to ONE line before it is typed, with exactly one
- * Enter after it. Bracketed paste would keep its line breaks, but main cannot
- * see whether the receiving program turned bracketed paste on, and where it
- * has not, every newline inside the brackets is an Enter. One line cannot
- * submit early whatever is listening.
+ * Gated like the decision gate (`answerDecision`), because even the fixed line
+ * is a command in the wrong place:
+ *   - the pty must be live, and the agent-liveness probe (`agentAlive`) must
+ *     find an agent in that console - after an agent exits, the pane is a bare
+ *     shell. A probe that throws counts as "not there": fail closed;
+ *   - no paste may be draining into the pane;
+ *   - no permission prompt may be waiting: typed text would answer it.
+ * Everything after the probe's await is synchronous up to the write, so
+ * nothing can interleave between the last check and the keys.
  *
- * Dependencies are injected so the gate is tested without a pty or Electron.
+ * Dependencies are injected so the gate is tested without a pty, a disk or
+ * Electron.
  */
-import { cleanLine } from "../shared/safeText"
-import { sanitizePaste } from "../shared/termClipboard"
 
-/** The most characters typed in one send - a prompt, not a document. */
-export const AGENT_SEND_CAP = 12_000
+/** The most characters of feedback written in one hand-over. */
+export const FEEDBACK_FILE_CAP = 64_000
 
-export type AgentSendResult =
-    | { ok: true }
-    | { ok: false; reason: "invalid" | "not-running" | "pasting" | "exited" }
+export type AgentSendRefusal = "invalid" | "not-running" | "pasting" | "exited" | "prompt-waiting" | "no-file"
+
+export type AgentSendResult = { ok: true; file: string } | { ok: false; reason: AgentSendRefusal }
 
 export interface AgentSendDeps {
     isLivePty: (termId: string) => boolean
     isPasting: (termId: string) => boolean
     agentAlive: (termId: string) => Promise<boolean>
-    /** Write as typed input (main's `typeInto`, so a typed answer is still spent like one). */
+    /** A permission prompt (menu or y/n) is on this pane's screen now. */
+    promptWaiting: (termId: string) => boolean
+    /**
+     * Write the feedback under the project and return its path relative to the
+     * project root with forward slashes, or null when it could not be written
+     * inside the project. Synchronous: no await may sit between the last check
+     * and the keys.
+     */
+    saveFeedback: (projectPath: string, text: string) => string | null
+    /** Write as typed input (main's `typeInto`). */
     write: (termId: string, data: string) => void
 }
 
-/**
- * The bytes typed for `text`: escape sequences removed whole, its lines joined with " / " on one line, every
- * control character (ESC, CR, LF, C1, bidi) removed, capped, then one Enter.
- * "" when nothing printable is left. Pure.
- */
-export function agentSendBytes(text: string): string {
-    // Whole escape sequences first (sanitizePaste), so no parameter bytes of a
-    // stripped ESC[201~ or a ConPTY key encoding survive as text.
-    const line = sanitizePaste(String(text))
-        .split(/\r\n|\r|\n/)
-        .map((l) => cleanLine(l))
-        .filter(Boolean)
-        .join(" / ")
-        .slice(0, AGENT_SEND_CAP)
-    return line ? line + "\r" : ""
+/** The feedback file's name for a hand-over at `ms`: digits only, so always a safe name. */
+export function feedbackFileName(ms: number): string {
+    return `feedback-${Math.max(0, Math.trunc(ms))}.md`
 }
 
-export async function sendToAgentPty(termId: unknown, text: unknown, d: AgentSendDeps): Promise<AgentSendResult> {
-    if (typeof termId !== "string" || !termId || typeof text !== "string") return { ok: false, reason: "invalid" }
-    const bytes = agentSendBytes(text)
-    if (!bytes) return { ok: false, reason: "invalid" }
+/**
+ * The one line typed into the agent. App-authored; the only variable part is
+ * a path main built itself, and it is checked to be a plain relative path of
+ * safe characters before it is used. "" when it is not. Pure.
+ */
+export function feedbackLine(relPath: string): string {
+    if (!/^[A-Za-z0-9._/-]+$/.test(relPath) || relPath.split("/").includes("..")) return ""
+    return `Read the browser feedback in ${relPath} and address it.\r`
+}
+
+export async function sendFeedbackToAgent(
+    termId: unknown,
+    projectPath: unknown,
+    text: unknown,
+    d: AgentSendDeps
+): Promise<AgentSendResult> {
+    if (typeof termId !== "string" || !termId) return { ok: false, reason: "invalid" }
+    if (typeof projectPath !== "string" || !projectPath) return { ok: false, reason: "invalid" }
+    if (typeof text !== "string" || !text.trim()) return { ok: false, reason: "invalid" }
     if (!d.isLivePty(termId)) return { ok: false, reason: "not-running" }
     let alive = false
     try {
@@ -66,9 +78,18 @@ export async function sendToAgentPty(termId: unknown, text: unknown, d: AgentSen
         alive = false
     }
     if (!alive) return { ok: false, reason: "exited" }
-    // Again after the await: the probe took real time.
+    // Synchronous from here to the write: the probe took real time.
     if (!d.isLivePty(termId)) return { ok: false, reason: "not-running" }
     if (d.isPasting(termId)) return { ok: false, reason: "pasting" }
-    d.write(termId, bytes)
-    return { ok: true }
+    if (d.promptWaiting(termId)) return { ok: false, reason: "prompt-waiting" }
+    let rel: string | null = null
+    try {
+        rel = d.saveFeedback(projectPath, text.slice(0, FEEDBACK_FILE_CAP))
+    } catch {
+        rel = null
+    }
+    const line = rel ? feedbackLine(rel) : ""
+    if (!rel || !line) return { ok: false, reason: "no-file" }
+    d.write(termId, line)
+    return { ok: true, file: rel }
 }

@@ -83,8 +83,14 @@ describe("main wiring", () => {
     it("the agent prompt from the browser is composed only by composeFeedback", () => {
         const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
         expect(COMMENTS).toMatch(/const text = composeFeedback\(/)
-        expect(COMMENTS.match(/sendToAgent\(/g)?.length).toBe(1)
-        expect(COMMENTS).toMatch(/sendToAgent\(text\)/)
+        // One hand-over, bound to the session the button named, through the
+        // gated path (main writes a file and types a fixed line) - never the
+        // ungated sendToAgent, which types its text into whatever is there.
+        expect(COMMENTS).not.toMatch(/sendToAgent\(/)
+        expect(COMMENTS.match(/sendToTerm\(/g)?.length).toBe(1)
+        expect(COMMENTS).toMatch(/sendToTerm\(termId, text\)/)
+        const STORE = code("../src/renderer/src/store.ts")
+        expect(STORE).toMatch(/window\.api\.pty\.sendFeedbackToAgent\(/)
     })
 
     it("the about:blank backstop drains its promise", () => {
