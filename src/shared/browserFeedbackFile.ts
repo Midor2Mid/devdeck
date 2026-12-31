@@ -94,27 +94,24 @@ const PATHISH = /:(?:\\?\/){2}|\/|%(?:25)*2[Ff]/
 
 /**
  * A scheme's "//" (also JSON-escaped "\/\/") and the authority after it: up to
- * the first "/" or "\/", whitespace, or the end of the token.
+ * the first "/" or "\/", whitespace, the end of the token - or the next
+ * "://", so `http://https://TOKEN@host` is read at each scheme, not once.
  */
-const AUTHORITY = /(:(?:\\?\/){2})((?:[^\s\\/]|\\(?!\/))*)/g
+const AUTHORITY = /(:(?:\\?\/){2})((?:[^\s\\/:]|:(?!\\?\/)|\\(?!\/))*)/g
 
 /**
- * Userinfo, fail closed. When the authority holds an "@" anywhere (or %40),
- * everything up to the LAST one becomes "[credentials]", and after it only a
- * host-like run is kept ("…" for the rest). No guess at which "@" is userinfo
- * and which sits in a query: `redis://:pw%23x@host` and `postgres://u:p?w@h`
- * lose the whole password, and `https://app.test?email=a@example.com&otp=x` loses
- * the query with it. Pure.
+ * Userinfo, fail closed. When any authority holds an "@" (or %40), the text
+ * becomes everything before it plus "[credentials]@…": the rest - host, path,
+ * query - is dropped whole. No guess at which "@" is userinfo and which sits
+ * in a query: `redis://:pw%23x@host`, `postgres://u:p?w@h` and
+ * `https://app.test?email=a@example.com&next=/cb&otp=x` all keep nothing
+ * after the scheme. Pure.
  */
 function dropUserinfo(u: string): string {
-    return u.replace(AUTHORITY, (all, slashes: string, seg: string) => {
-        const lit = seg.lastIndexOf("@")
-        const enc = seg.toLowerCase().lastIndexOf("%40")
-        if (lit < 0 && enc < 0) return all
-        const after = lit > enc ? seg.slice(lit + 1) : seg.slice(enc + 3)
-        const host = /^[A-Za-z0-9.\-:[\]]*/.exec(after)?.[0] ?? ""
-        return `${slashes}[credentials]@${host}${host.length < after.length ? "…" : ""}`
-    })
+    for (const m of u.matchAll(AUTHORITY)) {
+        if (m[2].includes("@") || /%40/i.test(m[2])) return u.slice(0, (m.index ?? 0) + m[1].length) + "[credentials]@…"
+    }
+    return u
 }
 
 /** A query or fragment parameter (`?name=`, `#name=`, encoded or not) even in a token with no slash. */
