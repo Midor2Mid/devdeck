@@ -19,8 +19,16 @@ import {
     combineRuns,
     SCROLLBACK_MAX_BYTES
 } from "../src/shared/scrollback"
+import { cpuMs } from "./helpers/cpuTime"
 
 const ESC = "\x1b"
+
+/**
+ * CPU ms allowed for the linear-time checks below. The linear code needs well
+ * under a second; the quadratic regexes it replaced took 9 s of CPU at a
+ * quarter of the size used here, and four times that per doubling.
+ */
+const LINEAR_CPU_MS = 2000
 
 describe("isScrollbackId", () => {
     it("accepts the ids the store mints", () => {
@@ -143,25 +151,28 @@ describe("trimRestoreTail", () => {
     // of moves that is not at the end. The scan is linear in both shapes.
     it("is linear on 200k moves followed by text", () => {
         const s = `${ESC}[1A`.repeat(200_000) + "x"
-        const t0 = performance.now()
-        expect(trimRestoreTail(s)).toBe(s)
-        expect(performance.now() - t0).toBeLessThan(200)
+        let out = ""
+        expect(cpuMs(() => (out = trimRestoreTail(s)))).toBeLessThan(LINEAR_CPU_MS)
+        expect(out).toBe(s)
     })
     it("is linear on 200k trailing moves", () => {
         const s = "x" + `${ESC}[1A`.repeat(200_000)
-        const t0 = performance.now()
-        expect(trimRestoreTail(s)).toBe("x")
-        expect(performance.now() - t0).toBeLessThan(200)
+        let out = ""
+        expect(cpuMs(() => (out = trimRestoreTail(s)))).toBeLessThan(LINEAR_CPU_MS)
+        expect(out).toBe("x")
     })
 })
 
 describe("adversarial input end to end", () => {
     it("prepareForDisk and restoredBlock stay fast and capped on 200k moves + text", () => {
         const s = `${ESC}[1A`.repeat(200_000) + "x"
-        const t0 = performance.now()
-        const disk = prepareForDisk(s)
-        const block = restoredBlock(s)
-        expect(performance.now() - t0).toBeLessThan(500)
+        let disk = ""
+        let block = ""
+        const used = cpuMs(() => {
+            disk = prepareForDisk(s)
+            block = restoredBlock(s)
+        })
+        expect(used).toBeLessThan(LINEAR_CPU_MS)
         expect(utf8Length(disk)).toBeLessThanOrEqual(SCROLLBACK_MAX_BYTES)
         expect(disk.endsWith("x")).toBe(true)
         expect(block).toContain(RESTORED_HEADING)
@@ -178,9 +189,9 @@ describe("trimRestoreHead", () => {
     })
     it("is linear on a large blank head", () => {
         const s = "\r\n".repeat(500_000) + "x"
-        const t0 = performance.now()
-        expect(trimRestoreHead(s)).toBe("x")
-        expect(performance.now() - t0).toBeLessThan(200)
+        let out = ""
+        expect(cpuMs(() => (out = trimRestoreHead(s)))).toBeLessThan(LINEAR_CPU_MS)
+        expect(out).toBe("x")
     })
 })
 
@@ -354,8 +365,8 @@ describe("squeezeBlankRows", () => {
     })
     it("is linear on a long run", () => {
         const big = "x\r\n" + "\r\n".repeat(200_000) + "y"
-        const t = performance.now()
-        expect(squeezeBlankRows(big)).toBe("x\r\n\r\ny")
-        expect(performance.now() - t).toBeLessThan(500)
+        let out = ""
+        expect(cpuMs(() => (out = squeezeBlankRows(big)))).toBeLessThan(LINEAR_CPU_MS)
+        expect(out).toBe("x\r\n\r\ny")
     })
 })
