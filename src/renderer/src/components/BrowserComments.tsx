@@ -3,7 +3,7 @@ import { useStore } from "../store"
 import { Modal } from "./Modal"
 import type { PickedElement } from "../../../shared/browserPick"
 import { judgePick } from "../browserPickFlow"
-import { commentPageLabel, composeFeedback, quotedText } from "../browserFeedback"
+import { commentPageLabel, composeFeedback, dropSent, markSent, quotedText, unsent } from "../browserFeedback"
 import type { WebviewEl } from "./useBrowserWebview"
 
 // Comment mode: pick an element in the page, write a note, send the notes (with
@@ -12,6 +12,8 @@ import type { WebviewEl } from "./useBrowserWebview"
 export interface PageComment extends PickedElement {
     id: string
     note: string
+    /** The session it was sent to; the row stays, dimmed, until the next page load or Clear. */
+    sentTo?: string
 }
 
 export function useBrowserComments(
@@ -25,7 +27,8 @@ export function useBrowserComments(
     const [comments, setComments] = useState<PageComment[]>([])
     const [pending, setPending] = useState<PickedElement | null>(null)
     const [note, setNote] = useState("")
-    const [sent, setSent] = useState(false)
+    // The session the last send went to, for the 1.5 s confirmation; null otherwise.
+    const [sent, setSent] = useState<string | null>(null)
     const modeRef = useRef(commentMode)
     modeRef.current = commentMode
     // Set by hand as well as from state: an answer can arrive before the
@@ -141,8 +144,9 @@ export function useBrowserComments(
         resumePick()
     }
 
-    const sendToAI = async (lastAgent: string | null | undefined): Promise<void> => {
-        if (!comments.length || !lastAgent || sent) return
+    const sendToAI = async (lastAgent: string | null | undefined, target: string): Promise<void> => {
+        const toSend = unsent(comments)
+        if (!toSend.length || !lastAgent || sent) return
         let net: Awaited<ReturnType<typeof window.api.browser.netGet>> | null = null
         try {
             const id = wvRef.current?.getWebContentsId() ?? -1
@@ -162,15 +166,17 @@ export function useBrowserComments(
 
         // Almost all of this is page-authored; composeFeedback cleans and caps
         // every item before it can be typed into the agent's pty.
-        const text = composeFeedback({ comments, console: consoleRef.current ?? [], net, screenshot })
+        const text = composeFeedback({ comments: toSend, console: consoleRef.current ?? [], net, screenshot })
 
         // sendToAgent returns false when there is no agent session to send to.
         // Ignoring it cleared the user's typed comments into the void and showed
         // "sent".
         if (!sendToAgent(text)) return
-        setSent(true)
-        setTimeout(() => setSent(false), 1500)
-        setComments([])
+        setSent(target)
+        setTimeout(() => setSent(null), 1500)
+        // Kept, marked with where they went: the only other record of the send
+        // is text typed into a terminal in another view.
+        setComments((cs) => markSent(cs, target))
     }
 
     return {
@@ -179,6 +185,7 @@ export function useBrowserComments(
         setMode,
         comments,
         removeComment: (id: string): void => setComments((cs) => cs.filter((x) => x.id !== id)),
+        clearSent: (): void => setComments((cs) => dropSent(cs)),
         pending,
         onNavStart: (): void => {
             navigating.current = true
@@ -186,6 +193,8 @@ export function useBrowserComments(
         /** A new document: its isolated world has no picker, so start one if mode is on. */
         onDomReady: (): void => {
             navigating.current = false
+            // A new document: what was sent was about the last one.
+            setComments((cs) => dropSent(cs))
             if (modeRef.current && pendingRef.current === null) startPick()
         },
         /** A navigation that never committed still ends here: pick again if nothing is listening. */
@@ -210,14 +219,24 @@ export function CommentList(props: {
     /** The page on screen; a row from any other page names its own. */
     pageUrl: string
     onRemove: (id: string) => void
+    onClearSent: () => void
 }): JSX.Element | null {
     if (props.comments.length === 0) return null
+    const anySent = props.comments.some((c) => c.sentTo)
     return (
         <div className="comment-list">
+            {anySent && (
+                <div className="comment-list-head">
+                    <span>Sent comments stay here until the page reloads.</span>
+                    <button type="button" className="btn-min" onClick={props.onClearSent}>
+                        Clear sent
+                    </button>
+                </div>
+            )}
             {props.comments.map((c) => {
                 const page = commentPageLabel(c.url, props.pageUrl)
                 return (
-                <div key={c.id} className="comment-row">
+                <div key={c.id} className={"comment-row" + (c.sentTo ? " sent" : "")}>
                     {page && (
                         <span className="comment-page" data-tip={`On ${c.url}`}>
                             {page}
@@ -225,6 +244,7 @@ export function CommentList(props: {
                     )}
                     <code className="comment-sel">{c.selector}</code>
                     <span className="comment-note">{c.note || quotedText(c.text)}</span>
+                    {c.sentTo && <span className="comment-sent">Sent to {c.sentTo}</span>}
                     <button
                         type="button"
                         className="tab-close"

@@ -5209,10 +5209,11 @@ input.browser-url:focus-visible {
     padding: 5px 4px;
     border-bottom: 1px solid var(--border-soft);
 }
+/* A selector is a static fact nobody acts on, so it spends no accent. */
 .comment-sel {
     font-family: var(--font-mono);
     font-size: var(--fs-label);
-    color: var(--accent-soft);
+    color: var(--muted);
     white-space: nowrap;
     max-width: 40%;
     overflow: hidden;
@@ -5237,6 +5238,26 @@ input.browser-url:focus-visible {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+/* A sent row stays as the record of what went where: its note steps down to
+   --muted and it says, in words, where it was sent - form, not a colour. */
+.comment-row.sent .comment-note {
+    color: var(--muted);
+}
+.comment-sent {
+    flex: none;
+    font-size: var(--fs-label);
+    color: var(--muted);
+    white-space: nowrap;
+}
+.comment-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 2px 4px 4px;
+    font-size: var(--fs-label);
+    color: var(--muted);
 }
 
 /* ---------- Crash / error boundary ---------- */

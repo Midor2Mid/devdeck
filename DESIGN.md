@@ -1615,6 +1615,15 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
   with a queued comment is always drawn.
 - **A run with no price reads "not priced"** - never `$0` and never a blank.
   It is left out of the total, and its tip says why.
+- **A send names where it goes.** The Browser's → Agent sends to the last
+  agent you focused, which may be in another project's tab, so its tip, its
+  accessible name and its confirmation say which: "Send 2 comments to fakea 1",
+  "Sent to fakea 1" (with the project when it is not this one). The sent rows
+  stay in the tray, note at `--muted` with "Sent to fakea 1" in words, until the
+  next page load or Clear sent: the only other record of a send is text typed
+  into a terminal in another view. A picked selector is `--muted`, not the
+  accent - a fact nobody acts on. Console lines lose their `%c` styling and
+  its CSS argument before they are sent (`stripConsoleFormat`).
 
 ## Do's and Don'ts
 

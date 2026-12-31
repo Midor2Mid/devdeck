@@ -1,5 +1,15 @@
 import { describe, it, expect } from "vitest"
-import { commentPageLabel, composeFeedback, FEEDBACK_CAP, quotedText } from "../src/renderer/src/browserFeedback"
+import {
+    commentPageLabel,
+    composeFeedback,
+    dropSent,
+    FEEDBACK_CAP,
+    markSent,
+    quotedText,
+    sendCopy,
+    stripConsoleFormat,
+    unsent
+} from "../src/renderer/src/browserFeedback"
 
 const comment = { selector: "#a", tag: "a", text: "Save", url: "https://x.test/", note: "make it blue" }
 
@@ -114,5 +124,77 @@ describe("commentPageLabel", () => {
     })
     it("survives a URL it cannot parse", () => {
         expect(commentPageLabel("not a url", "")).toBe("not a url")
+    })
+})
+
+describe("stripConsoleFormat", () => {
+    // Electron's own warning, as Chromium joins console.warn's arguments.
+    const ELECTRON =
+        "%cElectron Security Warning (Insecure Content-Security-Policy) font-weight: bold; This renderer process has no Content Security Policy set."
+
+    it("drops the %c directive and its CSS argument", () => {
+        expect(stripConsoleFormat(ELECTRON)).toBe(
+            "Electron Security Warning (Insecure Content-Security-Policy) This renderer process has no Content Security Policy set."
+        )
+    })
+
+    it("drops one CSS argument per directive, including several declarations and an unterminated last one", () => {
+        expect(stripConsoleFormat("%cA %cB color: red; font-size: 12px background: #fff")).toBe("A B")
+    })
+
+    it("leaves a line without %c exactly as it was, prose colons included", () => {
+        const line = "TypeError: x is undefined; see: docs"
+        expect(stripConsoleFormat(line)).toBe(line)
+    })
+
+    it("does not eat prose that only looks like a declaration", () => {
+        expect(stripConsoleFormat("%cFailed: Error: boom")).toBe("Failed: Error: boom")
+    })
+
+    it("is applied to the console lines sent to the agent", () => {
+        const t = composeFeedback({
+            comments: [comment],
+            console: [{ level: 2, message: ELECTRON }],
+            net: null,
+            screenshot: null
+        })
+        expect(t).not.toContain("%c")
+        expect(t).not.toContain("font-weight")
+    })
+})
+
+describe("the comment tray after a send", () => {
+    const rows: { id: string; sentTo?: string }[] = [{ id: "a" }, { id: "b", sentTo: "fakea 1" }]
+
+    it("sends only the rows not sent yet", () => {
+        expect(unsent(rows).map((r) => r.id)).toEqual(["a"])
+    })
+
+    it("keeps sent rows, marked with where they went", () => {
+        expect(markSent(rows, "fakeb 2")).toEqual([
+            { id: "a", sentTo: "fakeb 2" },
+            { id: "b", sentTo: "fakea 1" }
+        ])
+    })
+
+    it("drops sent rows on a new page or Clear, and is a no-op when there are none", () => {
+        expect(dropSent(rows)).toEqual([{ id: "a" }])
+        const none: { id: string; sentTo?: string }[] = [{ id: "a" }]
+        expect(dropSent(none)).toBe(none)
+    })
+})
+
+describe("sendCopy", () => {
+    it("names the session the comments go to", () => {
+        expect(sendCopy(2, "fakea 1")).toEqual({
+            tip: "Send 2 comments to fakea 1",
+            label: "Send 2 comments to fakea 1"
+        })
+        expect(sendCopy(1, "fakea 1 in shop").tip).toBe("Send 1 comment to fakea 1 in shop")
+    })
+
+    it("says why it cannot send, in the accessible name too", () => {
+        expect(sendCopy(0, "fakea 1").label).toContain("Unavailable: Add a comment first")
+        expect(sendCopy(2, null).label).toContain("Unavailable: No agent session yet")
     })
 })

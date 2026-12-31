@@ -69,6 +69,34 @@ export function commentPageLabel(url: string, currentUrl: string): string | null
     }
 }
 
+// One CSS argument as Chromium joins it into a console line: declarations that
+// each end in ";" (lowercase property names, so "Error: x;" prose is not one),
+// optionally closed by one unterminated single-token declaration - or that
+// single declaration alone, but only for a property name nobody writes as prose.
+const DECL = String.raw`[a-z][a-z-]*\s*:\s*[^;:]*?;`
+const LAST = String.raw`[a-z][a-z-]*\s*:\s*[^\s;:]+`
+const LONE = String.raw`(?:color|background(?:-color)?|font-(?:weight|size|style|family)|padding|margin|border(?:-[a-z]+)?|text-[a-z]+)\s*:\s*[^\s;:]+`
+const CSS_ARG = new RegExp(String.raw`(?<!\S)(?:(?:${DECL}\s*)+(?:${LAST})?|${LONE})`)
+
+/**
+ * A console line without its `%c` styling: the directives and as many CSS
+ * arguments as there were directives. Electron's own security warning reached
+ * the agent as "%cElectron Security Warning ... font-weight: bold; ...", the
+ * format string and its style argument joined into the text. A line with no
+ * `%c` is returned as it was. Pure.
+ */
+export function stripConsoleFormat(message: string): string {
+    const directives = message.split("%c").length - 1
+    if (directives === 0) return message
+    let out = message.split("%c").join("")
+    for (let i = 0; i < directives; i++) {
+        const m = CSS_ARG.exec(out)
+        if (!m) break
+        out = out.slice(0, m.index) + out.slice(m.index + m[0].length)
+    }
+    return out.replace(/\s{2,}/g, " ").trim()
+}
+
 /** The prompt text, ending in a newline. */
 export function composeFeedback(input: FeedbackInput): string {
     const byUrl = new Map<string, FeedbackComment[]>()
@@ -95,7 +123,7 @@ export function composeFeedback(input: FeedbackInput): string {
     const problems = input.console.filter((l) => l.level >= 2).slice(-RECENT)
     if (problems.length) {
         text += "\nConsole errors/warnings:\n"
-        for (const l of problems) text += `  - ${one(l.message, FEEDBACK_CAP.line)}\n`
+        for (const l of problems) text += `  - ${one(stripConsoleFormat(l.message), FEEDBACK_CAP.line)}\n`
     }
 
     // Network: summary + any failed / non-2xx requests.
@@ -113,4 +141,46 @@ export function composeFeedback(input: FeedbackInput): string {
     // Every piece was cleaned above; this is the last line of defence for
     // anything a future edit adds without cleaning.
     return cleanText(text) + "\n"
+}
+
+/** A tray row: sent rows stay, marked with where they went, until the next page load or Clear. */
+export interface TrayRow {
+    /** The session it was sent to, by name; absent while unsent. */
+    sentTo?: string
+}
+
+/** The rows → Agent would send: the ones not sent yet. Pure. */
+export function unsent<T extends TrayRow>(rows: T[]): T[] {
+    return rows.filter((r) => !r.sentTo)
+}
+
+/** Mark every unsent row as sent to `target`. Pure. */
+export function markSent<T extends TrayRow>(rows: T[], target: string): T[] {
+    return rows.map((r) => (r.sentTo ? r : { ...r, sentTo: target }))
+}
+
+/** Drop the sent rows - the same array when there are none, so a no-op set stays a no-op. Pure. */
+export function dropSent<T extends TrayRow>(rows: T[]): T[] {
+    return rows.some((r) => r.sentTo) ? rows.filter((r) => !r.sentTo) : rows
+}
+
+/**
+ * The → Agent button's words. The send goes to the last agent you focused,
+ * which can be in another project's tab, so the tip, the accessible name and
+ * the confirmation all name it. `target` is null when there is no agent. Pure.
+ */
+export function sendCopy(
+    n: number,
+    target: string | null
+): { tip: string; label: string } {
+    const comments = `${n} comment${n === 1 ? "" : "s"}`
+    if (n === 0) {
+        const tip = "Add a comment first: turn on comment mode and click an element"
+        return { tip, label: `Send comments to the agent. Unavailable: ${tip}` }
+    }
+    if (!target) {
+        const tip = "No agent session yet. Start one to send comments"
+        return { tip, label: `Send comments to the agent. Unavailable: ${tip}` }
+    }
+    return { tip: `Send ${comments} to ${target}`, label: `Send ${comments} to ${target}` }
 }

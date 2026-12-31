@@ -8,6 +8,8 @@ import { CommentList, CommentModal, useBrowserComments } from "./BrowserComments
 import { useBrowserWebview } from "./useBrowserWebview"
 import { BROWSER_PARTITION } from "../../../shared/browserSession"
 import { displayUrl, isBlankPage } from "../browserView"
+import { sendCopy, unsent } from "../browserFeedback"
+import { hasLeaf } from "../layout"
 
 // The Browser panel: a dev-preview browser for the app being built (UI spec
 // 2026-12-16-browser-preview-ui.md). This file is the layout and the toolbar;
@@ -26,6 +28,11 @@ function typingElsewhere(): boolean {
 
 export function BrowserPanel(): JSX.Element {
     const lastAgent = useStore((s) => s.lastAgentTermId)
+    // Stable slices; the target's name is derived below, outside any selector.
+    const paneLabel = useStore((s) => s.paneLabel)
+    const tabsByProject = useStore((s) => s.tabsByProject)
+    const projects = useStore((s) => s.projects)
+    const termNames = useStore((s) => s.termNames)
     const projectId = useStore((s) => s.activeId ?? "")
     // The stored array itself (stable between renders), never a `?? []` made here.
     const recents = useStore((s) => s.browserState[projectId]?.recents) ?? NO_RECENTS
@@ -83,17 +90,22 @@ export function BrowserPanel(): JSX.Element {
     }, [])
 
     // ---- derived labels ----
-    const n = c.comments.length
+    const n = unsent(c.comments).length
     const canSend = n > 0 && !!lastAgent
+    // The send goes to the last agent you focused, which may sit in another
+    // project's tab: name it, and its project when that is not this one.
+    void termNames
+    const targetPid = lastAgent
+        ? Object.keys(tabsByProject).find((pid) => tabsByProject[pid].some((t) => hasLeaf(t.root, lastAgent)))
+        : undefined
+    const target = lastAgent
+        ? paneLabel(lastAgent) +
+          (targetPid && targetPid !== projectId ? ` in ${projects.find((p) => p.id === targetPid)?.name ?? "another project"}` : "")
+        : null
+    const copy = sendCopy(n, target)
     // The frame's one fill: → Agent only while the page is shown (spec §7).
     const agentFill = canSend && !overlay && !c.sent
-    const agentTip = c.sent
-        ? undefined
-        : n === 0
-          ? "Add a comment first: turn on comment mode and click an element"
-          : !lastAgent
-            ? "No agent session yet. Start one to send comments"
-            : `Send ${n} comment${n === 1 ? "" : "s"} to the agent`
+    const agentTip = c.sent ? undefined : copy.tip
     // Not when it only repeats the address (Chromium's stand-in for a missing <title>).
     const showTitle =
         !!title &&
@@ -189,18 +201,14 @@ export function BrowserPanel(): JSX.Element {
                     className={agentFill ? "accent" : undefined}
                     // The reason rides in the name too: a tooltip alone reaches neither the
                     // keyboard nor a screen reader, and the dim button otherwise reads broken.
-                    aria-label={
-                        canSend || c.sent || !agentTip
-                            ? "Send comments to the agent"
-                            : `Send comments to the agent. Unavailable: ${agentTip}`
-                    }
+                    aria-label={c.sent ? `Sent to ${c.sent}` : copy.label}
                     aria-disabled={(!canSend && !c.sent) || undefined}
                     data-tip={agentTip}
-                    onClick={() => void c.sendToAI(lastAgent)}
+                    onClick={() => target && void c.sendToAI(lastAgent, target)}
                 >
                     {c.sent ? (
                         <span className="browser-sent">
-                            Sent <Icon name="check" size={12} />
+                            Sent to {c.sent} <Icon name="check" size={12} />
                         </span>
                     ) : n > 0 ? (
                         `→ Agent (${n})`
@@ -258,7 +266,12 @@ export function BrowserPanel(): JSX.Element {
                 )}
             </div>
 
-            <CommentList comments={c.comments} pageUrl={pageUrl} onRemove={c.removeComment} />
+            <CommentList
+                comments={c.comments}
+                pageUrl={pageUrl}
+                onRemove={c.removeComment}
+                onClearSent={c.clearSent}
+            />
 
             {c.pending && (
                 <CommentModal
