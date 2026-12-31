@@ -1184,7 +1184,7 @@ export function TerminalView(): JSX.Element {
             {/* The asking pane's answer, where you are looking at it. Not in
                 Grid (each card's head) or the Live board, which carry their own. */}
             {termLayout !== "overview" && termLayout !== "grid" && activeTab && (
-                <TermApproveBar root={activeTab.root} />
+                <TermApproveBar root={activeTab.root} zoomedPane={effectiveZoom} />
             )}
             <div
                 className="term-stage"

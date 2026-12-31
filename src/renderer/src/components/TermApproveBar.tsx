@@ -11,10 +11,16 @@ import { ApproveButtons } from "./ApproveButtons"
  * none (ux 2027-01-06 #7). The same `ApproveButtons` as every other surface,
  * so the same `answerDecision` gate in main and the same 600 ms arm.
  *
- * The question itself is not repeated: the terminal directly below is
- * showing it. It rides in the row's accessible name and tip instead.
+ * The question is not repeated when the one asking pane is on screen below:
+ * that terminal is showing it, and it rides in the row's name and tip. It IS
+ * printed when several panes are asking (which row answers which question
+ * must be readable) or when zoom hides the asking pane.
+ *
+ * Each row's arm is keyed on its position (`slot`): when a row above goes,
+ * the rows shift under the pointer, and a shifted row must re-arm rather than
+ * take a click aimed at its neighbour.
  */
-export function TermApproveBar({ root }: { root: LayoutNode }): JSX.Element | null {
+export function TermApproveBar({ root, zoomedPane }: { root: LayoutNode; zoomedPane?: string }): JSX.Element | null {
     // Stable slices; the per-pane prompt is derived below, outside any selector.
     const termAgents = useStore((s) => s.termAgents)
     const agentStatus = useStore((s) => s.agentStatus)
@@ -28,7 +34,9 @@ export function TermApproveBar({ root }: { root: LayoutNode }): JSX.Element | nu
     if (asking.length === 0) return null
     return (
         <div className="term-approve-bar">
-            {asking.map(({ termId, prompt }) => (
+            {asking.map(({ termId, prompt }, i) => {
+                const showQuestion = asking.length > 1 || (!!zoomedPane && zoomedPane !== termId)
+                return (
                 <div
                     key={termId + prompt.decisionId}
                     className="term-approve"
@@ -38,11 +46,12 @@ export function TermApproveBar({ root }: { root: LayoutNode }): JSX.Element | nu
                 >
                     <span className="term-approve-who">
                         <span className="term-approve-mark" aria-hidden="true">●</span>
-                        {paneLabel(termId)} is asking
+                        {showQuestion ? `${paneLabel(termId)}: ${prompt.question}` : `${paneLabel(termId)} is asking`}
                     </span>
-                    <ApproveButtons termId={termId} prompt={prompt} slot="terminal" className="ov-approve-row" />
+                    <ApproveButtons termId={termId} prompt={prompt} slot={`terminal:${i}`} className="ov-approve-row" />
                 </div>
-            ))}
+                )
+            })}
         </div>
     )
 }
