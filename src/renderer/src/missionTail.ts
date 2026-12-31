@@ -424,7 +424,7 @@ export interface DecisionPrompt extends ApprovalPrompt {
     decisionId: string
 }
 
-export function promptFor(s: AnySession, status: DeckKeyStatus): DecisionPrompt | null {
+export function promptFor(s: Pick<AnySession, "termId" | "isAgent">, status: DeckKeyStatus): DecisionPrompt | null {
     if (!s.isAgent || (status !== "attention" && status !== "waiting")) return null
     const d = decisions.get(s.termId)
     if (!d) return null
@@ -456,4 +456,18 @@ export function promptContext(d: { context?: string[]; contextCut?: boolean }): 
 export function decisionContext(termId: string): string {
     const d = decisions.get(termId)
     return d ? promptContext(d) : ""
+}
+
+/**
+ * Is the question already on screen in the last lines of this session's
+ * output? A Live board card embeds the agent's own terminal directly under its
+ * Approve row, so printing the question above the buttons as well showed it
+ * twice (ux 2027-01-06 #7). Whitespace-insensitive; a question cut short by
+ * the parser still matches the line it came from. Pure.
+ */
+export function questionInTail(tail: string, question: string): boolean {
+    const norm = (s: string): string => s.replace(/\s+/g, " ").trim()
+    const q = norm(question)
+    if (!q) return false
+    return norm(tail).includes(q)
 }

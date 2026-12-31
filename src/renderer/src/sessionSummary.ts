@@ -73,11 +73,17 @@ export function wantTotal(s: SessionSummary): number {
  *
  * Only the states that ask for a look, in the tile's own words and the follow
  * order. A seen hand-back is left out, as the bar leaves it out; its key still
- * shows the hollow diamond. "" when nothing is happening.
+ * shows the hollow diamond. A seen QUESTION is not: its tile still says NEEDS
+ * YOU with a live Approve, so "1 needs you" over two NEEDS YOU cards was a
+ * count of a different thing under the same word. It is counted with the
+ * questions and named: "2 need you (1 seen)" - the parenthesis is exactly
+ * what the bar's wants-you number leaves out. "" when nothing is happening.
  */
 export function summaryLine(s: SessionSummary): string {
     const parts: string[] = []
-    if (s.needsYou.length) parts.push(`${s.needsYou.length} ${s.needsYou.length === 1 ? "needs" : "need"} you`)
+    const seenAsks = s.seen.filter((it) => it.tally.verdict === "needs-you").length
+    const asks = s.needsYou.length + seenAsks
+    if (asks) parts.push(`${asks} ${asks === 1 ? "needs" : "need"} you${seenAsks ? ` (${seenAsks} seen)` : ""}`)
     if (s.stalled.length) parts.push(`${s.stalled.length} ${VERDICT_WORD.stalled}`)
     if (s.waiting.length) parts.push(`${s.waiting.length} ${VERDICT_WORD.waiting}`)
     if (s.working.length) parts.push(`${s.working.length} ${VERDICT_WORD.working}`)

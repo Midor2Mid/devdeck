@@ -519,6 +519,16 @@ terminal; a jump to a session (toast, Ctrl+Shift+J, deck) focuses its pane, so
 `1` or Enter answers without a click. Closing a modal returns focus to the
 element focused before it, when that element still exists.
 
+**The approval card is one object on every surface.** Mission's tile, the
+Live board (Focus and Cards) and the Terminal view's active tab all render the
+same `ApproveButtons` (one `answerDecision` gate in main, one 600 ms arm). The
+question is printed once: where the agent's own terminal is directly below and
+already shows it (a Cards card, the Terminal view), the row names who is
+asking and carries the question in its accessible name and tip instead of
+repeating it (`questionInTail`). The Terminal view's row (`TermApproveBar`) is
+a strip over the active tab, shown only while one of its panes holds a parsed
+prompt.
+
 **Ctrl+Shift+J always answers.** It goes to the session waiting longest; when
 every waiting session has been looked at, it goes to one still blocked on you
 (the deck key still shows `!` - looking does not change what a session is),
@@ -1167,7 +1177,10 @@ session; this says how many want you across every project, off the same
   Mission says the same in a sentence; both are built by `summarizeSessions`
   (`sessionSummary.ts`) over `tallySession`, the verdict plus `wantKind`, so
   the strips' wants sum to the bar's count and a seen session drops out of all
-  three at once. "Possibly" appears only on a hand-back DevDeck inferred from
+  three at once. One exception, in words: a seen QUESTION keeps NEEDS YOU and a
+  live Approve on its tile, so the strip counts it with the questions and names
+  it - `2 need you (1 seen)` over two NEEDS YOU cards, never `1 needs you`. The
+  parenthesis is exactly what the bar's number leaves out. "Possibly" appears only on a hand-back DevDeck inferred from
   silence; a bell or a parsed prompt is the agent asking and is stated as a
   fact. One frame once said `NEEDS YOU`, `3 waiting for you`, `three possibly
   waiting on you` and `3 want you` about the same sessions.

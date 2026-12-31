@@ -3062,6 +3062,41 @@ button .ic,
     text-overflow: ellipsis;
 }
 .ov-approve-row { display: flex; gap: 6px; }
+/* The Terminal view's answer row for the active tab's asking pane: a strip
+   over the terminal, the same buttons as every other surface. The question is
+   in the terminal below it, so the strip names who is asking, not what - the
+   accent dot is the "needs you" form, the words carry it without colour. */
+.term-approve-bar {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 10px;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--border-soft);
+}
+.term-approve {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.term-approve-who {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--fs-sm);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.term-approve-mark {
+    color: var(--accent);
+    margin-right: 6px;
+}
+.term-approve .ov-approve-row {
+    flex: none;
+    width: 220px;
+}
 .ov-approve-yes,
 .ov-approve-no {
     flex: 1;

@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest"
 import {
+    questionInTail,
     cleanTail,
     peekLine,
     relTime,
@@ -493,5 +494,15 @@ describe("decisionSignature", () => {
         expect(decisionSignature({ t1: view("a"), t2: view("c") })).not.toBe(a)
         expect(decisionSignature({ t1: view("a") })).not.toBe(a)
         expect(decisionSignature({})).toBe("")
+    })
+})
+
+describe("questionInTail", () => {
+    it("finds the question in the terminal's last lines, whitespace aside", () => {
+        expect(questionInTail("Edit file\n  Do you want to make this edit to  store.ts?\n 1. Yes\n 2. No", "Do you want to make this edit to store.ts?")).toBe(true)
+    })
+    it("is false when the terminal does not show it, or there is no question", () => {
+        expect(questionInTail("$ ls", "Proceed?")).toBe(false)
+        expect(questionInTail("anything", "  ")).toBe(false)
     })
 })

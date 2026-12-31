@@ -15,6 +15,7 @@ import {
     type AgentPreset
 } from "../settings"
 import { firstLeaf, collectLeaves } from "../layout"
+import { TermApproveBar } from "./TermApproveBar"
 import { tabDotStatus } from "../deck"
 import { useKeyStatus } from "../keyStatus"
 import { closeWindows, dialogOpen, pageCovered } from "../appWindows"
@@ -1180,6 +1181,11 @@ export function TerminalView(): JSX.Element {
                 </div>
             </div>
 
+            {/* The asking pane's answer, where you are looking at it. Not in
+                Grid (each card's head) or the Live board, which carry their own. */}
+            {termLayout !== "overview" && termLayout !== "grid" && activeTab && (
+                <TermApproveBar root={activeTab.root} />
+            )}
             <div
                 className="term-stage"
                 // Ctrl+wheel zooms terminal text. Capture phase: xterm's own

@@ -5,7 +5,16 @@ import type { AnySession } from "../store"
 import { SplitView } from "./SplitView"
 import { ApproveButtons } from "./ApproveButtons"
 import { Icon } from "./Icon"
-import { getTail, peekLine, sortForFollow, followRank, promptFor, type DecisionPrompt } from "../missionTail"
+import {
+    getFullTail,
+    getTail,
+    peekLine,
+    sortForFollow,
+    followRank,
+    promptFor,
+    questionInTail,
+    type DecisionPrompt
+} from "../missionTail"
 import { type DeckKeyStatus } from "../deck"
 import { useKeyStatus } from "../keyStatus"
 import { declaredFor } from "../declaredSignal"
@@ -111,12 +120,15 @@ function EditableName({
 function ApprovalActions({
     termId,
     prompt,
-    slot = "0"
+    slot = "0",
+    terminalBelow = false
 }: {
     termId: string
     prompt?: DecisionPrompt | null
     /** Where this row sits (group and index): a re-sort moving it re-arms the buttons. */
     slot?: string
+    /** The agent's own terminal is drawn directly below (a Grid card). */
+    terminalBelow?: boolean
 }): JSX.Element | null {
     // A stable slice, like `seen` — the store's runtime record of what WE sent.
     const answered = useStore((s) => s.answered)
@@ -135,9 +147,17 @@ function ApprovalActions({
     // card has the agent's own terminal directly below this, which is where the
     // question still is.
     if (!prompt && !sent) return null
+    // Under a card's live terminal that already ends with the question, the
+    // line above the buttons only repeated it; it stays in the row's name.
+    const shown = !!prompt && terminalBelow && questionInTail(getFullTail(termId, 8), prompt.question)
     return (
-        <div className="ov-approve" onClick={(e) => e.stopPropagation()}>
-            {prompt && (
+        <div
+            className="ov-approve"
+            onClick={(e) => e.stopPropagation()}
+            role="group"
+            aria-label={prompt ? `Asks: ${prompt.question}` : undefined}
+        >
+            {prompt && !shown && (
                 <div className="ov-approve-q" data-tip={prompt.question}>
                     {prompt.question}
                 </div>
@@ -534,7 +554,13 @@ export function OverviewView(): JSX.Element {
                                                 </button>
                                             </span>
                                         </div>
-                                        <ApprovalActions key={approval?.decisionId ?? ""} termId={s.termId} prompt={approval} slot={`${gi}:${slot}`} />
+                                        <ApprovalActions
+                                            key={approval?.decisionId ?? ""}
+                                            termId={s.termId}
+                                            prompt={approval}
+                                            slot={`${gi}:${slot}`}
+                                            terminalBelow
+                                        />
                                         <div className="ov-card-body">
                                             <SplitView
                                                 node={{ kind: "leaf", termId: s.termId }}

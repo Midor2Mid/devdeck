@@ -77,7 +77,16 @@ describe("one frame, one set of numbers", () => {
     })
 
     it("the strip says them in the tile's words, needs you → stalled → waiting → working", () => {
-        expect(summaryLine(summary)).toBe("2 need you · 1 stalled · 1 waiting for you · 1 working")
+        // The seen question still has NEEDS YOU and a live Approve on its tile,
+        // so it is counted with the questions and named, not dropped.
+        expect(summaryLine(summary)).toBe("3 need you (1 seen) · 1 stalled · 1 waiting for you · 1 working")
+    })
+
+    it("counts as many questions as there are NEEDS YOU cards, seen or not", () => {
+        // ux 2027-01-06 #7: two NEEDS YOU cards, one looked at, read "1 needs you".
+        const two = summarizeSessions(items([frame[0], frame[1]]))
+        expect(summaryLine(two)).toBe("2 need you (1 seen)")
+        expect(wantTotal(two)).toBe(1)
     })
 
     it("the sentence carries the same counts", () => {
