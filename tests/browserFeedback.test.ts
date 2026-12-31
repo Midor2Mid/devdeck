@@ -18,6 +18,8 @@ import {
     stripConsoleFormat,
     unsent
 } from "../src/renderer/src/browserFeedback"
+import { maskCredentialParams } from "../src/shared/browserFeedbackFile"
+import { redact } from "../src/main/redact"
 
 const comment = { selector: "#a", tag: "a", text: "Save", url: "https://x.test/", note: "make it blue" }
 
@@ -423,5 +425,51 @@ describe("credential parameters in forms safeUrl's parser never sees", () => {
     it("keeps ordinary parameters", () => {
         const t = composeFeedback({ comments: [{ ...comment, url: "https://x.test/?page=2&q=blue" }], console: [], net: null, screenshot: null })
         expect(t).toContain("page=2&q=blue")
+    })
+})
+
+describe("the masker after main's redact()", () => {
+    const real = { redactLine: (l: string): string => redact(l) }
+    const fb = (message: string): string =>
+        composeFeedback({ comments: [comment], console: [{ level: 3, message }], net: null, screenshot: null }, real)
+
+    it("lets redact() see a Bearer token before the parameter pass cuts it apart", () => {
+        const t = fb("Authorization=Bearer abcdefghijklmnopqrstuvwxyz0123")
+        expect(t).not.toContain("abcdefghijklmnopqrstuvwxyz0123")
+        expect(t).toContain("[redacted:")
+    })
+
+    it("lets redact() take a whole PEM block named as a parameter", () => {
+        const t = fb("PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY----- MIIEpAIBAAKCAQEAsecretbody -----END RSA PRIVATE KEY-----")
+        expect(t).not.toContain("MIIEpAIBAAKCAQEAsecretbody")
+        expect(t).toContain("[redacted:")
+    })
+
+    it("leaves a value redact() already replaced as it was", () => {
+        expect(maskCredentialParams("token=[redacted:jwt] x")).toBe("token=[redacted:jwt] x")
+    })
+})
+
+describe("double encoding and quoted values", () => {
+    it("masks a credential behind %253D", () => {
+        expect(maskCredentialParams("next=token%253Dleak11")).not.toContain("leak11")
+        expect(maskCredentialParams("/cb%3Ftoken%253Dleak12")).not.toContain("leak12")
+        expect(maskCredentialParams("next=x%25253Dy%252526access_token%25253Dleak13")).not.toContain("leak13")
+    })
+
+    it("masks a credential behind %2526", () => {
+        expect(maskCredentialParams("redirect=%2Fcb%3Fx%3D1%2526token%253Dleak14")).not.toContain("leak14")
+        expect(maskCredentialParams("next=a%2526code%253Dleak15")).not.toContain("leak15")
+    })
+
+    it("masks a quoted value whole, spaces and %26 included", () => {
+        expect(maskCredentialParams('token="leak16 more" rest')).toBe("token=REDACTED rest")
+        expect(maskCredentialParams("api_key='leak17%26tail' x")).toBe("api_key=REDACTED x")
+        expect(maskCredentialParams("token=leak18%26tail")).not.toContain("leak18")
+    })
+
+    it("keeps an ordinary encoded or quoted value", () => {
+        expect(maskCredentialParams("next=%2Fhome%253Fpage%253D2")).toBe("next=%2Fhome%253Fpage%253D2")
+        expect(maskCredentialParams('q="blue shoes"')).toBe('q="blue shoes"')
     })
 })
