@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from "vitest"
 // its own, so the native module is never needed.
 vi.mock("../src/main/pty", () => ({ ptyPidOf: (): undefined => undefined }))
 
-const { agentAlive, agentInConsole } = await import("../src/main/agentAlive")
+const { agentAlive, agentInConsole, consolePresence } = await import("../src/main/agentAlive")
 
 const NAMES = new Map<number, string>([
     [10, "cmd.exe"],
@@ -62,6 +62,31 @@ describe("agentInConsole", () => {
     })
 })
 
+describe("consolePresence: alive, gone, or could not tell", () => {
+    it("alive when an agent is attached", () => {
+        expect(consolePresence([10, 11, 99], 10, 99, NAMES)).toBe("alive")
+    })
+
+    it("gone only on positive evidence: a known shell root and nothing but shells and helpers", () => {
+        expect(consolePresence([10, 99], 10, 99, NAMES)).toBe("gone")
+        expect(consolePresence([20, 21, 99], 20, 99, NAMES)).toBe("gone")
+    })
+
+    it("unknown for a WSL pane, whose agent is a Linux process the list cannot show", () => {
+        const wsl = new Map(NAMES).set(50, "wslhost.exe").set(51, "wsl.exe")
+        expect(consolePresence([10, 50, 51, 99], 10, 99, wsl)).toBe("unknown")
+        expect(consolePresence([51, 99], 51, 99, wsl)).toBe("unknown")
+    })
+
+    it("unknown for no names, another console, an unnamed pid, an unnamed or unknown root", () => {
+        expect(consolePresence([10, 99], 10, 99, null)).toBe("unknown")
+        expect(consolePresence([11, 99], 10, 99, NAMES)).toBe("unknown")
+        expect(consolePresence([10, 77, 99], 10, 99, NAMES)).toBe("unknown")
+        expect(consolePresence([77, 99], 77, 99, NAMES)).toBe("unknown")
+        expect(consolePresence([41, 99], 41, 99, new Map(NAMES).set(41, "elvish.exe"))).toBe("unknown")
+    })
+})
+
 describe("agentAlive", () => {
     const list = async (): Promise<{ pids: number[]; helperPid?: number }> => ({ pids: [10, 11, 99], helperPid: 99 })
     const names = async (): Promise<Map<number, string>> => NAMES
@@ -76,7 +101,7 @@ describe("agentAlive", () => {
             },
             processNames: names
         })
-        expect(r).toBe(true)
+        expect(r).toBe("alive")
         expect(seen).toEqual([10])
     })
 
@@ -96,16 +121,16 @@ describe("agentAlive", () => {
         const a = agentAlive("t9", deps)
         const b = agentAlive("t9", deps)
         open()
-        expect(await Promise.all([a, b])).toEqual([true, true])
+        expect(await Promise.all([a, b])).toEqual(["alive", "alive"])
         expect(forks).toBe(1)
     })
 
-    it("fails closed when there is no pid, no console list, no tasklist, or a throw", async () => {
-        expect(await agentAlive("t1", { ptyPid: () => undefined, consolePids: list, processNames: names })).toBe(false)
+    it("cannot tell (never 'gone') when there is no pid, no console list, no tasklist, or a throw", async () => {
+        expect(await agentAlive("t1", { ptyPid: () => undefined, consolePids: list, processNames: names })).toBe("unknown")
         expect(
             await agentAlive("t1", { ptyPid: () => 10, consolePids: async () => ({ pids: [] }), processNames: names })
-        ).toBe(false)
-        expect(await agentAlive("t1", { ptyPid: () => 10, consolePids: list, processNames: async () => null })).toBe(false)
+        ).toBe("unknown")
+        expect(await agentAlive("t1", { ptyPid: () => 10, consolePids: list, processNames: async () => null })).toBe("unknown")
         expect(
             await agentAlive("t1", {
                 ptyPid: () => 10,
@@ -114,28 +139,30 @@ describe("agentAlive", () => {
                 },
                 processNames: names
             })
-        ).toBe(false)
+        ).toBe("unknown")
     })
 
-    it("names only the console's other pids, and skips tasklist when none are left", async () => {
+    it("names the pty's own pid with the others, but never the helpers", async () => {
         const asked: number[][] = []
         const spy = async (pids: number[]): Promise<Map<number, string>> => {
             asked.push(pids)
             return NAMES
         }
-        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: list, processNames: spy })).toBe(true)
-        expect(asked).toEqual([[11]])
+        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: list, processNames: spy })).toBe("alive")
+        expect(asked).toEqual([[10, 11]])
         asked.length = 0
         const bare = async (): Promise<{ pids: number[]; helperPid?: number }> => ({ pids: [10, 99], helperPid: 99 })
-        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: bare, processNames: spy })).toBe(false)
-        // A list that does not hold the pty is another console: not asked either.
+        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: bare, processNames: spy })).toBe("gone")
+        expect(asked).toEqual([[10]])
+        asked.length = 0
+        // A list that does not hold the pty is another console: not asked.
         const other = async (): Promise<{ pids: number[]; helperPid?: number }> => ({ pids: [11, 99], helperPid: 99 })
-        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: other, processNames: spy })).toBe(false)
+        expect(await agentAlive("t2", { ptyPid: () => 10, consolePids: other, processNames: spy })).toBe("unknown")
         expect(asked).toEqual([])
     })
 
-    it("fails closed when naming the candidates times out or throws", async () => {
-        expect(await agentAlive("t3", { ptyPid: () => 10, consolePids: list, processNames: async () => null })).toBe(false)
+    it("cannot tell when naming times out or throws", async () => {
+        expect(await agentAlive("t3", { ptyPid: () => 10, consolePids: list, processNames: async () => null })).toBe("unknown")
         expect(
             await agentAlive("t3", {
                 ptyPid: () => 10,
@@ -144,6 +171,6 @@ describe("agentAlive", () => {
                     throw new Error("tasklist timed out")
                 }
             })
-        ).toBe(false)
+        ).toBe("unknown")
     })
 })

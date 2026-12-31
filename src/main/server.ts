@@ -326,7 +326,8 @@ const CHOICE_REASONS: Record<string, string> = {
     "not-an-option": "That is not one of the offered answers.",
     "moved-on": "The terminal moved on - check it before answering again.",
     pasting: "A paste is still being typed into that terminal - answer again when it finishes.",
-    exited: "The agent in that terminal has exited - nothing was sent."
+    exited: "The agent in that terminal has exited - nothing was sent.",
+    unverified: "DevDeck couldn't confirm the agent is running - nothing was sent. Answer in the terminal."
 }
 
 /**
@@ -903,22 +904,29 @@ export async function start(config: ServerConfig, deps: ServerDeps): Promise<voi
                     }
                     ws.held = []
                     agentStillThere(owner)
-                        .then((alive) => {
+                        .then((presence) => {
                             if (!socketLive(ws)) {
                                 // Nothing typed for a dead socket; a retired card
                                 // still has to leave every other device.
-                                if (!alive) broadcastSessions(deps)
+                                if (presence === "gone") broadcastSessions(deps)
                                 return
                             }
-                            if (alive) {
+                            if (presence === "alive") {
                                 spend()
+                                return
+                            }
+                            if (presence === "unknown") {
+                                // Could not tell: refuse, but the card stays - the
+                                // agent may well be asking (a WSL pane always is
+                                // "unknown").
+                                refuse("rejected", CHOICE_REASONS.unverified)
                                 return
                             }
                             refuse("rejected", CHOICE_REASONS.exited)
                             // The decision was retired: drop the card everywhere.
                             broadcastSessions(deps)
                         })
-                        .catch(() => refuse("rejected", CHOICE_REASONS.exited))
+                        .catch(() => refuse("rejected", CHOICE_REASONS.unverified))
                         .finally(releaseHeld)
                     break
                 }

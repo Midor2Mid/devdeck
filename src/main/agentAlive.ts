@@ -29,11 +29,19 @@
  * this, so that only matters while the dead agent's prompt is still exactly
  * what the screen shows.
  *
- * Fails CLOSED, the opposite of shellBusy: no helper, a timeout, a console list
- * that does not contain the pty's own pid, no tasklist, or a platform other
- * than Windows all answer "not there". A wrong "not there" costs a refused tap
- * and a card that goes away (the prompt can still be answered in the terminal);
- * a wrong "there" types into a shell.
+ * Three answers, not two (`AgentPresence`):
+ *   - "alive": something that is not a shell, a console host, a WSL relay or a
+ *     helper is attached;
+ *   - "gone": positive evidence of a bare shell - the pty's own process is a
+ *     known shell and everything else attached is named and is a shell, a
+ *     console host or a helper;
+ *   - "unknown": the probe could not tell - no helper, a timeout, a console
+ *     list without the pty's own pid, no tasklist, an unnamed pid, a WSL pane
+ *     (the agent is a Linux process this cannot see), a shell image it does
+ *     not know, or a platform other than Windows.
+ * Callers fail CLOSED on both "gone" and "unknown" (nothing is typed), the
+ * opposite of shellBusy. Only "gone" may be reported as "the agent exited":
+ * "unknown" said that before and hid a live WSL agent from every count.
  */
 
 import { basename } from "path"
@@ -41,13 +49,43 @@ import { ptyPidOf } from "./pty"
 import { SHELL_IMAGES, consolePids, liveHelperPids } from "./shellBusy"
 import { processNames } from "./system"
 
+/** What the probe found in a pane's console. See the header for each. */
+export type AgentPresence = "alive" | "gone" | "unknown"
+
 /**
- * True when `pids` (the console's process list) holds a live process that is
- * not a shell, a console host or the helper. Pure.
+ * What `pids` (the console's process list) says about the agent. `names`
+ * should name the pty's own pid as well as the others: "gone" needs the root
+ * to be a known shell (a wsl.exe root is a WSL pane, and a bare one says
+ * nothing). Pure.
  *
- * A pid tasklist did not name is not counted: it most likely exited between
- * the two reads, and an unknown is never evidence of an agent.
+ * A pid tasklist did not name most likely exited between the two reads; it
+ * is never evidence of an agent, and never evidence of its absence either.
  */
+export function consolePresence(
+    pids: number[],
+    ptyPid: number,
+    helperPid: number | undefined,
+    names: Map<number, string> | null,
+    otherHelpers: ReadonlySet<number> = liveHelperPids,
+    ownImage?: string
+): AgentPresence {
+    if (!names) return "unknown"
+    // The helper attached to SOME console; if the pty's own process is not in
+    // its list, that console is not this pane's (or the shell is gone).
+    if (!pids.includes(ptyPid)) return "unknown"
+    let unsure = false
+    for (const pid of pids) {
+        if (pid === ptyPid || pid === helperPid || otherHelpers.has(pid)) continue
+        const image = names.get(pid)?.toLowerCase()
+        if (!image || NOT_AGENT_IMAGES.has(image)) unsure = true
+        else if (!SHELL_IMAGES.has(image) && image !== ownImage) return "alive"
+    }
+    const root = names.get(ptyPid)?.toLowerCase()
+    if (unsure || !root || !SHELL_IMAGES.has(root)) return "unknown"
+    return "gone"
+}
+
+/** True only when the console positively holds an agent (`consolePresence`). Pure. */
 export function agentInConsole(
     pids: number[],
     ptyPid: number,
@@ -56,16 +94,7 @@ export function agentInConsole(
     otherHelpers: ReadonlySet<number> = liveHelperPids,
     ownImage?: string
 ): boolean {
-    if (!names) return false
-    // The helper attached to SOME console; if the pty's own process is not in
-    // its list, that console is not this pane's (or the shell is gone).
-    if (!pids.includes(ptyPid)) return false
-    return pids.some((pid) => {
-        if (pid === ptyPid || pid === helperPid || otherHelpers.has(pid)) return false
-        const image = names.get(pid)?.toLowerCase()
-        if (!image || SHELL_IMAGES.has(image) || NOT_AGENT_IMAGES.has(image)) return false
-        return image !== ownImage
-    })
+    return consolePresence(pids, ptyPid, helperPid, names, otherHelpers, ownImage) === "alive"
 }
 
 /** Windows-side WSL processes: relays for a Linux agent that cannot be seen. Lower case. */
@@ -94,6 +123,8 @@ const realDeps: AliveDeps = {
     consolePids: (pid) => consolePids(pid),
     processNames: (pids) => processNames(pids)
 }
+/** The real dependencies, by identity: only they get the platform check (tests inject their own). */
+const realDepsRef: AliveDeps = realDeps
 
 /**
  * Whether the agent in `termId` is still running. One helper fork plus one
@@ -101,33 +132,33 @@ const realDeps: AliveDeps = {
  * ~2.5 s + 4 s on their timeouts): it runs only when someone answers, never on
  * the refresh tick.
  */
-export function agentAlive(termId: string, deps: Partial<AliveDeps> = {}): Promise<boolean> {
+export function agentAlive(termId: string, deps: Partial<AliveDeps> = {}): Promise<AgentPresence> {
     // One probe per pane at a time: concurrent answers (desk + phone, two
     // phones) share it, so two helpers never sit on one console together.
     const running = inFlight.get(termId)
     if (running) return running
-    const p = probe(termId, { ...realDeps, ...deps }).finally(() => inFlight.delete(termId))
+    const d = Object.keys(deps).length === 0 ? realDepsRef : { ...realDeps, ...deps }
+    const p = probe(termId, d).finally(() => inFlight.delete(termId))
     inFlight.set(termId, p)
     return p
 }
 
-const inFlight = new Map<string, Promise<boolean>>()
+const inFlight = new Map<string, Promise<AgentPresence>>()
 
-async function probe(termId: string, d: AliveDeps): Promise<boolean> {
+async function probe(termId: string, d: AliveDeps): Promise<AgentPresence> {
     try {
+        // Off Windows there is no console list to read: never "gone".
+        if (d === realDepsRef && process.platform !== "win32") return "unknown"
         const pid = d.ptyPid(termId)
-        if (!pid) return false
+        if (!pid) return "unknown"
         const list = await d.consolePids(pid)
-        if (list.pids.length === 0) return false
-        // agentInConsole repeats every check below; this only decides which
-        // pids are worth naming. The pty, the helpers and nothing else left
-        // means no agent, without asking tasklist at all.
-        if (!list.pids.includes(pid)) return false
-        const candidates = list.pids.filter((p) => p !== pid && p !== list.helperPid && !liveHelperPids.has(p))
-        if (candidates.length === 0) return false
-        const names = await d.processNames(candidates)
-        return agentInConsole(list.pids, pid, list.helperPid, names, liveHelperPids, ownExeImage())
+        // [] is consolePids' answer for a failure or a timeout.
+        if (list.pids.length === 0 || !list.pids.includes(pid)) return "unknown"
+        // The pty's own pid is named too: "gone" needs it to be a known shell.
+        const ask = list.pids.filter((p) => p !== list.helperPid && !liveHelperPids.has(p))
+        const names = await d.processNames(ask)
+        return consolePresence(list.pids, pid, list.helperPid, names, liveHelperPids, ownExeImage())
     } catch {
-        return false
+        return "unknown"
     }
 }

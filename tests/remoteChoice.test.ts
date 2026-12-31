@@ -28,8 +28,8 @@ const h = vi.hoisted(() => {
         written: [] as [string, string][],
         // Sessions whose pty input queue is draining a paste right now.
         pasting: new Set<string>(),
-        /** What the agent-liveness probe answers; false = the agent exited. */
-        alive: true,
+        /** What the agent-liveness probe answers: true alive, false gone (exited), "unknown" could not tell. */
+        alive: true as boolean | "unknown",
         /** How many probes have started, and how long each takes (ms). */
         probes: 0,
         probeMs: 50
@@ -75,9 +75,10 @@ vi.mock("../src/main/pty", async () => {
 // here it answers whatever the test says - after a real delay, as the real one
 // does, so frames sent behind a tap genuinely arrive while it is pending.
 vi.mock("../src/main/agentAlive", () => ({
-    agentAlive: (): Promise<boolean> => {
+    agentAlive: (): Promise<"alive" | "gone" | "unknown"> => {
         h.probes++
-        return new Promise((r) => setTimeout(() => r(h.alive), h.probeMs))
+        const a = h.alive
+        return new Promise((r) => setTimeout(() => r(a === "unknown" ? "unknown" : a ? "alive" : "gone"), h.probeMs))
     }
 }))
 vi.mock("../src/main/projects", () => ({
@@ -544,6 +545,26 @@ describe("{t:\"choice\"} - answering a permission prompt from a phone (Task 6)",
             const again = await tap(ws, { id: "t1", decisionId: d.id, send: "1" })
             expect(again.reason).toMatch(/exited/)
             expect(h.written).toEqual([])
+        } finally {
+            ws.close()
+        }
+    })
+
+    // A probe that could not tell (a WSL pane, a helper timeout) refuses as
+    // well, but must not claim an exit or retire the card: the agent may be
+    // asking right now.
+    it("refuses as unverified when the probe cannot tell, and keeps the card", async () => {
+        const d = menuOn("t1")
+        h.alive = "unknown"
+        const ws = await pairedSocket()
+        try {
+            await attach(ws, "t1")
+            const res = await tap(ws, { id: "t1", decisionId: d.id, send: "1" })
+            expect(res.outcome).toBe("rejected")
+            expect(res.reason).toMatch(/couldn't confirm/)
+            expect(res.reason).not.toMatch(/exited/)
+            expect(h.written).toEqual([])
+            expect(decisionFor("t1")?.id).toBe(d.id)
         } finally {
             ws.close()
         }

@@ -121,7 +121,7 @@ vi.mock("../src/main/pty", () => ({
 }))
 // The agent-liveness probe forks node-pty's console helper and runs tasklist;
 // here it answers whatever the test says.
-vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<boolean> => true }))
+vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<"alive"> => "alive" }))
 const { refreshDecision, answerDecision, clearDecision, forgetDecisions } = await import("../src/main/decisions")
 
 function feed(chunk: string): void {

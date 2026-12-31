@@ -19,8 +19,10 @@ vi.mock("../src/main/pty", () => ({
 
 // The agent-liveness probe forks node-pty's console helper and runs tasklist;
 // here it answers whatever the test says.
-let alive = true
-vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<boolean> => alive }))
+let alive: boolean | "unknown" = true
+vi.mock("../src/main/agentAlive", () => ({
+    agentAlive: async (): Promise<"alive" | "gone" | "unknown"> => (alive === "unknown" ? "unknown" : alive ? "alive" : "gone")
+}))
 
 const { refreshDecision, answerDecision, forgetDecisions } = await import("../src/main/decisions")
 
@@ -93,6 +95,17 @@ describe("answerDecision", () => {
         alive = false
         expect(await answerDecision("t1", d.id, d.options[0].send)).toEqual({ ok: false, reason: "exited" })
         expect(writes).toEqual([])
+    })
+
+    it("refuses as unverified when the probe cannot tell, and does not retire the card", async () => {
+        const d = refreshDecision("t1", "waiting", true)!
+        alive = "unknown"
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: false, reason: "unverified" })
+        expect(writes).toEqual([])
+        // Still the live decision: a probe that can tell may answer it.
+        expect(refreshDecision("t1", "waiting", true)?.id).toBe(d.id)
+        alive = true
+        expect(await answerDecision("t1", d.id, "1")).toEqual({ ok: true })
     })
 
     it("refuses while a paste drains, without spending the decision", async () => {

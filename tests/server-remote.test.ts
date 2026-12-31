@@ -31,7 +31,7 @@ const h = vi.hoisted(() => {
         buffers: {} as Record<string, string>,
         replays: {} as Record<string, string>,
         /** What the agent-liveness probe answers. */
-        alive: true
+        alive: true as boolean
     }
 })
 
@@ -97,7 +97,7 @@ vi.mock("../src/main/pty", async () => {
 })
 // The agent-liveness probe forks node-pty's console helper and runs tasklist;
 // here it answers whatever the test says.
-vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<boolean> => h.alive }))
+vi.mock("../src/main/agentAlive", () => ({ agentAlive: async (): Promise<"alive" | "gone"> => (h.alive ? "alive" : "gone") }))
 vi.mock("../src/main/projects", () => ({
     listProjects: () => ({ projects: h.projects, activeId: null })
 }))

@@ -13,7 +13,7 @@ import { detectApprovalBlock, promptRow } from "../shared/approval"
 import { windowCut } from "../shared/tail"
 import type { DecisionOption, DecisionSnapshot, DecisionView } from "../shared/decision"
 import { getTail, isLivePty, isPasting, tailDigest, tailWindow, writePty } from "./pty"
-import { agentAlive } from "./agentAlive"
+import { agentAlive, type AgentPresence } from "./agentAlive"
 
 /** The window the classifier reads. Same 16 lines the Overview has always read. */
 const WINDOW = 16
@@ -364,7 +364,9 @@ export type ConsumeResult =
     | { ok: true; send: string; termId: string }
     | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "exited" }
 
-export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" | "exited" }
+export type AnswerResult =
+    | { ok: true }
+    | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" | "exited" | "unverified" }
 
 /**
  * The answer-time liveness gate, shared by the desk (`answerDecision`) and the
@@ -377,20 +379,23 @@ export type AnswerResult = { ok: true } | { ok: false; reason: "unknown" | "cons
  * or a digit into the bare shell, where cmd.exe runs a `y.bat` / `1.bat` the
  * repo planted. See agentAlive.ts for the signal and what it cannot see.
  *
- * On "not there" (including "could not tell") the session's decision is
+ * Answers the probe's three states. Callers type only on "alive".
+ *
+ * On "gone" (positive evidence of a bare shell) the session's decision is
  * retired the way an answer retires it - spent id, `answeredAt` at the current
  * end - so the 1 s refresh does not re-mint the dead agent's card. Only a
  * prompt drawn after this moment is offered again, which is what a restarted
- * agent does.
+ * agent does. On "unknown" nothing is retired: the probe could not tell (a WSL
+ * pane, a timeout), the agent may well be asking, and its card must stay.
  */
-export async function agentStillThere(termId: string): Promise<boolean> {
-    let alive = false
+export async function agentStillThere(termId: string): Promise<AgentPresence> {
+    let presence: AgentPresence = "unknown"
     try {
-        alive = await agentAlive(termId)
+        presence = await agentAlive(termId)
     } catch {
-        alive = false
+        presence = "unknown"
     }
-    if (!alive) {
+    if (presence === "gone") {
         const d = pending.get(termId)
         if (d) {
             consumed.set(d.id, termId)
@@ -399,7 +404,7 @@ export async function agentStillThere(termId: string): Promise<boolean> {
         pending.delete(termId)
         answeredAt.set(termId, tailWindow(termId).end)
     }
-    return alive
+    return presence
 }
 
 /** The synchronous refusals `answerDecision` makes before and after its probe. */
@@ -432,8 +437,10 @@ export async function answerDecision(termId: string, decisionId: string, send: s
     if (pre) return pre
     // Only the session's live decision is worth a probe: any other id that got
     // past the precheck is spent, and `consumeDecision` refuses it below.
-    if (pending.get(termId)?.id === decisionId && !(await agentStillThere(termId))) {
-        return { ok: false, reason: "exited" }
+    if (pending.get(termId)?.id === decisionId) {
+        const presence = await agentStillThere(termId)
+        if (presence === "gone") return { ok: false, reason: "exited" }
+        if (presence !== "alive") return { ok: false, reason: "unverified" }
     }
     // Everything again after the await, then synchronous from check to write:
     // the probe took real time, in which the screen may have moved, a paste
