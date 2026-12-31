@@ -86,7 +86,7 @@ const CRED_WHOLE = new Set(["code", "sid", "sig", "pass", "state"])
 /** Is `name` a parameter whose value is a credential? Pure. */
 export function sensitiveParam(name: string): boolean {
     const n = name.toLowerCase().replace(/[^a-z0-9]/g, "")
-    if (CRED_WORD.test(n)) return true
+    if (CRED_WORD.test(n) || CRED_WHOLE.has(n)) return true
     // The short names as WORDS of the name: device_code, connect.sid, userPass.
     const words = name
         .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -145,7 +145,9 @@ const q = (s: string, n: number): string => JSON.stringify(one(s, n))
 
 /** Every http(s) or ws(s) URL inside a line, any case, made safe (`safeUrl`). Pure. */
 export function safeUrlsIn(line: string): string {
-    return line.replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi, (u) => safeUrl(u))
+    // No \b: a URL glued to an escape's tail ("[31mhttps://...") or to "%c"
+    // must still be found.
+    return line.replace(/(?:https?|wss?):\/\/[^\s"'<>]+/gi, (u) => safeUrl(u))
 }
 
 /**

@@ -373,3 +373,22 @@ describe("redaction edges", () => {
         expect(out).toContain("WebSocket connection to 'wss://example.com/live?token=REDACTED' failed")
     })
 })
+
+describe("redaction regressions", () => {
+    it("finds a URL glued to an escape sequence or a %c directive", () => {
+        const t = composeFeedback({
+            comments: [comment],
+            console: [
+                { level: 3, message: "\u001b[31mhttps://example.com/a?token=red1" },
+                { level: 3, message: "%chttps://example.com/b?token=red2 color: red;" }
+            ],
+            net: null,
+            screenshot: null
+        })
+        expect(t).not.toMatch(/red1|red2/)
+    })
+
+    it("matches a short credential name written as one word in any case", () => {
+        for (const n of ["sId", "sID", "s_id", "SID"]) expect(sensitiveParam(n), n).toBe(true)
+    })
+})
