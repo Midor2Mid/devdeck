@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fewer git processes at idle:** the status bar's identity check is one git process
+  instead of three, the branch comes from the same `git status` that counts changes,
+  and Mission counts each project's changes from the list it already reads instead of
+  asking git a second time. Measured: 30 to 15 git processes a minute in the Terminal
+  view with one project, 302 to 143 in Mission with eight.
 - **Chord labels say what works where you are:** in the Terminal view the search pill
   and File > Find Anything show Ctrl+Shift+P (a focused terminal keeps Ctrl+K), and
   View > Zoom shows no chord, because Ctrl+= there sizes the terminal's text. Find
@@ -18,7 +23,8 @@
   (`.devdeck/feedback/`, kept out of git, newest 20 kept), with only a fixed line naming
   it typed into the terminal, and only when an agent is really running there and no
   permission prompt is waiting. The file marks your notes apart from captured page
-  output, and credentials in URLs and console lines are masked.
+  output; every URL in it keeps only its scheme, host and path (query and fragment
+  become `?…` / `#…`), and credentials in console lines are masked.
   Console styling (`%c`) no longer leaks into it, and the selector tag is no longer in
   the accent colour.
 - **The Browser's address field shows the address being loaded** when no page is open

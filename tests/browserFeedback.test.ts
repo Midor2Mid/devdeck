@@ -6,8 +6,7 @@ import {
     FEEDBACK_HEADER,
     feedbackInputFrom,
     safeUrl,
-    safeUrlsIn,
-    sensitiveParam,
+    stripUrlsIn,
     FEEDBACK_CAP,
     markSent,
     markSentIds,
@@ -18,7 +17,6 @@ import {
     stripConsoleFormat,
     unsent
 } from "../src/renderer/src/browserFeedback"
-import { maskCredentialParams } from "../src/shared/browserFeedbackFile"
 import { redact } from "../src/main/redact"
 
 const comment = { selector: "#a", tag: "a", text: "Save", url: "https://x.test/", note: "make it blue" }
@@ -264,32 +262,39 @@ describe("the feedback file", () => {
         expect(t).toContain('  - "POST" 500 "https://x.test/api"\n')
     })
 
-    it("strips userinfo and masks credential parameters in every URL it writes", () => {
+    it("drops userinfo, query and fragment from every URL it writes", () => {
         const t = composeFeedback({
             comments: [{ ...comment, url: "https://u:pw@example.com/p?token=s3cret&q=1" }],
             console: [],
             net: [{ method: "GET", url: "https://x.test/cb#access_token=zzz&x=1", status: 401, failed: false }],
             screenshot: null
         })
-        expect(t).not.toMatch(/s3cret|zzz|u:pw/)
-        expect(t).toContain("q=1")
+        expect(t).not.toMatch(/s3cret|zzz|u:pw|q=1/)
+        expect(t).toContain('"https://example.com/p?…"')
+        expect(t).toContain('"https://x.test/cb#…"')
     })
 })
 
-describe("safeUrl", () => {
-    it("drops user:pass@ and masks token, key, secret, password, code and auth values", () => {
-        expect(safeUrl("https://me:pw@example.com/x?api_key=1&code=2&password=3&auth=4&page=5")).toBe(
-            "https://example.com/x?api_key=REDACTED&code=REDACTED&password=REDACTED&auth=REDACTED&page=5"
+describe("safeUrl / stripUrlsIn: scheme, host and path only", () => {
+    it("keeps where a page is and drops what its query and fragment carried", () => {
+        expect(safeUrl("https://me:pw@example.com/x?api_key=1&page=5")).toBe("https://example.com/x?…")
+        expect(safeUrl("https://example.com/#id_token=abc")).toBe("https://example.com/#…")
+        expect(safeUrl("https://example.com/#/cb?accessToken=zzz&tab=2")).toBe("https://example.com/#…")
+        expect(safeUrl("https://a.test/x")).toBe("https://a.test/x")
+        expect(safeUrl("ftp://u:p@host.test/x")).toBe("ftp://host.test/x")
+    })
+
+    it("leaves text that is not URL- or path-like alone", () => {
+        expect(stripUrlsIn("Error #42: what? see button#buy")).toBe("Error #42: what? see button#buy")
+        expect(stripUrlsIn("GET https://x.test/a 404")).toBe("GET https://x.test/a 404")
+    })
+
+    it("cuts at the first ? or # and keeps what follows the token", () => {
+        expect(stripUrlsIn('GET https://u:p@example.com/x?sessionId=abc failed "here"')).toBe(
+            'GET https://example.com/x?… failed "here"'
         )
-        expect(safeUrl("https://example.com/#id_token=abc")).toBe("https://example.com/#id_token=REDACTED")
-    })
-
-    it("leaves a clean URL alone, and only strips userinfo from something that is not a URL", () => {
-        expect(safeUrl("https://a.test/x?q=1#top")).toBe("https://a.test/x?q=1#top")
-        expect(safeUrl("not a url //u:p@example.com")).toBe("not a url //example.com")
     })
 })
-
 describe("feedbackInputFrom (the bridge's shape check)", () => {
     const ok = { comments: [comment], console: [{ level: 2, message: "m" }], net: null, screenshot: null }
 
@@ -306,100 +311,9 @@ describe("feedbackInputFrom (the bridge's shape check)", () => {
     })
 })
 
-describe("credential parameters, by word", () => {
-    it("matches camelCase, separators and credential words inside a name", () => {
-        for (const n of ["accessToken", "access_token", "X-Api-Key", "sessionId", "client_secret", "refreshToken", "AUTH", "jwt", "sig"]) {
-            expect(sensitiveParam(n), n).toBe(true)
-        }
-    })
-
-    it("leaves ordinary names alone", () => {
-        for (const n of ["page", "q", "inside", "sort", "id", "lang"]) expect(sensitiveParam(n), n).toBe(false)
-    })
-
-    it("masks a hash router's query after its first ?, keeping the route", () => {
-        expect(safeUrl("https://example.com/#/cb?accessToken=zzz&tab=2")).toBe("https://example.com/#/cb?accessToken=REDACTED&tab=2")
-    })
-})
-
-describe("every page field goes through the URL and credential passes", () => {
-    const redactLine = (l: string): string => l.replace(/ghp_[A-Za-z0-9]+/g, "[REDACTED]")
-
-    it("makes URLs inside console lines safe before redacting them", () => {
-        expect(safeUrlsIn('GET https://u:p@example.com/x?sessionId=abc failed "here"')).toBe(
-            'GET https://example.com/x?sessionId=REDACTED failed "here"'
-        )
-        const t = composeFeedback(
-            {
-                comments: [comment],
-                console: [{ level: 3, message: "fetch https://example.com/a?apiKey=k1 ghp_abc123" }],
-                net: null,
-                screenshot: null
-            },
-            { redactLine }
-        )
-        expect(t).not.toMatch(/k1|ghp_abc123/)
-    })
-
-    it("redacts the picked selector, text and URLs, not only the console", () => {
-        const t = composeFeedback(
-            {
-                comments: [{ ...comment, selector: "#ghp_sel1", text: "token ghp_txt2 at https://example.com/?code=c3", url: "https://example.com/ghp_url4" }],
-                console: [],
-                net: [{ method: "GET", url: "https://example.com/ghp_net5", status: 500, failed: false }],
-                screenshot: null
-            },
-            { redactLine }
-        )
-        expect(t).not.toMatch(/ghp_sel1|ghp_txt2|c3|ghp_url4|ghp_net5/)
-    })
-})
-
-describe("redaction edges", () => {
-    it("masks parameters on both sides of a fragment's ?", () => {
-        const out = safeUrl("https://example.com/#code=abc&redirect=/x?y=1&token=t")
-        expect(out).not.toMatch(/abc|token=t\b/)
-        expect(out).toContain("y=1")
-    })
-
-    it("treats a short credential name as a word inside a longer name", () => {
-        for (const n of ["device_code", "connect.sid", "user_pass", "authCode"]) expect(sensitiveParam(n), n).toBe(true)
-        expect(sensitiveParam("passage")).toBe(false)
-        expect(sensitiveParam("codec")).toBe(false)
-    })
-
-    it("makes ws/wss and upper-case URLs in console lines safe", () => {
-        const msg = "WebSocket connection to 'wss://example.com/live?token=sekret' failed: HTTPS://EXAMPLE.COM/a?apikey=k9"
-        const out = safeUrlsIn(msg)
-        expect(out).not.toMatch(/sekret|k9/)
-        expect(out).toContain("WebSocket connection to 'wss://example.com/live?token=REDACTED' failed")
-    })
-})
-
-describe("redaction regressions", () => {
-    it("finds a URL glued to an escape sequence or a %c directive", () => {
-        const t = composeFeedback({
-            comments: [comment],
-            console: [
-                { level: 3, message: "\u001b[31mhttps://example.com/a?token=red1" },
-                { level: 3, message: "%chttps://example.com/b?token=red2 color: red;" }
-            ],
-            net: null,
-            screenshot: null
-        })
-        expect(t).not.toMatch(/red1|red2/)
-    })
-
-    it("matches a short credential name written as one word in any case", () => {
-        for (const n of ["sId", "sID", "s_id", "SID"]) expect(sensitiveParam(n), n).toBe(true)
-    })
-})
-
-describe("credential parameters in forms safeUrl's parser never sees", () => {
-    // Each of these survived composeFeedback (and main's redact()) before the
-    // line-level parameter pass: an encoded query nested in another parameter,
-    // a %3D inside a key, a URL the URL parser refuses, JSON-escaped slashes, a
-    // relative URL and a cookie in console text.
+describe("no query or fragment content survives, in any page field", () => {
+    // Inputs from earlier rounds of the parameter masker, each of which got
+    // past one version of it. None of them needs a credential-name guess now.
     const leaks = [
         ["nested, encoded", "https://app.test/login?next=%2Fcb%3Faccess_token%3Dleak01"],
         ["nested absolute URL", "https://app.test/?redirect=https%3A%2F%2Fx.test%2Fcb%3Fcode%3Dleak02"],
@@ -407,11 +321,22 @@ describe("credential parameters in forms safeUrl's parser never sees", () => {
         ["unparseable URL", "https://app.test:99999/cb?code=leak04"],
         ["JSON-escaped slashes", 'fetch failed {"url":"https:\\/\\/api.test\\/cb?code=leak05"}'],
         ["relative URL", "GET /cb?code=leak06&state=leak07 404"],
-        ["cookie text", "cookie sid=leak08; path=/"]
+        ["fragment on both sides of its ?", "https://example.com/#code=leak08&redirect=/x?y=1&token=leak09"],
+        ["ws/wss", "WebSocket connection to 'wss://example.com/live?token=leak10' failed"],
+        ["upper-case scheme", "HTTPS://EXAMPLE.COM/a?apikey=leak11"],
+        ["glued to an escape", "\u001b[31mhttps://example.com/a?token=leak12"],
+        ["glued to %c", "%chttps://example.com/b?token=leak13 color: red;"],
+        ["encoded ? after an encoded slash", "redirect=%2Fcb%3Fx%3D1%2526token%253Dleak14"],
+        ["double-encoded ?", "/cb%253Ftoken%253Dleak15"],
+        ["quoted href", '<a href="/cb?code=leak16">'],
+        ["single-quoted url", "url='/cb?sid=leak17'"],
+        ["unquoted next=", "next=/cb?code=leak18 x"],
+        ["%E9 before an encoded query", "next=%E9%2Fcb%3Ftoken%253Dleak19"],
+        ["quoted value with %26", "href='https://x.test/a?k=leak20%26tail'"]
     ] as const
 
     for (const [name, s] of leaks) {
-        it(`masks ${name} in every page field`, () => {
+        it(`drops ${name}`, () => {
             const t = composeFeedback({
                 comments: [{ ...comment, url: s, text: s, selector: s }],
                 console: [{ level: 3, message: s }],
@@ -422,79 +347,34 @@ describe("credential parameters in forms safeUrl's parser never sees", () => {
         })
     }
 
-    it("keeps ordinary parameters", () => {
-        const t = composeFeedback({ comments: [{ ...comment, url: "https://x.test/?page=2&q=blue" }], console: [], net: null, screenshot: null })
-        expect(t).toContain("page=2&q=blue")
-    })
-})
-
-describe("the masker after main's redact()", () => {
-    const real = { redactLine: (l: string): string => redact(l) }
-    const fb = (message: string): string =>
-        composeFeedback({ comments: [comment], console: [{ level: 3, message }], net: null, screenshot: null }, real)
-
-    it("lets redact() see a Bearer token before the parameter pass cuts it apart", () => {
-        const t = fb("Authorization=Bearer abcdefghijklmnopqrstuvwxyz0123")
-        expect(t).not.toContain("abcdefghijklmnopqrstuvwxyz0123")
-        expect(t).toContain("[redacted:")
+    it("passes element text, selectors and console lines through redactLine", () => {
+        const redactLine = (l: string): string => l.replace(/ghp_[A-Za-z0-9]+/g, "[REDACTED]")
+        const t = composeFeedback(
+            {
+                comments: [{ ...comment, selector: "#ghp_sel1", text: "token ghp_txt2", url: "https://example.com/ghp_url4" }],
+                console: [{ level: 3, message: "fetch failed ghp_con3" }],
+                net: [{ method: "GET", url: "https://example.com/ghp_net5", status: 500, failed: false }],
+                screenshot: null
+            },
+            { redactLine }
+        )
+        expect(t).not.toMatch(/ghp_sel1|ghp_txt2|ghp_con3|ghp_url4|ghp_net5/)
     })
 
-    it("lets redact() take a whole PEM block named as a parameter", () => {
-        const t = fb("PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY----- MIIEpAIBAAKCAQEAsecretbody -----END RSA PRIVATE KEY-----")
-        expect(t).not.toContain("MIIEpAIBAAKCAQEAsecretbody")
-        expect(t).toContain("[redacted:")
-    })
-
-    it("leaves a value redact() already replaced as it was", () => {
-        expect(maskCredentialParams("token=[redacted:jwt] x")).toBe("token=[redacted:jwt] x")
-    })
-})
-
-describe("double encoding and quoted values", () => {
-    it("masks a credential behind %253D", () => {
-        expect(maskCredentialParams("next=token%253Dleak11")).not.toContain("leak11")
-        expect(maskCredentialParams("/cb%3Ftoken%253Dleak12")).not.toContain("leak12")
-        expect(maskCredentialParams("next=x%25253Dy%252526access_token%25253Dleak13")).not.toContain("leak13")
-    })
-
-    it("masks a credential behind %2526", () => {
-        expect(maskCredentialParams("redirect=%2Fcb%3Fx%3D1%2526token%253Dleak14")).not.toContain("leak14")
-        expect(maskCredentialParams("next=a%2526code%253Dleak15")).not.toContain("leak15")
-    })
-
-    it("masks a quoted value whole, spaces and %26 included", () => {
-        expect(maskCredentialParams('token="leak16 more" rest')).toBe("token=REDACTED rest")
-        expect(maskCredentialParams("api_key='leak17%26tail' x")).toBe("api_key=REDACTED x")
-        expect(maskCredentialParams("token=leak18%26tail")).not.toContain("leak18")
-    })
-
-    it("keeps an ordinary encoded or quoted value", () => {
-        expect(maskCredentialParams("next=%2Fhome%253Fpage%253D2")).toBe("next=%2Fhome%253Fpage%253D2")
-        expect(maskCredentialParams('q="blue shoes"')).toBe('q="blue shoes"')
-    })
-})
-
-describe("masker regressions", () => {
-    it("masks a credential inside a quoted value under an ordinary name", () => {
-        const a = maskCredentialParams('<a href="/cb?code=leak21">')
-        expect(a).not.toContain("leak21")
-        expect(a).toContain('href="/cb?code=REDACTED"')
-        expect(maskCredentialParams("url='/cb?sid=leak22'")).not.toContain("leak22")
-    })
-
-    it("masks an unquoted value that carries a query of its own", () => {
-        expect(maskCredentialParams("next=/cb?code=leak23 x")).not.toContain("leak23")
-    })
-
-    it("does not fail open on a value that is not valid UTF-8 escaping", () => {
-        expect(maskCredentialParams("next=%E9%2Fcb%3Ftoken%253Dleak24")).not.toContain("leak24")
-        // %74 is "t": only a decode finds the name, and %E9 used to make the decode throw.
-        expect(maskCredentialParams("next=%E9%20%74oken%3Dleak25")).not.toContain("leak25")
-    })
-
-    it("skips only a value that is a redaction marker whole", () => {
-        const t = maskCredentialParams("token=[redacted:jwt].ciphertext.tag")
-        expect(t).not.toContain("ciphertext")
-        expect(maskCredentialParams("token=[redacted:jwt]")).toBe("token=[redacted:jwt]")
+    it("with main's real redact(): a Bearer token and a PEM block in console text", () => {
+        const real = { redactLine: (l: string): string => redact(l) }
+        const t = composeFeedback(
+            {
+                comments: [comment],
+                console: [
+                    { level: 3, message: "Authorization=Bearer abcdefghijklmnopqrstuvwxyz0123" },
+                    { level: 3, message: "PRIVATE_KEY=-----BEGIN RSA PRIVATE KEY----- MIIEpAIBAAKCAQEAsecretbody -----END RSA PRIVATE KEY-----" }
+                ],
+                net: null,
+                screenshot: null
+            },
+            real
+        )
+        expect(t).not.toMatch(/abcdefghijklmnopqrstuvwxyz0123|MIIEpAIBAAKCAQEAsecretbody/)
     })
 })
