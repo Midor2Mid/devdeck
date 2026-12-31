@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest"
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, existsSync } from "fs"
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync, existsSync, symlinkSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { FEEDBACK_KEEP, writeFeedbackFile } from "../src/main/feedbackFile"
@@ -36,5 +36,21 @@ describe("writeFeedbackFile", () => {
         expect(existsSync(join(root, ".devdeck", "feedback", "feedback-1006.md"))).toBe(true)
         expect(existsSync(join(root, ".devdeck", "feedback", "feedback-1005.md"))).toBe(false)
         expect(existsSync(join(root, ".devdeck", "feedback", "notes.txt"))).toBe(true)
+    })
+})
+
+describe("writeFeedbackFile and a linked .devdeck", () => {
+    it("writes nothing when .devdeck is a junction out of the project", () => {
+        const outside = mkdtempSync(join(tmpdir(), "devdeck-out-"))
+        try {
+            // A directory junction needs no privilege on Windows; elsewhere it is a symlink.
+            symlinkSync(outside, join(root, ".devdeck"), "junction")
+            expect(writeFeedbackFile(root, "body", 7)).toBeNull()
+            // Nothing was created through the link: no feedback folder, no ignore file.
+            expect(readdirSync(outside)).toEqual([])
+        } finally {
+            rmSync(join(root, ".devdeck"), { recursive: false, force: true })
+            rmSync(outside, { recursive: true, force: true })
+        }
     })
 })

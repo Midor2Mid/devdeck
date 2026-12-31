@@ -5,6 +5,8 @@ export {
     feedbackInputFrom,
     stripConsoleFormat,
     safeUrl,
+    safeUrlsIn,
+    sensitiveParam,
     type FeedbackComment,
     type FeedbackInput
 } from "../../shared/browserFeedbackFile"

@@ -6,6 +6,8 @@ import {
     FEEDBACK_HEADER,
     feedbackInputFrom,
     safeUrl,
+    safeUrlsIn,
+    sensitiveParam,
     FEEDBACK_CAP,
     markSent,
     markSentIds,
@@ -262,7 +264,7 @@ describe("the feedback file", () => {
 
     it("strips userinfo and masks credential parameters in every URL it writes", () => {
         const t = composeFeedback({
-            comments: [{ ...comment, url: "https://u:pw@x.test/p?token=s3cret&q=1" }],
+            comments: [{ ...comment, url: "https://u:pw@example.com/p?token=s3cret&q=1" }],
             console: [],
             net: [{ method: "GET", url: "https://x.test/cb#access_token=zzz&x=1", status: 401, failed: false }],
             screenshot: null
@@ -274,15 +276,15 @@ describe("the feedback file", () => {
 
 describe("safeUrl", () => {
     it("drops user:pass@ and masks token, key, secret, password, code and auth values", () => {
-        expect(safeUrl("https://me:pw@a.test/x?api_key=1&code=2&password=3&auth=4&page=5")).toBe(
-            "https://a.test/x?api_key=REDACTED&code=REDACTED&password=REDACTED&auth=REDACTED&page=5"
+        expect(safeUrl("https://me:pw@example.com/x?api_key=1&code=2&password=3&auth=4&page=5")).toBe(
+            "https://example.com/x?api_key=REDACTED&code=REDACTED&password=REDACTED&auth=REDACTED&page=5"
         )
-        expect(safeUrl("https://a.test/#id_token=abc")).toBe("https://a.test/#id_token=REDACTED")
+        expect(safeUrl("https://example.com/#id_token=abc")).toBe("https://example.com/#id_token=REDACTED")
     })
 
     it("leaves a clean URL alone, and only strips userinfo from something that is not a URL", () => {
         expect(safeUrl("https://a.test/x?q=1#top")).toBe("https://a.test/x?q=1#top")
-        expect(safeUrl("not a url //u:p@host")).toBe("not a url //host")
+        expect(safeUrl("not a url //u:p@example.com")).toBe("not a url //example.com")
     })
 })
 
@@ -299,5 +301,54 @@ describe("feedbackInputFrom (the bridge's shape check)", () => {
         expect(feedbackInputFrom({ ...ok, comments: [{ ...comment, note: 5 }] })).toBeNull()
         expect(feedbackInputFrom({ ...ok, net: [{ method: "GET" }] })).toBeNull()
         expect(feedbackInputFrom({ ...ok, screenshot: 3 })).toBeNull()
+    })
+})
+
+describe("credential parameters, by word", () => {
+    it("matches camelCase, separators and credential words inside a name", () => {
+        for (const n of ["accessToken", "access_token", "X-Api-Key", "sessionId", "client_secret", "refreshToken", "AUTH", "jwt", "sig"]) {
+            expect(sensitiveParam(n), n).toBe(true)
+        }
+    })
+
+    it("leaves ordinary names alone", () => {
+        for (const n of ["page", "q", "inside", "sort", "id", "lang"]) expect(sensitiveParam(n), n).toBe(false)
+    })
+
+    it("masks a hash router's query after its first ?, keeping the route", () => {
+        expect(safeUrl("https://example.com/#/cb?accessToken=zzz&tab=2")).toBe("https://example.com/#/cb?accessToken=REDACTED&tab=2")
+    })
+})
+
+describe("every page field goes through the URL and credential passes", () => {
+    const redactLine = (l: string): string => l.replace(/ghp_[A-Za-z0-9]+/g, "[REDACTED]")
+
+    it("makes URLs inside console lines safe before redacting them", () => {
+        expect(safeUrlsIn('GET https://u:p@example.com/x?sessionId=abc failed "here"')).toBe(
+            'GET https://example.com/x?sessionId=REDACTED failed "here"'
+        )
+        const t = composeFeedback(
+            {
+                comments: [comment],
+                console: [{ level: 3, message: "fetch https://example.com/a?apiKey=k1 ghp_abc123" }],
+                net: null,
+                screenshot: null
+            },
+            { redactLine }
+        )
+        expect(t).not.toMatch(/k1|ghp_abc123/)
+    })
+
+    it("redacts the picked selector, text and URLs, not only the console", () => {
+        const t = composeFeedback(
+            {
+                comments: [{ ...comment, selector: "#ghp_sel1", text: "token ghp_txt2 at https://example.com/?code=c3", url: "https://example.com/ghp_url4" }],
+                console: [],
+                net: [{ method: "GET", url: "https://example.com/ghp_net5", status: 500, failed: false }],
+                screenshot: null
+            },
+            { redactLine }
+        )
+        expect(t).not.toMatch(/ghp_sel1|ghp_txt2|c3|ghp_url4|ghp_net5/)
     })
 })

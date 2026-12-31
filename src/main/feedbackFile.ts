@@ -31,12 +31,17 @@ function feedbackFiles(dir: string): string[] {
  */
 export function writeFeedbackFile(root: string, body: string, now: number = Date.now()): string | null {
     const devdeck = join(root, ".devdeck")
-    mkdirSync(devdeck, { recursive: true })
+    const dir = join(devdeck, "feedback")
+    // Before anything is created: an existing .devdeck (or feedback) that is
+    // a junction or symlink out of the project would otherwise take the mkdir
+    // and the writes with it. isWithinRoots resolves the deepest part that
+    // exists, so this sees through a link that is already there.
+    if (!isWithinRoots(dir, [root])) return null
+    mkdirSync(dir, { recursive: true })
+    // And again once it exists, for a link created in between.
+    if (!isWithinRoots(dir, [root])) return null
     const ignore = join(devdeck, ".gitignore")
     if (!existsSync(ignore)) atomicWrite(ignore, "*\n")
-    const dir = join(devdeck, "feedback")
-    mkdirSync(dir, { recursive: true })
-    if (!isWithinRoots(dir, [root])) return null
     const name = feedbackFileName(now)
     atomicWrite(join(dir, name), body)
     for (const old of feedbackFiles(dir).slice(FEEDBACK_KEEP)) {
