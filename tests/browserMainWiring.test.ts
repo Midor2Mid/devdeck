@@ -80,17 +80,19 @@ describe("main wiring", () => {
         expect(effect).toMatch(/if \(modeRef\.current\) setMode\(false\)/)
     })
 
-    it("the agent prompt from the browser is composed only by composeFeedback", () => {
+    it("the agent's feedback is composed only by main, from checked input, into a file", () => {
         const COMMENTS = code("../src/renderer/src/components/BrowserComments.tsx")
-        expect(COMMENTS).toMatch(/const text = composeFeedback\(/)
-        // One hand-over, bound to the session the button named, through the
-        // gated path (main writes a file and types a fixed line) - never the
-        // ungated sendToAgent, which types its text into whatever is there.
+        // The renderer sends the structured input, bound to the named session,
+        // through the gated path - never text, and never the ungated sendToAgent.
+        expect(COMMENTS).not.toMatch(/composeFeedback\(/)
         expect(COMMENTS).not.toMatch(/sendToAgent\(/)
         expect(COMMENTS.match(/sendToTerm\(/g)?.length).toBe(1)
-        expect(COMMENTS).toMatch(/sendToTerm\(termId, text\)/)
+        expect(COMMENTS).toMatch(/sendToTerm\(termId, input\)/)
         const STORE = code("../src/renderer/src/store.ts")
         expect(STORE).toMatch(/window\.api\.pty\.sendFeedbackToAgent\(/)
+        // Main composes with redaction and writes the file it names.
+        expect(MAIN).toMatch(/compose: \(fb\) => composeFeedback\(fb, \{ redactLine: \(l\) => redact\(l\) \}\)/)
+        expect(MAIN).toMatch(/writeFeedbackFile\(root, body\)/)
     })
 
     it("the about:blank backstop drains its promise", () => {

@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import type { FeedbackInput } from "../../shared/browserFeedbackFile"
 import { agentSendBlock, forgetGone, pruneGone, recordGone, type AgentGone } from "./agentGone"
 import type { NotifyState, BadgeState, Project, ChangeFile } from "../../preload/index"
 import { useSettings, aiModeAgents, acceptsPromptArg, settingsLoaded, SHELL_LABELS } from "./settings"
@@ -756,7 +757,7 @@ interface AppState extends Persisted {
      * only a fixed line naming it, after probing that an agent is there and no
      * prompt is waiting (main/agentSend.ts). `error` is the toast's clause.
      */
-    sendToTerm: (termId: string, text: string) => Promise<{ ok: true } | { ok: false; error: string }>
+    sendToTerm: (termId: string, input: FeedbackInput) => Promise<{ ok: true } | { ok: false; error: string }>
     /** Send the same text to every given terminal (fire-to-many). */
     broadcast: (termIds: string[], text: string) => void
     /**
@@ -4395,7 +4396,7 @@ export const useStore = create<AppState>((set, get) => {
             return true
         },
 
-        sendToTerm: async (termId, text) => {
+        sendToTerm: async (termId, input) => {
             const s = get()
             const pid = Object.keys(s.tabsByProject).find((id) => s.tabsByProject[id].some((t) => hasLeaf(t.root, termId)))
             const projectPath = s.projects.find((p) => p.id === pid)?.path
@@ -4409,7 +4410,7 @@ export const useStore = create<AppState>((set, get) => {
             if (block === "not-agent") return { ok: false, error: "that pane is not an agent session - nothing was sent" }
             let r: Awaited<ReturnType<typeof window.api.pty.sendFeedbackToAgent>>
             try {
-                r = await window.api.pty.sendFeedbackToAgent(termId, projectPath as string, text)
+                r = await window.api.pty.sendFeedbackToAgent(termId, projectPath as string, input)
             } catch {
                 return { ok: false, error: "could not reach the terminal - nothing was sent" }
             }

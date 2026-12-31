@@ -4,7 +4,9 @@ import { webContents, nativeTheme } from "electron"
 import { join } from "path"
 import { mkdirSync, readFileSync } from "fs"
 import * as ptyMgr from "./pty"
-import { feedbackFileName, sendFeedbackToAgent, type AgentSendResult } from "./agentSend"
+import { sendFeedbackToAgent, type AgentSendResult } from "./agentSend"
+import { writeFeedbackFile } from "./feedbackFile"
+import { composeFeedback } from "../shared/browserFeedbackFile"
 import { agentAlive } from "./agentAlive"
 import { detectGitBash, gitBashProblem } from "./gitBash"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
@@ -994,26 +996,18 @@ function registerIpc(): void {
     // is there and nothing is waiting to be answered (agentSend.ts).
     ipcMain.handle(
         "pty:sendFeedbackToAgent",
-        (e, termId: unknown, projectPath: unknown, text: unknown): Promise<AgentSendResult> => {
+        (e, termId: unknown, projectPath: unknown, input: unknown): Promise<AgentSendResult> => {
             if (!mainWindow || e.sender !== mainWindow.webContents) return Promise.resolve({ ok: false, reason: "invalid" })
-            return sendFeedbackToAgent(termId, projectPath, text, {
+            return sendFeedbackToAgent(termId, projectPath, input, {
                 isLivePty: ptyMgr.isLivePty,
                 isPasting: ptyMgr.isPasting,
                 agentAlive: (id) => agentAlive(id),
+                // Console lines through the same credential redaction the
+                // diagnostics record uses; URLs are made safe in compose.
+                compose: (fb) => composeFeedback(fb, { redactLine: (l) => redact(l) }),
                 promptWaiting,
-                saveFeedback: (root, body) => {
-                    // An open project only, and the file must land inside it
-                    // once the folders exist (a junction named .devdeck would
-                    // otherwise carry it elsewhere).
-                    if (!inProject(root)) return null
-                    const dir = join(root, ".devdeck", "feedback")
-                    mkdirSync(dir, { recursive: true })
-                    const name = feedbackFileName(Date.now())
-                    const file = join(dir, name)
-                    if (!files.isWithinRoots(dir, [root])) return null
-                    atomicWrite(file, body)
-                    return `.devdeck/feedback/${name}`
-                },
+                // An open project only; the writer checks the folder resolves inside it.
+                saveFeedback: (root, body) => (inProject(root) ? writeFeedbackFile(root, body) : null),
                 write: typeInto
             })
         }

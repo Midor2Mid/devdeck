@@ -27,6 +27,7 @@ import type { DeclaredSignal, HookFact } from "../shared/attention"
 import type { Loaded } from "../shared/loaded"
 import type { WatchEntry } from "../shared/boardWatch"
 import type { PickedElement } from "../shared/browserPick"
+import type { FeedbackInput } from "../shared/browserFeedbackFile"
 import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
 import type { ActivitySummary } from "../shared/boardActivity"
 import type { ProbeReport, ProbeRequest, ProbeResult, ProbeState } from "../shared/probe"
@@ -496,11 +497,11 @@ const api = {
         sendFeedbackToAgent: (
             id: string,
             projectPath: string,
-            text: string
+            input: FeedbackInput
         ): Promise<
             | { ok: true; file: string }
             | { ok: false; reason: "invalid" | "not-running" | "pasting" | "exited" | "prompt-waiting" | "no-file" }
-        > => ipcRenderer.invoke("pty:sendFeedbackToAgent", id, projectPath, text),
+        > => ipcRenderer.invoke("pty:sendFeedbackToAgent", id, projectPath, input),
         resize: (id: string, cols: number, rows: number): void =>
             ipcRenderer.send("pty:resize", { id, cols, rows }),
         kill: (id: string): void => ipcRenderer.send("pty:kill", { id }),

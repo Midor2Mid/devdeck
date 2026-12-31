@@ -6,7 +6,6 @@ import { judgePick } from "../browserPickFlow"
 import {
     checkBoundSend,
     commentPageLabel,
-    composeFeedback,
     dropSent,
     markSentIds,
     projectOfTerm,
@@ -194,9 +193,15 @@ export function useBrowserComments(
             /* screenshot is best-effort */
         }
 
-        // Almost all of this is page-authored; composeFeedback cleans and caps
-        // every item before it can be typed into the agent's pty.
-        const text = composeFeedback({ comments: toSend, console: consoleRef.current ?? [], net, screenshot })
+        // Almost all of this is page-authored. Main composes the file from it
+        // (composeFeedback, with redaction) - none of it is typed into a pty.
+        // Plain fields only: the tray's own bookkeeping does not cross.
+        const input = {
+            comments: toSend.map(({ selector, tag, text, url, note }) => ({ selector, tag, text, url, note })),
+            console: consoleRef.current ?? [],
+            net,
+            screenshot
+        }
 
         const refused = checkBoundSend(bound, where())
         if (refused) {
@@ -207,7 +212,7 @@ export function useBrowserComments(
         // page text typed into the bare shell an agent left would run.
         // A refusal keeps the comments; ignoring it once cleared them into
         // the void and showed "sent".
-        const r = await sendToTerm(termId, text)
+        const r = await sendToTerm(termId, input)
         if (!r.ok) {
             toast(`Not sent to ${target} - ${r.error}. Your comments are still here.`)
             return

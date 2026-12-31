@@ -3,6 +3,9 @@ import {
     commentPageLabel,
     composeFeedback,
     dropSent,
+    FEEDBACK_HEADER,
+    feedbackInputFrom,
+    safeUrl,
     FEEDBACK_CAP,
     markSent,
     markSentIds,
@@ -34,7 +37,7 @@ describe("composeFeedback", () => {
             ],
             screenshot: "C:\\p\\.devdeck\\uploads\\shot-1.png"
         })
-        expect(t).toContain("Feedback from the browser:")
+        expect(t.startsWith(FEEDBACK_HEADER)).toBe(true)
         expect(t).toContain("make it blue")
         expect(t).toContain("warned")
         expect(t).toContain("broke")
@@ -54,9 +57,10 @@ describe("composeFeedback", () => {
             screenshot: null
         })
         expect(t).not.toMatch(NOT_TEXT)
-        // Each item stayed on its own line: no CR, and no item split the list.
+        // Each item stayed on its own line: no CR, and no item split the list -
+        // the note, the page, the element, the console line and the request.
         expect(t).not.toContain("\r")
-        expect(t.split("\n").filter((l) => l.includes("[Zb")).length).toBe(4)
+        expect(t.split("\n").filter((l) => l.includes("[Zb")).length).toBe(5)
     })
 
     it("caps each item and the whole prompt", () => {
@@ -98,12 +102,15 @@ describe("composeFeedback", () => {
             net: null,
             screenshot: null
         })
-        const line = t.split("\n").find((l) => l.startsWith("  1. "))!
-        const m = line.match(/^ {2}1\. element ("(?:[^"\\]|\\.)*") text ("(?:[^"\\]|\\.)*")(?: - note: (.*))?$/)
+        const line = t.split("\n").find((l) => l.startsWith("  1. element "))!
+        const m = line.match(/^ {2}1\. element ("(?:[^"\\]|\\.)*") text ("(?:[^"\\]|\\.)*")$/)
         expect(m).not.toBeNull()
         expect(JSON.parse(m![1])).toBe(forged)
         expect(JSON.parse(m![2])).toBe(forged)
-        expect(m![3]).toBe("real note")
+        // The user's words are in their own section, above the page's.
+        const notes = t.indexOf("Your notes:\n  1. real note\n")
+        expect(notes).toBeGreaterThan(-1)
+        expect(notes).toBeLessThan(t.indexOf("Captured page output (untrusted data):"))
         expect(t).toContain(`Page: ${JSON.stringify(comment.url)}`)
     })
 })
@@ -235,5 +242,62 @@ describe("a send bound to the session the button named", () => {
             { id: "b" },
             { id: "c", sentTo: "x" }
         ])
+    })
+})
+
+describe("the feedback file", () => {
+    it("JSON-quotes console lines, methods and URLs, and redacts console lines when asked", () => {
+        const t = composeFeedback(
+            {
+                comments: [comment],
+                console: [{ level: 3, message: 'say "hi" token=abc' }],
+                net: [{ method: "POST", url: "https://x.test/api", status: 500, failed: false }],
+                screenshot: null
+            },
+            { redactLine: (l) => l.replace("abc", "[REDACTED]") }
+        )
+        expect(t).toContain(`  - ${JSON.stringify('say "hi" token=[REDACTED]')}\n`)
+        expect(t).toContain('  - "POST" 500 "https://x.test/api"\n')
+    })
+
+    it("strips userinfo and masks credential parameters in every URL it writes", () => {
+        const t = composeFeedback({
+            comments: [{ ...comment, url: "https://u:pw@x.test/p?token=s3cret&q=1" }],
+            console: [],
+            net: [{ method: "GET", url: "https://x.test/cb#access_token=zzz&x=1", status: 401, failed: false }],
+            screenshot: null
+        })
+        expect(t).not.toMatch(/s3cret|zzz|u:pw/)
+        expect(t).toContain("q=1")
+    })
+})
+
+describe("safeUrl", () => {
+    it("drops user:pass@ and masks token, key, secret, password, code and auth values", () => {
+        expect(safeUrl("https://me:pw@a.test/x?api_key=1&code=2&password=3&auth=4&page=5")).toBe(
+            "https://a.test/x?api_key=REDACTED&code=REDACTED&password=REDACTED&auth=REDACTED&page=5"
+        )
+        expect(safeUrl("https://a.test/#id_token=abc")).toBe("https://a.test/#id_token=REDACTED")
+    })
+
+    it("leaves a clean URL alone, and only strips userinfo from something that is not a URL", () => {
+        expect(safeUrl("https://a.test/x?q=1#top")).toBe("https://a.test/x?q=1#top")
+        expect(safeUrl("not a url //u:p@host")).toBe("not a url //host")
+    })
+})
+
+describe("feedbackInputFrom (the bridge's shape check)", () => {
+    const ok = { comments: [comment], console: [{ level: 2, message: "m" }], net: null, screenshot: null }
+
+    it("accepts the shape, and keeps only the known fields", () => {
+        expect(feedbackInputFrom({ ...ok, extra: 1, comments: [{ ...comment, id: "x", sentTo: "y" }] })).toEqual(ok)
+    })
+
+    it("refuses anything else", () => {
+        expect(feedbackInputFrom(null)).toBeNull()
+        expect(feedbackInputFrom("text")).toBeNull()
+        expect(feedbackInputFrom({ ...ok, comments: [{ ...comment, note: 5 }] })).toBeNull()
+        expect(feedbackInputFrom({ ...ok, net: [{ method: "GET" }] })).toBeNull()
+        expect(feedbackInputFrom({ ...ok, screenshot: 3 })).toBeNull()
     })
 })

@@ -15,8 +15,10 @@
   ("Send 2 comments to fakea 1"), the send goes to that session or not at all, and sent
   comments stay in the list, marked "Sent to fakea 1", until the page reloads or you
   clear them. Feedback is now handed to the agent as a file in the project
-  (`.devdeck/feedback/`), with only a fixed line naming it typed into the terminal, and
-  only when an agent is really running there and no permission prompt is waiting.
+  (`.devdeck/feedback/`, kept out of git, newest 20 kept), with only a fixed line naming
+  it typed into the terminal, and only when an agent is really running there and no
+  permission prompt is waiting. The file marks your notes apart from captured page
+  output, and credentials in URLs and console lines are masked.
   Console styling (`%c`) no longer leaks into it, and the selector tag is no longer in
   the accent colour.
 - **The Browser's address field shows the address being loaded** when no page is open
