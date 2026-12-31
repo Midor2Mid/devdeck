@@ -86,7 +86,15 @@ export function sendCopy(
         const tip = "No agent session yet. Start one to send comments"
         return { tip, label: `Send comments to the agent. Unavailable: ${tip}` }
     }
-    return { tip: `Send ${comments} to ${target}`, label: `Send ${comments} to ${target}` }
+    // The hand-over is a file in the project, not text in the terminal: said
+    // where the user acts, not only in the line the agent is typed.
+    const tip = `Send ${comments} to ${target} (saved as a file in .devdeck/feedback/)`
+    return { tip, label: tip }
+}
+
+/** The confirmation after a send: what was written where, and who was asked to read it. Pure. */
+export function savedCopy(file: string, target: string): string {
+    return `Saved to ${file} and sent to ${target}.`
 }
 
 /** Which project's tab holds `termId`, or undefined when no tab does (closed). Pure. */

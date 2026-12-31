@@ -7,7 +7,6 @@ import * as ptyMgr from "./pty"
 import { sendFeedbackToAgent, type AgentSendResult } from "./agentSend"
 import { writeFeedbackFile } from "./feedbackFile"
 import { composeFeedback } from "../shared/browserFeedbackFile"
-import { agentAlive } from "./agentAlive"
 import { detectGitBash, gitBashProblem } from "./gitBash"
 import { readForPaste, pruneOnStartup as prunePastedImages } from "./clipboardRead"
 import type { ClipboardPaste, PasteCancelled, PastingState } from "../shared/clipboardPaste"
@@ -23,7 +22,7 @@ import * as server from "./server"
 import * as tunnel from "./tunnel"
 import type { RemoteSession, ServerConfig, ServerDeps, ServerStartResult } from "./server"
 import * as devices from "./devices"
-import { answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, promptWaiting, typeInto, startDecisionRefresh } from "./decisions"
+import { agentStillThere, answerDecision, decisionFor, forgetDecisions, forgetOnSpawn, publishDecisions, promptWaiting, typeInto, startDecisionRefresh } from "./decisions"
 import type { DecisionSnapshot } from "../shared/decision"
 import {
     gitStatus,
@@ -1001,13 +1000,17 @@ function registerIpc(): void {
             return sendFeedbackToAgent(termId, projectPath, input, {
                 isLivePty: ptyMgr.isLivePty,
                 isPasting: ptyMgr.isPasting,
-                agentAlive: (id) => agentAlive(id),
-                // Console lines through the same credential redaction the
-                // diagnostics record uses; URLs are made safe in compose.
+                // The decision gate's probe: on "gone" it also retires the
+                // pane's decision, so a stale prompt left on the dead agent's
+                // screen is not re-published and does not end the renderer's
+                // AGENT EXITED record (agentGone.ts) a refresh later.
+                agentAlive: (id) => agentStillThere(id),
+                // Every page field through the same credential redaction the
+                // diagnostics record uses; URLs lose query and fragment in compose.
                 compose: (fb) => composeFeedback(fb, { redactLine: (l) => redact(l) }),
                 promptWaiting,
                 // An open project only; the writer checks the folder resolves inside it.
-                saveFeedback: (root, body) => (inProject(root) ? writeFeedbackFile(root, body) : null),
+                saveFeedback: (root, body) => (inProject(root) ? writeFeedbackFile(root, body) : { refused: "outside" }),
                 write: typeInto
             })
         }

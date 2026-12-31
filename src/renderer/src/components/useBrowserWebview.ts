@@ -30,6 +30,7 @@ export interface WebviewEl extends HTMLElement {
     openDevTools(): void
     closeDevTools(): void
     isDevToolsOpened(): boolean
+    isLoading(): boolean
     capturePage(): Promise<{ toDataURL(): string }>
 }
 
@@ -87,9 +88,12 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
     // A load the user asked for, from Enter until it commits, fails or stops.
     // The field shows it and the page area counts it (connectingNote): before
     // this the field went blank for as long as a first load hung.
-    const [pending, setPendingState] = useState<{ url: string; at: number } | null>(null)
+    // `seq` numbers each Enter: the same address entered twice is two requests,
+    // and the first one's rejected loadURL must not end the second's pending.
+    const [pending, setPendingState] = useState<{ url: string; at: number; seq: number } | null>(null)
     const pendingRef = useRef(pending)
-    const setPending = (p: { url: string; at: number } | null): void => {
+    const navSeq = useRef(0)
+    const setPending = (p: { url: string; at: number; seq: number } | null): void => {
         pendingRef.current = p
         setPendingState(p)
     }
@@ -97,6 +101,10 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
     const endPendingFor = (url: string): void => {
         const p = pendingRef.current
         if (p && sameAddress(p.url, url)) setPending(null)
+    }
+    /** Clear `pending` if it is still request `seq`. */
+    const endPendingSeq = (seq: number): void => {
+        if (pendingRef.current?.seq === seq) setPending(null)
     }
     // A pending load belongs to the project it was asked for in.
     useEffect(() => {
@@ -253,6 +261,14 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
                 // field; an aborted web load says nothing - but it is no longer
                 // pending, and the note must not keep counting it.
                 endPendingFor(url)
+                // A load that ended as a download, or under an address the
+                // pending one never matched: nothing is loading any more, so
+                // nothing is pending, whatever the address said.
+                try {
+                    if (!wv.isLoading()) setPending(null)
+                } catch {
+                    /* not attached */
+                }
                 if (isNonWeb(url)) setPageBlocked(true)
                 endChecking()
                 return
@@ -281,6 +297,13 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
             if (overlayRef.current?.kind === "wait") void window.api.browser.waitStop(wcId()).catch(() => undefined)
             showOverlay({ kind: "error", url, label, checking: false })
         }
+        // A redirect moves the pending load to its new address, so the abort
+        // or failure that ends it (validatedURL is the new one) still matches.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const onRedirect = (e: any): void => {
+            const p = pendingRef.current
+            if (e.isMainFrame && p && typeof e.url === "string") setPending({ ...p, url: e.url })
+        }
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const onTitle = (e: any): void => setTitle(String(e.title ?? ""))
         const onDevOpen = (): void => setDevtools(true)
@@ -295,6 +318,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
             ["did-navigate", onNavigate],
             ["did-navigate-in-page", onInPage],
             ["did-fail-load", onFail],
+            ["did-redirect-navigation", onRedirect],
             ["page-title-updated", onTitle],
             ["devtools-opened", onDevOpen],
             ["devtools-closed", onDevClose]
@@ -390,16 +414,18 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         navigate: (url: string): void => {
             closeOverlay()
             setPageBlocked(false)
-            setPending({ url, at: Date.now() })
+            const seq = ++navSeq.current
+            setPending({ url, at: Date.now(), seq })
             upFailures.current = 0
             probeReload.current = false
-            // loadURL rejecting for this request (not attached, refused) ends it.
+            // loadURL rejecting for THIS request (not attached, refused, or
+            // aborted by a later Enter) ends it - not a later one to the same address.
             try {
                 const p = wvRef.current?.loadURL(url)
-                if (p) p.catch(() => endPendingFor(url))
-                else endPendingFor(url)
+                if (p) p.catch(() => endPendingSeq(seq))
+                else endPendingSeq(seq)
             } catch {
-                endPendingFor(url)
+                endPendingSeq(seq)
             }
             wvRef.current?.focus()
         },

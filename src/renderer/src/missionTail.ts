@@ -58,6 +58,11 @@ export function hasDecision(termId: string): boolean {
     return decisions.has(termId)
 }
 
+/** The id of main's current decision for this session, if it holds one. */
+export function decisionIdOf(termId: string): string | undefined {
+    return decisions.get(termId)?.id
+}
+
 // Per-session OSC-scanning state. `open` is true while inside an OSC escape
 // whose terminator (BEL or ST) has not arrived yet. `pendingEsc` is true when
 // the chunk ended on a lone, unpaired ESC — pty chunks can split anywhere, so

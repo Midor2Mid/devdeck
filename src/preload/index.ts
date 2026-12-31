@@ -500,7 +500,10 @@ const api = {
             input: FeedbackInput
         ): Promise<
             | { ok: true; file: string }
-            | { ok: false; reason: "invalid" | "not-running" | "pasting" | "exited" | "prompt-waiting" | "no-file" }
+            | {
+                  ok: false
+                  reason: "invalid" | "not-running" | "pasting" | "exited" | "unverified" | "prompt-waiting" | "no-file" | "not-ignored"
+              }
         > => ipcRenderer.invoke("pty:sendFeedbackToAgent", id, projectPath, input),
         resize: (id: string, cols: number, rows: number): void =>
             ipcRenderer.send("pty:resize", { id, cols, rows }),
@@ -593,7 +596,13 @@ const api = {
             termId: string,
             decisionId: string,
             send: string
-        ): Promise<{ ok: true } | { ok: false; reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" | "exited" }> =>
+        ): Promise<
+            | { ok: true }
+            | {
+                  ok: false
+                  reason: "unknown" | "consumed" | "not-an-option" | "moved-on" | "pasting" | "wrong-session" | "not-running" | "exited" | "unverified"
+              }
+        > =>
             ipcRenderer.invoke("decisions:answer", termId, decisionId, send),
         /**
          * Main's whole current answer, pushed whenever it re-derives them.

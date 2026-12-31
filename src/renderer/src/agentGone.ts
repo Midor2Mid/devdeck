@@ -11,9 +11,16 @@
  * With this recorded the tile says AGENT EXITED (quiet), the dot reads not
  * running, and no count includes it (tileState `agentGone`).
  *
+ * Recorded only on "exited" - main's probe saw a bare shell. A probe that could
+ * not tell ("unverified": a WSL pane, a timeout) refuses without recording
+ * anything, because the agent may well be asking.
+ *
  * It ends on the facts that can refute it: a different decision appearing for
- * the same terminal (an agent is asking again), or the user typing into the
- * pane (they may have started one). Pure maps in and out; the same object back
+ * the same terminal (an agent is asking again), the user typing into the pane
+ * (they may have started one), a hook fact from the pane's agent, or main
+ * typing into it after seeing the agent alive. The Browser's refusal records
+ * the decision on screen when there is one, and "" when there is none; main
+ * retired that decision on "gone", so any decision published later is new. Pure maps in and out; the same object back
  * when nothing changed, so a no-op set stays a no-op render.
  */
 

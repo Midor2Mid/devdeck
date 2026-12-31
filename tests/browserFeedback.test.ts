@@ -15,6 +15,7 @@ import {
     projectOfTerm,
     quotedText,
     sendCopy,
+    savedCopy,
     stripConsoleFormat,
     unsent
 } from "../src/renderer/src/browserFeedback"
@@ -200,10 +201,16 @@ describe("the comment tray after a send", () => {
 describe("sendCopy", () => {
     it("names the session the comments go to", () => {
         expect(sendCopy(2, "fakea 1")).toEqual({
-            tip: "Send 2 comments to fakea 1",
-            label: "Send 2 comments to fakea 1"
+            tip: "Send 2 comments to fakea 1 (saved as a file in .devdeck/feedback/)",
+            label: "Send 2 comments to fakea 1 (saved as a file in .devdeck/feedback/)"
         })
-        expect(sendCopy(1, "fakea 1 in shop").tip).toBe("Send 1 comment to fakea 1 in shop")
+        expect(sendCopy(1, "fakea 1 in shop").tip).toMatch(/^Send 1 comment to fakea 1 in shop /)
+    })
+
+    it("confirms the file it wrote and who was asked to read it", () => {
+        expect(savedCopy(".devdeck/feedback/feedback-1.md", "fakea 1")).toBe(
+            "Saved to .devdeck/feedback/feedback-1.md and sent to fakea 1."
+        )
     })
 
     it("says why it cannot send, in the accessible name too", () => {

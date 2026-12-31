@@ -42,6 +42,16 @@ describe("the agent-gone record", () => {
         expect(pruneGone(m, { t1: { id: "d1" } })).toBe(m)
         expect(pruneGone(m, {})).toBe(m)
     })
+
+    // The Browser's refusal keys the record by the decision on screen, so the
+    // stale prompt re-published does not end it; "" only when there was none,
+    // and main retired any decision on "gone", so a later one is a new prompt.
+    it("a Browser refusal over a stale prompt keeps the record while that prompt is re-published", () => {
+        const withPrompt = recordGone({}, "t1", "d1")
+        expect(pruneGone(withPrompt, { t1: { id: "d1" } })).toBe(withPrompt)
+        const none = recordGone({}, "t1", "")
+        expect(pruneGone(none, { t1: { id: "d7" } })).toEqual({})
+    })
 })
 
 describe("a session whose agent main reported gone", () => {

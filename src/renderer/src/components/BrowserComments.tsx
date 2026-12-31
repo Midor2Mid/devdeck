@@ -11,6 +11,7 @@ import {
     projectOfTerm,
     quotedText,
     SEND_REFUSED,
+    savedCopy,
     unsent
 } from "../browserFeedback"
 import { hasLeaf } from "../layout"
@@ -60,6 +61,8 @@ export function useBrowserComments(
     const seq = useRef(0)
     const idle = useRef(true)
     const navigating = useRef(false)
+    /** A send between the click and main's answer (sendToAI). */
+    const sending = useRef(false)
 
     const wcId = (): number => {
         try {
@@ -164,7 +167,18 @@ export function useBrowserComments(
      */
     const sendToAI = async (termId: string | null | undefined, target: string): Promise<void> => {
         const toSend = unsent(comments)
-        if (!toSend.length || !termId || sent) return
+        // One send in flight: `sent` is set only after the captures and main's
+        // answer, so a double click used to start a second send of the same rows.
+        if (!toSend.length || !termId || sent || sending.current) return
+        sending.current = true
+        try {
+            await sendNow(termId, target, toSend)
+        } finally {
+            sending.current = false
+        }
+    }
+
+    const sendNow = async (termId: string, target: string, toSend: PageComment[]): Promise<void> => {
         const where = (): { termProject: string | undefined; activeProject: string } => {
             const s = useStore.getState()
             return { termProject: projectOfTerm(s.tabsByProject, termId, hasLeaf), activeProject: s.activeId ?? "" }
@@ -217,6 +231,9 @@ export function useBrowserComments(
             toast(`Not sent to ${target} - ${r.error}. Your comments are still here.`)
             return
         }
+        // Say that a file was written, and where: the terminal only gets a line
+        // naming it, and the user may be in another view when that lands.
+        toast(savedCopy(r.file, target))
         setSent(target)
         setTimeout(() => setSent(null), 1500)
         // Kept, marked with where they went: the only other record of the send
@@ -273,7 +290,7 @@ export function CommentList(props: {
         <div className="comment-list">
             {anySent && (
                 <div className="comment-list-head">
-                    <span>Sent comments stay here until the page reloads.</span>
+                    <span>Sent comments stay here until the page reloads. A copy is in .devdeck/feedback/.</span>
                     <button type="button" className="btn-min" onClick={props.onClearSent}>
                         Clear sent
                     </button>

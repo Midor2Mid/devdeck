@@ -48,7 +48,8 @@ import {
     getLastAt,
     awaitedTermIds,
     stallsAt,
-    promptFor
+    promptFor,
+    decisionIdOf
 } from "./missionTail"
 import { ECHO_LINES, paintsNewText } from "./paneEcho"
 import { detectApproval } from "./approval"
@@ -757,7 +758,7 @@ interface AppState extends Persisted {
      * only a fixed line naming it, after probing that an agent is there and no
      * prompt is waiting (main/agentSend.ts). `error` is the toast's clause.
      */
-    sendToTerm: (termId: string, input: FeedbackInput) => Promise<{ ok: true } | { ok: false; error: string }>
+    sendToTerm: (termId: string, input: FeedbackInput) => Promise<{ ok: true; file: string } | { ok: false; error: string }>
     /** Send the same text to every given terminal (fire-to-many). */
     broadcast: (termIds: string[], text: string) => void
     /**
@@ -1274,7 +1275,26 @@ const ANSWER_REFUSED: Record<string, string> = {
     pasting: "a paste is still going in. Answer again when it finishes.",
     "wrong-session": "that answer belongs to a different session.",
     "not-running": "its process is no longer running.",
-    exited: "the agent has exited, so there is no prompt to answer."
+    exited: "the agent has exited, so there is no prompt to answer.",
+    // The probe could not tell (a WSL pane, a helper timeout): refused, but
+    // nothing is recorded - the agent may well be asking.
+    unverified: "DevDeck couldn't confirm the agent is running. Answer in the terminal."
+}
+
+/**
+ * Why main refused the Browser's feedback hand-over, as the toast's clause:
+ * lower case, no trailing period, no "nothing was sent" (the toast's own
+ * "Not sent to X -" says that once).
+ */
+export const FEEDBACK_REFUSED: Record<string, string> = {
+    exited: "the agent has exited",
+    unverified: "DevDeck couldn't confirm an agent is running there",
+    pasting: "a paste is still going in: send again when it finishes",
+    "not-running": "its process is no longer running",
+    "prompt-waiting": "a permission prompt is waiting: answer it first",
+    "no-file": "the feedback file could not be written in the project",
+    "not-ignored": ".devdeck/.gitignore does not ignore feedback/: add a feedback/ line to it",
+    invalid: "there was nothing to send"
 }
 
 /** Sessions with an Approve / Deny on its way to main (respondApproval). */
@@ -4406,29 +4426,29 @@ export const useStore = create<AppState>((set, get) => {
                 held: s.paneHold[termId] !== undefined || exitCodeOf(termId) !== undefined,
                 gone: termId in s.agentGone
             })
-            if (block === "gone") return { ok: false, error: "the agent has exited - nothing was sent" }
-            if (block === "not-agent") return { ok: false, error: "that pane is not an agent session - nothing was sent" }
+            if (block === "gone") return { ok: false, error: FEEDBACK_REFUSED.exited }
+            if (block === "not-agent") return { ok: false, error: "that pane is not an agent session" }
             let r: Awaited<ReturnType<typeof window.api.pty.sendFeedbackToAgent>>
             try {
                 r = await window.api.pty.sendFeedbackToAgent(termId, projectPath as string, input)
             } catch {
-                return { ok: false, error: "could not reach the terminal - nothing was sent" }
+                return { ok: false, error: "could not reach the terminal" }
             }
             if (r.ok) {
                 noteActed(termId)
-                return { ok: true }
+                // Main just saw the agent there: whatever was recorded is refuted.
+                get().forgetAgentGone(termId)
+                return { ok: true, file: r.file }
             }
             if (r.reason === "exited") {
                 // The same fact the approval refusal records: every surface stops
-                // calling the shell left behind "waiting".
-                set((st) => ({ agentGone: recordGone(st.agentGone, termId, "") }))
-                return { ok: false, error: "the agent has exited - nothing was sent" }
+                // calling the shell left behind "waiting". Keyed by the decision
+                // on screen when there is one (main retired it on "gone"), so
+                // only a prompt drawn after this ends the record; "" when none,
+                // and then any later prompt is a new one (pruneGone).
+                set((st) => ({ agentGone: recordGone(st.agentGone, termId, decisionIdOf(termId) ?? "") }))
             }
-            if (r.reason === "pasting") return { ok: false, error: "a paste is still going in. Send again when it finishes" }
-            if (r.reason === "not-running") return { ok: false, error: "its process is no longer running - nothing was sent" }
-            if (r.reason === "prompt-waiting") return { ok: false, error: "A permission prompt is waiting. Answer it first" }
-            if (r.reason === "no-file") return { ok: false, error: "the feedback file could not be written in the project - nothing was sent" }
-            return { ok: false, error: "there was nothing to send" }
+            return { ok: false, error: FEEDBACK_REFUSED[r.reason] ?? FEEDBACK_REFUSED.invalid }
         },
 
         broadcast: (termIds, text) => {
@@ -4469,10 +4489,14 @@ export const useStore = create<AppState>((set, get) => {
                 // Main has just established the agent is gone (and retired its
                 // decision). Recorded, so the session stops reading as waiting
                 // the moment the prompt it was showing disappears.
+                // Only "exited" (positive evidence of a bare shell) is recorded;
+                // "unverified" refuses without claiming anything about the pane.
                 if (r.reason === "exited") set((s) => ({ agentGone: recordGone(s.agentGone, termId, decisionId) }))
                 toast(`Not sent to ${labelForTerm(termId)} - ${ANSWER_REFUSED[r.reason] ?? "it was refused."}`)
                 return
             }
+            // Main typed the answer only after seeing the agent alive.
+            get().forgetAgentGone(termId)
             // Main wrote the keys; the bookkeeping writePty does for a typed key
             // still has to happen here, or the agent's next byte is not read as
             // the answer taking effect.
@@ -4554,6 +4578,9 @@ export const useStore = create<AppState>((set, get) => {
             // a pane hooked - a Codex pane marked hooked would wait for ever for
             // a Stop it never sends (security review S1).
             if (!proven(fact.matchedBy) || !isClaudePane(fact.termId)) return
+            // An agent that speaks over its hook is running: whatever refusal
+            // marked this pane AGENT EXITED is refuted (agentGone.ts).
+            get().forgetAgentGone(fact.termId)
             const epoch = useSettings.getState().listenerEpoch
             set((st) => ({ hooked: { ...st.hooked, [fact.termId]: applyFact(st.hooked[fact.termId], fact, epoch) } }))
             watchHelpers(fact.termId)
