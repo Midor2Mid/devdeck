@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+- **Chord labels say what works where you are:** in the Terminal view the search pill
+  and File > Find Anything show Ctrl+Shift+P (a focused terminal keeps Ctrl+K), and
+  View > Zoom shows no chord, because Ctrl+= there sizes the terminal's text. Find
+  Anything from the menu no longer types Ctrl+K into a focused terminal.
+- **Opening a window closes the project menu:** Ctrl+K, F1 or Settings no longer leave
+  the menu drawn over the new window's backdrop.
+- **"The agent has exited" now sticks:** after Approve is refused because the agent
+  exited, its tile shows AGENT EXITED instead of WAITING with a Reply box, and it leaves
+  the strip, the Mission headline and the "wants you" count.
+- **Browser comments say where they went:** → Agent names the session it sends to
+  ("Send 2 comments to fakea 1"), the send goes to that session or not at all, and sent
+  comments stay in the list, marked "Sent to fakea 1", until the page reloads or you
+  clear them. Feedback is now handed to the agent as a file in the project
+  (`.devdeck/feedback/`), with only a fixed line naming it typed into the terminal, and
+  only when an agent is really running there and no permission prompt is waiting.
+  Console styling (`%c`) no longer leaks into it, and the selector tag is no longer in
+  the accent colour.
+- **The Browser's address field shows the address being loaded** when no page is open
+  yet, and the page area says it is connecting, then that nothing has answered after
+  10 seconds, with Stop.
+- **Exit codes read the same on a Mission tile as in the terminal:** a Windows status
+  shows as `EXITED 0xC000013A`, not `EXITED -1073741510`.
+- **Approve and Deny in the Terminal view:** the tab whose agent is asking shows the same
+  Approve / Deny row as Mission. The Live board's cards no longer print the question
+  twice, and the strip counts every question it shows, as "2 need you (1 seen)".
+- **Clearer first look:** an empty Tasks board explains what dragging a card to Doing
+  does, and Mission's at-rest projects say "2 behind" or "in sync" instead of `↑0 ↓2`.
+
 ## 0.27.4 - 2026-12-31
 
 - **Settings opened from the palette lands on its section:** "Settings: About" at the
