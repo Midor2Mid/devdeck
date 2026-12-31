@@ -50,6 +50,17 @@ export function isTopLayer(id: number): boolean {
     return layers.length > 0 && layers[layers.length - 1].id === id
 }
 
+/**
+ * How many layers opened after `id` and are still open: 0 while `id` is the
+ * top, or is gone. A context menu reads it to stand down when a window opens
+ * over it by chord (Ctrl+K, F1) - left open, it was a second focus owner
+ * drawn over the new window's scrim.
+ */
+export function layersAbove(id: number): number {
+    const i = layers.findIndex((l) => l.id === id)
+    return i < 0 ? 0 : layers.length - 1 - i
+}
+
 export function layerCount(): number {
     return layers.length
 }

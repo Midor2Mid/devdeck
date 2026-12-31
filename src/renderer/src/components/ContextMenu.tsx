@@ -10,7 +10,7 @@ import { usePopover } from "./usePopover"
  * (wrapping), Home/End jump, Enter/Space activate, Escape closes.
  */
 export function ContextMenuLayer(): JSX.Element | null {
-    const { open, x, y, items, close } = useContextMenu()
+    const { open, x, y, items, close, inWindow } = useContextMenu()
     const menuRef = useRef<HTMLDivElement | null>(null)
     // The measured overflow past the window's right/bottom edge, applied before
     // paint. The estimate below assumed a 220px menu, and a menu anchored under
@@ -30,7 +30,8 @@ export function ContextMenuLayer(): JSX.Element | null {
     }, [open, x, y, items])
 
     // Focus to the first enabled item on open, back to where it was on close.
-    usePopover({ open, onClose: close, popoverRef: menuRef })
+    // A window opened over it by chord closes it (ux 2027-01-06 #2).
+    usePopover({ open, onClose: close, popoverRef: menuRef, closeWhenCovered: true })
 
     if (!open) return null
 
@@ -82,7 +83,7 @@ export function ContextMenuLayer(): JSX.Element | null {
         <>
             <div
                 ref={menuRef}
-                className="ctx-menu"
+                className={"ctx-menu" + (inWindow ? " in-window" : "")}
                 style={{ left: Math.max(4, left - shift.x), top: Math.max(4, top - shift.y) }}
                 role="menu"
                 tabIndex={-1}

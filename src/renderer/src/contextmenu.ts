@@ -18,8 +18,19 @@ interface MenuState {
     x: number
     y: number
     items: MenuItem[]
+    /**
+     * Opened while a modal or the palette was up (a palette row's right-click):
+     * it belongs to that window and paints above it. Any other menu drops
+     * under a scrim (styles.css `.ctx-menu:not(.in-window)`).
+     */
+    inWindow: boolean
     show: (x: number, y: number, items: MenuItem[]) => void
     close: () => void
+}
+
+/** The same windows `.toasts` steps under (styles.css): a modal, the palette, a crashed modal. */
+function windowOpen(): boolean {
+    return typeof document !== "undefined" && !!document.querySelector(".modal-backdrop, .switcher-backdrop, .region-crash.overlay")
 }
 
 export const useContextMenu = create<MenuState>((set) => ({
@@ -27,7 +38,8 @@ export const useContextMenu = create<MenuState>((set) => ({
     x: 0,
     y: 0,
     items: [],
-    show: (x, y, items) => set({ open: true, x, y, items }),
+    inWindow: false,
+    show: (x, y, items) => set({ open: true, x, y, items, inWindow: windowOpen() }),
     close: () => set({ open: false, items: [] })
 }))
 

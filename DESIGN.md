@@ -485,6 +485,20 @@ user already put focus elsewhere); the window losing focus closes it. A
 destructive confirmation is the in-app `confirm()` dialog, never
 `window.confirm`, which freezes the whole renderer while it is up.
 
+**A window opened over a menu closes the menu.** A chord that opens a window
+(Ctrl+K, F1, Settings) presses nothing outside the menu, so the project menu
+used to stay open over the palette and F1, above their scrim: two focus owners,
+the brighter one the wrong one. A context menu now closes when any layer opens
+above it (`usePopover`'s `closeWhenCovered`), and leaves focus to that window.
+The layer order is one token ladder in `styles.css` `:root` - `--z-popover` 40,
+`--z-drawer` 45, `--z-tool-popover` 47, `--z-under-modal` 49, `--z-modal` 50,
+`--z-palette` 60, `--z-pipeline` 65, `--z-toast` 70, `--z-menu` 81, `--z-mru`
+85, `--z-drop` 90, `--z-tip` 9999 - and a rule names a layer, never a number.
+A menu opened from inside a window (a palette row's right-click) is
+`.in-window` and keeps `--z-menu`; any other menu drops to `--z-under-modal`
+while a modal or the palette is up, so even one that survived could not draw
+over the scrim.
+
 **A modal owns the screen; toasts go under its scrim.** Toasts used to sit
 above every layer (z 70 over the modal's 50 and the palette's 60) and landed on
 a modal's footer: "Commit all" hit-tested to a "needs you" toast, so a click

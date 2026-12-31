@@ -4,6 +4,7 @@ import {
     isTopLayer,
     layerBelow,
     layerCount,
+    layersAbove,
     modalOpen,
     onLayersChange,
     openLayer,
@@ -27,6 +28,27 @@ describe("overlayStack", () => {
         // A layer whose element has not mounted yet is not a modal.
         openLayer()
         expect(modalOpen()).toBe(false)
+    })
+
+    it("counts the layers opened over one, which is how a menu knows a window covered it", () => {
+        const menu = openLayer()
+        expect(layersAbove(menu)).toBe(0)
+        const palette = openLayer()
+        expect(layersAbove(menu)).toBe(1)
+        expect(layersAbove(palette)).toBe(0)
+        closeLayer(palette)
+        expect(layersAbove(menu)).toBe(0)
+        // A layer that is gone has nothing above it.
+        closeLayer(menu)
+        expect(layersAbove(menu)).toBe(0)
+    })
+
+    it("tells a listener when a window opens over a menu", () => {
+        const menu = openLayer()
+        const seen: number[] = []
+        onLayersChange(() => seen.push(layersAbove(menu)))
+        openLayer()
+        expect(seen).toEqual([1])
     })
 
     it("only the newest layer is top", () => {

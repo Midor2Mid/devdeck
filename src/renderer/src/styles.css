@@ -91,6 +91,22 @@
     --bg-hover: color-mix(in srgb, var(--text) 4%, transparent);
     /* Full-screen backdrop scrim behind modals/overlays. */
     --scrim: rgba(10, 9, 8, 0.62);
+    /* The floating-layer ladder, stated once (DESIGN.md "Floating layers").
+       Lowest to highest; a rule that needs a layer names it, never a number.
+       Under-modal is where toasts, the pipeline bar and a stray menu drop
+       while a modal or the palette owns the screen. */
+    --z-popover: 40; /* launch options */
+    --z-drawer: 45; /* Activity drawer and its scrim */
+    --z-tool-popover: 47; /* deck tool popovers, above the drawer's scrim */
+    --z-under-modal: 49;
+    --z-modal: 50;
+    --z-palette: 60; /* palette, F1, the switcher */
+    --z-pipeline: 65;
+    --z-toast: 70;
+    --z-menu: 81; /* context menus */
+    --z-mru: 85; /* Ctrl+Shift+K walk */
+    --z-drop: 90; /* folder drop outline */
+    --z-tip: 9999; /* tooltips, over everything */
 }
 
 * {
@@ -343,7 +359,7 @@ button.accent:focus-visible,
     /* Portalled to <body> and placed by DeckStatus (the bar clips overflow).
        47: the deck-popover layer, above the Activity drawer's scrim. */
     position: fixed;
-    z-index: 47;
+    z-index: var(--z-tool-popover);
     min-width: 200px;
     background: var(--bg-2);
     border: 1px solid var(--border);
@@ -469,7 +485,7 @@ button .ic,
     content: "";
     position: fixed;
     inset: 6px;
-    z-index: 90;
+    z-index: var(--z-drop);
     border: 2px dashed var(--accent);
     border-radius: var(--radius, 7px);
     pointer-events: none;
@@ -482,7 +498,7 @@ button .ic,
    laid out at a natural width rather than squeezed by the nearest edge. */
 .tip {
     position: fixed;
-    z-index: 9999;
+    z-index: var(--z-tip);
     width: max-content;
     max-width: min(250px, calc(100vw - 16px));
     padding: 6px 9px;
@@ -560,7 +576,7 @@ button .ic,
     inset: 0;
     background: var(--scrim);
     backdrop-filter: blur(3px);
-    z-index: 60;
+    z-index: var(--z-palette);
     display: flex;
     align-items: flex-start;
     justify-content: center;
@@ -2306,7 +2322,7 @@ button .ic,
    positioned popover is clipped by it and never becomes visible. */
 .launch-opts {
     position: fixed;
-    z-index: 40;
+    z-index: var(--z-popover);
     min-width: 236px;
     max-width: 320px;
     display: flex;
@@ -4151,7 +4167,7 @@ button .ic,
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 50;
+    z-index: var(--z-modal);
 }
 .modal {
     width: 420px;
@@ -5305,7 +5321,7 @@ input.browser-url:focus-visible {
 .region-crash.overlay {
     position: fixed;
     inset: 0;
-    z-index: 50;
+    z-index: var(--z-modal);
     background: var(--scrim);
     flex: none;
 }
@@ -5409,7 +5425,7 @@ input.browser-url:focus-visible {
     position: absolute;
     inset: 0;
     background: var(--scrim);
-    z-index: 45;
+    z-index: var(--z-drawer);
     display: flex;
     justify-content: flex-end;
 }
@@ -5493,7 +5509,7 @@ input.browser-url:focus-visible {
     bottom: calc(var(--deck-h, 38px) + 8px);
     left: 50%;
     transform: translateX(-50%);
-    z-index: 65;
+    z-index: var(--z-pipeline);
     display: flex;
     align-items: flex-start;
     gap: 12px;
@@ -6479,7 +6495,7 @@ kbd {
     /* Clear the whole deck (Deck.tsx publishes its live height), not a guess. */
     bottom: calc(var(--deck-h, 38px) + 8px);
     right: 16px;
-    z-index: 70;
+    z-index: var(--z-toast);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -6500,7 +6516,10 @@ kbd {
    still be drawn over a footer then; they can no longer take its click. */
 body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts:not(:has(.toast-undo)),
 body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .pipeline-bar {
-    z-index: 49;
+    z-index: var(--z-under-modal);
+}
+body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .ctx-menu:not(.in-window) {
+    z-index: var(--z-under-modal);
 }
 body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts .toast:not(.toast-undo) {
     pointer-events: none;
@@ -6720,9 +6739,14 @@ body:has(.modal-backdrop, .switcher-backdrop, .region-crash.overlay) .toasts .to
 }
 
 /* ---------- Context menu ---------- */
+/* Above toasts and the deck at rest (--z-menu). A window opened by chord closes
+   it (usePopover closeWhenCovered); should one ever survive, it drops under the
+   scrim rather than drawing over the window that owns the keyboard. A menu
+   opened from INSIDE a window (a palette row's right-click) is marked
+   .in-window and keeps its place above that window. */
 .ctx-menu {
     position: fixed;
-    z-index: 81;
+    z-index: var(--z-menu);
     min-width: 180px;
     background: var(--bg-2);
     border: 1px solid var(--border);
@@ -7530,7 +7554,7 @@ button:not(:disabled):not([aria-disabled="true"]):active { transform: scale(var(
     /* Above the Activity drawer's scrim (45) and below modals (50): the drawer
        stops at the deck so its tools stay reachable, and a popover they open
        has to paint over the scrim it reaches up into. */
-    z-index: 47;
+    z-index: var(--z-tool-popover);
 }
 /* Anchored to a tool at the RIGHT end of the bar, where `left: 0` would run the
    popover off the window edge. */
@@ -9200,7 +9224,7 @@ button.swatch {
 .mru-overlay {
     position: fixed;
     inset: 0;
-    z-index: 85;
+    z-index: var(--z-mru);
     display: flex;
     align-items: center;
     justify-content: center;

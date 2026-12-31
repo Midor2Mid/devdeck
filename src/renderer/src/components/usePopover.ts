@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react"
-import { closeLayer, isTopLayer, openLayer } from "../overlayStack"
+import { closeLayer, isTopLayer, layersAbove, onLayersChange, openLayer } from "../overlayStack"
 import { outsidePress, shouldRestoreFocus } from "../dismiss"
 
 /**
@@ -104,7 +104,8 @@ export function usePopover({
     popoverRef,
     anchorRef,
     ready = true,
-    initialFocus
+    initialFocus,
+    closeWhenCovered = false
 }: {
     open: boolean
     onClose: () => void
@@ -113,6 +114,12 @@ export function usePopover({
     /** False while the popover is still hidden for measuring. */
     ready?: boolean
     initialFocus?: string
+    /**
+     * Close when another layer opens above this one. For menus: a chord that
+     * opens a window (Ctrl+K, F1) does not press outside the menu, so nothing
+     * else dismisses it. Focus is then left to the new window, not returned.
+     */
+    closeWhenCovered?: boolean
 }): void {
     const closeRef = useRef(onClose)
     closeRef.current = onClose
@@ -146,6 +153,14 @@ export function usePopover({
         const onBlur = (): void => {
             if (isTopLayer(id)) closeRef.current()
         }
+        let covered = false
+        const offLayers = closeWhenCovered
+            ? onLayersChange(() => {
+                  if (covered || layersAbove(id) === 0) return
+                  covered = true
+                  closeRef.current()
+              })
+            : () => undefined
         window.addEventListener("keydown", onKey, true)
         window.addEventListener("pointerdown", onPointerDown, true)
         window.addEventListener("blur", onBlur)
@@ -153,7 +168,11 @@ export function usePopover({
             window.removeEventListener("keydown", onKey, true)
             window.removeEventListener("pointerdown", onPointerDown, true)
             window.removeEventListener("blur", onBlur)
+            offLayers()
             closeLayer(id)
+            // The window that covered it owns focus now, even if it has not
+            // taken it yet (a modal may focus itself a frame later).
+            if (covered) return
             const active = document.activeElement
             const restore = shouldRestoreFocus({
                 // The popover may already be detached here; a detached focused
