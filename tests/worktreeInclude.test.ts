@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest"
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, promises as fsp, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, promises as fsp, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { applyWorktreeInclude, isPlainRelative } from "../src/main/worktreeInclude"
@@ -21,6 +21,17 @@ const git = (args: string[], cwd: string): void => {
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`)
 }
 
+/** An empty, configured repo: built by git once and copied, which saves each test four git processes. */
+let template = ""
+beforeAll(() => {
+    template = mkdtempSync(join(tmpdir(), "wtinc-template-"))
+    git(["init", "--quiet", "-b", "main"], template)
+    git(["config", "user.email", "t@t"], template)
+    git(["config", "user.name", "t"], template)
+    git(["config", "core.autocrlf", "false"], template)
+})
+afterAll(() => removeTree(template))
+
 let root: string // temp parent: repo, dest and "outside" all live here
 let repo: string
 let dest: string
@@ -28,11 +39,7 @@ let outside: string
 
 /** A repo with `.gitignore` committed; `.worktreeinclude` written per test. */
 function makeRepo(gitignore: string, tracked: Record<string, string> = {}): void {
-    mkdirSync(repo)
-    git(["init", "--quiet", "-b", "main"], repo)
-    git(["config", "user.email", "t@t"], repo)
-    git(["config", "user.name", "t"], repo)
-    git(["config", "core.autocrlf", "false"], repo)
+    cpSync(template, repo, { recursive: true })
     writeFileSync(join(repo, ".gitignore"), gitignore)
     for (const [p, c] of Object.entries(tracked)) put(p, c)
     git(["add", "-A"], repo)

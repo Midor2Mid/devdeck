@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest"
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from "vitest"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, lstatSync } from "node:fs"
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, lstatSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, basename } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -17,17 +17,29 @@ import {
 
 const git = (args: string[], cwd: string) => spawnSync("git", args, { cwd, encoding: "utf8" })
 
+/**
+ * Built by git once, then copied for each test: a copy costs no git process,
+ * where building one took six, and on a busy machine those went past the limit.
+ * It has no worktrees, so nothing in it records its own path.
+ */
+let template = ""
+beforeAll(() => {
+    template = join(mkdtempSync(join(tmpdir(), "wt-template-")), "sample")
+    mkdirSync(template)
+    git(["init", "--quiet", "-b", "main"], template)
+    git(["config", "user.email", "t@t"], template)
+    git(["config", "user.name", "t"], template)
+    writeFileSync(join(template, "README.md"), "sample\n")
+    git(["add", "-A"], template)
+    const made = git(["commit", "-qm", "init"], template)
+    if (made.status !== 0) throw new Error(`template repo: ${made.stderr}`)
+})
+afterAll(() => cleanupRepo(template))
+
 /** A throwaway repo inside its own temp parent, so the sibling trees dir lands in temp. */
 function makeRepo(): string {
-    const parent = mkdtempSync(join(tmpdir(), "wt-"))
-    const repo = join(parent, "sample")
-    mkdirSync(repo)
-    git(["init", "--quiet", "-b", "main"], repo)
-    git(["config", "user.email", "t@t"], repo)
-    git(["config", "user.name", "t"], repo)
-    writeFileSync(join(repo, "README.md"), "sample\n")
-    git(["add", "-A"], repo)
-    git(["commit", "-qm", "init"], repo)
+    const repo = join(mkdtempSync(join(tmpdir(), "wt-")), "sample")
+    cpSync(template, repo, { recursive: true })
     return repo
 }
 
