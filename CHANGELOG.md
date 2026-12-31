@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.27.5 - 2026-12-31
 
+- **Security update for a bundled library:** js-yaml is now 4.3.3 (GHSA-2xrw-5p2q-h55j).
+  The 0.27.4 installers still carried 4.3.2.
 - **Fewer git processes at idle:** the status bar's identity check is one git process
   instead of three, the branch comes from the same `git status` that counts changes,
   and Mission counts each project's changes from the list it already reads instead of
