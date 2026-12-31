@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import { pageCovered } from "../appWindows"
 import { Icon } from "./Icon"
@@ -7,7 +7,7 @@ import { BrowserAddress, selectIfFocused } from "./BrowserAddress"
 import { CommentList, CommentModal, useBrowserComments } from "./BrowserComments"
 import { useBrowserWebview } from "./useBrowserWebview"
 import { BROWSER_PARTITION } from "../../../shared/browserSession"
-import { displayUrl, isBlankPage } from "../browserView"
+import { connectingNote, displayUrl, isBlankPage } from "../browserView"
 import { sendCopy, unsent } from "../browserFeedback"
 import { hasLeaf } from "../layout"
 
@@ -63,7 +63,17 @@ export function BrowserPanel(): JSX.Element {
     })
     const c = useBrowserComments(projectId, web.wvRef, web.consoleRef)
     commentsRef.current = c
-    const { overlay, pageUrl, title, loading, canBack, canFwd, devtools } = web
+    const { overlay, pageUrl, title, loading, canBack, canFwd, devtools, pending } = web
+
+    // A one-second clock only while a load is pending, for the connecting note.
+    const [now, setNow] = useState(() => Date.now())
+    useEffect(() => {
+        if (!pending) return
+        setNow(Date.now())
+        const t = setInterval(() => setNow(Date.now()), 1000)
+        return () => clearInterval(t)
+    }, [pending])
+    const connecting = overlay ? null : connectingNote(pending?.url, pending ? now - pending.at : 0)
 
     // Ctrl+L and Ctrl+Shift+R while focus is in the panel's own chrome. Inside
     // the page they arrive from main instead (onPageKey). App.tsx steps aside
@@ -153,6 +163,7 @@ export function BrowserPanel(): JSX.Element {
                     projectId={projectId}
                     inputRef={inputRef}
                     pageUrl={pageUrl}
+                    pendingUrl={pending?.url ?? null}
                     overlayUp={!!overlay}
                     recents={recents}
                     pageBlocked={web.pageBlocked}
@@ -229,7 +240,7 @@ export function BrowserPanel(): JSX.Element {
                 />
                 {/* The blank start page says what to do instead of showing white.
                     pageUrl is "" until the first commit, so the start target stands in. */}
-                {!overlay && !loading && isBlankPage(pageUrl || web.initialSrc) && (
+                {!overlay && !loading && !pending && isBlankPage(pageUrl || web.initialSrc) && (
                     <div className="browser-overlay">
                         <div className="browser-wait">
                             <p className="browser-wait-title">No page open</p>
@@ -240,7 +251,17 @@ export function BrowserPanel(): JSX.Element {
                         </div>
                     </div>
                 )}
-                {c.commentMode && (
+                {connecting && (
+                    <div className="browser-connecting" role="status">
+                        <span>{connecting.text}</span>
+                        {connecting.slow && (
+                            <button type="button" className="btn-min" onClick={web.stop}>
+                                Stop
+                            </button>
+                        )}
+                    </div>
+                )}
+                {c.commentMode && !connecting && (
                     <div className="comment-hint">
                         <Icon name="pencil" size={12} />
                         Comment mode on — click any element on the page to annotate it.

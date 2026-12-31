@@ -84,6 +84,10 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
     const [devtools, setDevtools] = useState(false)
     const [overlay, setOverlay] = useState<Overlay | null>(null)
     const [pageBlocked, setPageBlocked] = useState(false)
+    // A load the user asked for, from Enter until it commits, fails or stops.
+    // The field shows it and the page area counts it (connectingNote): before
+    // this the field went blank for as long as a first load hung.
+    const [pending, setPending] = useState<{ url: string; at: number } | null>(null)
 
     // Events are bound once; they read current values through refs.
     const cb = useRef(callbacks)
@@ -183,6 +187,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         }
         const onStopLoading = (): void => {
             setLoading(false)
+            setPending(null)
             syncNav()
             cb.current.onLoadStop()
             endChecking()
@@ -207,6 +212,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         // this is a real commit: the one moment an overlay may close (§5.2).
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const onNavigate = (e: any): void => {
+            setPending(null)
             setPageUrl(e.url)
             setBrowserUrl(projectRef.current, e.url)
             upFailures.current = 0
@@ -237,6 +243,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
             }
             // The failed address is what the webview now reports as its URL.
             // Not a recent: recents are places that loaded (spec §5.2).
+            setPending(null)
             setPageUrl(url)
             setTitle("")
             cb.current.onOverlay()
@@ -359,6 +366,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         devtools,
         overlay,
         pageBlocked,
+        pending,
         /** The user edited or dismissed the address: the page-blocked note goes. */
         clearPageBlocked: (): void => setPageBlocked(false),
         wcId,
@@ -366,6 +374,7 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
         navigate: (url: string): void => {
             closeOverlay()
             setPageBlocked(false)
+            setPending({ url, at: Date.now() })
             freshLoad(url)
             wvRef.current?.focus()
         },
@@ -389,6 +398,11 @@ export function useBrowserWebview(projectId: string, callbacks: WebviewCallbacks
                 else wv.reload()
             }),
         hardReload: (): void => guard((wv) => wv.reloadIgnoringCache()),
+        /** Give up on the pending load. */
+        stop: (): void => {
+            setPending(null)
+            guard((wv) => wv.stop())
+        },
         toggleDevtools: (): void =>
             guard((wv) => {
                 if (wv.isDevToolsOpened()) wv.closeDevTools()

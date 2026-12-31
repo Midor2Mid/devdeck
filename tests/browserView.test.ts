@@ -17,6 +17,7 @@ import {
     addressEscape,
     MAX_UP_FAILURES,
     addressView,
+    connectingNote,
     overlayFocusTarget,
     startUrl,
     isBlankPage,
@@ -310,6 +311,46 @@ describe("addressView", () => {
         })
         expect(addressView({ ...base, focused: true, draft: "loc", pageUrl: "http://localhost:3000/" }).text).toBe("loc")
         expect(addressView({ ...base, focused: true, pageUrl: "about:blank" }).text).toBe("")
+    })
+})
+
+describe("addressView while a load is pending", () => {
+    const base = { draft: null, focused: false, overlayUp: false }
+
+    it("shows where it is going, not a blank field, until the load commits", () => {
+        // ux 2027-01-06 #5: the field read "" for 9 s over an unroutable address.
+        expect(addressView({ ...base, pageUrl: "", pendingUrl: "http://27.0.0.1:8765/" })).toEqual({
+            text: "http://27.0.0.1:8765/",
+            indicator: null,
+            pending: true
+        })
+    })
+
+    it("claims no security indicator for a page that has not loaded", () => {
+        expect(addressView({ ...base, pageUrl: "https://a.test/", pendingUrl: "http://b.test/" }).indicator).toBeNull()
+    })
+
+    it("lets the user's own draft win", () => {
+        expect(addressView({ ...base, focused: true, draft: "x", pageUrl: "", pendingUrl: "http://b.test/" }).text).toBe("x")
+    })
+})
+
+describe("connectingNote", () => {
+    const url = "http://27.0.0.1:8765/"
+
+    it("says nothing for the first second, or with nothing pending", () => {
+        expect(connectingNote(url, 500)).toBeNull()
+        expect(connectingNote(null, 20_000)).toBeNull()
+    })
+
+    it("names where it is connecting to", () => {
+        expect(connectingNote(url, 2000)).toEqual({ text: "Connecting to 27.0.0.1:8765…", slow: false })
+    })
+
+    it("says there has been no answer after ten seconds, without giving up for you", () => {
+        const n = connectingNote(url, 12_400)
+        expect(n?.slow).toBe(true)
+        expect(n?.text).toBe("No answer from 27.0.0.1:8765 after 12 s. Check the address, or keep waiting.")
     })
 })
 

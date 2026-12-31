@@ -1615,6 +1615,12 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
   with a queued comment is always drawn.
 - **A run with no price reads "not priced"** - never `$0` and never a blank.
   It is left out of the total, and its tip says why.
+- **The address field says where a load is going.** From Enter until the
+  load commits, fails or is stopped, the field shows the requested URL at
+  `--muted` with no security indicator (nothing has loaded yet), and after one
+  second the page area says "Connecting to 27.0.0.1:8765…"; after ten, "No
+  answer from … after n s" with Stop (`connectingNote`). It never gives up on
+  its own - a dev server compiling its first page can take longer.
 - **A send names where it goes.** The Browser's → Agent sends to the last
   agent you focused, which may be in another project's tab, so its tip, its
   accessible name and its confirmation say which: "Send 2 comments to fakea 1",

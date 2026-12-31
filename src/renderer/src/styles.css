@@ -5184,6 +5184,31 @@ input.browser-url:focus-visible {
 .comment-hint .ic {
     color: var(--muted);
 }
+/* A load you asked for that has not committed: where it is going, in the
+   page area, at --muted - a status line, not an alarm. Same box as the
+   comment hint, which it replaces while it shows. */
+.browser-connecting {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-sm);
+    max-width: calc(100% - 40px);
+    background: var(--bg-2);
+    color: var(--muted);
+    border: 1px solid var(--border-strong);
+    font-size: var(--fs-sm);
+    padding: 6px 12px;
+    border-radius: var(--radius, 8px);
+    box-shadow: var(--elev-2);
+}
+/* The field while it shows a load that has not committed: the destination,
+   one step down, so it does not read as the page on screen. */
+.browser-url.pending {
+    color: var(--muted);
+}
 @media (prefers-reduced-motion: reduce) {
     .browser-suggest {
         animation: none;

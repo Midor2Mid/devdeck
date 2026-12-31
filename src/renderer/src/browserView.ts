@@ -328,10 +328,16 @@ export function addressView(f: {
     draft: string | null
     focused: boolean
     overlayUp: boolean
-}): { text: string; indicator: Indicator } {
+    /** A load you asked for that has not committed yet. */
+    pendingUrl?: string | null
+}): { text: string; indicator: Indicator; pending?: true } {
     const full = f.pageUrl === "about:blank" ? "" : f.pageUrl
     if (f.draft !== null) return { text: f.draft, indicator: null }
-    if (f.focused) return { text: full, indicator: null }
+    if (f.focused) return { text: f.pendingUrl || full, indicator: null }
+    // Until it commits, the field says where it is going - not the page it
+    // left, and not an empty field over a first load that never answers.
+    // No indicator: nothing has loaded to be secure or not.
+    if (f.pendingUrl) return { text: f.pendingUrl, indicator: null, pending: true }
     if (f.overlayUp) return { text: full, indicator: null }
     return { text: displayUrl(f.pageUrl), indicator: securityIndicator(f.pageUrl) }
 }
@@ -372,4 +378,30 @@ export function addressEscape(f: { listVisible: boolean; blocked: "input" | "pag
     if (f.listVisible) return "close-list"
     if (f.blocked) return "clear-blocked"
     return "reset-draft"
+}
+
+/** How long a load runs before the page area says it is still connecting. */
+export const CONNECTING_AFTER_MS = 1000
+/** How long before it says there has been no answer. */
+export const CONNECT_SLOW_MS = 10_000
+
+/**
+ * What the page area says while a load you asked for has not committed: null
+ * for the first second (most loads commit inside it, and a flash of
+ * "Connecting" on every click is noise), then where it is connecting to, then
+ * after ten seconds that nothing has answered. It never gives up for you - a
+ * dev server compiling its first page can take longer, and Stop is offered
+ * instead. Pure.
+ */
+export function connectingNote(
+    pendingUrl: string | null | undefined,
+    elapsedMs: number
+): { text: string; slow: boolean } | null {
+    if (!pendingUrl || elapsedMs < CONNECTING_AFTER_MS) return null
+    const where = displayUrl(pendingUrl) || pendingUrl
+    if (elapsedMs < CONNECT_SLOW_MS) return { text: `Connecting to ${where}…`, slow: false }
+    return {
+        text: `No answer from ${where} after ${Math.floor(elapsedMs / 1000)} s. Check the address, or keep waiting.`,
+        slow: true
+    }
 }

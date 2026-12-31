@@ -23,6 +23,8 @@ export function BrowserAddress(props: {
     projectId: string
     inputRef: React.RefObject<HTMLInputElement>
     pageUrl: string
+    /** A load you asked for that has not committed: shown, muted, in place of the page's address. */
+    pendingUrl: string | null
     overlayUp: boolean
     recents: readonly string[]
     /** Main refused a non-web page the page itself tried to open. */
@@ -31,7 +33,7 @@ export function BrowserAddress(props: {
     onClearPageBlocked: () => void
     onNavigate: (url: string) => void
 }): JSX.Element {
-    const { projectId, inputRef, pageUrl, overlayUp, recents, pageBlocked, onClearPageBlocked, onNavigate } = props
+    const { projectId, inputRef, pageUrl, pendingUrl, overlayUp, recents, pageBlocked, onClearPageBlocked, onNavigate } = props
     // `draft` is what the user typed since focus, null when not editing.
     const [draft, setDraft] = useState<string | null>(null)
     const [focused, setFocused] = useState(false)
@@ -57,7 +59,7 @@ export function BrowserAddress(props: {
     const rows = useMemo(() => (draft ? suggestionRows(recents, draft) : []), [recents, draft])
     const blocked: null | "input" | "page" = inputBlocked ? "input" : pageBlocked ? "page" : null
     const listVisible = listOpen && focused && rows.length > 0 && !blocked
-    const { text, indicator } = addressView({ pageUrl, draft, focused, overlayUp })
+    const { text, indicator, pending } = addressView({ pageUrl, draft, focused, overlayUp, pendingUrl })
     const secure = pageUrl.toLowerCase().startsWith("https:")
 
     const go = (url: string): void => {
@@ -133,7 +135,7 @@ export function BrowserAddress(props: {
             )}
             <input
                 ref={inputRef}
-                className="browser-url"
+                className={"browser-url" + (pending ? " pending" : "")}
                 aria-label="Address"
                 role="combobox"
                 aria-expanded={listVisible}
