@@ -365,8 +365,8 @@ describe("squeezeBlankRows", () => {
     })
     it("is linear on a long run", () => {
         const big = "x\r\n" + "\r\n".repeat(200_000) + "y"
-        const t = performance.now()
-        expect(squeezeBlankRows(big)).toBe("x\r\n\r\ny")
-        expect(performance.now() - t).toBeLessThan(500)
+        let out = ""
+        expect(cpuMs(() => (out = squeezeBlankRows(big)))).toBeLessThan(LINEAR_CPU_MS)
+        expect(out).toBe("x\r\n\r\ny")
     })
 })

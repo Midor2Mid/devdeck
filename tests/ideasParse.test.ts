@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { FIELD_MAX, extractJson, ideaId, parseBrief, parseDirect, parseIdeas, parseReview } from "../src/main/ideasParse"
 import { DEVDECK_FEATURES, DEVDECK_IDENTITY, briefPrompt, directPrompt, proposePrompt, reviewPrompt } from "../src/main/ideasPrompts"
 import type { Finalist, Idea } from "../src/shared/ideas"
+import { cpuMs } from "./helpers/cpuTime"
 
 const raw = (over: Record<string, unknown> = {}) => ({
     title: "T", problem: "p", evidence: ["U1"], proposal: "x", size: "S", risk: "r", ...over
@@ -23,9 +24,10 @@ describe("extractJson", () => {
         expect(extractJson("{nope} then {\"b\": 2}")).toEqual({ b: 2 })
     })
     it("is bounded on a huge run of open braces", () => {
-        const t0 = Date.now()
-        expect(extractJson("{".repeat(200_000))).toBeUndefined()
-        expect(Date.now() - t0).toBeLessThan(500)
+        let out: unknown = "not run"
+        // CPU time, not the clock: a busy machine must not read as slow code.
+        expect(cpuMs(() => (out = extractJson("{".repeat(200_000))))).toBeLessThan(500)
+        expect(out).toBeUndefined()
     })
     it("returns undefined on garbage", () => {
         expect(extractJson("no json here")).toBeUndefined()
