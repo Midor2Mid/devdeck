@@ -1008,7 +1008,7 @@ button .ic,
 }
 .mission-git-row {
     display: grid;
-    grid-template-columns: minmax(0, 180px) minmax(0, 200px) 96px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 180px) minmax(0, 200px) 150px minmax(0, 1fr) auto;
     align-items: center;
     gap: 12px;
     padding: 4px 10px;
@@ -1040,11 +1040,12 @@ button .ic,
     color: var(--muted);
 }
 /* Grid column 3 even when a row has no upstream answer, so the subject never
-   slides left into the counts' track. */
+   slides left into the counts' track. Words, not machine values ("2 ahead ·
+   1 behind", "no upstream"): the UI face with tabular numerals, in a track
+   wide enough for the longest of them. Mono at 96px clipped the two-count case. */
 .mission-git-sync {
     grid-column: 3;
     color: var(--muted);
-    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
 }
 .mission-git-subject {
@@ -3063,17 +3064,27 @@ button .ic,
 }
 .ov-approve-row { display: flex; gap: 6px; }
 /* The Terminal view's answer row for the active tab's asking pane: a strip
-   over the terminal, the same buttons as every other surface. The question is
-   in the terminal below it, so the strip names who is asking, not what - the
+   laid OVER the terminal stage, the same buttons as every other surface. An
+   overlay, not a row: a row above the stage refitted the pty when the prompt
+   appeared and again when it was answered, and the agent redrew the question
+   being read. Top-left, like the find bar's top-right float (same surface,
+   border and lift), above the panes and below the find bar's corner. When the
+   question is in the terminal the strip names who is asking, not what - the
    accent dot is the "needs you" form, the words carry it without colour. */
 .term-approve-bar {
-    flex: none;
+    position: absolute;
+    top: 8px;
+    left: 12px;
+    z-index: 6;
+    max-width: min(640px, calc(100% - 24px));
     display: flex;
     flex-direction: column;
     gap: 4px;
     padding: 6px 10px;
     background: var(--bg-2);
-    border-bottom: 1px solid var(--border-soft);
+    border: 1px solid var(--border);
+    border-radius: var(--radius, 8px);
+    box-shadow: var(--elev-2);
 }
 .term-approve {
     display: flex;
@@ -3141,6 +3152,20 @@ button .ic,
 }
 .ov-approve-no:hover {
     background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+/* The 600 ms arm (APPROVE_ARM_MS) in form: the disabled look DESIGN.md gives
+   every aria-disabled control, with the hover lift withdrawn, so a click that
+   the arm swallows lands on something that visibly was not ready. */
+.ov-approve-yes[aria-disabled="true"],
+.ov-approve-no[aria-disabled="true"] {
+    opacity: 0.4;
+    cursor: default;
+}
+.ov-approve-yes[aria-disabled="true"]:hover {
+    background: var(--accent);
+}
+.ov-approve-no[aria-disabled="true"]:hover {
+    background: transparent;
 }
 /* Replaces `.ov-approve-row` for ANSWERED_MS after a click (answered.ts), so
    the same click cannot read as confirmed on Mission and unconfirmed here.

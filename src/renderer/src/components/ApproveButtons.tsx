@@ -1,4 +1,4 @@
-import { useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useStore } from "../store"
 import type { DecisionPrompt } from "../missionTail"
 
@@ -17,6 +17,12 @@ export const APPROVE_ARM_MS = 600
  * changes when the tile moves - include the group for grouped lists) changes.
  * Mounted only while the live buttons show, so coming back after the "sent"
  * row is a fresh mount and re-arms too.
+ *
+ * The arm is shown in form, not only enforced: until it ends both buttons
+ * carry aria-disabled and the dimmed disabled look. In the Terminal view the
+ * row appears under the user's eye the instant the prompt is parsed, and a
+ * quick click on live-looking buttons that does nothing and says nothing
+ * reads as broken (ux review 0.27.5 #7). One timer re-render per arm.
  */
 export function ApproveButtons({
     termId,
@@ -37,16 +43,39 @@ export function ApproveButtons({
         lastShowing.current = showing
         shownAt.current = Date.now()
     }
+    // Which `showing` the arm has ended for. The click check below reads the
+    // ref (exact to the millisecond); this only draws it.
+    const [armedFor, setArmedFor] = useState<string | null>(null)
+    useEffect(() => {
+        const left = APPROVE_ARM_MS - (Date.now() - shownAt.current)
+        if (left <= 0) {
+            setArmedFor(showing)
+            return
+        }
+        const t = setTimeout(() => setArmedFor(showing), left)
+        return () => clearTimeout(t)
+    }, [showing])
+    const arming = armedFor !== showing
     const answer = (keys: string): void => {
         if (Date.now() - shownAt.current < APPROVE_ARM_MS) return
         void respond(termId, keys, prompt.decisionId)
     }
     const buttons = (
         <>
-            <button className="ov-approve-yes" onClick={() => answer(prompt.approve)} data-tip="Send Yes to the agent">
+            <button
+                className="ov-approve-yes"
+                aria-disabled={arming || undefined}
+                onClick={() => answer(prompt.approve)}
+                data-tip={arming ? "Just appeared - ready in a moment" : "Send Yes to the agent"}
+            >
                 ✓ Approve
             </button>
-            <button className="ov-approve-no" onClick={() => answer(prompt.deny)} data-tip="Reject this action">
+            <button
+                className="ov-approve-no"
+                aria-disabled={arming || undefined}
+                onClick={() => answer(prompt.deny)}
+                data-tip={arming ? "Just appeared - ready in a moment" : "Reject this action"}
+            >
                 ✕ Deny
             </button>
         </>

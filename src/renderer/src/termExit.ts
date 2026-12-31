@@ -148,12 +148,13 @@ function deadBarText(args: {
 }
 
 /**
- * An exit code as a person reads it: decimal, plus hex when it is a Windows
- * status (outside 0-255), since that is the form you search for (0xC0000409).
+ * An exit code as a person reads it, on the dead bar and the restart marker:
+ * the same string as the Mission tile's chip (`codeShort`) - decimal for a
+ * process's own code, hex for a Windows status, the form you search for
+ * (0xC0000409). The signed decimal it used to lead with is read by nobody.
  */
 export function codeLabel(exitCode: number): string {
-    if (exitCode >= 0 && exitCode <= 255) return String(exitCode)
-    return `${exitCode} (${codeHex(exitCode)})`
+    return codeShort(exitCode)
 }
 
 /** The code as Windows writes a status: `0xC000013A`. */

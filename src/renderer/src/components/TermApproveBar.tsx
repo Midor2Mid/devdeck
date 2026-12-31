@@ -1,7 +1,7 @@
 import { SHELL, useStore } from "../store"
 import { useKeyStatus } from "../keyStatus"
 import { collectLeaves, type LayoutNode } from "../layout"
-import { promptFor } from "../missionTail"
+import { getFullTail, promptFor, questionInTail } from "../missionTail"
 import { ApproveButtons } from "./ApproveButtons"
 
 /**
@@ -11,10 +11,16 @@ import { ApproveButtons } from "./ApproveButtons"
  * none (ux 2027-01-06 #7). The same `ApproveButtons` as every other surface,
  * so the same `answerDecision` gate in main and the same 600 ms arm.
  *
- * The question is not repeated when the one asking pane is on screen below:
- * that terminal is showing it, and it rides in the row's name and tip. It IS
- * printed when several panes are asking (which row answers which question
- * must be readable) or when zoom hides the asking pane.
+ * The question is not repeated when the one asking pane is on screen below AND
+ * its tail shows the question (`questionInTail`, the Cards rule): it rides in
+ * the row's name and tip. It IS printed when several panes are asking (which
+ * row answers which question must be readable), when zoom hides the asking
+ * pane, or when the question is not in the pane's tail (an alternate-screen
+ * agent, a parser question not on screen).
+ *
+ * The strip overlays the top of the terminal stage instead of taking a row
+ * above it: a row resized the pty (SIGWINCH) as the prompt appeared and again
+ * as it was answered, and an agent TUI redrew the very question being read.
  *
  * Each row's arm is keyed on its position (`slot`): when a row above goes,
  * the rows shift under the pointer, and a shifted row must re-arm rather than
@@ -35,7 +41,10 @@ export function TermApproveBar({ root, zoomedPane }: { root: LayoutNode; zoomedP
     return (
         <div className="term-approve-bar">
             {asking.map(({ termId, prompt }, i) => {
-                const showQuestion = asking.length > 1 || (!!zoomedPane && zoomedPane !== termId)
+                const showQuestion =
+                    asking.length > 1 ||
+                    (!!zoomedPane && zoomedPane !== termId) ||
+                    !questionInTail(getFullTail(termId, 8), prompt.question)
                 return (
                 <div
                     key={termId + prompt.decisionId}

@@ -49,8 +49,9 @@ export function BoardControls({
                 )}
             </div>
             {/* With the switch on and no preset a drop is refused and the card
-                does not move; this makes that predictable. Outside the fold. */}
-            {prefs.autoStart && noAiAgents && (
+                does not move; this makes that predictable. Outside the fold.
+                Not on an empty board, whose sentence already says it. */}
+            {prefs.autoStart && noAiAgents && !empty && (
                 <span className="board-pref-hint">
                     No AI agent preset, so cards dropped in Doing stay in Todo. Add one in Settings.
                 </span>

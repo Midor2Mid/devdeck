@@ -13,30 +13,43 @@
   Anything from the menu no longer types Ctrl+K into a focused terminal.
 - **Opening a window closes the project menu:** Ctrl+K, F1 or Settings no longer leave
   the menu drawn over the new window's backdrop.
-- **"The agent has exited" now sticks:** after Approve is refused because the agent
-  exited, its tile shows AGENT EXITED instead of WAITING with a Reply box, and it leaves
-  the strip, the Mission headline and the "wants you" count.
+- **"The agent has exited" now sticks, and is said only when it is known:** after
+  Approve is refused because DevDeck saw the agent's shell left on its own, the tile
+  shows AGENT EXITED instead of WAITING with a Reply box, and it leaves the strip, the
+  Mission headline and the "wants you" count. When DevDeck cannot tell (a WSL pane, a
+  check that timed out) it still types nothing, but says "DevDeck couldn't confirm the
+  agent is running" and leaves the session and its counts as they were. The record
+  also ends when the agent reports in over its hook or DevDeck types into it again.
 - **Browser comments say where they went:** → Agent names the session it sends to
   ("Send 2 comments to fakea 1"), the send goes to that session or not at all, and sent
   comments stay in the list, marked "Sent to fakea 1", until the page reloads or you
   clear them. Feedback is now handed to the agent as a file in the project
   (`.devdeck/feedback/`, kept out of git, newest 20 kept), with only a fixed line naming
-  it typed into the terminal, and only when an agent is really running there and no
-  permission prompt is waiting. The file marks your notes apart from captured page
+  it by its full path typed into the terminal (so an agent in a worktree finds it), and
+  only when an agent is really running there and no permission prompt is waiting. The
+  button's tip and the confirmation ("Saved to .devdeck/feedback/feedback-….md and sent
+  to fakea 1") say a file was written; a `.devdeck/.gitignore` of your own that does not
+  ignore `feedback/` stops the send and names the line to add. A double click sends once,
+  and a refusal reads as one sentence. The file marks your notes apart from captured page
   output; every URL in it keeps only its scheme, host and path (query and fragment
   become `?…` / `#…`), and credentials in console lines are masked.
   Console styling (`%c`) no longer leaks into it, and the selector tag is no longer in
   the accent colour.
 - **The Browser's address field shows the address being loaded** when no page is open
   yet, and the page area says it is connecting, then that nothing has answered after
-  10 seconds, with Stop.
+  10 seconds, with Stop. Entering the same address twice, a redirect or a load that
+  ends as a download no longer leaves it counting.
 - **Exit codes read the same on a Mission tile as in the terminal:** a Windows status
-  shows as `EXITED 0xC000013A`, not `EXITED -1073741510`.
+  shows as `EXITED 0xC000013A` on the tile and "exited with code 0xC000013A" on the
+  terminal's bar, not `-1073741510`.
 - **Approve and Deny in the Terminal view:** the tab whose agent is asking shows the same
-  Approve / Deny row as Mission. The Live board's cards no longer print the question
+  Approve / Deny row as Mission, floating over the terminal so it never resizes it, and
+  printing the question when the terminal is not showing it. For the moment after they
+  appear the buttons look disabled, instead of silently ignoring a click. The Live board's cards no longer print the question
   twice, and the strip counts every question it shows, as "2 need you (1 seen)".
 - **Clearer first look:** an empty Tasks board explains what dragging a card to Doing
-  does, and Mission's at-rest projects say "2 behind" or "in sync" instead of `↑0 ↓2`.
+  does (or, with no AI agent preset, that one is needed first), and Mission's at-rest
+  projects say "2 ahead · 1 behind" or "in sync" in full instead of `↑0 ↓2`.
 
 ## 0.27.4 - 2026-12-31
 

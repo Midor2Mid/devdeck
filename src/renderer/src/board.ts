@@ -340,7 +340,13 @@ export function boardPrefsSummary(prefs: BoardPrefs, noAiAgents = false, empty =
     // until the first card exists; the terse form takes over once the
     // columns are the thing being read.
     if (empty) {
-        if (!prefs.autoStart || noAiAgents) {
+        // Switched on with no preset: the switch is not the fix, and the drop
+        // is refused (the card stays in Todo), so neither "does not start"
+        // nor "open Dispatch settings" would be true.
+        if (prefs.autoStart && noAiAgents) {
+            return "Add an AI agent preset in Settings first; until then a card dropped in Doing stays in Todo."
+        }
+        if (!prefs.autoStart) {
             return "Dragging a card to Doing does not start an agent. Open Dispatch settings to change that."
         }
         return prefs.worktree

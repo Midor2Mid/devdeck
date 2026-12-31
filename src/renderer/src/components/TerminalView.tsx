@@ -1181,11 +1181,6 @@ export function TerminalView(): JSX.Element {
                 </div>
             </div>
 
-            {/* The asking pane's answer, where you are looking at it. Not in
-                Grid (each card's head) or the Live board, which carry their own. */}
-            {termLayout !== "overview" && termLayout !== "grid" && activeTab && (
-                <TermApproveBar root={activeTab.root} zoomedPane={effectiveZoom} />
-            )}
             <div
                 className="term-stage"
                 // Ctrl+wheel zooms terminal text. Capture phase: xterm's own
@@ -1194,6 +1189,12 @@ export function TerminalView(): JSX.Element {
                     if (e.ctrlKey && e.deltaY) zoomTerminalFont(e.deltaY < 0 ? 1 : -1)
                 }}
             >
+                {/* The asking pane's answer, where you are looking at it, laid
+                    over the stage so the pty is never resized for it. Not in
+                    Grid (each card's head) or the Live board, which carry their own. */}
+                {termLayout !== "overview" && termLayout !== "grid" && activeTab && (
+                    <TermApproveBar root={activeTab.root} zoomedPane={effectiveZoom} />
+                )}
                 {findOpen && renderFind(
                     <div className="find-bar" style={findHost ? { top: findHost.top } : undefined}>
                         <input

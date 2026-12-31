@@ -525,9 +525,13 @@ same `ApproveButtons` (one `answerDecision` gate in main, one 600 ms arm). The
 question is printed once: where the agent's own terminal is directly below and
 already shows it (a Cards card, the Terminal view), the row names who is
 asking and carries the question in its accessible name and tip instead of
-repeating it (`questionInTail`). The Terminal view's row (`TermApproveBar`) is
-a strip over the active tab, shown only while one of its panes holds a parsed
-prompt.
+repeating it (`questionInTail`, on both surfaces: when the question is not in
+the pane's tail, the row prints it). The Terminal view's row (`TermApproveBar`)
+is a strip laid over the top-left of the terminal stage - an overlay, never a
+row that resizes the pty while the agent is drawing its question - shown only
+while one of the active tab's panes holds a parsed prompt. During the 600 ms
+arm both buttons wear the disabled look (`aria-disabled`, dimmed, no hover),
+so a click the arm swallows lands on something that visibly was not ready.
 
 **Ctrl+Shift+J always answers.** It goes to the session waiting longest; when
 every waiting session has been looked at, it goes to one still blocked on you
@@ -861,12 +865,19 @@ which:
 
 `AGENT EXITED` is the refusal's word made state. When Approve is refused with
 "the agent has exited", main has established the agent is gone while the shell
-that hosted it lives on; without a record the session fell back to the shell's
+that hosted it lives on - positive evidence: the probe saw a known shell with
+only shells, console hosts and its own helper attached. A probe that could not
+tell (a WSL pane, whose agent is a Linux process it cannot see; a timeout; no
+tasklist) refuses too, nothing is typed, but it says "DevDeck couldn't confirm
+the agent is running" and records nothing: the pane keeps its state and its
+counts, because the agent may well be asking. Only the positive fact is
+recorded; without a record the session fell back to the shell's
 idle reading and the tile said `WAITING` with a Reply box one refresh after the
 toast said there was nothing to answer. The refusal is recorded (`agentGone`)
 and outranks every live-agent state: the chip is the quiet exit form, the dot
 reads not running, and no count - strip, sentence, wants-you - includes it. It
 ends only on a fact that refutes it: a new prompt on that pane, typing into it,
+a hook fact from its agent, main typing into it after seeing the agent alive,
 a restart or a close.
 
 `--clay` and `--accent` sit within a hair of each other in both Sumi and
@@ -875,9 +886,10 @@ above already exists to route around — so `warn` never leans on hue to clear
 `attention`: it is the chip's only dashed tone (`.mtile-chip.tone-warn`), and
 `□` (`EXITED`) is the only glyph that spans two tones, because the
 process-exited fact is the same at any code and only the tone says whether it
-mattered. The code on the chip is the dead bar's (`codeShort`, `termExit.ts`):
-decimal for 0-255, hex for a Windows status - `EXITED 0xC000013A`, never the
-signed `EXITED -1073741510` nobody can read or search for.
+mattered. The chip and the dead bar print the same string (`codeShort` /
+`codeLabel`, `termExit.ts`): decimal for 0-255, hex for a Windows status -
+`EXITED 0xC000013A` on the tile, "exited with code 0xC000013A" on the bar,
+never the signed `-1073741510` nobody can read or search for.
 
 `WAITING` keeps `neutral` — no color spend — and the deck key status dot
 section below now agrees with it: that state's dot is a `--text` hollow
@@ -1472,7 +1484,9 @@ the list is a set of equals, none selected.
 Each project with no live agent gets **one line** in Mission's "Projects at rest"
 section (`.mission-git-row`): name · branch (branch glyph, mono) · ahead / behind ·
 last commit subject · age. The counts are words (`2 behind`, `1 ahead · 4
-behind`, `in sync`), never a bare `↑0 ↓2`: only the non-zero counts are named. It is the quietest row in Mission on purpose - no
+behind`, `in sync`), never a bare `↑0 ↓2`: only the non-zero counts are named.
+Being words, they are set in the UI face (tabular numerals), not mono, in a
+150px track: mono at 96px clipped "2 ahead · 1 behind" to "2 ahead · 1 b…". It is the quietest row in Mission on purpose - no
 surface, no border box, no button, only a `--border-soft` hairline between rows -
 because it is a fact to glance at, not a queue to work (the review rows above it
 carry the box and the actions). No accent anywhere on it. Ink follows the
@@ -1635,13 +1649,23 @@ controls take the pointer cursor and the hover fill - a whole-toast hover made
   `--muted` with no security indicator; where one is, the field keeps that
   page's address and indicator (a page that stalls or vetoes the navigation
   stays under its own URL). After one second the page area says "Connecting to
-  27.0.0.1:8765…" (or "Loading …" over a page); after ten, "No
+  127.0.0.1:8765…" (or "Loading …" over a page); after ten, "No
   answer from … after n s" with Stop (`connectingNote`). It never gives up on
   its own - a dev server compiling its first page can take longer.
 - **A send names where it goes.** The Browser's → Agent sends to the last
   agent you focused, which may be in another project's tab, so its tip, its
-  accessible name and its confirmation say which: "Send 2 comments to fakea 1",
-  "Sent to fakea 1" (with the project when it is not this one). The sent rows
+  accessible name and its confirmation say which: "Send 2 comments to fakea 1
+  (saved as a file in .devdeck/feedback/)", "Sent to fakea 1" (with the project
+  when it is not this one). **It also says that a file was written, and where**:
+  the hand-over is a file, `<project>/.devdeck/feedback/feedback-<ms>.md` (the
+  newest 20 kept, `.devdeck/` kept out of git), and the agent is typed one line
+  naming it by its absolute path - an agent in a worktree or a subfolder has
+  another working directory. The confirmation toast reads "Saved to
+  .devdeck/feedback/feedback-<ms>.md and sent to fakea 1." and the sent list's
+  header "A copy is in .devdeck/feedback/." A refusal reads "Not sent to fakea 1
+  - <reason>. Your comments are still here.", the reason one lower-case clause
+  with its instruction after a colon ("a permission prompt is waiting: answer
+  it first"). The sent rows
   stay in the tray, note at `--muted` with "Sent to fakea 1" in words, until the
   next page load or Clear sent: the only other record of a send is text typed
   into a terminal in another view. A picked selector is `--muted`, not the

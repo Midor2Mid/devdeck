@@ -127,7 +127,7 @@ describe("deadBarCopy", () => {
 
     it("adds hex for a Windows status code", () => {
         expect(deadBarCopy({ exitCode: -1073741510, neverStarted: false, isWindows: true }).text).toContain(
-            "code -1073741510 (0xC000013A)"
+            "code 0xC000013A"
         )
     })
 
@@ -147,7 +147,7 @@ describe("restartBoundary", () => {
     it("is one line carrying the code, clean exit included", () => {
         expect(restartBoundary(0)).toBe("[process exited with code 0]")
         expect(restartBoundary(2)).toBe("[process exited with code 2]")
-        expect(restartBoundary(FASTFAIL)).toBe(`[process exited with code ${FASTFAIL} (0xC0000409)]`)
+        expect(restartBoundary(FASTFAIL)).toBe("[process exited with code 0xC0000409]")
         expect(restartBoundary(FASTFAIL)).not.toContain("\n")
     })
 })
@@ -196,6 +196,7 @@ describe("codeShort", () => {
         expect(codeShort(0)).toBe("0")
         expect(codeShort(3)).toBe("3")
         expect(codeShort(-1073740791)).toBe("0xC0000409")
-        expect(codeLabel(-1073740791)).toBe("-1073740791 (0xC0000409)")
+        // The dead bar and the tile chip read the same string.
+        expect(codeLabel(-1073740791)).toBe("0xC0000409")
     })
 })

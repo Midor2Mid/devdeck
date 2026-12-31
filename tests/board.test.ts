@@ -78,7 +78,10 @@ describe("board prefs summary + empty column hints", () => {
         expect(boardPrefsSummary({ autoStart: false, worktree: false }, false, true)).toBe(
             "Dragging a card to Doing does not start an agent. Open Dispatch settings to change that."
         )
-        expect(boardPrefsSummary({ autoStart: true, worktree: false }, true, true)).toMatch(/does not start an agent/)
+        // On but no preset: the fix is a preset, and the card stays in Todo.
+        expect(boardPrefsSummary({ autoStart: true, worktree: false }, true, true)).toBe(
+            "Add an AI agent preset in Settings first; until then a card dropped in Doing stays in Todo."
+        )
         expect(boardPrefsSummary({ autoStart: true, worktree: true }, false, true)).toBe(
             "Dragging a card to Doing starts an agent on it, in its own git worktree."
         )
