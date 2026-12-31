@@ -81,6 +81,11 @@ export async function sendFeedbackToAgent(
         return { ok: false, reason: "invalid" }
     }
     if (!d.isLivePty(termId)) return { ok: false, reason: "not-running" }
+    // Before the probe as well as after it. A probe false negative (a helper
+    // that failed under load) would otherwise answer "exited" for an agent that
+    // is asking, and the renderer marks that pane AGENT EXITED - which hides
+    // the live decision on every approval surface until the screen changes.
+    if (d.promptWaiting(termId)) return { ok: false, reason: "prompt-waiting" }
     let alive = false
     try {
         alive = await d.agentAlive(termId)

@@ -84,6 +84,15 @@ describe("sendFeedbackToAgent, main's gate", () => {
         expect(d.written).toEqual([])
     })
 
+    it("says a prompt is waiting, not that the agent exited, when the probe misses an agent that is asking", async () => {
+        // A probe false negative (a helper killed under load) used to answer
+        // "exited", and the renderer then marked the pane AGENT EXITED - which
+        // hides the live decision main still holds on every approval surface.
+        const d = deps({ promptWaiting: () => true, agentAlive: async () => false })
+        expect(await sendFeedbackToAgent("t1", "C:/p", HOSTILE, d)).toEqual({ ok: false, reason: "prompt-waiting" })
+        expect(d.written).toEqual([])
+    })
+
     it("checks for a prompt after the probe, not before: one can appear while it runs", async () => {
         let waiting = false
         const d = deps({

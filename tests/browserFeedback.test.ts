@@ -252,13 +252,13 @@ describe("the feedback file", () => {
         const t = composeFeedback(
             {
                 comments: [comment],
-                console: [{ level: 3, message: 'say "hi" token=abc' }],
+                console: [{ level: 3, message: 'say "hi" key abc' }],
                 net: [{ method: "POST", url: "https://x.test/api", status: 500, failed: false }],
                 screenshot: null
             },
             { redactLine: (l) => l.replace("abc", "[REDACTED]") }
         )
-        expect(t).toContain(`  - ${JSON.stringify('say "hi" token=[REDACTED]')}\n`)
+        expect(t).toContain(`  - ${JSON.stringify('say "hi" key [REDACTED]')}\n`)
         expect(t).toContain('  - "POST" 500 "https://x.test/api"\n')
     })
 
@@ -390,5 +390,38 @@ describe("redaction regressions", () => {
 
     it("matches a short credential name written as one word in any case", () => {
         for (const n of ["sId", "sID", "s_id", "SID"]) expect(sensitiveParam(n), n).toBe(true)
+    })
+})
+
+describe("credential parameters in forms safeUrl's parser never sees", () => {
+    // Each of these survived composeFeedback (and main's redact()) before the
+    // line-level parameter pass: an encoded query nested in another parameter,
+    // a %3D inside a key, a URL the URL parser refuses, JSON-escaped slashes, a
+    // relative URL and a cookie in console text.
+    const leaks = [
+        ["nested, encoded", "https://app.test/login?next=%2Fcb%3Faccess_token%3Dleak01"],
+        ["nested absolute URL", "https://app.test/?redirect=https%3A%2F%2Fx.test%2Fcb%3Fcode%3Dleak02"],
+        ["%3D inside a key", "https://app.test/?access_token%3Dleak03"],
+        ["unparseable URL", "https://app.test:99999/cb?code=leak04"],
+        ["JSON-escaped slashes", 'fetch failed {"url":"https:\\/\\/api.test\\/cb?code=leak05"}'],
+        ["relative URL", "GET /cb?code=leak06&state=leak07 404"],
+        ["cookie text", "cookie sid=leak08; path=/"]
+    ] as const
+
+    for (const [name, s] of leaks) {
+        it(`masks ${name} in every page field`, () => {
+            const t = composeFeedback({
+                comments: [{ ...comment, url: s, text: s, selector: s }],
+                console: [{ level: 3, message: s }],
+                net: [{ method: "GET", url: s, status: 500, failed: false }],
+                screenshot: null
+            })
+            expect(t).not.toMatch(/leak\d\d/)
+        })
+    }
+
+    it("keeps ordinary parameters", () => {
+        const t = composeFeedback({ comments: [{ ...comment, url: "https://x.test/?page=2&q=blue" }], console: [], net: null, screenshot: null })
+        expect(t).toContain("page=2&q=blue")
     })
 })

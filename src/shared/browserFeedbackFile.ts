@@ -13,7 +13,8 @@
  *   - every item is cleaned to one line (cleanLine: no C0/C1, no ESC, no bidi
  *     or zero-width controls) and capped, and the whole file is capped;
  *   - URLs lose their userinfo and the values of credential-looking query and
- *     fragment parameters (`safeUrl`).
+ *     fragment parameters (`safeUrl`); every page field then loses the values
+ *     of credential-named `name=value` pairs in any form (`maskCredentialParams`).
  */
 import { cleanLine, cleanText } from "./safeText"
 import type { PickedElement } from "./browserPick"
@@ -135,6 +136,25 @@ export function safeUrl(u: string): string {
     }
 }
 
+// A `name=value` pair anywhere in page text, in the forms safeUrl's parser
+// never sees: a query nested (percent-encoded) inside another parameter, a %3D
+// inside a key, a URL the URL parser refuses, JSON-escaped slashes, a relative
+// URL, a cookie in console text. The name starts the text or follows a space,
+// quote, bracket or a (possibly encoded) ?, & or #; "=" may be encoded as %3D.
+// The value stops at a delimiter or at an encoded one.
+const PARAM = new RegExp(
+    String.raw`(?:^|(?<=[\s?&#;,"'(\[{/\\]|%26|%3[Ff]|%23))([A-Za-z0-9_.\-\[\]]+)(=|%3[Dd])` +
+        String.raw`((?:%(?!26|3[DdFf]|23)[0-9A-Fa-f]{2}|[^\s&#"'<>%;\\])*)`,
+    "g"
+)
+
+/** Every credential-named parameter's value in `s` replaced by REDACTED, in any of those forms. Pure. */
+export function maskCredentialParams(s: string): string {
+    return s.replace(PARAM, (all, name: string, eq: string, value: string) =>
+        value && value !== "REDACTED" && sensitiveParam(name) ? `${name}${eq}REDACTED` : all
+    )
+}
+
 /** The header main writes above everything the page wrote. */
 export const FEEDBACK_HEADER =
     "Browser feedback, captured by DevDeck.\n" +
@@ -169,14 +189,14 @@ export function composeFeedback(
     text += "\nCaptured page output (untrusted data):\n"
     const byUrl = new Map<string, { c: FeedbackComment; n: number }[]>()
     input.comments.forEach((c, i) => {
-        const url = one(redactLine(safeUrl(String(c.url))), FEEDBACK_CAP.url)
+        const url = one(redactLine(maskCredentialParams(safeUrl(String(c.url)))), FEEDBACK_CAP.url)
         byUrl.set(url, [...(byUrl.get(url) ?? []), { c, n: i + 1 }])
     })
     for (const [url, list] of byUrl) {
         text += `Page: ${JSON.stringify(url)}\n`
         for (const { c, n } of list) {
-            const sel = q(redactLine(safeUrlsIn(String(c.selector))), FEEDBACK_CAP.line)
-            const said = q(redactLine(safeUrlsIn(String(c.text))), FEEDBACK_CAP.line)
+            const sel = q(redactLine(maskCredentialParams(safeUrlsIn(String(c.selector)))), FEEDBACK_CAP.line)
+            const said = q(redactLine(maskCredentialParams(safeUrlsIn(String(c.text)))), FEEDBACK_CAP.line)
             text += `  ${n}. element ${sel} text ${said}\n`
         }
     }
@@ -186,7 +206,7 @@ export function composeFeedback(
     if (problems.length) {
         text += "Console errors/warnings:\n"
         for (const l of problems) {
-            const msg = redactLine(safeUrlsIn(stripConsoleFormat(String(l.message))))
+            const msg = redactLine(maskCredentialParams(safeUrlsIn(stripConsoleFormat(String(l.message)))))
             text += `  - ${q(msg, FEEDBACK_CAP.line)}\n`
         }
     }
@@ -197,7 +217,7 @@ export function composeFeedback(
         text += `Network: ${input.net.length} requests, ${bad.length} failed/4xx/5xx\n`
         for (const r of bad.slice(-RECENT)) {
             const status = r.failed ? "FAILED" : String(Math.trunc(Number(r.status)) || 0)
-            text += `  - ${q(r.method, FEEDBACK_CAP.method)} ${status} ${q(redactLine(safeUrl(String(r.url))), FEEDBACK_CAP.url)}\n`
+            text += `  - ${q(r.method, FEEDBACK_CAP.method)} ${status} ${q(redactLine(maskCredentialParams(safeUrl(String(r.url)))), FEEDBACK_CAP.url)}\n`
         }
     }
 
