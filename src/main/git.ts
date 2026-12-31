@@ -1,6 +1,7 @@
 import { execGit, spawnGit, GIT_NOT_FOUND } from "./gitExec"
 import { request as httpsRequest } from "https"
 import { stat } from "fs/promises"
+import { readOnlyGitEnv } from "./gitBin"
 
 export interface GitStatus {
     isRepo: boolean
@@ -55,14 +56,6 @@ export interface GitIdentity {
     sshCommand: string
 }
 
-function getConfig(cwd: string, key: string): Promise<string> {
-    return new Promise((resolve) => {
-        execGit(["config", "--local", "--get", key], { cwd, ...OPTS }, (err, out) => {
-            resolve(err ? "" : out.trim())
-        })
-    })
-}
-
 function setConfig(cwd: string, key: string, value: string): Promise<void> {
     return new Promise((resolve) => {
         const args = value
@@ -72,13 +65,43 @@ function setConfig(cwd: string, key: string, value: string): Promise<void> {
     })
 }
 
+/**
+ * Parse `git config -z --get-regexp` output: entries end in NUL, key and value
+ * are split by the first newline. Keys arrive canonical (section and name
+ * lower-cased). A later entry wins, which is what `--get` does with a
+ * multi-valued key. Values are trimmed, as `--get` output was.
+ */
+export function parseConfigZ(out: string): Map<string, string> {
+    const m = new Map<string, string>()
+    for (const entry of out.split("\0")) {
+        if (!entry) continue
+        const nl = entry.indexOf("\n")
+        // No newline: a valueless key. git refuses those for user.name/email
+        // outright, so it can only be a boolean-style entry; it has no text.
+        if (nl < 0) m.set(entry, "")
+        else m.set(entry.slice(0, nl), entry.slice(nl + 1).trim())
+    }
+    return m
+}
+
+/**
+ * The repo-local identity in ONE git spawn. This is polled every 12s in every
+ * view (DeckStatus), and it was three `config --get` processes, each 50-70 ms
+ * of process creation on Windows with the antivirus scanning it. `-z` rather
+ * than the line form so a value containing a newline cannot split into a
+ * fake key. Any failure (not a repo, nothing set: exit 1) reads as all empty,
+ * exactly as each `--get` failing did.
+ */
 export async function getIdentity(cwd: string): Promise<GitIdentity> {
-    const [name, email, sshCommand] = await Promise.all([
-        getConfig(cwd, "user.name"),
-        getConfig(cwd, "user.email"),
-        getConfig(cwd, "core.sshCommand")
-    ])
-    return { name, email, sshCommand }
+    const out = await new Promise<string>((resolve) => {
+        execGit(
+            ["config", "--local", "-z", "--get-regexp", "^(user\\.name|user\\.email|core\\.sshcommand)$"],
+            { cwd, ...OPTS },
+            (err, o) => resolve(err ? "" : o)
+        )
+    })
+    const m = parseConfigZ(out)
+    return { name: m.get("user.name") ?? "", email: m.get("user.email") ?? "", sshCommand: m.get("core.sshcommand") ?? "" }
 }
 
 export async function setIdentity(cwd: string, id: GitIdentity): Promise<GitIdentity> {
@@ -218,8 +241,84 @@ async function cwdResolves(cwd: string): Promise<boolean> {
 
 const MISSING_GIT: GitStatus = { isRepo: false, branch: "", changes: null, upstream: "", ahead: 0, behind: 0, gitMissing: true }
 
-/** Branch + uncommitted-change count for a directory (empty if not a git repo). */
+const NOT_A_REPO = /not a git repository/i
+
+/**
+ * Read the branch out of a `status --porcelain -b` header. Pure.
+ *
+ * Returns `null` for a branch with no commit yet ("No commits yet on X", or
+ * "Initial commit on X" from git before 2.15) - the caller's `unborn` answer.
+ * A detached HEAD reads "HEAD (no branch)" and answers `HEAD`, which is what
+ * `rev-parse --abbrev-ref HEAD` printed. These labels are safe to match: git
+ * prints the porcelain header untranslated whatever the locale.
+ *
+ * The first `...` ends the branch name: check-ref-format forbids `..` in any
+ * ref, so a branch cannot contain one and the separator is unambiguous.
+ */
+export function parseHeaderBranch(line: string): string | null {
+    if (!line.startsWith("## ")) return ""
+    const head = line.slice(3).trim()
+    if (head.startsWith("No commits yet on ") || head.startsWith("Initial commit on ")) return null
+    if (head.startsWith("HEAD (no branch)")) return "HEAD"
+    const sep = head.indexOf("...")
+    return (sep < 0 ? head : head.slice(0, sep)).trim()
+}
+
+/**
+ * Branch + uncommitted-change count for a directory (empty if not a git repo).
+ *
+ * ONE `status` call answers both: the branch comes from the `## ` header that
+ * `-b` prints anyway. It used to be `rev-parse --abbrev-ref HEAD` first, a
+ * whole extra process on a poll that runs per project every 10-12s - with the
+ * filter-driver query, 3 spawns per call, now 2. (One visible difference: a
+ * branch that shares its name with a tag reads `v1`, where rev-parse's
+ * disambiguation printed `heads/v1`.)
+ *
+ * A plain folder is answered from status's own error - pinned to English so
+ * the "not a git repository" match holds under a localised git, as
+ * gitHeadline does. It must not fall through to the rev-parse path: that
+ * costs two MORE spawns per poll for every non-repo project. Only failures
+ * that are not that (index unreadable, timeout, a bare repo, refused filter
+ * drivers) take the old path, which can still name the branch.
+ */
 export function gitStatus(cwd: string): Promise<GitStatus> {
+    return new Promise((resolve) => {
+        // `-b` prints the branch and tracking header - the branch, and what tells
+        // the deck whether a pull has anything to do. `-uall` because git's
+        // default `-unormal` collapses a wholly untracked directory into ONE
+        // entry: an agent that scaffolded forty new files contributed `1` to the
+        // number the whole review queue is sorted by.
+        execGit(["status", "--porcelain", "-b", "-uall"], { cwd, ...OPTS, env: readOnlyGitEnv() }, (err, out, stderr) => {
+            if (!err) {
+                const lines = out.split("\n")
+                const header = lines.find((l) => l.startsWith("## ")) ?? ""
+                const branch = parseHeaderBranch(header)
+                if (branch === null) {
+                    // Same answer the rev-parse path gave a fresh `git init`.
+                    resolve({ isRepo: false, branch: "", changes: 0, upstream: "", ahead: 0, behind: 0, unborn: true })
+                    return
+                }
+                const changes = lines.filter((l) => l.trim() && !l.startsWith("## ")).length
+                resolve({ isRepo: true, branch, changes, ...parseBranchLine(header) })
+                return
+            }
+            if (err.message === GIT_NOT_FOUND) return resolve({ ...MISSING_GIT })
+            // git ran in this folder and said so: it exists and is not a repo.
+            if (NOT_A_REPO.test(stderr)) {
+                return resolve({ isRepo: false, branch: "", changes: 0, upstream: "", ahead: 0, behind: 0 })
+            }
+            void statusViaRevParse(cwd).then(resolve)
+        })
+    })
+}
+
+/**
+ * The fallback for a `status` that failed for a reason other than "not a repo"
+ * / "no git": the original rev-parse read, so those rare cases answer as
+ * before (a missing cwd: `changes: null`; an unreadable index or a timeout:
+ * the branch with `changes: null`; dubious ownership: not a repo).
+ */
+function statusViaRevParse(cwd: string): Promise<GitStatus> {
     return new Promise((resolve) => {
         execGit(["rev-parse", "--abbrev-ref", "HEAD"], { cwd, ...OPTS }, (err, stdout) => {
             if (err) {
@@ -252,25 +351,10 @@ export function gitStatus(cwd: string): Promise<GitStatus> {
                 })
                 return
             }
-            const branch = stdout.trim()
-            // `-b` adds the tracking header for free - same process, no extra poll
-            // cost, and it's what tells the deck whether a pull has anything to do.
-            // `-uall` because git's default `-unormal` collapses a wholly untracked
-            // directory into ONE entry: an agent that scaffolded forty new files
-            // contributed `1` to the number the whole review queue is sorted by.
-            execGit(["status", "--porcelain", "-b", "-uall"], { cwd, ...OPTS }, (e2, out2) => {
-                if (e2) {
-                    // The count is unknown, and unknown is not zero. This path had
-                    // no discriminator at all: a held index.lock and a clean tree
-                    // resolved to the same value.
-                    resolve({ isRepo: true, branch, changes: null, upstream: "", ahead: 0, behind: 0 })
-                    return
-                }
-                const lines = out2.split("\n")
-                const changes = lines.filter((l) => l.trim() && !l.startsWith("## ")).length
-                const track = parseBranchLine(lines.find((l) => l.startsWith("## ")) ?? "")
-                resolve({ isRepo: true, branch, changes, ...track })
-            })
+            // The repo is there and names its branch, but `status` has already
+            // failed: the count is unknown, and unknown is not zero. Not asked
+            // again - a status that hit the 4s timeout would only time out twice.
+            resolve({ isRepo: true, branch: stdout.trim(), changes: null, upstream: "", ahead: 0, behind: 0 })
         })
     })
 }
